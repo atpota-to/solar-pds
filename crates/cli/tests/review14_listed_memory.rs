@@ -264,6 +264,7 @@ fn move_out(dir: &TempDir, per_page: usize) -> Listed {
         .current_dir(&dir.0)
         .args([
             "move-out",
+            "--yes",
             "s.db",
             &did,
             "--to",

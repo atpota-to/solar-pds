@@ -276,6 +276,7 @@ fn move_out(dir: &TempDir, wind_down_during: bool) -> (Output, String, bool) {
         &dir.0,
         &[
             "move-out",
+            "--yes",
             "s.db",
             &did,
             "--to",

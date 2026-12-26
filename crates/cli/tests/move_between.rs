@@ -231,7 +231,7 @@ impl Scene {
     fn move_out(&self, from: usize, to: usize, pass: &str, more: &[String]) -> Ran {
         let (from, to) = (&self.machines[from], &self.machines[to]);
         let address = to.address();
-        let mut args = vec!["move-out", &from.db, &self.did, "--to", &to.url];
+        let mut args = vec!["move-out", "--yes", &from.db, &self.did, "--to", &to.url];
         args.extend(["--address-in-did", &address, "--password", pass]);
         args.extend(["--plc", &self.directory.url]);
         args.extend(more.iter().map(String::as_str));

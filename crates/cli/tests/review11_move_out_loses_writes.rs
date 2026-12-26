@@ -253,6 +253,7 @@ fn move_out(dir: &TempDir, write_during: bool) -> (Output, String, String) {
         &dir.0,
         &[
             "move-out",
+            "--yes",
             "s.db",
             &did,
             "--to",

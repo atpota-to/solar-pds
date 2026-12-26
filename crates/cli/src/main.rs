@@ -31,7 +31,7 @@
 //! solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
 //! solarpds activate <store> <did> [--without-asking] [--plc <url>]
 //! solarpds deactivate <store> <did>
-//! solarpds delete-account <store> <did> [--still-named-here] [--forget] [--plc <url>]
+//! solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
 //! solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
 //!                [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
 //! solarpds power <store> -
@@ -47,7 +47,7 @@
 //!                   [--replace-preferences | --leave-preferences] [--without-spaces]
 //!                   [--leave-space <space>]... [--replace-space <space>]...
 //!                   [--let-go <space>]... [--leave-missing-blobs] [--address-in-did <url>]
-//!                   [--allow-http]
+//!                   [--allow-http] [--yes]
 //! solarpds move-out <store> <did> --close [--forget]
 //! solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
 //!                      [--allow-http]
@@ -69,12 +69,12 @@
 //! solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
 //!                     [--recovery-key <did:key>]... [--drop-key <did:key>]...
 //!                     [--new-keys [--send | --no-copy]] [--without-recovery-key]
-//!                     [--key <key-file>] [--plc <url>]
+//!                     [--key <key-file>] [--yes] [--plc <url>]
 //! solarpds plc change <store> [<did>] --close [--forget] [--key <key-file>]
 //!                     [--plc <url>]
 //! solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
 //!                  [--repo <file.car>] [--empty-repo] [--blobs <folder>]
-//!                  [--recovery-key <did:key>]... [--plc <url>]
+//!                  [--recovery-key <did:key>]... [--yes] [--plc <url>]
 //! solarpds spaces on <store> <did> [--plc <url>]
 //! solarpds spaces list <store> [<did>]
 //! solarpds spaces export <store> <did> <space> <out.star>
@@ -156,7 +156,8 @@
 //! `delete-account` takes an account that is not active, and all that is kept of it, out of
 //! the store for good. It refuses while a door is open for the account or an operation of
 //! its DID is on its way, which `--forget` lets go of; and while the DID names the account
-//! here, or nobody can say, unless `--still-named-here`. A run that was cut off is gone on
+//! here, or nobody can say, unless `--still-named-here`. It shows what goes, and where else
+//! that is as far as the store knows, and asks for a yes. A run that was cut off is gone on
 //! with by the same command. The PLC directory that is asked is the one that the server on
 //! this store went by last, unless `--plc` names one.
 //!
@@ -374,6 +375,10 @@
 //! `http://` on this machine only. What strangers name is asked for at public
 //! addresses alone, whatever is said here.
 //!
+//! What nobody could take back is shown first, and asked about: by `delete-account`, by
+//! `move-out` where no key of the owner's ranks above the store's, and by `recover` and `plc
+//! change` where a key or a repo goes. `--yes` gives the answer beforehand, for a script.
+//!
 //! With `SOLARPDS_PEAK_MEMORY` set in the environment, each command ends by
 //! printing the most memory the process had resident at once and how many
 //! bytes it sent to storage.
@@ -442,7 +447,7 @@ const USAGE: &str = "usage:
   solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
   solarpds activate <store> <did> [--without-asking] [--plc <url>]
   solarpds deactivate <store> <did>
-  solarpds delete-account <store> <did> [--still-named-here] [--forget] [--plc <url>]
+  solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
   solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
                  [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
   solarpds power <store> -
@@ -458,7 +463,7 @@ const USAGE: &str = "usage:
                     [--replace-preferences | --leave-preferences] [--without-spaces]
                     [--leave-space <space>]... [--replace-space <space>]...
                     [--let-go <space>]... [--leave-missing-blobs] [--address-in-did <url>]
-                    [--allow-http]
+                    [--allow-http] [--yes]
   solarpds move-out <store> <did> --close [--forget]
   solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
                        [--allow-http]
@@ -480,12 +485,12 @@ const USAGE: &str = "usage:
   solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
                       [--recovery-key <did:key>]... [--drop-key <did:key>]...
                       [--new-keys [--send | --no-copy]] [--without-recovery-key]
-                      [--key <key-file>] [--plc <url>]
+                      [--key <key-file>] [--yes] [--plc <url>]
   solarpds plc change <store> [<did>] --close [--forget] [--key <key-file>]
                       [--plc <url>]
   solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
                    [--repo <file.car>] [--empty-repo] [--blobs <folder>]
-                   [--recovery-key <did:key>]... [--plc <url>]
+                   [--recovery-key <did:key>]... [--yes] [--plc <url>]
   solarpds spaces on <store> <did> [--plc <url>]
   solarpds spaces list <store> [<did>]
   solarpds spaces export <store> <did> <space> <out.star>

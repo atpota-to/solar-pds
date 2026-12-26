@@ -76,7 +76,7 @@ const into = async (person, from, to) => {
 
 // Each server is reached here by another address than it goes by.
 const sentTo = (person, from, to, password, handle) =>
-  from.command('move-out', from.store, person.did, '--to', to.address.origin, '--address-in-did', to.origin, '--password', password, '--handle', handle, '--email', `${person.name}@example.com`, '--plc', from.directory)
+  from.command('move-out', '--yes', from.store, person.did, '--to', to.address.origin, '--address-in-did', to.origin, '--password', password, '--handle', handle, '--email', `${person.name}@example.com`, '--plc', from.directory)
 
 const outOf = async (person, from, to, handle) => {
   await sentTo(person, from, to, person.password, handle)

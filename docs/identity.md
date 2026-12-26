@@ -72,7 +72,7 @@ solarpds create-account <store> --forget <did>
 solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
 solarpds activate <store> <did> [--without-asking] [--plc <url>]
 solarpds deactivate <store> <did>
-solarpds delete-account <store> <did> [--still-named-here] [--forget] [--plc <url>]
+solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
 solarpds spaces on <store> <did> [--plc <url>]
 solarpds plc check <did> <log.json|->
 solarpds plc genesis <key-file> --handle <handle> --pds <url>
@@ -83,12 +83,17 @@ solarpds plc look <store> [<did>] [--plc <url>]
 solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
                     [--recovery-key <did:key>]... [--drop-key <did:key>]...
                     [--new-keys [--send | --no-copy]] [--without-recovery-key]
-                    [--key <key-file>] [--plc <url>]
+                    [--key <key-file>] [--yes] [--plc <url>]
 solarpds plc change <store> [<did>] --close [--forget] [--key <key-file>] [--plc <url>]
 solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
                  [--repo <file.car>] [--empty-repo] [--blobs <folder>]
-                 [--recovery-key <did:key>]... [--plc <url>]
+                 [--recovery-key <did:key>]... [--yes] [--plc <url>]
 ```
+
+What nobody could take back is shown first and takes a yes: that an account is deleted,
+that one leaves with no key of its owner's above the store's, that a key goes that ranks
+above the one that signs, that an account begins without a repo. `--yes` gives it
+beforehand, for a script.
 
 `create-account` with a handle and this server's host name makes an account
 with a new `did:plc`. Its first operation names the handle, the server at
@@ -206,7 +211,8 @@ given other rotation keys. It asks nobody but the directory. What it does, in or
 2. It shows what is undone, who did it with which key and who could undo this. It asks for
    a yes if keys would go that rank above the one that signs, as they may be the owner's.
    It asks as well if the DID still names the key here and only the rotation keys are
-   others than the store knew: then the owner may have done it.
+   others than the store knew: then the owner may have done it. And it asks where the
+   account is to begin without a repo.
 3. If something was signed with one of the store's own keys and not here, somebody has a
    copy of the store. That is whatever is undone, and whatever came after the DID was last
    as it is here, if the account is still active: this store makes one inactive before it
@@ -370,6 +376,9 @@ what is on its way for the DID, and then it asks the directory. It refuses
   nobody could write to the account anywhere once it is gone. With
   `--still-named-here` nobody is asked.
 
+Then it shows how much there is of the account, which server the DID names, and whether
+all of its posts were sent there from here as far as the store knows, and asks for a yes.
+
 The directory is the one that the server on the store went by last, unless `--plc`
 names another. Where none of the DID's operations ever named the account here, or
 somebody used a door in for it, the command says that its old server may have signed
@@ -455,7 +464,7 @@ solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle
                   [--replace-preferences | --leave-preferences] [--without-spaces]
                   [--leave-space <space>]... [--replace-space <space>]...
                   [--let-go <space>]... [--leave-missing-blobs]
-                  [--address-in-did <url>] [--allow-http]
+                  [--address-in-did <url>] [--allow-http] [--yes]
 solarpds move-out <store> <did> --close [--forget]
 solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
                      [--allow-http]
@@ -630,7 +639,9 @@ The new server says what the DID is to name. Its address has to be the one of `-
 or the one of `--address-in-did` if it goes by another than it is asked at. The name that
 it has for itself is only asked about if it is the `did:web` of another host than
 `--to`. Its rotation keys take the place of this store's, so whoever stood above this
-server stands above the new one, and the DID has five at most. What the DID says and the
+server stands above the new one, and the DID has five at most. If nobody did, the new
+server alone can change the DID from then on, and the run asks for a yes before it asks
+for anything there. What the DID says and the
 new server says nothing of stays: other names, services and keys. What the new server
 adds is named before anything is signed. A handle that is this server's name or below it
 cannot go along, so `--handle` has to give another.

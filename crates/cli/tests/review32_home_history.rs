@@ -1145,7 +1145,7 @@ impl World {
             let fault = self.fault.clone();
             let (before, here) = (self.has(to), self.has(from));
             let named = self.is_named(from);
-            let mut args = vec!["move-out", from.db(), &did, "--to", &url];
+            let mut args = vec!["move-out", "--yes", from.db(), &did, "--to", &url];
             args.extend(["--password", "the-password", "--plc", &plc]);
             let mut command = solarpds(&self.scene.dir, &args);
             command.args(["--address-in-did", &to.address()]);

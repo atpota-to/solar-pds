@@ -66,6 +66,7 @@ impl Scene {
     pub fn out_args(&self) -> Vec<&str> {
         vec![
             "move-out",
+            "--yes",
             "here.db",
             &self.did,
             "--to",

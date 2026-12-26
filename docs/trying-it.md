@@ -452,7 +452,7 @@ opens as little as can be.
   /var/lib/solarpds/store.db "$did"`, which relays hear of, and a little later
   `sudo systemctl disable --now solarpds`. To take away all that the account has
   here as well, `solarpds delete-account /var/lib/solarpds/store.db "$did"
-  --still-named-here` comes between the two, and cannot be taken back. The DID stays
+  --still-named-here` comes between the two. It asks for a yes, and cannot be taken back. The DID stays
   in the directory for good, and without the store or the recovery key nobody can
   change it again.
 

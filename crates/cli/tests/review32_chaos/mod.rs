@@ -984,6 +984,7 @@ impl World {
         });
         let args = [
             "move-out",
+            "--yes",
             &format!("s{from}.db"),
             &did,
             "--to",

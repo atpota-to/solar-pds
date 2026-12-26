@@ -145,6 +145,7 @@ fn goes(
 ) -> Ran {
     let args = [
         "move-out",
+        "--yes",
         from,
         did,
         "--to",

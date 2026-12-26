@@ -185,6 +185,19 @@ impl Scene {
         self.bare(&all)
     }
 
+    /// The same, with this typed where it asks.
+    pub fn run_saying(&self, args: &[&str], answer: &str) -> Ran {
+        let mut command = self.command(args);
+        command.args(["--plc", &self.plc.url]).stdin(Stdio::piped());
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        let mut input = child.stdin.take().unwrap();
+        // It may have ended before.
+        let _ = input.write_all(answer.as_bytes());
+        drop(input);
+        Ran::of(&child.wait_with_output().unwrap())
+    }
+
     pub fn store(&self) -> Store {
         Store::open_existing(&self.dir.file("s.db")).unwrap()
     }

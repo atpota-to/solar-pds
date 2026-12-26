@@ -148,6 +148,12 @@ fn a_new_machine_gets_its_store_with_the_account() {
 fn an_account_without_a_copy_of_its_repo_begins_with_nothing() {
     let (scene, did, mine) = died("empty", &[1]);
     let args = recover(&did, &["--key", &mine, "--empty-repo"]);
+    // It takes a yes, typed or given beforehand.
+    scene
+        .run_saying(&args, "no\n")
+        .stopped(&["BEGINS WITH NOTHING", "nothing was sent"]);
+    assert!(scene.store("here.db").account(&did).unwrap().is_none());
+    let args = [&args[..], &["--yes"]].concat();
     scene.run(&args).done();
     assert!(is_signed_as_named(&scene, &did));
     scene.plain(&["deactivate", "here.db", &did], "").done();
@@ -371,7 +377,7 @@ fn rotation_keys_that_somebody_else_changed_are_shown_and_asked_about() {
             "nothing was sent",
         ]);
         assert_eq!(scene.operations(&did), 2);
-        scene.run_saying(&args, "yes\n").done();
+        scene.run(&[&args[..], &["--yes"]].concat()).done();
         let new = scene.store_key("here.db").public().to_did_key();
         assert_ne!(new, gone);
         assert_eq!(scene.keys(&did), [did_key(1), new]);

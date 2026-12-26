@@ -307,6 +307,7 @@ fn between_two_of_these_whoever_writes_where_they_are_is_asked_nothing() {
     let go = |from: &str, to: &Pds| {
         let args = [
             "move-out",
+            "--yes",
             from,
             &did,
             "--to",
@@ -329,6 +330,7 @@ fn between_two_of_these_whoever_writes_where_they_are_is_asked_nothing() {
     if !first {
         let args = [
             "move-out",
+            "--yes",
             "two.db",
             &did,
             "--to",
@@ -596,6 +598,7 @@ fn goes(
 ) -> Ran {
     let args = [
         "move-out",
+        "--yes",
         from,
         did,
         "--to",

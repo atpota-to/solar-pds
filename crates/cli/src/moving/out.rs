@@ -17,6 +17,7 @@ use super::{
     writes_open,
 };
 use crate::letting::{MOST_KEYS, host_of, is_below, shown};
+use crate::recovering::asking::{UNCHANGED, agrees};
 use crate::settling::{halted, settling, taken_back};
 use crate::{USAGE, now_micros, open, open_to_end};
 use solarpds_drisl::{Cid, Value, json_string};
@@ -68,6 +69,8 @@ struct Told<'a> {
     replace: Vec<String>,
     /// The spaces that are to stay as they are, at both.
     leave: Vec<String>,
+    /// Whether a yes was given beforehand.
+    yes: bool,
 }
 
 /// The `move-out` command.
@@ -103,6 +106,10 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
             "--email" => given.email = Some(value()?),
             "--invite" => given.invite = Some(value()?),
             // These go with `--close` as well.
+            "--yes" => {
+                given.yes = true;
+                flags -= 1;
+            }
             "--plc" => {
                 directory = Some(value()?);
                 flags -= 1;
@@ -466,7 +473,8 @@ impl Going<'_> {
     }
 
     /// Refuses a move that cannot be made, or that would lose something, before anything is
-    /// asked of the new server but who it is. Gives the DID of that.
+    /// asked of the new server but who it is, and asks before one that nobody could take back.
+    /// Gives the DID of that server.
     fn may_go(&self, now: &Present, new: &Remote) -> Result<String, String> {
         let (did, to) = (self.account.did.as_str(), self.given.to.as_str());
         let state = said_by(now);
@@ -481,13 +489,11 @@ impl Going<'_> {
         {
             return Err(halted(did, Error::DoorOpen.into()));
         }
-        if now.state.is_some() {
-            let key = key_of_ours(self.store, &state.rotation_keys);
-            if key.map_err(|e| e.to_string())?.is_none() {
-                return Err(format!(
-                    "{did}'s rotation keys include none of this store's: it cannot sign the move"
-                ));
-            }
+        let ours = key_of_ours(self.store, &state.rotation_keys).map_err(|e| e.to_string())?;
+        if now.state.is_some() && ours.is_none() {
+            return Err(format!(
+                "{did}'s rotation keys include none of this store's: it cannot sign the move"
+            ));
         }
         if let (None, Some(handle)) = (self.given.handle, state.handle())
             && is_below(handle, host_of(us))
@@ -525,6 +531,21 @@ impl Going<'_> {
                  to make the account. If this is right, say so by giving the address that {did} is \
                  to name with --address-in-did"
             ));
+        }
+        let highest = state.rotation_keys.first();
+        if ours.is_some_and(|key| Some(&key.public().to_did_key()) == highest) {
+            println!(
+                "{did} has no recovery key above this server's. Once it has moved, {to} alone can \
+                 change its identity, and nobody can take the move back: not this server, and not \
+                 you. For a key of your own stop here: `solarpds plc key <key-file>` makes one, and \
+                 `solarpds plc change {} {did} --recovery-key <did:key>{}` puts it above this \
+                 server's",
+                typed(self.path),
+                plc_flag(self.settling.directory)
+            );
+            if !self.given.yes && !agrees() {
+                return Err(UNCHANGED.into());
+            }
         }
         Ok(server.to_owned())
     }

@@ -60,11 +60,14 @@ fn a_recovery_key_goes_above_the_servers_and_below_those_that_are_there() {
     let said = scene.run_saying(&change(&did, &drop), "yes\n").done();
     says(&said, &format!("{first}: it goes"));
     assert_eq!(scene.keys(&did), [did_key(2), ours.clone()]);
+    // A script gives its yes beforehand.
+    run(&["--recovery-key", &did_key(3)]).done();
+    run(&["--drop-key", &did_key(3), "--yes"]).done();
 
     // The last one that is above goes only for whoever says that they know.
     let drop = ["--drop-key", &did_key(2)];
     run(&drop).stopped(&["if this machine or its disk is lost", "lost for good"]);
-    assert_eq!(scene.operations(&did), 3);
+    assert_eq!(scene.operations(&did), 5);
     // Nobody can undo what the key itself signs, and nothing is asked.
     let second = scene.key_file(2);
     let args = [
@@ -84,7 +87,7 @@ fn a_recovery_key_goes_above_the_servers_and_below_those_that_are_there() {
     run(&all).stopped(&["would have 6 rotation keys", "takes 5"]);
     run(&all[..8]).done();
     assert_eq!(scene.keys(&did).len(), 5);
-    assert_eq!(scene.operations(&did), 5);
+    assert_eq!(scene.operations(&did), 7);
 }
 
 /// A key below the server's comes above it if it is given: nobody could use it otherwise

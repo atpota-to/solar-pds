@@ -806,7 +806,9 @@ fn what_was_deleted_there_is_seen_after_a_stay_at_a_third_server() {
     scene.there_and_back();
     scene.meanwhile(|there| delete(there, &scene.did, "gone"));
 
-    let to = vec!["move-out", "here.db", &scene.did, "--to", &third.url];
+    let to = vec![
+        "move-out", "--yes", "here.db", &scene.did, "--to", &third.url,
+    ];
     let and = ["--password", "p", "--plc", &scene.directory.url];
     scene.run(to, &and).done();
     post(&third.store(), &scene.did, "third", "from the third", &[]);

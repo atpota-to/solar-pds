@@ -69,6 +69,8 @@ struct Wish<'a> {
     /// More keys that are to rank above the store's.
     recovery: Vec<String>,
     directory: Option<&'a str>,
+    /// Whether a yes was given beforehand.
+    yes: bool,
 }
 
 /// The command.
@@ -90,6 +92,7 @@ pub fn recover(args: &[String]) -> Result<(), String> {
             "--blobs" => wish.blobs = Some(value()?),
             "--recovery-key" => wish.recovery.push(key_given(arg, value()?)?),
             "--plc" => wish.directory = Some(value()?),
+            "--yes" => wish.yes = true,
             flag if flag.starts_with("--") => return Err(USAGE.into()),
             plain_one => plain.push(plain_one),
         }
@@ -105,7 +108,7 @@ pub fn recover(args: &[String]) -> Result<(), String> {
     (wish.path, wish.did) = (path, did);
     wish.run(&World {
         names: &Internet,
-        agrees: &asking::agrees,
+        agrees: &|| wish.yes || asking::agrees(),
         read: &at_its_host,
         pause: &std::thread::sleep,
     })
@@ -184,12 +187,20 @@ impl<'a> Wish<'a> {
         if let Some(handle) = &self.handle {
             may_have(&store, world.names, &now, handle, self.hostname)?;
         }
+        let mut asks = !has_repo && self.repo.is_none();
+        if asks {
+            println!(
+                "{did} BEGINS WITH NOTHING here: its posts, follows and likes are gone. If there \
+                 is a copy of its repo anywhere, stop here and give that with --repo."
+            );
+        }
         if let Some(plan) = &plan {
             let rotation = self.rotation(&store, plan)?;
             self.show(&store, &now, plan, &rotation)?;
-            if self.has_to_agree(&now, plan, &rotation) && !(world.agrees)() {
-                return Err(asking::UNCHANGED.into());
-            }
+            asks |= self.has_to_agree(&now, plan, &rotation);
+        }
+        if asks && !(world.agrees)() {
+            return Err(asking::UNCHANGED.into());
         }
         let is_copied = plan.as_ref().is_some_and(|plan| plan.is_copied);
         if is_copied {

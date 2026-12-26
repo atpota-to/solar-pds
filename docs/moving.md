@@ -57,6 +57,9 @@ That waits for you to type it, and shows nothing. The lines that a command print
 can be pasted as they are. Where one of those has `--password -`, put `printf '%s\n'
 "$pw" |` in front, or type the password when it waits.
 
+Some of the commands show what they are about to do and wait for a `yes`, where nobody
+could take it back. For a script `--yes` says it beforehand.
+
 **A machine that is new** has no store yet, and `solarpds serve` does not start
 without one. The first of the commands below makes it. So follow [trying
 it](trying-it.md) up to the account, do what is said here in the place of that part,
@@ -190,9 +193,10 @@ solarpds move-out store.db <did> --to https://new.example.com --password <the pa
   --handle new.example.com
 ```
 
-It says what the DID is to become, sends the posts and pictures while the account is
-in use, and then holds writes back for as long as it sends what has come since, the
-settings and the spaces:
+If the DID has no key of yours above the server's it asks for a yes first: nobody but
+the new server could change the DID afterwards. It says what the DID is to become, sends
+the posts and pictures while the account is in use, and then holds writes back for as
+long as it sends what has come since, the settings and the spaces:
 
 ```text
 did:plc:…'s posts are at https://new.example.com, with 212 blobs sent this time
@@ -216,8 +220,9 @@ away for good:
 solarpds delete-account store.db <did>
 ```
 
-It asks nothing and cannot be taken back, but it refuses as long as the DID names
-this server. Copies of the store have the account all the same, and what a card has
+It shows what goes, says whether this store has sent all of it to the server that the
+DID names, and asks for a yes. It cannot be taken back. As long as the DID names this
+server it refuses. Copies of the store have the account all the same, and what a card has
 held can sometimes be read from it after it was deleted. Before you give a board
 away, wipe the card.
 
@@ -331,8 +336,8 @@ Do now:
   Take recovery.key off this machine: whoever has the key in it can take the account.
 ```
 
-With no file of the repo, `--empty-repo` begins with nothing: the DID, the handle
-and the followers stay, and posts, follows and likes are gone. Add `--handle` if the
+With no file of the repo, `--empty-repo` begins with nothing, once you have said yes to
+that: the DID, the handle and the followers stay, and posts, follows and likes are gone. Add `--handle` if the
 handle was the old name.
 
 **What does not come back this way** is what was in spaces, the settings and the

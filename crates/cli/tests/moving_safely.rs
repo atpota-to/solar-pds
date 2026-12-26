@@ -268,6 +268,7 @@ fn move_out(dir: &TempDir, write_during: bool, refuse_repo: bool) -> Moved {
         &dir.0,
         &[
             "move-out",
+            "--yes",
             "s.db",
             &did,
             "--to",

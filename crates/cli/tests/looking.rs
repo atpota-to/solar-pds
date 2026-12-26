@@ -176,7 +176,7 @@ fn a_deleted_account_whose_did_comes_to_name_this_server_is_told_of() {
     let did = scene.account("ann.example.org");
     scene.moves_away(&did);
     scene.store().deactivate(&did, now()).unwrap();
-    scene.run(&["delete-account", "s.db", &did]).done();
+    scene.run(&["delete-account", "s.db", &did, "--yes"]).done();
     let server = scene.serve();
     until("the DID was looked at", || !scene.asked().is_empty());
     drop(server);

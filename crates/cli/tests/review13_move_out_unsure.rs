@@ -283,6 +283,7 @@ fn move_out(dir: &TempDir, mode: Mode) -> Moved {
         &dir.0,
         &[
             "move-out",
+            "--yes",
             "s.db",
             &did,
             "--to",

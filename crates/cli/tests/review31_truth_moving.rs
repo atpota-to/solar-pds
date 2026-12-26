@@ -215,6 +215,7 @@ fn a_first_space_made_just_before_the_account_stops_goes_along() {
     });
     let args = [
         "move-out",
+        "--yes",
         "here.db",
         &did,
         "--to",

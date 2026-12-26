@@ -20,6 +20,7 @@ use review31_moving::Scene;
 use review32_leave::*;
 use serde_json::json;
 use solarpds_drisl::from_json;
+use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::{Error, Maker, RUN_MICROS, RecordWrite, Store, Why, WriteError};
 use std::sync::{Arc, Mutex};
 
@@ -321,4 +322,33 @@ fn the_same_operation_is_sent_again_until_it_is_known_what_became_of_it() {
     assert!(asked > 0 && scene.other.asked(IMPORT) == 0);
     let last = scene.directory.log(&scene.did);
     assert_eq!(last.len(), 2);
+}
+
+/// Whoever has no key above this server's has no way back from a move: the new server's key
+/// takes the place of the one here. That takes a yes before anything is asked for there.
+#[test]
+fn a_move_that_nobody_could_take_back_takes_a_yes() {
+    let scene = Scene::going("no-way-back");
+    let args: Vec<&str> = scene.out_args();
+    let args: Vec<&str> = args.into_iter().filter(|arg| *arg != "--yes").collect();
+    scene.run(args.clone(), &[]).stopped(&[
+        "has no recovery key above this server's",
+        "nobody can take the move back",
+        "`solarpds plc key <key-file>`",
+        "--recovery-key <did:key>",
+        "nothing was changed",
+        "is active here",
+    ]);
+    assert_eq!(scene.other.asked("com.atproto.server.createAccount"), 0);
+    assert!(whereabouts(&scene).here);
+    // With one there is nothing to ask.
+    let mine = SigningKey::from_bytes(Curve::K256, &[7; 32]).unwrap();
+    let mine = mine.public().to_did_key();
+    let mut change = vec!["plc", "change", "here.db", &scene.did];
+    change.extend(["--recovery-key", &mine, "--plc", &scene.directory.url]);
+    scene.run(change, &[]).done();
+    let said = scene.run(args, &[]).done();
+    assert!(!said.contains("no recovery key"), "{said}");
+    assert_eq!(whereabouts(&scene), THERE);
+    assert_eq!(scene.directory.state(&scene.did).rotation_keys[0], mine);
 }

@@ -48,6 +48,7 @@ fn nothing_is_said_of_who_is_deactivated_here_on_purpose_or_has_moved_away() {
     let (gone, idle) = (made("gone.test"), made("idle.test"));
     run(&[
         "move-out",
+        "--yes",
         "here.db",
         &gone,
         "--to",

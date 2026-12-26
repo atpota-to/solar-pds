@@ -1,25 +1,29 @@
 //! The `delete-account` command: an account that lives elsewhere, or nowhere, and all that is
-//! kept of it here goes for good.
+//! kept of it here goes for good. What that is is shown first, and it takes a yes.
 //!
 //! The first step of it is a short one, after which the account is nobody's. The rest can be
 //! cut off, and the same command goes on with it.
 
+use crate::letting::shown;
+use crate::recovering::asking::{UNCHANGED, agrees};
 use crate::settling::{halted, settling};
 use crate::{USAGE, now_micros, open_to_end};
 use solarpds_repo::plc;
-use solarpds_server::identity::{Halt, Present};
+use solarpds_server::identity::{Halt, Present, address};
 use solarpds_server::plc_directory::DEFAULT;
 use solarpds_store::{Door, Error, Here, Store, Then};
 
 /// The command.
 pub fn delete_account(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
-    let (mut still_named_here, mut forget, mut directory) = (false, false, None);
+    let (mut still_named_here, mut forget, mut yes) = (false, false, false);
+    let mut directory = None;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--still-named-here" => still_named_here = true,
             "--forget" => forget = true,
+            "--yes" => yes = true,
             "--plc" => directory = Some(rest.next().ok_or("--plc needs a URL")?.clone()),
             _ => plain.push(arg.as_str()),
         }
@@ -47,7 +51,8 @@ pub fn delete_account(args: &[String]) -> Result<(), String> {
                     None => DEFAULT.to_owned(),
                 },
             };
-            delete(&store, did, &directory, still_named_here, forget)?;
+            let agrees = &|| yes || agrees();
+            delete(&store, did, &directory, still_named_here, forget, agrees)?;
         }
     }
     store.clear_deleted().map_err(|e| {
@@ -67,6 +72,7 @@ fn delete(
     directory: &str,
     still_named_here: bool,
     forget: bool,
+    agrees: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     let words = |e: Error| format!("{did}: {e}");
     let mut before = store.before(did).map_err(words)?;
@@ -82,12 +88,18 @@ fn delete(
     let is_used =
         |door: &Door| !door.is_out() && (door.signed_in.is_some() || door.active.is_some());
     let mut came_in = before.door.as_deref().is_some_and(is_used);
+    let mut server = None;
     if still_named_here {
         came_in |= store.known(did).map_err(words)?.import.is_some();
     } else {
         let now = not_named_here(store, did, directory, forget)?;
         came_in |= never_named_here(&now);
+        server = now.seen.chain.server().map(str::to_owned);
         before = now.before;
+    }
+    show(store, did, server.as_deref()).map_err(words)?;
+    if !agrees() {
+        return Err(UNCHANGED.into());
     }
     let kept = before.operation.as_ref().map(|kept| kept.maker);
     let owner = store.owner().map_err(words)?;
@@ -113,6 +125,33 @@ fn delete(
              after this, the DID points here, and `solarpds recover` is the way out"
         );
     }
+    Ok(())
+}
+
+/// Shows what is about to go, and what is known of where else that is. `server` is the one
+/// that the DID names, if it was asked.
+fn show(store: &Store, did: &str, server: Option<&str>) -> Result<(), Error> {
+    let Some(account) = store.account(did)? else {
+        return Ok(());
+    };
+    println!(
+        "This goes for good:\n  {did}  {}\n  {} records, and the {} pictures and other files that \
+         they name\n  what it wrote in spaces, its settings, its keys and its passwords here",
+        account.handle.as_deref().unwrap_or("(no handle)"),
+        store.counts_of(&account)?.1,
+        store.referenced_blob_count(&account)?
+    );
+    let Some(server) = server else {
+        println!("If its DID names it here, nobody can write to it anywhere afterwards.");
+        return Ok(());
+    };
+    let known = store.elsewhere(&account, &address(server))?.sent;
+    let is_there = match known {
+        Some(sent) if sent == account.commit => "to which all of its posts were sent from here",
+        Some(_) => "and what was posted here since it was sent there last is in this store alone",
+        None => "and whether that server has all of it is not known here: look at it there first",
+    };
+    println!("Its DID names {}, {is_there}.", shown(Some(server), ""));
     Ok(())
 }
 

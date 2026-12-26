@@ -99,6 +99,7 @@ impl Scene {
     fn command(&self, more: &[&str]) -> std::process::Command {
         let mut args = vec![
             "move-out",
+            "--yes",
             "here.db",
             &self.did,
             "--to",

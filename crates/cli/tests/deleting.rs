@@ -33,7 +33,9 @@ fn an_account_that_moved_away_is_deleted_and_the_rest_stays() {
     let scene = Scene::new("delete");
     let gone = moved(&scene, "ann.example.org");
     let stays = scene.account("bob.example.org");
-    let said = scene.run(&["delete-account", "s.db", &gone]).done();
+    let said = scene
+        .run(&["delete-account", "s.db", &gone, "--yes"])
+        .done();
     says(&said, &format!("{gone} is deleted"));
     says(&said, "Copies of this store have it all still");
     says_not(&said, "old server");
@@ -44,7 +46,9 @@ fn an_account_that_moved_away_is_deleted_and_the_rest_stays() {
     says_not(&listed, "ann.example.org");
     // Again it is known, and nobody is asked.
     scene.asked();
-    let said = scene.run(&["delete-account", "s.db", &gone]).done();
+    let said = scene
+        .run(&["delete-account", "s.db", &gone, "--yes"])
+        .done();
     says(&said, "was deleted here before, and nothing is left");
     assert!(scene.asked().is_empty());
     // It cannot be made active, nor is there one to do anything else with.
@@ -55,12 +59,61 @@ fn an_account_that_moved_away_is_deleted_and_the_rest_stays() {
     }
 }
 
+/// What goes is shown first, and nothing goes but by a yes that is typed, or given
+/// beforehand.
+#[test]
+fn nothing_is_deleted_unless_somebody_says_yes_to_what_goes() {
+    let scene = Scene::new("delete-asks");
+    let did = scene.account("ann.example.org");
+    let note = common::record_bytes("a note");
+    let write = |rkey| {
+        let create = RecordWrite::Create {
+            collection: "app.bsky.feed.post",
+            rkey,
+            record: &note,
+        };
+        scene.store().write(&did, &[create], now()).unwrap();
+    };
+    write("one");
+    write("two");
+    scene.moves_away(&did);
+    scene.store().deactivate(&did, now()).unwrap();
+    let delete = ["delete-account", "s.db", &did];
+    for answer in ["", "no\n", "y\n"] {
+        let said = scene.run_saying(&delete, answer);
+        let said = said.stopped(&["This goes for good:", "nothing was changed"]);
+        says(&said, &format!("{did}  ann.example.org"));
+        says(&said, "2 records");
+        says(&said, "Its DID names https://there.test");
+        says(&said, "is not known here");
+        assert!(scene.store().account(&did).unwrap().is_some());
+    }
+    // It is known where this very store has sent it.
+    let store = scene.store();
+    let account = store.account(&did).unwrap().unwrap();
+    let there = "https://there.test";
+    store.sending_elsewhere(&account, there).unwrap();
+    store.arrived_elsewhere(&account, there).unwrap();
+    let said = scene.run_saying(&delete, "yes\n").done();
+    says(&said, "to which all of its posts were sent from here");
+    says(&said, &format!("{did} is deleted"));
+
+    // Where nobody could write to it any more, that is said.
+    let did = scene.account("bob.example.org");
+    scene.store().deactivate(&did, now()).unwrap();
+    let args = ["delete-account", "s.db", &did, "--still-named-here"];
+    let said = scene.run(&args).stopped(&["nothing was changed"]);
+    says(&said, "nobody can write to it anywhere afterwards");
+}
+
 #[test]
 fn whose_box_it_was_is_told_that_it_is_nobodys() {
     let scene = Scene::new("delete-owner");
     let gone = moved(&scene, "ann.example.org");
     scene.bare(&["owner", "s.db", &gone]).done();
-    let said = scene.run(&["delete-account", "s.db", &gone]).done();
+    let said = scene
+        .run(&["delete-account", "s.db", &gone, "--yes"])
+        .done();
     says(&said, "it was the owner of this box");
     let said = scene.bare(&["owner", "s.db"]).done();
     says(&said, "nobody is the owner of this box");
@@ -73,11 +126,17 @@ fn whose_box_it_was_is_told_that_it_is_nobodys() {
 fn an_account_that_lives_here_is_not_deleted() {
     let scene = Scene::new("delete-lives");
     let did = scene.account("ann.example.org");
-    let delete = ["delete-account", "s.db", &did];
+    let delete = ["delete-account", "s.db", &did, "--yes"];
     scene.asked();
     scene.run(&delete).stopped(&[&did, "active"]);
     scene
-        .run(&["delete-account", "s.db", &did, "--still-named-here"])
+        .run(&[
+            "delete-account",
+            "s.db",
+            &did,
+            "--yes",
+            "--still-named-here",
+        ])
         .stopped(&[&did, "active"]);
     assert!(scene.asked().is_empty());
     scene
@@ -96,7 +155,13 @@ fn an_account_that_lives_here_is_not_deleted() {
     assert!(scene.store().account(&did).unwrap().is_some());
     // Unless that is said, and then nobody is asked.
     scene
-        .bare(&["delete-account", "s.db", &did, "--still-named-here"])
+        .bare(&[
+            "delete-account",
+            "s.db",
+            &did,
+            "--yes",
+            "--still-named-here",
+        ])
         .done();
     assert!(scene.asked().iter().all(|line| line.starts_with("GET")));
     assert!(scene.store().account(&did).unwrap().is_none());
@@ -108,7 +173,7 @@ fn an_account_with_a_door_open_or_an_operation_on_its_way_is_not_deleted() {
     let did = scene.account("ann.example.org");
     open(&scene, &did, Some("https://there.test"), now());
     hand_out(&scene, &did);
-    let delete = ["delete-account", "s.db", &did];
+    let delete = ["delete-account", "s.db", &did, "--yes"];
     scene.run(&delete).stopped(&["a door is open"]);
     // The door is over, and whoever has the operation can still send it.
     let later = |scene: &Scene| scene.store().clear_doors(now() + 2 * HOUR).unwrap();
@@ -118,7 +183,7 @@ fn an_account_with_a_door_open_or_an_operation_on_its_way_is_not_deleted() {
     assert!(scene.store().account(&did).unwrap().is_some());
     // The key of the operation is one that is not here, so once it is let go of the DID as
     // it is counts, and that names the account here.
-    let forget = ["delete-account", "s.db", &did, "--forget"];
+    let forget = ["delete-account", "s.db", &did, "--yes", "--forget"];
     scene.run(&forget).stopped(&["names the account here"]);
     let said = scene
         .run(&[
@@ -127,6 +192,7 @@ fn an_account_with_a_door_open_or_an_operation_on_its_way_is_not_deleted() {
             &did,
             "--forget",
             "--still-named-here",
+            "--yes",
         ])
         .done();
     says(
@@ -147,7 +213,7 @@ fn what_was_on_its_way_and_has_landed_is_settled_first() {
     let op = solarpds_drisl::Value::decode(kept.signed.bytes()).unwrap();
     store.clear_doors(now() + 2 * HOUR).unwrap();
     scene.plc.take(&did, &op);
-    let said = scene.run(&["delete-account", "s.db", &did]).done();
+    let said = scene.run(&["delete-account", "s.db", &did, "--yes"]).done();
     says(&said, &format!("{did} is deleted"));
     says_not(&said, "let go of");
 }
@@ -163,7 +229,7 @@ fn an_operation_that_has_landed_can_be_let_go_of_as_well() {
     let op = solarpds_drisl::Value::decode(kept.signed.bytes()).unwrap();
     store.clear_doors(now() + 2 * HOUR).unwrap();
     scene.plc.take(&did, &op);
-    let forget = ["delete-account", "s.db", &did, "--forget"];
+    let forget = ["delete-account", "s.db", &did, "--yes", "--forget"];
     says(&scene.run(&forget).done(), &format!("{did} is deleted"));
 }
 
@@ -180,13 +246,15 @@ fn whoever_came_in_by_a_door_is_told_what_the_old_server_may_have_signed() {
     store.deactivate(&did, then).unwrap();
     let pass = open(&scene, &did, None, then);
     assert!(store.enter_door(&did, &pass, then + 1).unwrap().is_some());
-    let said = scene.run(&["delete-account", "s.db", &did]).done();
+    let said = scene.run(&["delete-account", "s.db", &did, "--yes"]).done();
     says(&said, words);
     says(&said, "solarpds recover");
     // Of another the door is long gone, but its DID never named the key that it has here.
     store.set_signing_key(&other, &key(60)).unwrap();
     store.deactivate(&other, then).unwrap();
-    let said = scene.run(&["delete-account", "s.db", &other]).done();
+    let said = scene
+        .run(&["delete-account", "s.db", &other, "--yes"])
+        .done();
     says(&said, words);
 }
 
@@ -215,7 +283,13 @@ fn a_run_that_was_cut_off_is_gone_on_with() {
     }
     store.deactivate(&did, now()).unwrap();
     drop(store);
-    let mut command = scene.command(&["delete-account", "s.db", &did, "--still-named-here"]);
+    let mut command = scene.command(&[
+        "delete-account",
+        "s.db",
+        &did,
+        "--yes",
+        "--still-named-here",
+    ]);
     let mut child = command.stdout(Stdio::null()).spawn().unwrap();
     let store = scene.store();
     until("it is deleted", || {
@@ -226,7 +300,9 @@ fn a_run_that_was_cut_off_is_gone_on_with() {
     assert_eq!(store.deleted_accounts().unwrap(), [(did.clone(), true)]);
     let listed = scene.bare(&["accounts", "s.db"]).done();
     says(&listed, "not all of it is gone");
-    let said = scene.bare(&["delete-account", "s.db", &did]).done();
+    let said = scene
+        .bare(&["delete-account", "s.db", &did, "--yes"])
+        .done();
     says(&said, "That goes on now");
     assert_eq!(store.deleted_accounts().unwrap(), [(did.clone(), false)]);
     let listed = scene.bare(&["accounts", "s.db"]).done();
@@ -243,7 +319,9 @@ fn the_directory_that_the_server_goes_by_is_asked_if_none_is_named() {
     });
     drop(server);
     scene.asked();
-    scene.bare(&["delete-account", "s.db", &did]).done();
+    scene
+        .bare(&["delete-account", "s.db", &did, "--yes"])
+        .done();
     assert_eq!(scene.asked(), [format!("GET /{did}/log")]);
 }
 
@@ -263,7 +341,7 @@ fn a_server_that_runs_has_nobody_there_from_then_on() {
     assert_eq!(server.ask("GET", session, &access, "").0, 200);
     scene.moves_away(&did);
     store.deactivate(&did, now()).unwrap();
-    scene.run(&["delete-account", "s.db", &did]).done();
+    scene.run(&["delete-account", "s.db", &did, "--yes"]).done();
 
     // Nobody can go on with what they had, or sign in.
     let (status, _, said) = server.ask("GET", session, &access, "");
@@ -298,7 +376,13 @@ fn a_server_that_runs_has_nobody_there_from_then_on() {
 fn a_directory_that_drips_is_not_waited_for_when_nobody_asks_it() {
     let scene = Scene::new("delete-drip");
     let did = moved(&scene, "ann.example.org");
-    let args = ["delete-account", "s.db", &did, "--still-named-here"];
+    let args = [
+        "delete-account",
+        "s.db",
+        &did,
+        "--yes",
+        "--still-named-here",
+    ];
     let began = std::time::Instant::now();
     let mut all = args.to_vec();
     let url = dripping();

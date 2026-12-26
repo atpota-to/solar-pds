@@ -11,7 +11,8 @@ use solarpds_server::identity::{Present, same_address};
 use solarpds_store::{Error, Here, Store};
 use std::io::Write;
 
-/// What is said to whoever does not say yes.
+/// What is said to whoever does not say yes. The flag `--yes` says it beforehand, with this and
+/// every other command that asks.
 pub(crate) const UNCHANGED: &str = "nothing was changed, and nothing was sent";
 
 /// Whether whoever is at the machine types yes.

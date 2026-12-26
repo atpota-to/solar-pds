@@ -191,7 +191,7 @@ solarpds("birth-date", store, did, "2012-01-01")
 with open(f"{work}/post.json", "w") as f:
     json.dump({"$type": "app.bsky.feed.post", "text": "written on solar", "createdAt": "2026-12-01T01:00:00.000Z"}, f)
 solarpds("write", store, did, "create", "app.bsky.feed.post", f"{work}/post.json")
-solarpds("move-out", store, did, "--to", pds, "--password", "mover-pass", "--plc", plc)
+solarpds("move-out", "--yes", store, did, "--to", pds, "--password", "mover-pass", "--plc", plc)
 data = plc_data(did)
 assert data["services"]["atproto_pds"]["endpoint"] == pds, data
 assert status_here(did) == "deactivated"
@@ -244,7 +244,7 @@ print("moved in again: the copy left here is replaced by the reference's, with a
 # Back once more. The reference has all of it from before, and is the same or
 # older, so nothing is asked: a run that asks ends with 1.
 stood = {where: here_in(where) for where in (own, theirs)}
-solarpds("move-out", store, did, "--to", pds, "--password", "mover-pass", "--plc", plc)
+solarpds("move-out", "--yes", store, did, "--to", pds, "--password", "mover-pass", "--plc", plc)
 token = xrpc("POST", "com.atproto.server.createSession",
              {"identifier": "mover.test", "password": "mover-pass"})["accessJwt"]
 mover["accessJwt"] = token

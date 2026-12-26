@@ -373,6 +373,7 @@ impl World {
             let was_there = active(&self.store(at), &did).is_some();
             let mut args = vec![
                 "move-out",
+                "--yes",
                 "here.db",
                 &did,
                 "--to",
@@ -544,6 +545,7 @@ impl World {
         let before = [self.has(0), self.has(1), self.has(2)];
         let ran = self.run(&[
             "move-out",
+            "--yes",
             from,
             &did,
             "--to",

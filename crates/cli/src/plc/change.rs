@@ -75,6 +75,8 @@ pub(super) struct Wish<'a> {
     keys: Option<Keys>,
     /// Whether an account may be left with no key above the store's.
     is_alone: bool,
+    /// Whether a yes was given beforehand.
+    yes: bool,
     /// The owner's key, to sign with.
     key: Option<KeyFile<'a>>,
     directory: Option<&'a str>,
@@ -101,6 +103,7 @@ pub(super) fn change(args: &[String]) -> Result<(), String> {
             "--send" => send = true,
             "--no-copy" => no_copy = true,
             "--without-recovery-key" => wish.is_alone = true,
+            "--yes" => wish.yes = true,
             "--key" => wish.key = Some(KeyFile::read(value()?)?),
             "--plc" => wish.directory = Some(value()?),
             "--close" => close = true,
@@ -138,7 +141,7 @@ pub(super) fn change(args: &[String]) -> Result<(), String> {
     wish.run(&World {
         names: &Internet,
         server: &is_this_server,
-        agrees: &agrees,
+        agrees: &|| wish.yes || agrees(),
         pause: &std::thread::sleep,
     })
 }
@@ -626,6 +629,9 @@ impl<'a> Wish<'a> {
         }
         if self.is_alone {
             words.push_str(" --without-recovery-key");
+        }
+        if self.yes {
+            words.push_str(" --yes");
         }
         words
     }
