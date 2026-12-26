@@ -179,12 +179,14 @@ const DARK: u32 = 500;
 
 impl Fall {
     /// How it fell from the end of the oldest of these hours to that of the newest, which is
-    /// first, if that is enough to say anything by and there is no gap in them.
+    /// first, if that is enough to say anything by, there is no gap in them and it rose in
+    /// none.
     fn over(hours: &[PowerSum], dark: bool) -> Option<Fall> {
         let (last, first) = (hours.first()?, hours.last()?);
         let points = first.battery?.saturating_sub(last.battery?);
         let took = last.at - first.at;
-        let is_whole = usize::try_from(took / HOUR).is_ok_and(|n| n + 1 == hours.len());
+        let is_whole = usize::try_from(took / HOUR).is_ok_and(|n| n + 1 == hours.len())
+            && hours.is_sorted_by_key(|hour| hour.battery);
         (is_whole && hours.len() > LEAST_HOURS && points >= LEAST_POINTS).then_some(Fall {
             from: first.at + HOUR,
             to: last.at + HOUR,
@@ -200,17 +202,21 @@ impl Fall {
 }
 
 /// How it falls, by whole hours that are over, the newest first: as in the last hours in
-/// which nothing came in, or as in the last few of all, if that was faster.
+/// which nothing came in, or as in the last few of all, if that was faster. `battery` is
+/// how full it is now.
 ///
 /// By night only what is drawn counts, so that is the rate to go by for the next one. But
 /// more may be drawn by day, and under a grey sky the little that comes in does not make up
-/// for it.
-pub fn last_fall(hours: &[PowerSum]) -> Option<Fall> {
+/// for it. Once the battery is fuller again than those few hours left it, they say nothing
+/// of what is to come.
+pub fn last_fall(hours: &[PowerSum], battery: u8) -> Option<Fall> {
     let night = in_the_dark(hours)?;
     // Over as few hours as it takes to say anything.
     let lately = (LEAST_HOURS..=LATELY_HOURS).find_map(|n| Fall::over(hours.get(..=n)?, false));
     let is_faster = |fall: &Fall| fall.to > night.to && fall.lasts(100) < night.lasts(100);
-    Some(lately.filter(is_faster).unwrap_or(night))
+    let goes_on = hours.first()?.battery >= Some(battery);
+    let lately = lately.filter(|fall| goes_on && is_faster(fall));
+    Some(lately.unwrap_or(night))
 }
 
 /// Looks for the last hours in which it fell while nothing came in.

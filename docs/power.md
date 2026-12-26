@@ -223,9 +223,18 @@ stay. So one thing only can report. If two do, each takes away what the other sa
 What is kept is the last reading, what they come to by the hour for the last 840 hours
 that have any, which is five weeks, and by the day for 3,660 days, ten years. Older ones
 go as new ones come. Nothing wakes the server for it: it looks when a page is asked for.
-Readings are taken while writes are closed too, and not on a full disk. The Power page
-shows the last 24 hours and seven days. The rest is kept for later, and nothing shows it
-yet.
+Readings are taken while writes are closed too, and not on a full disk: there the state
+cannot be set to thrifty either, and of all these only `wind-down` [has
+room](store.md#what-is-there). The Power page shows the last 24 hours and seven days. The
+rest is kept for later, and nothing shows it yet.
+
+**How long the battery would last** is said by how it fell, and not by what it holds and
+what is drawn, since a battery uses some itself that no figure here has. It goes by the
+last hours in which nothing came in, as a rule those of last night. If the battery fell
+faster in the last two to four whole hours, as under a grey sky with more drawn than by
+night, it goes by those, until the battery is fuller again. So an hour with a kettle in it
+makes the time shorter for up to four hours. Less than five points of a hundred are too
+little to say anything by, and then nothing is said.
 
 On a disk with ext4 here, x86-64, each reading wrote between 40 and 70 KB while a server
 had the store open, so one every five minutes comes to 12 to 20 MB a day. Without one it

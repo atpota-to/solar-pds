@@ -274,9 +274,12 @@ fn is(html: &mut Html, now: &Now, last: &Last<'_>) {
 
     // Not from what the battery holds and what is drawn, which leaves out what it uses
     // itself: from how it fell in the last night, or in the last few hours if that was
-    // faster.
+    // faster and goes on.
     let (_, over) = split(&now.hours, now.hour());
-    let (Some(battery @ 1..), Some(fall)) = (battery, last_fall(over)) else {
+    let Some(battery @ 1..) = battery else {
+        return;
+    };
+    let Some(fall) = last_fall(over, battery) else {
         return;
     };
     let rate = i64::from(fall.points) * 1_000 * HOUR / (fall.to - fall.from).max(1);
@@ -1387,6 +1390,15 @@ mod tests {
         assert!(sentences(&now).ends_with(
             "It fell by 5.5% an hour between 11:00 and 13:00. At that rate it would be empty in \
              about 5 hours."
+        ));
+        // Then the sun comes out, and it fills up. What fell this morning is no way to say
+        // how long it lasts.
+        let now = now.reading(130, |read| {
+            (read.battery, read.sun) = (Some(33), Some(60_000))
+        });
+        assert!(sentences(&now).ends_with(
+            "It fell by 2.2% an hour between 18:00 and 08:00. At that rate, and with nothing \
+             coming in, it would be empty in about 14 hours."
         ));
     }
 

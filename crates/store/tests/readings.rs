@@ -15,7 +15,7 @@ use common::TempDir;
 use rusqlite::Connection;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::readings::{
-    DAY, Flow, HOUR, LastReading, PowerSum, Reading, flag, last_fall, tenths,
+    DAY, Fall, Flow, HOUR, LastReading, PowerSum, Reading, flag, last_fall, tenths,
 };
 use solarpds_store::{Error, PowerState, Store};
 
@@ -383,29 +383,35 @@ fn hours(levels: &[u8], sun: &[u32]) -> Vec<PowerSum> {
     hours
 }
 
+/// How it falls while it is as full as the newest of these hours left it.
+fn falls(hours: &[PowerSum]) -> Option<Fall> {
+    let battery = hours.first().and_then(|hour| hour.battery);
+    last_fall(hours, battery.unwrap_or(0))
+}
+
 #[test]
 fn the_fall_of_a_night() {
     // The sun until the third hour, and then dark.
     let sun = [9_000, 9_000, 9_000, 0, 0, 0, 0, 0, 0];
     let night = hours(&[80, 85, 88, 86, 84, 82, 79, 77, 75], &sun);
-    let fall = last_fall(&night).unwrap();
+    let fall = falls(&night).unwrap();
     assert_eq!((fall.from, fall.to), (3 * HOUR, 9 * HOUR));
     assert_eq!((fall.points, fall.dark), (13, true));
     assert_eq!(fall.lasts(75), 6 * HOUR * 75 / 13);
     // Too little to say anything by, and an hour that is not there.
-    assert_eq!(last_fall(&hours(&[60, 59, 58, 57], &[0; 4])), None);
-    assert_eq!(last_fall(&[]), None);
+    assert_eq!(falls(&hours(&[60, 59, 58, 57], &[0; 4])), None);
+    assert_eq!(falls(&[]), None);
     let mut hole = night.clone();
     hole.remove(3);
-    assert_eq!(last_fall(&hole), None);
+    assert_eq!(falls(&hole), None);
     // The morning after, that night is still how it last fell.
     let sun = [0, 0, 0, 0, 0, 9_000, 9_000];
     let morning = hours(&[88, 86, 84, 82, 79, 80, 84], &sun);
-    let fall = last_fall(&morning).unwrap();
+    let fall = falls(&morning).unwrap();
     assert_eq!((fall.from, fall.points), (HOUR, 9));
     // Never over more than fourteen hours, and the newest of them.
     let long: Vec<u8> = (60..=99).rev().collect();
-    let fall = last_fall(&hours(&long, &[0; 40])).unwrap();
+    let fall = falls(&hours(&long, &[0; 40])).unwrap();
     assert_eq!((fall.to - fall.from, fall.to), (14 * HOUR, 40 * HOUR));
 }
 
@@ -417,7 +423,7 @@ fn a_battery_that_falls_faster_by_day_than_by_night_falls_as_it_does_now() {
     let mut sun = vec![0; 13];
     levels.extend([58, 52, 47, 41, 36, 30]);
     sun.extend([1_500; 6]);
-    let fall = last_fall(&hours(&levels, &sun)).unwrap();
+    let fall = falls(&hours(&levels, &sun)).unwrap();
     // The last two hours are enough to go by, and are what it does now.
     assert_eq!((fall.from, fall.to), (17 * HOUR, 19 * HOUR));
     assert_eq!((fall.points, fall.lasts(30) / HOUR), (11, 5));
@@ -427,7 +433,7 @@ fn a_battery_that_falls_faster_by_day_than_by_night_falls_as_it_does_now() {
     levels.truncate(13);
     levels.extend([62, 60, 59, 57]);
     sun.truncate(17);
-    let fall = last_fall(&hours(&levels, &sun)).unwrap();
+    let fall = falls(&hours(&levels, &sun)).unwrap();
     assert_eq!((fall.from, fall.to), (14 * HOUR, 17 * HOUR));
     assert_eq!(fall.points, 5);
 
@@ -435,7 +441,7 @@ fn a_battery_that_falls_faster_by_day_than_by_night_falls_as_it_does_now() {
     for day in [[63, 62, 61, 60], [70, 72, 71, 70]] {
         levels.truncate(13);
         levels.extend(day);
-        let fall = last_fall(&hours(&levels, &sun)).unwrap();
+        let fall = falls(&hours(&levels, &sun)).unwrap();
         assert_eq!((fall.from, fall.to), (HOUR, 13 * HOUR), "{day:?}");
     }
     // A kettle at one o'clock is forgotten by five.
@@ -443,15 +449,24 @@ fn a_battery_that_falls_faster_by_day_than_by_night_falls_as_it_does_now() {
         levels.truncate(13);
         levels.push(50);
         levels.extend(vec![50; after]);
-        let fall = last_fall(&hours(&levels, &[&*sun, &[1_500; 9]].concat())).unwrap();
+        let fall = falls(&hours(&levels, &[&*sun, &[1_500; 9]].concat())).unwrap();
         assert_eq!(fall.dark, is_dark, "{after}");
     }
-    // Nothing is made up for an hour that is not there.
+    // And so is one that the sun has made up for in part since.
+    levels.truncate(13);
+    levels.extend([50, 56, 56]);
+    assert!(falls(&hours(&levels, &sun)).unwrap().dark);
+    // Fuller again than the last hour left it, it is not on its way to empty any more.
     levels.truncate(13);
     levels.extend([58, 52, 47, 41]);
+    for (now, is_dark) in [(38, false), (41, false), (42, true)] {
+        let fall = last_fall(&hours(&levels, &sun), now).unwrap();
+        assert_eq!(fall.dark, is_dark, "{now}");
+    }
+    // Nothing is made up for an hour that is not there.
     let mut hole = hours(&levels, &sun);
     hole.remove(1);
-    assert_eq!(last_fall(&hole).unwrap().to, 13 * HOUR);
+    assert_eq!(falls(&hole).unwrap().to, 13 * HOUR);
 }
 
 #[test]
@@ -461,7 +476,7 @@ fn a_full_battery_in_daylight_is_not_a_night() {
     let levels = [80, 90, 100, 100, 100, 100, 100, 97, 95, 93, 91, 88];
     let mut sun = [0; 12];
     sun[..2].fill(18_000);
-    let fall = last_fall(&hours(&levels, &sun)).unwrap();
+    let fall = falls(&hours(&levels, &sun)).unwrap();
     assert_eq!((fall.from, fall.points), (8 * HOUR, 9));
     // By 2.25 an hour. With the full hours in it, it would be 66 and not 39.
     assert_eq!(fall.lasts(88) / HOUR, 39);
