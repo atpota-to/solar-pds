@@ -263,6 +263,50 @@ fn the_newest_reading_is_shown_and_how_long_ago_it_was() {
     assert_eq!(last(&dir).unwrap().capacity, Some(288_000));
 }
 
+/// What it wrote, piece by piece as each was sent, to standard output or, with `fails`, to
+/// standard error.
+#[cfg(unix)]
+fn pieces(dir: &TempDir, args: &[&str], fails: bool) -> Vec<String> {
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixDatagram;
+    let (ours, theirs) = UnixDatagram::pair().unwrap();
+    let mut program = program(dir);
+    program.args(args);
+    if fails {
+        program.stderr(OwnedFd::from(theirs));
+    } else {
+        program.stdout(OwnedFd::from(theirs));
+    }
+    assert_eq!(program.status().unwrap().success(), !fails);
+    ours.set_nonblocking(true).unwrap();
+    let mut pieces = Vec::new();
+    let mut piece = [0; 1_024];
+    while let Ok(n) = ours.recv(&mut piece) {
+        pieces.push(String::from_utf8(piece[..n].to_vec()).unwrap());
+    }
+    pieces
+}
+
+/// Whoever reads it may stop at the first line, as `head -1` does, or at the first piece: a
+/// second would find nobody, and end the program with a panic.
+#[test]
+#[cfg(unix)]
+fn both_lines_and_what_went_wrong_are_written_in_one_piece() {
+    let dir = new("pieces");
+    assert!(hand_over(&dir, LINE).0);
+    let shown = pieces(&dir, &["power", "s.db"], false);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    let shown: Vec<&str> = shown[0].lines().collect();
+    assert_eq!(shown[0], "awake: writes open");
+    assert!(shown[1].starts_with("battery 72%, "), "{shown:?}");
+    assert_eq!(shown.len(), 2);
+
+    let said = pieces(&dir, &["power", "s.db", "asleep"], true);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("solarpds: asleep is set by "));
+    assert!(said[0].ends_with("which do what it takes\n"), "{said:?}");
+}
+
 /// Whoever listens beside the store hears of a state, and of no reading.
 #[test]
 #[cfg(unix)]

@@ -57,8 +57,11 @@ pub fn power(args: &[String]) -> Result<(), String> {
             ));
         }
     }
-    show(&store)?;
-    show_reading(&store, now)
+    // As one: whoever reads the first line may be gone before a second is written, as
+    // `head -1` is.
+    let lines = state_line(&store)? + &reading_line(&store, now)?;
+    print!("{lines}");
+    Ok(())
 }
 
 /// The store for a command that is run every few minutes: it leaves what others have left
@@ -114,49 +117,51 @@ fn from_input(store: &str) -> Result<(), String> {
     store.keep_reading(&reading, now).map_err(|e| e.to_string())
 }
 
-/// Says what the newest reading was, if there was one.
-fn show_reading(store: &Store, now: u64) -> Result<(), String> {
+/// The line that says what the newest reading was. Empty if there was none.
+fn reading_line(store: &Store, now: u64) -> Result<String, String> {
     let Some(last) = store.last_reading().map_err(|e| e.to_string())? else {
-        return Ok(());
+        return Ok(String::new());
     };
     let reading = last.reading;
+    let mut line = String::new();
     if let Some(battery) = reading.battery {
-        print!("battery {battery}%, ");
+        line += &format!("battery {battery}%, ");
     }
     for (what, watts) in [("sun", reading.sun), ("draw", reading.draw)] {
         if let Some(watts) = watts {
             let watts = tenths(watts.into());
-            print!("{what} {} W, ", watts.strip_suffix(".0").unwrap_or(&watts));
+            line += &format!("{what} {} W, ", watts.strip_suffix(".0").unwrap_or(&watts));
         }
     }
     let minutes = now
         .checked_sub(last.at_micros)
         .map(|since| since / 60_000_000);
-    match minutes {
-        None => print!("read later than now, by the clock"),
-        Some(0) => print!("read just now"),
-        Some(n @ ..120) => print!("read {n} min ago"),
-        Some(n @ ..2_880) => print!("read {} h ago", n / 60),
-        Some(n) => print!("read {} d ago", n / 1_440),
-    }
-    println!(" ({})", solarpds_repo::datetime(last.at_micros));
-    Ok(())
+    line += &match minutes {
+        None => "read later than now, by the clock".to_owned(),
+        Some(0) => "read just now".to_owned(),
+        Some(n @ ..120) => format!("read {n} min ago"),
+        Some(n @ ..2_880) => format!("read {} h ago", n / 60),
+        Some(n) => format!("read {} d ago", n / 1_440),
+    };
+    Ok(format!(
+        "{line} ({})\n",
+        solarpds_repo::datetime(last.at_micros)
+    ))
 }
 
-/// Says what the state is.
-fn show(store: &Store) -> Result<(), String> {
+/// The line that says what the state is.
+fn state_line(store: &Store) -> Result<String, String> {
     let power = store.power().map_err(|e| e.to_string())?;
     let writes = if power.state.writes_open() {
         "open"
     } else {
         "closed"
     };
-    print!("{}: writes {writes}", power.state.name());
+    let mut line = format!("{}: writes {writes}", power.state.name());
     if power.since_micros > 0 {
-        print!(", since {}", solarpds_repo::datetime(power.since_micros));
+        line += &format!(", since {}", solarpds_repo::datetime(power.since_micros));
     }
-    println!();
-    Ok(())
+    Ok(line + "\n")
 }
 
 /// The `wind-down` command: closes writes, then moves the write-ahead log

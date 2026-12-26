@@ -1553,11 +1553,12 @@ fn serve(args: &[String]) -> Result<(), String> {
     Err(solarpds_server::serve(listener, app, Limits::default()).to_string())
 }
 
-/// Says something on standard error while the server runs. `eprintln!`
-/// panics if the write fails, as when whatever read the server's errors has
-/// gone, and a panic ends the whole process: a log line is not worth that.
+/// Says something on standard error. `eprintln!` panics if the write fails, as
+/// when whatever read the errors has gone, and a panic ends the whole process:
+/// a line is not worth that. It goes in one piece, since whoever reads only what
+/// comes first should have the reason too.
 fn note(what: std::fmt::Arguments<'_>) {
-    let _ = writeln!(std::io::stderr(), "solarpds: {what}");
+    let _ = std::io::stderr().write_all(format!("solarpds: {what}\n").as_bytes());
 }
 
 /// One number from a `/proc/self` file whose lines look like `name: value`.
@@ -1631,7 +1632,7 @@ fn run() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("solarpds: {message}");
+            note(format_args!("{message}"));
             ExitCode::FAILURE
         }
     }
