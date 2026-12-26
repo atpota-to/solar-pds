@@ -55,6 +55,10 @@ it only writes in, from the reference PDS to Solar PDS and back with `solarpds
 move-in` and `move-out`, checking the directory, both servers' view of the
 account, and what each holds, a birth date among it.
 
+`tools/compare-leaving.sh` runs the same two and has an account leave Solar PDS
+through a door that `solarpds let-out` opened, with the calls that a tool makes.
+With `GOAT` set to the program, goat does it as well.
+
 `tools/compare-validation.sh` runs the same reference PDS and writes the
 same records to it and to Solar PDS, valid and invalid, and compares the
 status, the error and what each says its lexicon check found. Then it gives

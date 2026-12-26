@@ -709,6 +709,55 @@ client hands an answer's body to the store as a reader, and sends a body
 from a file. Only `did:plc` accounts move: a `did:web` names its server in
 its own domain's document.
 
+## signing an account away
+
+A tool that takes an account from here to another server, such as goat, asks this
+server to sign the operation that names the other one. Whoever holds a signed
+operation has the account. So `solarpds let-out` opens
+[a door](store.md#an-identity-on-its-way) to one server first, and what is signed
+takes the pass of that door and a code that is printed at the machine. This is in
+[`crates/server/src/moving/going.rs`](../crates/server/src/moving/going.rs), and what
+may be asked for in [`going/wish.rs`](../crates/server/src/moving/going/wish.rs).
+
+- **The server writes the operation, and the request is a wish.** From the request
+  come the new server's keys, the handle if the owner gave none to `let-out`, and
+  the spelling of the address. All else is what the DID says at that moment: other
+  names, services and keys in it stay, and what a request says of those is not
+  taken up.
+- **It names the server that the door leads to, or it is not signed.** The address
+  is held against the one that the owner gave, and never the other way round. The
+  refusal says what was asked for.
+- **No key of this server goes along.** That is its rotation keys, old ones too, the
+  account's key and the one for spaces, and those that wait to be the account's. A
+  rotation key among them is refused, since the tool may count on it; a key for
+  spaces of ours is left out, since a server that knows nothing of spaces has the
+  tool send what was there.
+- **Whoever could undo what this server did still can.** The rotation keys that stood
+  above ours stay above all others, the new ones come in the place of ours, three at
+  most, and those from below follow. The order of the request is taken only if it
+  keeps to that. Without a key above ours that stays, nothing is signed.
+- **A code is good for one operation.** It is used up, the operation is kept and the
+  account made inactive in one transaction, and only then does the tool get the
+  operation. The same request with the same code is given the same bytes again, as
+  after a lost answer, and any other is refused. So is a new code for something else:
+  while an operation is out, it is given that one or nothing.
+- **What was said of the door is part of it.** The owner may say something else of a
+  door that is open. A signature that was begun before that finds other terms in the
+  store than it went by, and begins anew.
+
+The account is inactive from the signature on, and nothing hangs on the tool saying
+that it is done. Whoever asks next what became of the operation, mostly the tool with
+`deactivateAccount`, does what follows once the directory shows it: the door is closed
+and everybody is signed out. If something else came in its place in the directory, the operation can
+never land any more. Then the account is active here again, and the door is over.
+`deactivateAccount` refuses as long as the DID names this server and nothing was
+signed: a tool that asks for it too early would leave an account that is active
+nowhere.
+
+A `did:web` has no operations. A door for one gives a token, the repo and the rest, and
+the refusal to sign has the document that its owner has to publish. The look at
+`deactivateAccount` then finds the other key in it.
+
 ## how it is checked
 
 - **Against the reference library.**
@@ -747,6 +796,22 @@ its own domain's document.
   here once more, with something of both spaces at both ends and nothing asked;
   its own space and its records in the other, deleted on the reference in
   between, are deleted here.
+- **Leaving by a tool, for the reference PDS.**
+  [`tools/compare-leaving.sh`](../tools/compare-leaving.sh) opens a door with `let-out`
+  and makes the calls that goat makes, in its order: the repo, the preferences and an
+  image are at the reference after that, it is active there and not here, and nobody is
+  signed in here. On the way it asks for another server, for a key of this one, with an
+  old code, and for something else with a code that was used, and gets none of it. With
+  `GOAT` set to the program it has goat do the same by the lines that `let-out`
+  prints. That was done on 26 December 2026 with goat, and by hand with the class that
+  PDS MOOver's page runs, both on this machine; not in CI, which has neither.
+- [`going/tests.rs`](../crates/server/src/moving/going/tests.rs) has the attacks: another
+  address, another key, ours kept, the code of another door, an old one, one that was
+  used, two requests at once, a clock that is put back, terms that change in between.
+  [`going/tests/wishes.rs`](../crates/server/src/moving/going/tests/wishes.rs) holds three
+  thousand random wishes against the rules, written down a second time in another way,
+  and has the directory of the tests take sixty of the operations, which the owner's key
+  can undo there and none below it.
 - [`crates/cli/tests/moving_safely.rs`](../crates/cli/tests/moving_safely.rs)
   and the `review11_move_*` tests run the moves against stand-ins for the
   directory and the other PDS: a first run cut short in the blobs, bytes

@@ -264,8 +264,8 @@ DRISL, and a field that a version of the program does not know stays in it.
 | `plc-rotation:<number>` | the store's own rotation keys from before the newest, which is `plc-rotation` | never |
 
 What the directory said is acted on only in a transaction that finds all as it
-was when the directory was asked: the same operation, the same door, the same
-key and status of the account, and no newer chain in `known:`. `Store::before`
+was when the directory was asked: the same operation, the same door with the same
+terms, the same key and status of the account, and no newer chain in `known:`. `Store::before`
 gives what there is, and each such transaction takes that along with the
 answer. If anything changed it does nothing and says so, and the directory is
 asked again.
