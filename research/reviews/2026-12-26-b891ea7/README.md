@@ -110,14 +110,15 @@ for a second to be over. It was so before, and it waits longer now. Another that
 fail by the letters of a random name, once in some hundreds of runs, was put right too.
 The helper has 42 tests of its own.
 
-The program for 64-bit ARM is 3,377,480 bytes, 20,224 more than at b891ea7, and above
-its ceiling, which b891ea7 had passed already. All other budgets hold. That is less than
-the pages weigh. They and what the store keeps for them are some 55 KB, and some 35 KB
-were won back in code that was there before, by keeping large errors behind a pointer.
+The program for 64-bit ARM is 3,377,480 bytes, 20,224 more than at b891ea7. The pages
+and what the store keeps for them weigh more than that, some 55 KB: some 35 KB were won
+back in code that was there before, by keeping large errors behind a pointer. The
+program is above its ceiling of 3,350,000, as b891ea7 was already. All other budgets
+hold.
 
 The helper takes 50 MB on the disk and some 42 MB of memory, beside a server that takes
-about 6. The time between a small script and the same figures is the owner's to weigh:
-docs/battery.md has both ways.
+about 6. docs/battery.md also has a script of a few lines, for a battery that Linux or a
+smart plug can tell of.
 
 ## What nobody has tried
 
