@@ -19,7 +19,6 @@ const SOON: u64 = 30;
 ///
 /// What the directory said less than a minute ago is good enough, but for a tool that may
 /// have sent something to it by itself: [`Settling::ask_anew`] is for that.
-#[cfg_attr(not(test), expect(dead_code, reason = "nothing of a move asks yet"))]
 pub(super) fn settling<T>(office: Office<'_>, act: impl FnOnce(&Settling<'_>) -> T) -> T {
     let doors = office.app().doors.clone();
     let memory = office.memory;
@@ -37,7 +36,6 @@ pub(super) fn settling<T>(office: Office<'_>, act: impl FnOnce(&Settling<'_>) ->
 }
 
 /// What a tool is told when an identity could not be gone on with.
-#[cfg_attr(not(test), expect(dead_code, reason = "nothing of a move asks yet"))]
 pub(super) fn halted(why: Halt) -> Failure {
     match why {
         Halt::Unread(why) => Failure::new(503, "ServiceUnavailable", why).after(SOON),

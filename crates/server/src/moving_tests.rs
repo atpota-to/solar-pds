@@ -30,7 +30,7 @@ use std::time::Duration;
 
 /// An account whose identity is at the strict PLC directory.
 #[path = "../../store/tests/common/did.rs"]
-mod known;
+pub(super) mod known;
 
 /// The server that all of them are at.
 const HOST: &str = "pds.test";
@@ -238,7 +238,7 @@ A+++FFFFTT app.bsky.feed.getTimeline
 5555+FF+TT com.atproto.identity.getRecommendedDidCredentials
 5555FFF+TT com.atproto.identity.requestPlcOperationSignature
 ++++++++++ com.atproto.identity.resolveHandle
-5555FFF+TT com.atproto.identity.signPlcOperation
+5555FFFbTT com.atproto.identity.signPlcOperation
 5555+FFFTT com.atproto.identity.submitPlcOperation
 ATT+FFFFTT com.atproto.memberspace.listMembers
 ATT+FFFFTT com.atproto.memberspace.putMembers
