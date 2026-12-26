@@ -123,8 +123,8 @@ struct Plan {
     /// The rotation keys that the DID had when all was well, if they were changed and little
     /// else was.
     before: Option<Vec<String>>,
-    /// Whether somebody has a copy of this store: something that is to be undone was signed
-    /// with a key of its own.
+    /// Whether somebody has a copy of this store: something that is to be undone, or that was
+    /// not done here, was signed with a key of its own.
     is_copied: bool,
 }
 
@@ -291,8 +291,22 @@ impl<'a> Wish<'a> {
         let until = now.log.get(..=follow.after).unwrap_or_default();
         let base = plc::check_log(did, until).map_err(|e| format!("{did}: {e}"))?;
         let base = base.ok_or("the operation to follow cannot be read")?;
-        let undone = links.iter().skip(follow.after.saturating_add(1));
-        let mut signers = undone.zip(now.log.iter().skip(follow.after));
+        // An account that is active here has not left by anything that was signed in this store,
+        // and what this store knows nothing of was not signed in it either. So whatever came
+        // after the DID was last as it is here counts, also if it stays.
+        let signing = now.before.signing.as_ref().map(PublicKey::to_did_key);
+        let is_active = now.before.account == Here::Active;
+        let was_well = |op: &Value| match &before {
+            Some(keys) => plc::rotation_keys(op) == *keys,
+            None => {
+                let state = plc::state_of(op).ok();
+                is_active && state.is_some_and(|state| state.signing_key() == signing.as_deref())
+            }
+        };
+        let well = now.log.iter().rposition(was_well);
+        let since = well.map_or(follow.after, |well| well.min(follow.after));
+        let theirs = links.iter().skip(since.saturating_add(1));
+        let mut signers = theirs.zip(now.log.iter().skip(since));
         let is_copied = signers.any(|(link, op)| {
             let keys = plc::rotation_keys(op);
             keys.get(usize::from(link.place))

@@ -88,9 +88,9 @@ impl Wish<'_> {
         }
         if plan.is_copied {
             println!(
-                "SOMEBODY HAS A COPY OF THIS STORE, unless you did that yourself: some of it was \
-                 signed with this server's own key. The server gets another key, and so does the \
-                 account."
+                "SOMEBODY HAS A COPY OF THIS STORE, unless you did that yourself: some of what \
+                 was done with the DID was signed with this server's own key. The server gets \
+                 another key, and so does the account."
             );
         }
         plan.say_who_can_undo();

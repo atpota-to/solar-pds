@@ -220,6 +220,53 @@ fn a_thief_who_had_the_servers_key_is_undone_and_locked_out() {
     assert_eq!(scene.keys(&bob)[1], new.public().to_did_key());
 }
 
+/// A thief who moves the account by the book, and so leaves the owner's key where it is. Nothing
+/// has to be undone then, and the thief has the store's key all the same. Nor does it hang on
+/// whether the server has looked at the DID before.
+#[test]
+fn a_thief_who_leaves_the_owners_key_is_locked_out_as_well() {
+    let moved = |state: &mut State| {
+        stolen(state);
+        state.rotation_keys.insert(0, did_key(1));
+    };
+    let joined = |state: &mut State| state.rotation_keys.push(did_key(66));
+    let ways: [(&dyn Fn(&mut State), bool); 3] = [(&moved, false), (&moved, true), (&joined, true)];
+    for (n, (theft, is_seen)) in ways.into_iter().enumerate() {
+        let (scene, did, mine, stolen_key) = here(&format!("mover-{n}"));
+        scene.change(&did, &stolen_key, None, theft).unwrap();
+        if is_seen {
+            scene.run(&["plc", "look", "here.db", &did]).done();
+        }
+        let args = recover(&did, &["--key", &mine]);
+        let said = scene.run_saying(&args, "yes\n").done();
+        says(&said, "SOMEBODY HAS A COPY OF THIS STORE");
+        assert!(!said.contains("This undoes"), "{said}");
+        let new = scene.store_key("here.db");
+        assert_ne!(new.public(), stolen_key.public());
+        assert_eq!(scene.keys(&did), [did_key(1), new.public().to_did_key()]);
+        assert!(scene.has("here.db", &did).1 && is_signed_as_named(&scene, &did));
+        for by in [&stolen_key, &key(66)] {
+            scene.change(&did, by, None, stolen).unwrap_err();
+        }
+    }
+}
+
+/// The owner had the account leave by this very store, and has it back before anything was done
+/// with it elsewhere. Nobody has a copy, and the store keeps its key.
+#[test]
+fn whoever_left_and_comes_back_is_not_told_of_a_thief() {
+    let (scene, did, mine, ours) = here("no-thief");
+    let moved = |state: &mut State| {
+        stolen(state);
+        state.rotation_keys.insert(0, did_key(1));
+    };
+    scene.change(&did, &ours, None, moved).unwrap();
+    scene.plain(&["deactivate", "here.db", &did], "").done();
+    let said = scene.run(&recover(&did, &["--key", &mine])).done();
+    assert!(!said.contains("SOMEBODY HAS A COPY"), "{said}");
+    assert_eq!(scene.store_key("here.db").public(), ours.public());
+}
+
 /// One of these was undone in time, one too late. The first key of a list can undo for three
 /// days what a lower one signed, and no longer.
 #[test]
