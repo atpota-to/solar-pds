@@ -247,7 +247,7 @@ pub enum Body {
     Bytes(Vec<u8>),
     /// A repo export, to be taken from the store a piece at a time with
     /// [`Store::export_next`] and sent as it comes.
-    Repo(Export),
+    Repo(Box<Export>),
     /// A blob: its file, to be read and sent as it comes, and its size.
     Blob(std::path::PathBuf, u64),
     /// A file that is open already, to be sent from its beginning as it is
@@ -363,9 +363,14 @@ pub(crate) fn listing(start: &[u8]) -> Vec<u8> {
     body
 }
 
-/// A request that cannot be answered, in the shape XRPC reports errors.
+/// A request that cannot be answered. Nearly every function here can end in one and makes
+/// room for it, so it is one pointer.
 #[derive(Debug, Clone)]
-pub(crate) struct Failure {
+pub(crate) struct Failure(Box<Refusal>);
+
+/// What it says, in the shape XRPC reports errors.
+#[derive(Debug, Clone)]
+pub(crate) struct Refusal {
     /// The status code.
     pub status: u16,
     /// The name of what is wrong, for a program to read.
@@ -374,9 +379,16 @@ pub(crate) struct Failure {
     pub message: Cow<'static, str>,
     /// In how many seconds to come back, where that is known.
     wait: Option<u64>,
-    /// What the account has left to write, where that is counted. Few have it,
-    /// and every function that can fail makes room for one of these.
-    left: Option<Box<Left>>,
+    /// What the account has left to write, where that is counted.
+    left: Option<Left>,
+}
+
+impl std::ops::Deref for Failure {
+    type Target = Refusal;
+
+    fn deref(&self) -> &Refusal {
+        &self.0
+    }
 }
 
 impl Failure {
@@ -386,29 +398,25 @@ impl Failure {
         error: &'static str,
         message: impl Into<Cow<'static, str>>,
     ) -> Failure {
-        Failure {
+        Failure(Box::new(Refusal {
             status,
             error,
             message: message.into(),
             wait: None,
             left: None,
-        }
+        }))
     }
 
     /// The same, saying in how many seconds to come back.
-    pub(crate) fn after(self, secs: u64) -> Failure {
-        Failure {
-            wait: Some(secs),
-            ..self
-        }
+    pub(crate) fn after(mut self, secs: u64) -> Failure {
+        self.0.wait = Some(secs);
+        self
     }
 
     /// The same, saying what the account has left to write.
-    pub(crate) fn having(self, left: Left) -> Failure {
-        Failure {
-            left: Some(Box::new(left)),
-            ..self
-        }
+    pub(crate) fn having(mut self, left: Left) -> Failure {
+        self.0.left = Some(left);
+        self
     }
 }
 
@@ -722,7 +730,7 @@ fn get_repo(app: &App, params: &Params<'_>) -> Handled {
     };
     let account = available_repo(app, params, &did)?;
     let mut response = with(200, CAR, Vec::new());
-    response.body = Body::Repo(app.store.export_start(&account, since));
+    response.body = Body::Repo(Box::new(app.store.export_start(&account, since)));
     Ok(response)
 }
 

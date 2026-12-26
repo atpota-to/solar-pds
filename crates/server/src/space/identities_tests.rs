@@ -250,7 +250,7 @@ fn what_was_known_serves_for_an_hour_in_a_crowd() {
         here.memory.skip_ms(2 * 60 * 1000);
         // From then on he is as one who was never heard of.
         let answer = |did: String| match here.who(&did, false) {
-            Err(Unknown::NotNow(failure)) => (failure.status, failure.message),
+            Err(Unknown::NotNow(failure)) => (failure.status, failure.message.clone()),
             other => panic!("{other:?}"),
         };
         let (old, never) = (ben.did.clone(), new.did.clone());
@@ -278,7 +278,7 @@ fn whoever_has_used_up_their_own_look_ups_is_judged_by_no_old_document() {
         assert_eq!(not_now(here.who(&nobody.did, false)), Some(503));
     }
     let answer = |did: &str| match here.who(did, false) {
-        Err(Unknown::NotNow(failure)) => (failure.status, failure.error, failure.message),
+        Err(Unknown::NotNow(failure)) => (failure.status, failure.error, failure.message.clone()),
         other => panic!("{other:?}"),
     };
     assert_eq!(answer(&ben.did).0, 429);
