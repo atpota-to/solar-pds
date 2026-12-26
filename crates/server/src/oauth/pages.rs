@@ -82,7 +82,8 @@ impl Stop {
         Stop::new(
             500,
             "Something went wrong here",
-            "This server could not do that, and its log says why. Go back and try again.",
+            "This server could not do that, and its log says why. Load this page again to try \
+             once more.",
         )
     }
 
@@ -126,8 +127,8 @@ impl From<solarpds_store::Error> for Stop {
             return Stop::new(
                 503,
                 "Not just now",
-                "Another program is using this server's store. Nothing was changed: wait a minute, \
-                 go back and try again.",
+                "Another program is using this server's store. Nothing was changed: wait a minute \
+                 and load this page again.",
             );
         }
         // Only for the log, which this writes to.

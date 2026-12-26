@@ -80,6 +80,13 @@ fn says_later(page: &Reply) {
         page.status
     );
     assert_eq!(page.status, 503, "{says}");
+    // Where the page came from is an answer to a form, which a browser does not keep: to go
+    // back to it ends at an error of the browser's own.
+    assert!(!says.contains("go back"), "{says}");
+    assert!(
+        says.contains("wait a minute and load this page again"),
+        "{says}"
+    );
 }
 
 #[test]

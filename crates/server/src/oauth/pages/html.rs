@@ -280,7 +280,15 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
     let mut html = Html::new();
     html.fill("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>\u{1} (\u{1})</title><style>", &[frame.title, host])
         .put(STYLE)
-        .fill("</style></head><body><header><a href=\"/\">\u{1}</a>", &[host]);
+        .put("</style></head><body><header>");
+    html.fill(
+        match frame.who {
+            Who::Nobody => "<a href=\"/\">\u{1}</a>",
+            // The front door knows nobody, and only the password leads back from it.
+            Who::Account(_) => "<span>\u{1}</span>",
+        },
+        &[host],
+    );
     if let Some(power) = frame.power {
         let state = power.state.name().replace('-', " ");
         html.fill("<mark>\u{1}</mark>", &[&state]);
@@ -328,11 +336,11 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
     response
 }
 
-/// Writes where on this server a page is: its name, which leads to the front door, and
-/// what the page is called in a word or two.
+/// Writes where on this server a page is: its name, and what the page is called in a word
+/// or two.
 pub(super) fn crumbs(html: &mut Html, origin: &str, here: &str) {
     html.fill(
-        "<p><code><a href=\"/\">\u{1}</a> / <b>\u{1}</b></code></p>",
+        "<p><code>\u{1} / <b>\u{1}</b></code></p>",
         &[host_of(origin), here],
     );
 }
@@ -602,6 +610,13 @@ mod tests {
                 assert!(page.contains(&button), "{button}: {page}");
             }
             assert!(page.contains("Signed in as<br>ada.&lt;i&gt;.test</p>"));
+            // The front door knows nobody, and there is no way back from it but the
+            // password.
+            assert!(
+                page.contains("<header><span>pds.test</span><mark>"),
+                "{page}"
+            );
+            assert!(!page.contains("href=\"/\""), "{page}");
             // It is in a form, where it has to be, and not said on the way there.
             assert!(!page.contains("the ticket"));
         }

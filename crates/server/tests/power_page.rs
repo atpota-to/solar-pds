@@ -152,6 +152,7 @@ fn the_owner_sees_the_battery_and_can_keep_the_page_in_a_tab() {
         "<h2>The last 24 hours</h2><svg ",
         "<h2>The last seven days</h2>",
         "<span>73%, just now</span><time>",
+        "<header><span>pds.test</span><mark>awake</mark>",
         "</strong> UTC+5:30</time>",
         "<code>447\u{a0}Wh of 613</code>",
         "<b aria-current=\"page\">Power</b><button form=\"f\" formaction=\"/box\">The box</button>",

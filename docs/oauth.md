@@ -80,6 +80,11 @@ to load it again is to send the form again. So Power and The box have a button, 
 open in a tab of its own": that tab never had the password, and the first can be closed.
 To sign out is to close the tabs.
 
+Go from one place to another by the list of places, and not by the browser's Back. Each
+page is the answer to a form, and none is kept by the browser, so Back can end at an
+error of its own. To load that again helps: the browser asks whether it may send the form
+once more.
+
 These pages were looked at in Chromium only, as wide as a computer and as narrow as a
 phone. Nobody has tried them on a phone, in another browser, with a screen reader or
 with a password manager.
