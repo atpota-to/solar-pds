@@ -185,8 +185,8 @@ minute and a half. Whatever else it says, or if it was cut off, the very same
 command again goes on with the DID it has begun, or begins another if nothing of
 that one was sent, and never publishes a second one. A new terminal has forgotten
 `$recovery`, so there the commands above come first once more: with
-`recovery.key` still there they make no other, and print the same key again. If the handle leads to
-another DID already, it stops before anything is sent.
+`recovery.key` still there they make no other, and print the same key again. If
+the handle leads to another DID already, it stops before anything is sent.
 
 Once the account is made, keep `recovery.key` somewhere other than the machine,
 with the DID written beside it, and delete it there.

@@ -49,19 +49,19 @@ leaves out what was undone. A chain taken from it is the one that stands.
 Signatures must be low-S, as atproto requires and the reference's library
 requires for these.
 
-The store keeps one rotation key for all its accounts, made the first time
-it is needed, as the reference PDS keeps one for the whole server
-(`Store::plc_rotation_key`); it is never given out of a store whose files
-others can read. The store can make a new one, and then keeps those from before
-as well, since a DID may still list one of them. [`crates/server/src/plc_directory.rs`](../crates/server/src/plc_directory.rs)
-asks the directory for a DID's operations and checks them whole before
-believing them, and sends it new ones.
-[`crates/server/src/identity.rs`](../crates/server/src/identity.rs) and the files
-under [`identity/`](../crates/server/src/identity) have what is done with that: whether
-a DID names this server and this store's key, what its next operation is to be, and
-what is done with that one until it is known what became of it, which is
-[below](#an-operation-on-its-way). The commands and the server share it, so it prints
-nothing: whoever asks says where its words go and how it waits.
+The store keeps one rotation key for all its accounts, made the first time it is
+needed, as the reference PDS keeps one for the whole server
+(`Store::plc_rotation_key`); it is never given out of a store whose files others can
+read. The store can make a new one, and then keeps those from before as well, since a
+DID may still list one of them.
+[`crates/server/src/plc_directory.rs`](../crates/server/src/plc_directory.rs) asks the
+directory for a DID's operations and checks them whole before believing them, and
+sends it new ones. [`crates/server/src/identity.rs`](../crates/server/src/identity.rs)
+and the files under [`identity/`](../crates/server/src/identity) have what is done
+with that: whether a DID names this server and this store's key, what its next
+operation is to be, and what is done with that one until it is known what became of
+it, which is [below](#an-operation-on-its-way). The commands and the server share it,
+so it prints nothing: whoever asks says where its words go and how it waits.
 
 The command line:
 
@@ -151,17 +151,17 @@ the commands and for the server: `move-in` and `move-out`, `let-in` and `let-out
   hours. How long ago an operation came is only asked then, with `/log/audit`, and
   told by the clock of the directory's own answer. An hour more is waited.
 
-A look compares what the DID says with what is here and writes down the first of
-these that is so: the DID names this server, which has no key for the account; it
-was ended; it names another key while the account is active, which stops its
-writes; it names this server, and the account is not active; it names this server
-by another address; it was changed by an operation that this store knows nothing of,
-and whether that gave it other rotation keys. An account that has just come here is
-left out of that last one: a tool or its old server sent the operation, as was wanted. A command that reads the DID before the
-look does writes that last one down in its place, since what it has read is known from
-then on. It stays until the DID changes again. Of an account that was deleted here it is
-only asked whether its DID names this server. Who looks, and when, is under
-[looking at the identities](server.md#looking-at-the-identities).
+A look compares what the DID says with what is here and writes down the first of these
+that is so: the DID names this server, which has no key for the account; it was ended;
+it names another key while the account is active, which stops its writes; it names
+this server, and the account is not active; it names this server by another address;
+it was changed by an operation that this store knows nothing of, and whether that gave
+it other rotation keys. An account that has just come here is left out of that last
+one: a tool or its old server sent the operation, as was wanted. A command that reads
+the DID before the look does writes that last one down in its place, since what it has
+read is known from then on. It stays until the DID changes again. Of an account that
+was deleted here it is only asked whether its DID names this server. Who looks, and
+when, is under [looking at the identities](server.md#looking-at-the-identities).
 
 `crates/server/tests/identity_trails.rs` runs all of this in random orders: the
 commands one after the other and one inside another, cut off anywhere, with
@@ -489,56 +489,53 @@ What the two have in common:
   here can go on writing. The library that the program is made of cannot ask how much is
   free, so it is not said beforehand.
 
-`move-in` runs twice. The first run signs in to the old server with the
-account's password; a full password, since an app password may not change an
-identity. It copies the repo straight from the connection into the store,
-checked whole and against the key the DID names, or one of the last sixteen it
-named before, since a server that takes a repo in need not sign it before
-something is written; then each blob the records name, asked for by its CID and
-taken in as it comes; then what the account has in spaces, with the blobs those
-records name; then the preferences, the birth date included. A birth date that is
-here already stays if none comes, as where `solarpds birth-date` was given one
-between two runs or where the reference is asked with an app password; one that
-comes takes its place. The run says either, and never a date. It also says how many
-records the repo has and when it was last written to, by its own word. The repo in a space
-of the account's own is in a file beside the store, whole and checked, before
-the policy and the members are taken in: a space whose repo cannot be had is
-left here as it was. That takes room for the repo twice for a while. If there is
-room for it only once, the run stops between the two and says so, and the same
-command goes on once there is more. The account is here, deactivated, with a new
+`move-in` runs twice. The first run signs in to the old server with the account's
+password; a full password, since an app password may not change an identity. It copies
+the repo straight from the connection into the store, checked whole and against the
+key the DID names, or one of the last sixteen it named before, since a server that
+takes a repo in need not sign it before something is written; then each blob the
+records name, asked for by its CID and taken in as it comes; then what the account has
+in spaces, with the blobs those records name; then the preferences, the birth date
+included. A birth date that is here already stays if none comes, as where `solarpds
+birth-date` was given one between two runs or where the reference is asked with an app
+password; one that comes takes its place. The run says either, and never a date. It
+also says how many records the repo has and when it was last written to, by its own
+word. The repo in a space of the account's own is in a file beside the store, whole
+and checked, before the policy and the members are taken in: a space whose repo cannot
+be had is left here as it was. That takes room for the repo twice for a while. If
+there is room for it only once, the run stops between the two and says so, and the
+same command goes on once there is more. The account is here, deactivated, with a new
 signing key. If it was here before, its password, its app passwords and the apps that
-were signed in then are gone: whoever had them may have been why it left. Last, the old server is asked to email the account a code, and the
-run says how many blobs the records refer to are still not here, which of the
-DID's rotation keys the move will not keep, and the command that finishes it,
-with all that this one was told but for the password. If a space could not be
-copied, the run names it and asks for no code. Run again without `--token`, it
-carries on where it left off: blobs already here are not fetched again, and a
-repo older than the old server's, as an account that moved away from here and
-was written to since leaves behind, is copied again in place of the old one. A
-repo here newer than the old server's is refused rather than copied over, unless
-`--replace-posts` is given. So is an older one with records in it that are not
-there and are not known to have been at any other server, such as those an app
-wrote after a copy of the store was put back: the run names them. There may be
-some among them that were sent there after that copy was made, and that their
-owner has deleted or changed there. If the store knows of no server that the
-account was at, it cannot tell, and goes on. A move while the directory names
-this server is refused too: then either a move here was not finished, which
-running the second half again does, with any word for the code by then, or the
-account here is the one that counts and is to be activated. The run gives the
-command that finishes the move, which does no harm in the second case: what was
-changed here since stays. Such a command leaves a space as it is if it was
-changed here, so `--replace-space` does nothing in it, and the run says so. How
-to have what the other server has of it afterwards is [told
-below](#a-space-that-both-servers-have-something-of). If the account was at
-several servers before, the directory's log says which was the last. If it has
-another address for that one than `--from`, the run says so and gives the
-command that begins again with it, since what was written there is there still.
-What was said of spaces with `--leave-space` or `--without-spaces` is not in
-that command, and is to be said again if it holds for that server too. A server
-that is one of many behind one address is in the log by its own, so both may be
-the same, and only whoever is moving can tell. Bytes the old server gives back
-for a blob that are not that blob, and a blob it will not give, are said and
-passed over, and the rest still come.
+were signed in then are gone: whoever had them may have been why it left. Last, the
+old server is asked to email the account a code, and the run says how many blobs the
+records refer to are still not here, which of the DID's rotation keys the move will
+not keep, and the command that finishes it, with all that this one was told but for
+the password. If a space could not be copied, the run names it and asks for no code.
+Run again without `--token`, it carries on where it left off: blobs already here are
+not fetched again, and a repo older than the old server's, as an account that moved
+away from here and was written to since leaves behind, is copied again in place of the
+old one. A repo here newer than the old server's is refused rather than copied over,
+unless `--replace-posts` is given. So is an older one with records in it that are not
+there and are not known to have been at any other server, such as those an app wrote
+after a copy of the store was put back: the run names them. There may be some among
+them that were sent there after that copy was made, and that their owner has deleted
+or changed there. If the store knows of no server that the account was at, it cannot
+tell, and goes on. A move while the directory names this server is refused too: then
+either a move here was not finished, which running the second half again does, with
+any word for the code by then, or the account here is the one that counts and is to be
+activated. The run gives the command that finishes the move, which does no harm in the
+second case: what was changed here since stays. Such a command leaves a space as it is
+if it was changed here, so `--replace-space` does nothing in it, and the run says so.
+How to have what the other server has of it afterwards is [told
+below](#a-space-that-both-servers-have-something-of). If the account was at several
+servers before, the directory's log says which was the last. If it has another address
+for that one than `--from`, the run says so and gives the command that begins again
+with it, since what was written there is there still. What was said of spaces with
+`--leave-space` or `--without-spaces` is not in that command, and is to be said again
+if it holds for that server too. A server that is one of many behind one address is in
+the log by its own, so both may be the same, and only whoever is moving can tell.
+Bytes the old server gives back for a blob that are not that blob, and a blob it will
+not give, are said and passed over, and the rest still come.
 
 The second run, with `--token` and the code, refuses if anything has been
 written to the old server since the copy, which would be lost, or if a blob the
@@ -1019,6 +1016,11 @@ the refusal to sign has the document that its owner has to publish. The look at
   of others goes to another with `let-in` there and `move-out` here; goes back to the first
   with what it wrote at the second; and goes round three of them and is home again. After
   each step it is active at one of them alone, and that one has all of it.
+  `tools/compare-spaces.sh solar solar` moves one as well, and asks both servers and those
+  who stayed about its spaces before and after, as it asks two references.
+- **By hand, as processes**, on 26 December 2026: the ways that [moving](moving.md) has,
+  with the lines that the commands print, the server started and killed in between, and a
+  thief with a copy of the store.
 - **`move-out` as a whole.** [`move_out_held.rs`](../crates/cli/tests/move_out_held.rs)
   writes to the account while it is sent, begins a second run in the middle of a first,
   and has the directory refuse, be silent, and refuse what takes the move back.
@@ -1141,8 +1143,8 @@ the refusal to sign has the document that its owner has to publish. The look at
   whoever then asks `getRepo` for what is new since the newer one is not given
   them, and has to read the whole repo once.
 - **Keeping the documents of the accounts here up to date** by itself.
-  `create-account`, `spaces on` and the moves keep what the directory gives
-  them, and any other change is given to the store with `solarpds identity`. The
+  `create-account`, `spaces on`, `plc change`, `recover`, `activate` and the moves keep
+  what the directory gives them, and any other change is given to the store with `solarpds identity`. The
   server looks at the operations of its accounts once a day, but only for what
   somebody has to see to.
   The documents of other people are looked up where spaces and

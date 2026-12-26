@@ -1087,7 +1087,8 @@ minutes ahead, and one with it five years ahead, which is the first case above.
   the AppView has not seen yet; here a post may take a moment to show up
   in one's own timeline.
 - **Looking things up.** The DID document of an account here is only what the
-  owner gave, and goes stale if the account's key or handle changes elsewhere.
+  owner gave, and goes stale if the account's key or handle changes elsewhere. The
+  server [looks once a day](#looking-at-the-identities) whether that has happened, and says so.
 - **Fetching blobs.** After `solarpds import`, the blobs the records need are
   listed and not held. They are taken in from files. Only
   [`move-in`](identity.md#moving-in-and-out) fetches them.
