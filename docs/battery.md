@@ -132,7 +132,7 @@ nobody has seen any of it yet.
 | --- | --- | --- | --- |
 | 1 | `look`, as in step 4 above | `connected to the station`, within half a minute, and a line of figures | "Would not open a session": run it again and press the station's Bluetooth button quickly several times. If that fails as well, the firmware is too new for this version, and no other step is worth trying. Until there is a newer helper, [something else](#something-else-than-an-anker) has to read, such as a plug between the wall and the station. "It is not found": the button until its light blinks, the app closed, a metre away |
 | 2 | Watch the station while `look` runs. End it and start it again, five times | Nothing on it changes: the sockets, the 12 V, the light, the display, the timers | Stop here, [take the helper away](#afterwards), and say what changed in an [issue](https://github.com/atpota-to/solar-pds/issues). This is the most important one |
-| 3 | Plug in a lamp, then the panel | Battery, in and out are those on the display. The panel moves `solar_power_in` | The panel moves a `usb_c` figure and `power_in`: `MORE=--sun power_in`. Figures that fit nothing: another `--model` |
+| 3 | Plug in a lamp, then the panel | Battery, in and out are those on the display. The panel moves `solar_power_in`. | The panel moves a `usb_c` figure and `power_in`: `MORE=--sun power_in`. Figures that fit nothing: another `--model` |
 | 4 | Leave `look` running for ten minutes with a steady load | A line every two minutes at the latest, by itself | "Connected, but it says nothing": this station does not answer when it is asked. The helper connects anew each time, and the hours will have gaps |
 | 5 | Steps 5 and 6 above. After ten minutes `sudo systemctl kill -s KILL solarpds-battery` | The log has `connected to the station` again after a minute or two | "It is not found", and goes on so: Linux still holds the old connection. `sudo systemctl restart bluetooth` lets it go |
 | 6 | `sudo systemctl stop solarpds-battery` for a night, and `scan` in the morning | The station is still found | The button brings it back, or only switching it off and on does. If it is the latter, never leave the helper stopped for long, and keep in mind what else that switches off |
@@ -167,6 +167,7 @@ nobody has seen any of it yet.
 | the log says | |
 | --- | --- |
 | it is not found (off, too far, or the phone has it?) | it tries again every five minutes at the latest |
+| Bluetooth on this machine does not answer | `bluetoothd` is there, and hangs. `sudo systemctl restart bluetooth`. Nothing is handed over meanwhile |
 | it is there, but would not open a session | the button, or firmware that is too new |
 | connected, but it says nothing | it does not answer when asked: the wrong model, or one that does not |
 | reading refused: … | what `solarpds power` had against it, or that the socket is shut because the server is stopped. If the store is on another disk, `solarpds-power@.service` needs the same [`ReadWritePaths=`](trying-it.md#keeping-it-running) as the server |
@@ -225,8 +226,8 @@ library's source. The wrong model gives wrong figures, and perhaps no error.
   arithmetic, every method of every model that would change something on a station, 113
   calls, none of which was sent, the units by `systemd-analyze`, the script for others,
   and the helper itself against a stand-in for a C300X and for Linux's Bluetooth: gone and
-  back, silent, one that hangs up at the opening, packets that make no sense, killed and
-  stopped.
+  back, silent, one that hangs up at the opening, Bluetooth that hangs, packets that make
+  no sense, killed and stopped.
 - **All of it together, on 26 December 2026**, on x86-64: a fresh Ubuntu 24.04 in namespaces
   of its own, with systemd 255, Python 3.12, the D-Bus rules of BlueZ, and the stand-in as
   its Bluetooth. Every block of commands on this page was run there, with the packages from

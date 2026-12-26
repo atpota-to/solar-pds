@@ -5,7 +5,7 @@
     <folder>/bin/pip install --require-hashes --only-binary :all: --no-deps -r requirements.txt
     <folder>/bin/python -I tests/test_helper.py
 
-It takes three minutes. The second half runs the program itself against a stand-in for
+It takes four minutes. The second half runs the program itself against a stand-in for
 the station and for Linux's Bluetooth (standin.py) on a D-Bus of its own; it needs
 dbus-daemon. Nothing here speaks to the machine's own Bluetooth, or to the internet.
 """
@@ -46,7 +46,7 @@ FOUND = BLEDevice("F4:9D:8A:00:00:01", "SOLIX C300X", {"path": "/x", "props": {}
 
 class Arithmetic(unittest.TestCase):
     def test_a_figure_holds_until_the_next(self):
-        m = helper.Means()
+        m = helper.Means(holds=150)
         m.heard(0, {"draw": 4})
         m.heard(10, {"draw": 10})  # 4 W for 10 s
         m.heard(12, {"draw": 4})  # 10 W for 2 s
@@ -57,7 +57,7 @@ class Arithmetic(unittest.TestCase):
 
     def test_every_second_is_in_one_reading_and_in_no_other(self):
         """`solarpds power` counts none that the reading before spoke for."""
-        m = helper.Means()
+        m = helper.Means(holds=150)
         m.heard(0, {"draw": 5})
         m.heard(60, {"draw": 7})
         self.assertEqual(m.take(100), {"draw": ((300 + 280) / 100, 100)})
@@ -67,7 +67,7 @@ class Arithmetic(unittest.TestCase):
         self.assertEqual(m.take(150), {"draw": (9, 30)})
 
     def test_a_gap_is_left_out(self):
-        m = helper.Means()
+        m = helper.Means(holds=150)
         m.heard(0, {"sun": 50})
         m.heard(10, {"sun": 50})
         m.lost()
@@ -77,8 +77,20 @@ class Arithmetic(unittest.TestCase):
         self.assertEqual(m.take(1020), {"sun": (25, 20)})
         self.assertEqual(m.take(1300), {})
 
+    def test_a_figure_that_no_word_comes_after_does_not_hold_for_ever(self):
+        """Whatever it is that hangs: what nobody has said for so long nobody knows."""
+        m = helper.Means(holds=150)
+        m.heard(0, {"draw": 5})
+        self.assertEqual(m.take(100), {"draw": (5, 100)})
+        self.assertEqual(m.take(400), {"draw": (5, 50)})
+        self.assertIsNone(m.last)
+        self.assertEqual(m.take(700), {})
+        m.heard(700, {"draw": 5})
+        m.heard(1000, {"draw": 9})
+        self.assertEqual(m.take(1010), {"draw": ((5 * 150 + 9 * 10) / 160, 160)})
+
     def test_what_is_not_known_is_left_out_of_its_own_mean_only(self):
-        m = helper.Means()
+        m = helper.Means(holds=150)
         m.heard(0, {"sun": None, "draw": 4})
         m.heard(10, {"sun": 8, "draw": 4})
         m.heard(20, {"sun": 8, "draw": 4})
@@ -528,6 +540,29 @@ class AgainstTheStandIn(unittest.TestCase):
         self.happened("asked to disconnect")
         self.tell("allow")
         self.connected(p)
+
+    def test_bluetooth_that_hangs(self):
+        """bluetoothd is there and answers nothing any more, as one that is stopped."""
+        p = self.helper()
+        self.connected(p)
+        self.door.next()
+        self.station.send_signal(signal.SIGSTOP)
+        self.addCleanup(self.station.send_signal, signal.SIGCONT)
+        # What was heard before is handed over, and then nothing: not the last figures again.
+        time.sleep(EVERY + 1)
+        self.door.forget()
+        time.sleep(2 * EVERY)
+        self.assertTrue(self.door.taken.empty(), "a reading of what nobody has heard")
+        p.log.wait(lambda line: "Bluetooth on this machine does not answer" in line)
+        self.assertEqual(len(p.log.all), 3, p.log.all)
+        self.station.send_signal(signal.SIGCONT)
+        self.connected(p)
+        self.door.next()
+        # And to stop it takes no longer than systemd waits, 20 s.
+        self.station.send_signal(signal.SIGSTOP)
+        time.sleep(1)
+        p.send_signal(signal.SIGTERM)
+        self.assertEqual(p.wait(15), 0)
 
     def test_firmware_that_refuses_the_plain_opening(self):
         self.tell("refuse")
