@@ -193,8 +193,11 @@ fn readings_go_on_while_the_box_winds_down_and_sleeps() {
         let typed = solarpds(&dir, &["power", "s.db", "--battery", "14"]);
         assert!(typed.status.success(), "{typed:?}");
         let power = store(&dir).power().unwrap();
-        assert_eq!((power.state, power.battery), (state, Some(14)));
-        assert_eq!((power.retry_after, power.since_micros), (Some(600), at));
+        assert_eq!(last(&dir).unwrap().battery, Some(14));
+        assert_eq!(
+            (power.state, power.retry_after, power.since_micros),
+            (state, Some(600), at)
+        );
         // The figures of a state that is refused are kept: they are so all the same.
         let refused = solarpds(&dir, &["power", "s.db", "awake", "--battery", "15"]);
         assert_eq!(refused.status.code(), Some(1));

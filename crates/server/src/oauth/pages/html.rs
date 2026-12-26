@@ -512,7 +512,6 @@ mod tests {
     fn drawn(who: Who<'_>, otherwise: &dyn Fn(&mut Frame<'_>)) -> Response {
         let power = Power {
             state: PowerState::Awake,
-            battery: Some(65),
             retry_after: None,
             since_micros: 0,
             set_this_boot: false,
@@ -613,7 +612,6 @@ mod tests {
         ] {
             let power = Power {
                 state,
-                battery: None,
                 retry_after: None,
                 since_micros: 0,
                 set_this_boot: false,
@@ -736,7 +734,6 @@ mod tests {
         ] {
             let power = Power {
                 state,
-                battery: None,
                 retry_after: None,
                 since_micros: 0,
                 set_this_boot: false,

@@ -212,8 +212,7 @@ fn a_reading_leaves_the_state_as_it_is_and_is_taken_while_writes_are_closed() {
     let (_dir, store) = new("state");
     store.keep_reading(&both(64), at(0)).unwrap();
     let power = store.power().unwrap();
-    assert_eq!((power.state, power.battery), (PowerState::Awake, Some(64)));
-    assert_eq!(power.since_micros, 0);
+    assert_eq!((power.state, power.since_micros), (PowerState::Awake, 0));
     store
         .set_power(PowerState::Asleep, Some(7_200), at(10))
         .unwrap();
@@ -221,12 +220,8 @@ fn a_reading_leaves_the_state_as_it_is_and_is_taken_while_writes_are_closed() {
     store.keep_reading(&both(250), at(300)).unwrap();
     let power = store.power().unwrap();
     assert_eq!(
-        (power.state, power.battery),
-        (PowerState::Asleep, Some(100))
-    );
-    assert_eq!(
-        (power.retry_after, power.since_micros),
-        (Some(7_200), at(10))
+        (power.state, power.retry_after, power.since_micros),
+        (PowerState::Asleep, Some(7_200), at(10))
     );
     // And a state leaves the reading.
     store.set_power(PowerState::Waking, None, at(400)).unwrap();
@@ -235,7 +230,7 @@ fn a_reading_leaves_the_state_as_it_is_and_is_taken_while_writes_are_closed() {
 }
 
 #[test]
-fn a_store_from_before_comes_up_with_its_state_and_its_battery() {
+fn a_store_from_before_comes_up_with_its_state_and_no_reading() {
     let (dir, store) = new("before");
     store.keep_reading(&both(64), at(0)).unwrap();
     store.set_power(PowerState::Thrifty, None, at(10)).unwrap();
@@ -246,8 +241,7 @@ fn a_store_from_before_comes_up_with_its_state_and_its_battery() {
     drop(conn);
     let store = Store::open_existing(&dir.file("s.db")).unwrap();
     assert_eq!(store.power().unwrap(), before);
-    assert_eq!(before.battery, Some(64));
-    // When it was read is not known, so it is no reading.
+    // It had how full the battery was, and not when that was read, so it is no reading.
     assert_eq!(store.last_reading().unwrap(), None);
     assert_eq!((all(&store, false), all(&store, true)), (vec![], vec![]));
     store.keep_reading(&both(63), at(300)).unwrap();

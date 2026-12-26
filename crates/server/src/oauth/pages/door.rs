@@ -121,8 +121,6 @@ mod tests {
         ] {
             let power = Power {
                 state,
-                // Of the battery there is nothing on it, whatever is known.
-                battery: Some(65),
                 retry_after: None,
                 since_micros: since,
                 set_this_boot: false,

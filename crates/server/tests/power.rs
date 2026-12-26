@@ -179,7 +179,8 @@ fn nobody_is_told_how_the_battery_is() {
         PowerState::Awake,
     ] {
         server.owner.set_power(state, Some(600), NOW).unwrap();
-        assert_eq!(server.owner.power().unwrap().battery, Some(88));
+        let last = server.owner.last_reading().unwrap().unwrap();
+        assert_eq!(last.reading.battery, Some(88));
         assert_eq!(
             server.get("_status").json,
             json!({"state": state.name(), "writes": state.writes_open(),

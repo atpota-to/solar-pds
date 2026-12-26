@@ -29,9 +29,8 @@ pub(crate) fn open_for_writes(conn: &Connection) -> Result<(), Error> {
     }
 }
 
-/// The power table's row as it is read: state, battery, retry_after,
-/// since and boot.
-type PowerRow = (String, Option<i64>, Option<i64>, i64, Option<String>);
+/// The power table's row as it is read: state, retry_after, since and boot.
+type PowerRow = (String, Option<i64>, i64, Option<String>);
 
 /// This boot of the machine, as the kernel names it, where it does: a state
 /// set since the machine last started is told from one left from before.
@@ -91,14 +90,12 @@ impl PowerState {
     }
 }
 
-/// The power state with what came with it.
+/// The power state with what came with it. How the battery is, [`Store::last_reading`]
+/// says, which not everybody is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Power {
     /// The state.
     pub state: PowerState,
-    /// The battery's charge in percent, as last read, if it was. When that was,
-    /// [`Store::last_reading`] says.
-    pub battery: Option<u8>,
     /// How long a client refused a write should wait, in seconds, as the
     /// supervisor last said, if it did.
     pub retry_after: Option<u32>,
@@ -132,23 +129,14 @@ impl Store {
     pub fn power(&self) -> Result<Power, Error> {
         let row: Option<PowerRow> = self
             .conn
-            .prepare_cached(
-                "SELECT state, battery, retry_after, since, boot FROM power WHERE id = 1",
-            )?
+            .prepare_cached("SELECT state, retry_after, since, boot FROM power WHERE id = 1")?
             .query_row([], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })
             .optional()?;
-        let Some((state, battery, retry_after, since, boot)) = row else {
+        let Some((state, retry_after, since, boot)) = row else {
             return Ok(Power {
                 state: PowerState::Awake,
-                battery: None,
                 retry_after: None,
                 since_micros: 0,
                 set_this_boot: false,
@@ -156,7 +144,6 @@ impl Store {
         };
         Ok(Power {
             state: PowerState::parse(&state).ok_or(Error::Corrupt("an unknown power state"))?,
-            battery: battery.and_then(|b| u8::try_from(b).ok()),
             retry_after: retry_after.and_then(|r| u32::try_from(r).ok()),
             since_micros: u64::try_from(since).unwrap_or(0),
             set_this_boot: boot.is_some() && boot == boot_id(),

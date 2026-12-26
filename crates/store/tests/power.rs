@@ -27,6 +27,14 @@ fn read(store: &Store, percent: u8) {
     store.keep_reading(&reading, NOW).unwrap();
 }
 
+/// The charge as it was last read.
+fn charge(store: &Store) -> Option<u8> {
+    store
+        .last_reading()
+        .unwrap()
+        .and_then(|last| last.reading.battery)
+}
+
 #[test]
 fn a_store_never_told_is_awake() {
     let dir = TempDir::new("power-default");
@@ -35,7 +43,6 @@ fn a_store_never_told_is_awake() {
         store.power().unwrap(),
         Power {
             state: PowerState::Awake,
-            battery: None,
             retry_after: None,
             since_micros: 0,
             set_this_boot: false,
@@ -50,8 +57,8 @@ fn the_state_and_the_battery_are_kept_apart() {
     let store = Store::open(&dir.file("s.db")).unwrap();
     // A reading before any state: awake, with the charge.
     read(&store, 64);
-    let power = store.power().unwrap();
-    assert_eq!((power.state, power.battery), (PowerState::Awake, Some(64)));
+    assert_eq!(store.power().unwrap().state, PowerState::Awake);
+    assert_eq!(charge(&store), Some(64));
     // A state keeps the charge; a charge keeps the state.
     store
         .set_power(PowerState::WindingDown, Some(7200), NOW)
@@ -62,7 +69,6 @@ fn the_state_and_the_battery_are_kept_apart() {
         power,
         Power {
             state: PowerState::WindingDown,
-            battery: Some(14),
             retry_after: Some(7200),
             since_micros: NOW,
             // Set by this process, so in this boot, where the kernel names
@@ -71,6 +77,7 @@ fn the_state_and_the_battery_are_kept_apart() {
         }
     );
     assert!(!power.state.writes_open());
+    assert_eq!(charge(&store), Some(14));
     // Kept across opening the store again.
     drop(store);
     let again = Store::open_existing(&dir.file("s.db")).unwrap();
@@ -81,7 +88,7 @@ fn the_state_and_the_battery_are_kept_apart() {
     assert!(again.power().unwrap().state.writes_open());
     // A charge past full is kept as full.
     read(&again, 250);
-    assert_eq!(again.power().unwrap().battery, Some(100));
+    assert_eq!(charge(&again), Some(100));
 }
 
 #[test]
@@ -150,7 +157,7 @@ fn a_store_that_is_opened_untidied_keeps_what_the_next_one_clears() {
     let store = Store::open_untidied(&path).unwrap();
     assert_eq!(there(), [true; 3]);
     read(&store, 64);
-    assert_eq!(store.power().unwrap().battery, Some(64));
+    assert_eq!(charge(&store), Some(64));
     assert!(store.account(DID).unwrap().is_some());
     drop(store);
     assert_eq!(there(), [true; 3]);
