@@ -98,7 +98,7 @@ fn a_part_is_put_in_and_all_else_stays() {
     assert_eq!(wanted.also_known_as, state.also_known_as);
     assert_eq!(wanted.services.len(), 2);
     assert_eq!(canonical(&wanted), wanted);
-    keys.part().check(&wanted).unwrap();
+    keys.part().check(&wanted, &state).unwrap();
     // The same once more changes nothing.
     assert_eq!(keys.part().put_in(&wanted), wanted);
 
@@ -139,11 +139,18 @@ fn what_the_old_server_signed_is_checked_and_a_key_that_it_left_in_is_named() {
     let check = |change: &dyn Fn(&mut State)| {
         let mut state = good.clone();
         change(&mut state);
-        keys.part().check(&state)
+        keys.part().check(&state, &some_state())
     };
     // The owner's key need not be in it, and the order is not looked at.
     check(&|state| state.rotation_keys.reverse()).unwrap();
     check(&|state| drop(state.rotation_keys.remove(0))).unwrap();
+    // Nor need anything else stay that it has now.
+    check(&|state| {
+        state
+            .verification_methods
+            .retain(|(name, _)| name != "label")
+    })
+    .unwrap();
     let extra = did_key(&a_key(9));
     for (why, change) in [
         (
@@ -168,6 +175,14 @@ fn what_the_old_server_signed_is_checked_and_a_key_that_it_left_in_is_named() {
             state
                 .verification_methods
                 .retain(|(name, _)| name != "atproto_kem");
+        }),
+        // One that it has now, with somebody else's key.
+        ("called label", &|state| {
+            for (name, key) in &mut state.verification_methods {
+                if name == "label" {
+                    *key = did_key(&a_key(9));
+                }
+            }
         }),
         ("this server's rotation key", &|state| {
             state.rotation_keys.pop();

@@ -73,10 +73,11 @@ impl Part<'_> {
         super::canonical(&wanted)
     }
 
-    /// Checks what an operation that somebody else has signed makes of a DID: it names this
-    /// server and its two keys for the account, and has the last of these rotation keys,
-    /// which is the server's. It need not have the others, and must not have any besides.
-    pub fn check(&self, state: &State) -> Result<(), String> {
+    /// Checks what an operation that somebody else has signed makes of a DID that says `now`
+    /// at present: it names this server and its two keys for the account, and has the last of
+    /// these rotation keys, which is the server's. It need not have the others, and must not
+    /// have any besides, nor another service or key that the DID has not now.
+    pub fn check(&self, state: &State, now: &State) -> Result<(), String> {
         let named = |name: &str| {
             let mut methods = state.verification_methods.iter();
             let found = methods.find(|(method, _)| method == name);
@@ -109,6 +110,22 @@ impl Part<'_> {
                  com.atproto.identity.getRecommendedDidCredentials gives them"
                     .to_owned(),
             );
+        }
+        let mut methods = state.verification_methods.iter();
+        let is_new = |one: &&(String, String)| {
+            one.0 != "atproto" && one.0 != SPACES_METHOD && !now.verification_methods.contains(one)
+        };
+        let method = methods.find(is_new).map(|(name, _)| name);
+        let mut services = state.services.iter();
+        let is_new = |one: &&(String, Service)| one.0 != PDS_SERVICE && !now.services.contains(one);
+        let service = services.find(is_new).map(|(name, _)| name);
+        if let Some(name) = method.or(service) {
+            return Err(format!(
+                "the old server put something into the DID that it has not now, called {}: whoever \
+                 has the key or the address of that could act for this account. Nothing was sent to \
+                 the directory",
+                solarpds_fetch::printable(name.as_bytes(), 200)
+            ));
         }
         let keys = &state.rotation_keys;
         for (n, key) in keys.iter().enumerate() {

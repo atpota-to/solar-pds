@@ -402,6 +402,11 @@ fn an_operation_that_says_something_else_is_not_sent() {
     let is_pds = "AtprotoPersonalDataServer";
     let mut methods = wanted["verificationMethods"].clone();
     methods["atproto"] = json!(did_key(66));
+    // With a key and a service of its own it could go on to label things in their name.
+    let mut one_more = wanted["verificationMethods"].clone();
+    one_more["atproto_label"] = json!(did_key(66));
+    let mut labels = service(is_pds, "https://new.test");
+    labels["atproto_labeler"] = json!({"type": "AtprotoLabeler", "endpoint": "https://thief.test"});
     let mut no_spaces = wanted["verificationMethods"].clone();
     no_spaces
         .as_object_mut()
@@ -433,6 +438,8 @@ fn an_operation_that_says_something_else_is_not_sent() {
             with("verificationMethods", no_spaces),
             "does not name the keys",
         ),
+        (with("verificationMethods", one_more), "atproto_label"),
+        (with("services", labels), "atproto_labeler"),
         (with("rotationKeys", json!(left)), &*theirs),
         (with("rotationKeys", json!(first)), &*theirs),
         (

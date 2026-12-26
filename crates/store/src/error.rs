@@ -253,7 +253,10 @@ impl fmt::Display for Error {
                 f.write_str("the account is active here: `solarpds deactivate` comes first")
             }
             Error::DoorOpen => {
-                f.write_str("a door is open: `let-in` or `let-out` with `--close` closes it")
+                f.write_str(
+                    "a door is open: `solarpds let-in <store> <did> --close` closes it, and \
+                     `let-out` one that leads out",
+                )
             }
             Error::NoDoor => f.write_str("no such door is open for this account"),
             Error::WrongCode => f.write_str(

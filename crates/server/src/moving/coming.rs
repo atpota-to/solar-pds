@@ -518,7 +518,7 @@ pub(super) fn submit_plc_operation(
         // The old server signed it on what the directory said just now, and not on an answer
         // of a minute ago, in which the one that it follows may be missing.
         s.ask_anew();
-        s.carry_out(did, By::LetIn, &mut |_| {
+        s.carry_out(did, By::LetIn, &mut |now| {
             let app = office.app();
             // The owner may have said something else at the machine since.
             let (_, door) = at_the_door(&app, Some(auth)).map_err(|why| why.message.to_string())?;
@@ -528,7 +528,11 @@ pub(super) fn submit_plc_operation(
             }
             let ours = Ours::of(app.store(), &auth.account, &door).map_err(|e| e.to_string())?;
             let state = plc::state_of(&operation).map_err(|e| e.to_string())?;
-            ours.part(address).check(&state)?;
+            let now = now
+                .state
+                .as_ref()
+                .ok_or("the account's DID has been ended")?;
+            ours.part(address).check(&state, now)?;
             Ok(Some(operation.clone()))
         })
     });
