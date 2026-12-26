@@ -53,16 +53,19 @@ command gives it one. Everything else it has to say goes to standard error.
 | `com.atproto.sync.getBlob` | a blob's bytes, sent from its file as they are read, if they are here and a record refers to them. With the reference's headers against a browser running it: `nosniff`, a download and not a page, and a policy that allows nothing |
 | `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
 | `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on, but for a relay that [is expected](#asking-relays). See below |
-| `/xrpc/_health`, `/` | a version; a line of text |
-| `/oauth/…`, `/account`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
+| `/xrpc/_health`, `/` | a version; a line of text, or for a browser (`Accept: text/html`) the front door as a page |
+| `/oauth/…`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
+| `/account`, `/account/apps`, `/account/passwords`, `/power`, `/box` | pages for whoever has an account here; see [the places](oauth.md#the-places) |
 | `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
-| `/xrpc/_status` | the power state, whether writes are taken, the battery's charge if given; see [power](power.md) |
+| `/xrpc/_status` | the power state, whether writes are taken, since when; see [power](power.md#the-status-endpoint) |
 | `OPTIONS` anything | permission for a web page to ask |
 | any other `/xrpc/` name | [passed on](#passing-requests-on) to another service, for somebody who is signed in, unless it is [about an account or its server](#what-is-never-passed-on). That, and what is no method's name at all, is a 501 `MethodNotImplemented` |
 
 Errors are JSON in the shape XRPC uses, with the names the lexicons give:
 `RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`. The
-wording of the messages is ours.
+wording of the messages is ours. A browser that asks for an address where there is
+nothing is given a page that says so instead, but never under `/xrpc/`, `/.well-known/`
+or `/oauth/`.
 
 Every answer has `x-content-type-options: nosniff`. What answers a request with
 a token, what a procedure answers and what comes back from another service is
