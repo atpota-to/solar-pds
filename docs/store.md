@@ -684,7 +684,8 @@ there. And a record without a `$type` is accepted, for the reason given above.
   export is stopped by the first one to the same account.
 - **Cleaning up after a crash leans on Unix.** Opening a store removes scratch
   files left by imports that were cut short, which are those called
-  `<store>.import-<process>-<n>` and `<store>.import-<16 hexadecimal digits>`.
+  `<store>.import-<process>-<n>`, `<store>.import-<16 hexadecimal digits>` and,
+  from the first versions, `<store>.import`.
   If another process is importing at that moment, its scratch file loses its
   name too. On Linux that does no harm, since an open file stays usable. It
   would on Windows.

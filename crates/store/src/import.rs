@@ -61,19 +61,22 @@ pub struct ImportReport {
     pub unused_blocks: u64,
 }
 
-/// The start of the name of every scratch file belonging to a store. What follows is
-/// a dash and what [`is_scratch`] says.
+/// The start of the name of every scratch file belonging to a store. What may follow is
+/// in [`is_scratch`].
 pub(crate) fn staging_prefix(store: &Path) -> Option<String> {
     Some(format!("{}.import", store.file_name()?.to_str()?))
 }
 
-/// Whether a file has one of the two names that scratch files are made by: the process
-/// and a count, as [`scratch_path`] makes them, or 16 digits, as [`Store::scratch`] does.
-/// Anything else that begins as they do is somebody's own, such as a copy that they
-/// have called `store.db.import-2026-12-24.car`.
+/// Whether a file has one of the names that scratch files are made by: the process and
+/// a count, as [`scratch_path`] makes them, 16 digits, as [`Store::scratch`] does, or
+/// nothing more, as the first versions did. Anything else that begins as they do is
+/// somebody's own, such as a copy that they have called `store.db.import-2026-12-24.car`.
 fn is_scratch(name: &str, prefix: &str) -> bool {
-    let Some(rest) = name.strip_prefix(prefix).and_then(|n| n.strip_prefix('-')) else {
+    let Some(rest) = name.strip_prefix(prefix) else {
         return false;
+    };
+    let Some(rest) = rest.strip_prefix('-') else {
+        return rest.is_empty();
     };
     let count = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     match rest.split_once('-') {

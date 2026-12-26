@@ -34,7 +34,11 @@ fn a_file_that_only_begins_like_a_scratch_file_stays() {
         "s.db.imported-from-the-old-server.car",
         "s.db.import-2026-12-24.car",
     ];
-    let ours = ["s.db.import-4711-0", "s.db.import-00c0ffee00c0ffee"];
+    let ours = [
+        "s.db.import",
+        "s.db.import-4711-0",
+        "s.db.import-00c0ffee00c0ffee",
+    ];
     for name in theirs.into_iter().chain(ours) {
         fs::write(dir.file(name), b"any").unwrap();
     }
