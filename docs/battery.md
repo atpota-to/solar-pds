@@ -192,10 +192,11 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now solarpds-reading.timer
 ```
 
-It runs as the user that has the keys of every account, so it is for lines that you can
-read in full. Leave the quotes: without them what a plug answers would become words of the
-command. If you put the line into a unit instead of a script, `date +%z` has to be
-`date +%%z` there.
+`sudo journalctl -u solarpds-reading` has what it complains of. If it hangs, it is ended
+after a minute. It runs as the user that has the keys of every account, so it is for lines
+that you can read in full. Leave the quotes: without them what a plug answers would become
+words of the command. If you put the line into a unit instead of a script, `date +%z` has
+to be `date +%%z` there.
 
 A plug does well for a small PC of 10 W or more. For a Raspberry Pi it is coarse: people
 who measured theirs report that the figure wanders by 0.2 W and that the plug draws up to

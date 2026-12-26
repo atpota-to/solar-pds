@@ -164,6 +164,13 @@ class Units(unittest.TestCase):
             unit = (HERE.parent / name).read_text()
             self.assertRegex(unit, r"(?m)^After=solarpds\.service$", name)
 
+    def test_what_a_script_complains_of_is_not_thrown_away(self):
+        """Without a word on it, errors go where the rest goes, which is nowhere."""
+        unit = (HERE.parent / "other/solarpds-reading.service").read_text()
+        self.assertIn("\nStandardOutput=null\nStandardError=journal\n", unit)
+        # A service that is run once has no limit of its own.
+        self.assertRegex(unit, r"(?m)^TimeoutStartSec=\d+$")
+
     def test_the_settings_name_every_model(self):
         said = (HERE.parent / "solarpds-battery.conf").read_text()
         for model in helper.MODELS:
