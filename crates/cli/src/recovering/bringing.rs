@@ -4,11 +4,13 @@
 use super::Wish;
 use crate::moving::typed;
 use crate::{CLOCK_LEEWAY_MICROS, account_of, add_file, now_micros};
+use solarpds_drisl::Cid;
 use solarpds_repo::{CarReader, Commit, PublicKey};
 use solarpds_server::identity::{Present, keys_before};
 use solarpds_store::{BlobAdded, Here, ImportOptions, Store};
 use std::fs::File;
 use std::io::Read;
+use std::path::Path;
 
 /// How much of a file is read to find the commit in. Whoever writes one has it first.
 const HEAD: u64 = 64 * 1024;
@@ -121,14 +123,30 @@ impl Wish<'_> {
         Ok(())
     }
 
-    /// Takes in every file in a folder that a record of the account names.
+    /// Takes in every file in a folder that a record of the account names. The folder may be a
+    /// copy of the one beside a store, which has one for each account.
     pub(super) fn bring_blobs(&self, store: &Store, folder: &str) -> Result<(), String> {
         let account = account_of(store, self.did)?;
-        let entries = std::fs::read_dir(folder).map_err(|e| format!("{folder}: {e}"))?;
+        let own = Path::new(folder).join(self.did);
+        let from = if own.is_dir() {
+            &own
+        } else {
+            Path::new(folder)
+        };
+        let entries = std::fs::read_dir(from).map_err(|e| format!("{folder}: {e}"))?;
         let (mut came, mut there, mut others, mut failed) = (0, 0, 0, 0);
         for entry in entries {
             let path = entry.map_err(|e| format!("{folder}: {e}"))?.path();
             if !path.is_file() {
+                continue;
+            }
+            // In such a copy a file goes by its CID, and those of spaces are there as well, which
+            // came with no repo.
+            let cid = path
+                .file_name()
+                .and_then(|name| Cid::parse(name.to_str()?).ok());
+            if cid.is_some_and(|cid| matches!(store.blob_needed(&account, &cid), Ok(false))) {
+                others += 1;
                 continue;
             }
             let name = path.to_string_lossy();

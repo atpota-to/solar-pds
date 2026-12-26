@@ -36,6 +36,7 @@ use solarpds_server::identity::{
 use solarpds_server::plc_directory;
 use solarpds_store::{By, Here, Known, Store};
 use solarpds_syntax::{Did, Handle};
+use std::path::Path;
 use std::time::Duration;
 
 /// Whom this asks beside the PLC directory, and how it waits. A test has its own.
@@ -144,7 +145,13 @@ impl<'a> Wish<'a> {
     /// Does all of it.
     fn run(&self, world: &World<'_>) -> Result<(), String> {
         let (path, did) = (self.path, self.did);
-        let mut store = open(path, false)?;
+        // Where the machine is gone, so is the store. Without the owner's key a new one could do
+        // nothing for the account.
+        let is_new = !Path::new(path).exists();
+        let mut store = open(path, self.key.is_some())?;
+        if is_new {
+            println!("There was no store at {path}. A new one is made.");
+        }
         writes_open(&store, path)?;
         // As it was known before anything is read of the DID now.
         let known = store.known(did).map_err(|e| e.to_string())?;

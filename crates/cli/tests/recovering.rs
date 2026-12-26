@@ -123,6 +123,25 @@ fn an_account_whose_server_has_died_comes_here_with_its_repo() {
     assert_eq!(records(&scene, "here.db", &did), 3);
 }
 
+/// The new machine has no store yet. It gets one, but not from whoever has no key: nothing
+/// could be done in it.
+#[test]
+fn a_new_machine_gets_its_store_with_the_account() {
+    let (scene, did, mine) = died("machine", &[1]);
+    std::fs::remove_file(scene.dir.file("here.db")).unwrap();
+    let args = recover(&did, &["--repo", "ann.car"]);
+    scene.run(&args).stopped(&["there is no store"]);
+    assert!(!scene.dir.file("here.db").exists());
+    let args = recover(&did, &["--repo", "ann.car", "--key", &mine]);
+    says(
+        &scene.run(&args).done(),
+        "no store at here.db. A new one is made",
+    );
+    assert_eq!(records(&scene, "here.db", &did), 2);
+    assert!(is_signed_as_named(&scene, &did));
+    assert!(!scene.run(&args).done().contains("A new one"));
+}
+
 /// There is no copy of the repo. The account begins with nothing, and is none the less an
 /// account that can be stopped and started.
 #[test]
@@ -604,6 +623,18 @@ fn pictures_come_from_a_folder_and_what_is_missing_is_named() {
     let store = scene.store("here.db");
     let account = store.account(&did).unwrap().unwrap();
     assert!(store.missing_blobs(&account).unwrap().is_empty());
+    // A copy of the folder beside the store that died has them one folder further down, with
+    // what spaces had.
+    let theirs = scene.dir.file(&format!("dead.db.blobs/{did}/{}", names[2]));
+    std::fs::write(theirs, "of a space").unwrap();
+    std::fs::remove_file(scene.dir.file("here.db")).unwrap();
+    std::fs::remove_dir_all(scene.dir.file("here.db.blobs")).unwrap();
+    let args = ["--key", &mine, "--repo", "ann.car", "--blobs"];
+    let mut args = recover(&did, &args);
+    args.push("dead.db.blobs");
+    let said = scene.run(&args).done();
+    says(&said, "2 have come that records name");
+    says(&said, "1 are named by none");
 }
 
 /// A repo that somebody took in by hand, with no key: nothing could be written to it.
