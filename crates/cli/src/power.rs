@@ -179,7 +179,7 @@ fn checkpoint(store: &Store) -> Result<(), solarpds_store::Error> {
 /// from its files, whose locks are SQLite's. Root may run a command on a store that
 /// the server has as somebody else, who has to be able to open it as well.
 fn wind_down_lock(store: &Store) -> Result<std::fs::File, String> {
-    use std::io::ErrorKind::AlreadyExists;
+    use std::io::{Error, ErrorKind::AlreadyExists};
     use std::os::unix::fs::OpenOptionsExt;
     let mut name = store.path().as_os_str().to_owned();
     name.push(".wind-down");
@@ -195,7 +195,11 @@ fn wind_down_lock(store: &Store) -> Result<std::fs::File, String> {
             store.give(&lock);
             Ok(lock)
         }
-        Err(e) if e.kind() == AlreadyExists => std::fs::OpenOptions::new().write(true).open(&name),
+        Err(e) if e.kind() == AlreadyExists => match std::fs::metadata(&name) {
+            // To open a pipe is to wait for whoever reads from it.
+            Ok(meta) if !meta.is_file() => Err(Error::other("it is not a plain file")),
+            _ => std::fs::OpenOptions::new().write(true).open(&name),
+        },
         Err(e) => Err(e),
     };
     lock.map_err(|e| {

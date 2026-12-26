@@ -65,9 +65,8 @@ fn a_pipe_among_the_blobs_holds_nobody_up() {
     drop(store);
     let folder = dir.file("s.db.blobs").join(DID);
     fs::create_dir_all(&folder).unwrap();
-    let pipe = folder.join(".incoming-1-1");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
+    let there = folder.join(".incoming-1-1");
+    pipe(&there);
     let (done, wait) = mpsc::channel();
     let path = db.clone();
     std::thread::spawn(move || {
@@ -75,8 +74,49 @@ fn a_pipe_among_the_blobs_holds_nobody_up() {
     });
     let opened = wait.recv_timeout(Duration::from_secs(3));
     // Lets go of the thread, whatever came of it.
-    let _ = fs::OpenOptions::new().read(true).write(true).open(&pipe);
+    let _ = fs::OpenOptions::new().read(true).write(true).open(&there);
     assert_eq!(opened, Ok(true), "opening the store waits for the pipe");
+}
+
+/// A pipe by this name.
+fn pipe(path: &Path) {
+    let made = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(made.unwrap().success());
+}
+
+/// SQLite looks for a journal whenever it opens a store, and to open a pipe is to wait
+/// for whoever writes in it. So one that was left there kept every command waiting, also
+/// the one that switches the account off.
+#[test]
+fn a_pipe_in_the_place_of_one_of_sqlites_files_is_named() {
+    for beside in ["-journal", "-wal", "-shm"] {
+        let dir = TempDir::new(&format!("beside-pipe{beside}"));
+        let db = dir.file("s.db");
+        drop(Store::open(&db).unwrap());
+        // By way of a link too, since they are beside what it leads to.
+        let link = dir.file("link.db");
+        symlink(&db, &link).unwrap();
+        let there = dir.file(&format!("s.db{beside}"));
+        pipe(&there);
+        for db in [db, link] {
+            let (done, wait) = mpsc::channel();
+            std::thread::spawn(move || {
+                let said = Store::open_existing(&db)
+                    .map(drop)
+                    .map_err(|e| e.to_string());
+                let _ = done.send(said);
+            });
+            let said = wait.recv_timeout(Duration::from_secs(3));
+            // Lets go of the thread, whatever came of it.
+            let _ = fs::OpenOptions::new().read(true).write(true).open(&there);
+            let real = there.canonicalize().unwrap();
+            let named = format!(
+                "{} cannot be opened: it is not a plain file",
+                real.display()
+            );
+            assert_eq!(said, Ok(Err(named)), "opening the store waits for the pipe");
+        }
+    }
 }
 
 /// Whether an account can be made in the store at `db`, whose key would be in it.

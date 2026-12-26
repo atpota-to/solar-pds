@@ -240,6 +240,23 @@ impl Store {
         Ok(code == Some(rusqlite::ErrorCode::ReadOnly))
     }
 
+    /// Refuses a store that has something else in the place of one of SQLite's own files.
+    /// To open a pipe is to wait for whoever writes in it, and nobody may ever do so.
+    fn has_files_beside(path: &Path) -> Result<(), Error> {
+        let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        for beside in ["-journal", "-wal", "-shm"] {
+            let mut name = path.as_os_str().to_owned();
+            name.push(beside);
+            if std::fs::metadata(&name).is_ok_and(|meta| !meta.is_file()) {
+                return Err(Error::NotOpened {
+                    path: name.into(),
+                    why: std::io::Error::other("it is not a plain file"),
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Opens the store at a path that is absolute and UTF-8.
     fn open_at(path: PathBuf, create: bool) -> Result<Store, Error> {
         let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
@@ -249,6 +266,7 @@ impl Store {
         } else if !path.try_exists()? {
             return Err(Error::NoSuchStore);
         }
+        Self::has_files_beside(&path)?;
         let conn = Connection::open_with_flags(&path, flags)?;
         let spaces = schema::prepare(&conn, create)?;
         // Now that the file is known to be a store: an import or a blob that

@@ -175,6 +175,42 @@ fn winding_down_and_waking() {
     assert_eq!(state(&dir), PowerState::Awake);
 }
 
+/// To open a pipe is to wait for whoever writes in it, and a supervisor would wait for
+/// this command until the battery is empty.
+#[test]
+#[cfg(unix)]
+fn a_pipe_in_the_place_of_its_lock_is_named_and_not_waited_for() {
+    let dir = TempDir::new("wind-down-pipe");
+    store_with_account(&dir, now_micros());
+    let pipe = dir.file("s.db.wind-down");
+    let made = Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    for command in ["wind-down", "wake"] {
+        let mut child = program()
+            .current_dir(&dir.0)
+            .args([command, "s.db"])
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let began = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if began.elapsed() > std::time::Duration::from_secs(10) {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("{command} waits for the pipe");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let ran = child.wait_with_output().unwrap();
+        assert_eq!(ran.status.code(), Some(1));
+        let said = String::from_utf8(ran.stderr).unwrap();
+        assert!(
+            said.ends_with("s.db.wind-down: it is not a plain file\n"),
+            "{said}"
+        );
+    }
+}
+
 #[test]
 fn a_clock_behind_the_newest_commit_keeps_writes_closed() {
     let dir = TempDir::new("cli-power-clock");
