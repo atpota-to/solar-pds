@@ -62,8 +62,9 @@
 //! solarpds plc key <key-file>
 //! solarpds plc look <store> [<did>]
 //! solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
-//!                     [--recovery-key <did:key>]... [--drop-key <did:key>]... [--new-keys]
-//!                     [--no-copy] [--without-recovery-key] [--key <key-file>] [--plc <url>]
+//!                     [--recovery-key <did:key>]... [--drop-key <did:key>]...
+//!                     [--new-keys [--send | --no-copy]] [--without-recovery-key]
+//!                     [--key <key-file>] [--plc <url>]
 //! solarpds plc change <store> [<did>] --close [--forget]
 //! solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
 //!                  [--repo <file.car>] [--empty-repo] [--blobs <folder>]
@@ -401,8 +402,9 @@ const USAGE: &str = "usage:
   solarpds plc key <key-file>
   solarpds plc look <store> [<did>]
   solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
-                      [--recovery-key <did:key>]... [--drop-key <did:key>]... [--new-keys]
-                      [--no-copy] [--without-recovery-key] [--key <key-file>] [--plc <url>]
+                      [--recovery-key <did:key>]... [--drop-key <did:key>]...
+                      [--new-keys [--send | --no-copy]] [--without-recovery-key]
+                      [--key <key-file>] [--plc <url>]
   solarpds plc change <store> [<did>] --close [--forget]
   solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
                    [--repo <file.car>] [--empty-repo] [--blobs <folder>]
