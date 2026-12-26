@@ -144,9 +144,11 @@ nobody has seen any of it yet.
 
 ## afterwards
 
-- The socket opens and shuts with the server, so an update or putting back a copy goes [as
-  written](trying-it.md#keeping-it-running). A reading that falls into that time is
-  refused, and its five minutes are missing from the hours. After going back to an older
+- The socket opens after the server and shuts with it, so an update or putting back a copy
+  goes [as written](trying-it.md#keeping-it-running). A reading that falls into that time is
+  refused, and its five minutes are missing from the hours. So it is after the machine was
+  started, for as long as the server [waits for the
+  clock](trying-it.md#the-program-its-user-and-the-clock). After going back to an older
   program that does not know `-`, stop the helper too: each reading would be refused.
 - **To update the helper is to make it anew**: `sudo systemctl stop solarpds-battery`,
   `sudo rm -r /opt/solarpds-battery`, then step 2 from `python3 -m venv` on, and start it.
@@ -172,7 +174,7 @@ nobody has seen any of it yet.
 | Bluetooth on this machine does not answer | `bluetoothd` is there, and hangs. `sudo systemctl restart bluetooth`. Nothing is handed over meanwhile |
 | it is there, but would not open a session | the button, or firmware that is too new |
 | connected, but it says nothing. … | it does not answer when asked: the wrong model, or one that does not. This is said once, however often it happens after that |
-| reading refused: … | what `solarpds power` had against it, or that the socket is shut because the server is stopped. If the store is on another disk, `solarpds-power@.service` needs the same [`ReadWritePaths=`](trying-it.md#keeping-it-running) as the server |
+| reading refused: … | what `solarpds power` had against it, or that the socket is shut because the server is stopped, or has not started yet. If the store is on another disk, `solarpds-power@.service` needs the same [`ReadWritePaths=`](trying-it.md#keeping-it-running) as the server |
 | a packet was not understood | once for each connection; `--debug` says more |
 
 ## something else than an Anker

@@ -12,6 +12,13 @@ Description=Where a reading of the battery is handed to Solar PDS
 # It opens and shuts with the server. While that is stopped, somebody may be copying the
 # store or putting a copy back, and a reading would write into it.
 PartOf=solarpds.service
+# And it opens after the server, which waits for the clock to be set where something is
+# told to: a reading by a clock that is not would be put down for another hour. Sockets
+# otherwise come before every service, so what else they are given is said here.
+After=solarpds.service
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
 
 [Socket]
 ListenStream=/run/solarpds-power.sock

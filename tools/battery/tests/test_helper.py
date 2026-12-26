@@ -150,6 +150,13 @@ class Units(unittest.TestCase):
         for word in ("Requires", "Wants", "BindsTo", "Upholds"):
             self.assertNotRegex(helper, rf"(?m)^{word}=.*solarpds-power")
 
+    def test_a_reading_by_a_clock_that_is_not_set_is_not_taken(self):
+        """The server waits for the clock where something is told to. What takes readings waits
+        for the server, and so for the clock too."""
+        for name in ("solarpds-power.socket", "other/solarpds-reading.timer"):
+            unit = (HERE.parent / name).read_text()
+            self.assertRegex(unit, r"(?m)^After=solarpds\.service$", name)
+
     def test_the_settings_name_every_model(self):
         said = (HERE.parent / "solarpds-battery.conf").read_text()
         for model in helper.MODELS:
