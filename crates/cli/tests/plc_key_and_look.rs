@@ -101,6 +101,14 @@ fn a_key_file_is_read_however_it_was_written() {
         ),
         &ours,
     );
+    // As an editor on Windows writes it.
+    is(&format!("\u{feff}{}\r\n", key(1).to_multibase()), &ours);
+    std::fs::write(scene.dir.file("wide.key"), b"\xff\xfez\x003\x00").unwrap();
+    let args = ["plc", "genesis", "wide.key", "--handle", "a.test"];
+    let args = [&args[..], &["--pds", "https://a.test"]].concat();
+    scene
+        .plain(&args, "")
+        .stopped(&["wide.key: ", "plain text"]);
     for bad in [
         "",
         "hello",

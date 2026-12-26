@@ -50,13 +50,19 @@ impl<'a> KeyFile<'a> {
     /// Reads the one key in a file.
     pub(crate) fn read(file: &'a str) -> Result<KeyFile<'a>, String> {
         let text = std::fs::read_to_string(file).map_err(|e| {
-            let whose = if e.kind() == ErrorKind::PermissionDenied {
-                ". The file has to be one that the user can read whom this runs as"
-            } else {
-                ""
+            let whose = match e.kind() {
+                ErrorKind::PermissionDenied => {
+                    ". The file has to be one that the user can read whom this runs as"
+                }
+                ErrorKind::InvalidData => {
+                    ". The key has to stand in a file of plain text: save it once more as UTF-8"
+                }
+                _ => "",
             };
             format!("{file}: {e}{whose}")
         })?;
+        // Some editors begin a file with a mark that nobody sees.
+        let text = text.trim_start_matches('\u{feff}');
         let mut words = text.split_whitespace().map(keys_of);
         let keys = words.find(|keys| !keys.is_empty()).unwrap_or_default();
         if keys.is_empty() || words.any(|others| !others.is_empty()) {

@@ -53,9 +53,13 @@ reads one line, so that it is in no list of processes:
 read -rs pw
 ```
 
-That waits for you to type it, and shows nothing. The lines that a command prints
-can be pasted as they are. Where one of those has `--password -`, put `printf '%s\n'
-"$pw" |` in front, or type the password when it waits.
+That waits for you to type it, and shows nothing. Typed at the command itself the
+password would stand on the screen. The lines that a command prints can be pasted, with
+two things to add: `sudo -u solarpds` before `solarpds`, if it is so on your machine, and
+where one has `--password -`, `printf '%s\n' "$pw" |` before all of that. What stands in
+`<…>` in them is yours to put there.
+
+`solarpds help <command>` shows what a command takes.
 
 Some of the commands show what they are about to do and wait for a `yes`, where nobody
 could take it back. For a script `--yes` says it beforehand.

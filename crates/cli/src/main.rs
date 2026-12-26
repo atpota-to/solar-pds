@@ -412,7 +412,7 @@ use solarpds_server::{App, Config, Crawl, Failed, Limits};
 use solarpds_store::{Account, BlobAdded, ImportOptions, RecordWrite, SessionId, Store};
 use solarpds_syntax::{Handle, Tid};
 use std::fs::File;
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufWriter, ErrorKind, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -660,7 +660,15 @@ fn export(args: &[String]) -> Result<(), String> {
     let mut partial = target.clone().into_os_string();
     partial.push(format!(".partial-{}", std::process::id()));
     let partial = PathBuf::from(partial);
-    let file = File::create_new(&partial).map_err(|e| format!("{}: {e}", partial.display()))?;
+    let file = File::create_new(&partial).map_err(|e| {
+        let whose = match e.kind() {
+            ErrorKind::PermissionDenied => {
+                ". It has to be in a folder that the user can write to whom this runs as"
+            }
+            _ => "",
+        };
+        format!("{}: {e}{whose}", partial.display())
+    })?;
     let written = (|| {
         let mut writer = BufWriter::new(file);
         let report = store

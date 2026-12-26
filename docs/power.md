@@ -288,11 +288,15 @@ come back later.
 
 ```sh
 solarpds wind-down store.db
-mkdir /mnt/copies/2026-12-24
-cp store.db /mnt/copies/2026-12-24/
-cp -rL store.db.blobs /mnt/copies/2026-12-24/
+sudo mkdir -m 700 /mnt/copies/2026-12-24
+sudo cp store.db /mnt/copies/2026-12-24/
+sudo cp -rL store.db.blobs /mnt/copies/2026-12-24/
 solarpds wake store.db
 ```
+
+On a machine set up as in [trying
+it](trying-it.md#the-program-its-user-and-the-clock) the first and the last begin with
+`sudo -u solarpds`, and `store.db` is `/var/lib/solarpds/store.db` in all five.
 
 Copy once `wind-down` has said that the store is checkpointed, and run it again
 if it has not. `wake` is needed whether the copying went well or not: nobody can

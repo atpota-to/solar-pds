@@ -43,7 +43,7 @@ pub use posts::bring_posts;
 pub(crate) use solarpds_server::quoted as typed;
 
 use crate::letting::{server_given, shown};
-use crate::now_micros;
+use crate::{note, now_micros};
 use remote::{Failed, Remote, text_of};
 use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, PlcError, Service, State};
@@ -52,6 +52,7 @@ use solarpds_server::plc_directory;
 use solarpds_store::{Account, Seen, Store};
 use solarpds_syntax::{Did, SpaceRef};
 use std::fmt;
+use std::io::IsTerminal;
 
 /// Says something to whoever runs the command: where the library's words go.
 pub(crate) fn say(line: &str) {
@@ -251,6 +252,12 @@ fn taken_out(store: &Store, space: SpaceRef<'_>) -> Result<Vec<String>, String> 
 /// of processes.
 fn password_from_stdin() -> Result<String, String> {
     let mut line = String::new();
+    // Whoever sees nothing at all takes it for a command that hangs.
+    if std::io::stdin().is_terminal() {
+        note(format_args!(
+            "type the password at the other server. It is shown as it is typed"
+        ));
+    }
     std::io::stdin()
         .read_line(&mut line)
         .map_err(|e| format!("reading the password from standard input: {e}"))?;
