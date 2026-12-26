@@ -18,6 +18,9 @@ use solarpds_syntax::Handle;
 /// The kind of these rows.
 pub(crate) const KNOWN: &str = "known:";
 
+/// The rotation keys in them that a DID is to have.
+const KEYS: &str = "keys";
+
 /// An operation in a chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Link {
@@ -331,6 +334,11 @@ impl Chain {
 pub struct Known {
     /// The newest chain that anything here was done by.
     pub chain: Option<Chain>,
+    /// The rotation keys that the DID is to have: those that it had when it was first read
+    /// here, and from then on those that whoever had the account arrive or changed the DID from
+    /// here wanted. That it is read with others changes nothing about these. Empty if none are
+    /// known.
+    pub keys: Vec<String>,
     /// The commit that the last import of a repo kept. As long as it is the head of an
     /// account that is not active, nothing was written here since.
     pub import: Option<Cid>,
@@ -351,12 +359,22 @@ pub(crate) fn heard(conn: &Connection, did: &str, seen: &Chain) -> Result<(), Er
     match known {
         Some(known) if known == *seen => Ok(()),
         Some(known) if seen.order(&known) == Order::Older => Err(Error::Behind),
-        _ => {
+        known => {
+            if row.texts(KEYS).is_empty() {
+                row.put_texts(KEYS, known.as_ref().unwrap_or(seen).rotation_keys());
+            }
             seen.put(&mut row);
             row.put("found", Value::Null);
             row.write(conn, KNOWN, did)
         }
     }
+}
+
+/// Notes that a DID is to have these rotation keys, whichever it had.
+pub(crate) fn is_to_have(conn: &Connection, did: &str, keys: &[String]) -> Result<(), Error> {
+    let mut row = Row::read_or_new(conn, KNOWN, did)?;
+    row.put_texts(KEYS, keys);
+    row.write(conn, KNOWN, did)
 }
 
 /// Notes which key a DID names by this document, in canonical DRISL, which whoever gives it
@@ -401,6 +419,7 @@ pub(crate) fn known(conn: &Connection, did: &str) -> Result<Known, Error> {
     let row = Row::read_or_new(conn, KNOWN, did)?;
     let known = Known {
         chain: Chain::of(&row),
+        keys: row.texts(KEYS),
         import: row.cid("import"),
         looked: row.number("looked"),
         found: row.text("found"),

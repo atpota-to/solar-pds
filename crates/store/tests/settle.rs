@@ -17,7 +17,7 @@ use did::{
     HANDLE, HERE, NOW, World, a_key, away, come_here, did_key, follow, name_key, see, way_in,
     way_out,
 };
-use solarpds_repo::plc;
+use solarpds_repo::plc::{self, State};
 use solarpds_store::{By, Copied, Done, Error, Here, Keys, Order, Settled, Signed, WriteError};
 
 const OTHER: &str = "other.example.org";
@@ -646,6 +646,39 @@ fn a_change_that_landed_is_what_the_store_keeps() {
     );
     assert_eq!(told(&world, events), ["#identity"]);
     assert_eq!(account.commit, head, "the key is the same");
+}
+
+/// What somebody else had the DID say is known from the next command on, and is still not what
+/// it is to say.
+#[test]
+fn the_rotation_keys_that_a_did_is_to_have_are_those_that_were_wanted_here() {
+    let mut world = World::new("settle-wanted-keys");
+    let wanted = |world: &World| world.store.known(&world.did).unwrap().keys;
+    let change = |world: &mut World, by: By<'_>, change: fn(&mut State)| {
+        let new = world.signed(&world.ours, change);
+        world.keep(&new, by).unwrap();
+        world.send();
+        assert!(matches!(world.settle(), Settled::Landed(_)));
+    };
+    let at_first = world.state().rotation_keys;
+    world.store.heard(&world.did, &world.seen()).unwrap();
+    assert_eq!(wanted(&world), at_first);
+
+    let theirs = world.next(&world.ours, |state| {
+        state.rotation_keys.push(did_key(&a_key(50)));
+    });
+    world.take(&theirs);
+    // `spaces on` is about other keys, and nobody was asked about these.
+    change(&mut world, By::SpacesOn, |state| {
+        *state = state.clone().with_method("other", &a_key(3).public());
+    });
+    assert_eq!(wanted(&world), at_first);
+    // Whoever changes the DID by hand sees what it says.
+    change(&mut world, By::PlcChange, |state| {
+        state.also_known_as = vec!["at://b.example".into()];
+    });
+    assert_eq!(wanted(&world), world.state().rotation_keys);
+    assert_ne!(wanted(&world), at_first);
 }
 
 /// A DID may give no handle, and the account is signed in to here by the one that it has.

@@ -271,7 +271,7 @@ DRISL, and a field that a version of the program does not know stays in it.
 | row | holds | goes |
 | --- | --- | --- |
 | `operation:<did>` | an operation, kept before it is sent, with what made it, whether the account was active and the chain that it followed | once the directory shows that it landed or never can |
-| `known:<did>` | the newest chain that the store has seen of the DID, when somebody looked last, what was found of that chain, and the commit that the last import kept | with the account, when it is deleted |
+| `known:<did>` | the newest chain that the store has seen of the DID, the rotation keys that it is to have, when somebody looked last, what was found of that chain, and the commit that the last import kept | with the account, when it is deleted |
 | `next:<did>` | a signing key and a key for spaces that are not in use yet | when the DID names them, whoever had it do so |
 | `still:<did>` | that no writes to the account are taken while a door out or `move-out` has it copied, with a place and an end for each | with what it was for |
 | `door:<did>` | a door that the owner opened for a move: its terms, its end, and its pass and code as SHA-256 | when it is closed or over, or the account has left; one in also when `solarpds deactivate` ends the account here |

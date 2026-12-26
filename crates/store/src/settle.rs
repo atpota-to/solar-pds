@@ -14,7 +14,7 @@
 
 use crate::chain::{self, Chain, Order, Seen};
 use crate::door;
-use crate::operation::{self, Before, Here, Operation, Then};
+use crate::operation::{self, Before, Here, Maker, Operation, Then};
 use crate::row::Row;
 use crate::write::sign_head;
 use crate::{Error, Store, keys, still};
@@ -79,6 +79,21 @@ pub enum Settled {
         /// so if it was active before, and its DID names its key.
         is_active_again: bool,
     },
+}
+
+/// The rotation keys that somebody has said are to be the DID's, now that this is known of an
+/// operation: whoever had the account arrive or changed the DID with `plc change`. `spaces on`
+/// asks nobody about them.
+fn keys_wanted<'a>(kept: &'a Operation, stands: &Stands, chain: &'a Chain) -> Option<&'a [String]> {
+    let is_wanted = kept.maker.then() == Then::Arrive || kept.maker == Maker::PlcChange;
+    if !matches!(stands, Stands::Landed) || !is_wanted {
+        return None;
+    }
+    Some(match chain.position(kept.signed.cid()) {
+        Some(_) => &kept.signed.state().rotation_keys,
+        // Another did the same.
+        None => chain.rotation_keys(),
+    })
 }
 
 /// What was done besides once an account came in or left, or its identity changed.
@@ -275,6 +290,9 @@ impl Store {
                 other => {
                     let id = now.id.ok_or(Error::NoSuchAccount)?;
                     Operation::remove(&tx, &now.did)?;
+                    if let Some(keys) = keys_wanted(&kept, &other, &seen.chain) {
+                        chain::is_to_have(&tx, &now.did, keys)?;
+                    }
                     let left = use_what_waits(&tx, &mut now, seen, now_micros)?;
                     if matches!(other, Stands::Landed) {
                         let settled = landed(&tx, &now, id, &kept, seen, left, now_micros)?;
@@ -352,6 +370,7 @@ impl Store {
         }
         if is_new {
             crate::status::activate_in(&tx, id, &now.did, now_micros)?;
+            chain::is_to_have(&tx, &now.did, seen.chain.rotation_keys())?;
         }
         self.finish(tx, is_new, before, &now)?;
         Ok(done)

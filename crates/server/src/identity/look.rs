@@ -23,10 +23,17 @@ const KEYS_TOO: &str = ", and it has other rotation keys than before";
 /// What is said if the DID was changed by an operation that this store knows nothing of. It
 /// may have been sent from here all the same, and let go of.
 fn by_others(did: &str, has_other_keys: bool) -> String {
-    let keys = if has_other_keys { KEYS_TOO } else { "" };
+    let (keys, or_else) = match has_other_keys {
+        true => (KEYS_TOO, ": solarpds recover"),
+        // There is nothing to have back, and whoever did it can do it again.
+        false => (
+            "",
+            ", somebody has one of its keys: solarpds plc change --new-keys",
+        ),
+    };
     format!(
         "{did} was changed by an operation that this store knows nothing of{keys}. \
-         `solarpds plc look` shows what it is now. If that was not you: solarpds recover"
+         `solarpds plc look` shows what it is now. If that was not you{or_else}"
     )
 }
 
@@ -110,6 +117,14 @@ pub fn finding(
              for 72 hours: solarpds recover"
         ));
     }
+    // One of our own that has landed, and cannot be settled while writes are closed.
+    let is_ours = |kept: &Operation| {
+        let last = now.seen.chain.links().last();
+        last.is_some_and(|last| last.cid == *kept.signed.cid())
+    };
+    if now.before.operation.as_deref().is_some_and(is_ours) {
+        return None;
+    }
     if !now.before.is_named_by(&now.seen) {
         // One that left is as it should be.
         return is_active.then(|| {
@@ -126,37 +141,49 @@ pub fn finding(
             "{did} names this server, where its account is not active: solarpds activate"
         ));
     }
-    if !is_address && !address.is_empty() {
-        return Some(format!(
-            "{did} names this server as {server}, and here it is {address}: solarpds plc change \
-             --hostname"
-        ));
+    let changed = changed_by_others(now, known, kept);
+    if is_address || address.is_empty() {
+        return changed;
     }
-    changed_by_others(now, known, kept)
+    let moved = format!(
+        "{did} names this server as {server}, and here it is {address}: solarpds plc change \
+         --hostname"
+    );
+    // Whoever has changed the keys may have changed the address too, and then to change that
+    // back is not what helps.
+    let other_keys = changed.filter(|changed| has_other_keys(changed));
+    Some(other_keys.map_or_else(|| moved.clone(), |keys| format!("{keys}. {moved}")))
 }
 
 /// What somebody has to see to if a DID was changed by an operation that this store knows
 /// nothing of, as far as it knew the DID before. That is so until the DID changes again:
-/// nobody is there to see what each look finds.
+/// nobody is there to see what each look finds. That it has other rotation keys than it is to
+/// have is so for an account that is active here until somebody has said that these are right.
 pub fn changed_by_others(now: &Present, known: &Known, kept: Option<&Operation>) -> Option<String> {
     let did = &now.before.did;
     let (known_as, is) = (known.chain.as_ref()?, &now.seen.chain);
+    let is_active = now.before.account == Here::Active;
+    let are_wanted = |keys: &[String]| keys.is_empty() || keys == is.rotation_keys();
+    // Of one that has landed and is not settled yet the store does not know it.
+    let has_other_keys = !are_wanted(&known.keys)
+        && !kept.is_some_and(|kept| are_wanted(&kept.signed.state().rotation_keys));
+    if has_other_keys && is_active {
+        return Some(by_others(did, true));
+    }
     if known_as == is {
-        let found = known.found.as_ref();
-        return found
-            .filter(|found| {
-                [false, true]
-                    .map(|keys| by_others(did, keys))
-                    .contains(found)
-            })
-            .cloned();
+        let is_it = |found: &&String| {
+            [false, true]
+                .map(|keys| by_others(did, keys))
+                .contains(found)
+        };
+        return known.found.as_ref().filter(is_it).cloned();
     }
     // An account that has come from elsewhere: a tool or its old server had that done, and what
     // was done to the DID while it was there is nothing that this store was to know.
-    if known_as.server() != is.server() && known_as.signing_key() != is.signing_key() {
+    if !is_active && known_as.server() != is.server() && known_as.signing_key() != is.signing_key()
+    {
         return None;
     }
-    let has_other_keys = known_as.rotation_keys() != is.rotation_keys();
     is_by_others(now, known, kept).then(|| by_others(did, has_other_keys))
 }
 

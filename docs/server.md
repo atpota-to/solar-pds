@@ -963,6 +963,14 @@ that nobody asks anything does not wake.
   `solarpds accounts` shows it too. An account whose DID names another key takes no
   writes from then on: 503 with `Retry-After`. That is taken back by a look which
   finds the DID naming its key again.
+- **Other rotation keys than it is to have are told for as long as the DID has them**,
+  beside its address and whatever else is changed: there are 72 hours in which that can be
+  undone. It is to have those that it had when it was first read here, or that the last
+  operation of `plc change`, `recover` or a move gave it, so each of these settles it. Where
+  somebody else changed the DID and the keys are the same, what is named is `plc change
+  --new-keys`: there is nothing to have back, but somebody can sign.
+- **What was sent from here is no alarm**, also if it landed while writes were closed and
+  names new keys that are not in use yet: it is settled once they are open.
 - **What was on its way is settled**, and a door that is over is closed.
 - **Not while the store sleeps or winds down**: it may be being copied.
 

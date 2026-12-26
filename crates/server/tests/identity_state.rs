@@ -20,7 +20,7 @@ use solarpds_repo::plc::{self, Service, State};
 use solarpds_repo::{PublicKey, SigningKey};
 use solarpds_server::identity::{End, Follow, Part, Settling, canonical, to_follow};
 use solarpds_server::plc_directory;
-use solarpds_store::{By, Here, Settled};
+use solarpds_store::{By, Here, PowerState, Settled};
 use solarpds_testkit::plc::{Answer, How, Ledger, WINDOW_MS, json};
 use std::time::Duration;
 
@@ -461,6 +461,63 @@ fn a_look_says_what_somebody_has_to_see_to() {
     assert_eq!(look(&home), None);
 }
 
+/// Whoever changes the address along with the keys, or gives the DID back after it was away, or
+/// changes something else later, does not hide with it that the keys are others. The owner has
+/// 72 hours in which that can be undone.
+#[test]
+fn a_look_goes_on_telling_of_other_rotation_keys_whatever_else_is_changed() {
+    let other_keys = "it has other rotation keys than before";
+    let theirs = did_key(&a_key(42));
+    let home = Home::new("state-look-keys");
+    assert_eq!(look(&home), None);
+    home.by_others(&home.ours, |state| {
+        state.rotation_keys.insert(0, theirs.clone());
+        state.services[0].1.endpoint = "https://evil.example.com".into();
+    });
+    finds(&home, other_keys);
+    assert!(
+        look(&home)
+            .unwrap()
+            .contains("solarpds plc change --hostname")
+    );
+    home.by_others(&home.ours, |state| {
+        state.services[0].1.endpoint = HERE.into();
+    });
+    finds(&home, other_keys);
+    // Nor does what is done from here without a word about the keys.
+    home.with(|s| {
+        s.carry_out(&home.did, By::SpacesOn, &mut |now| {
+            let mut state = now.state.clone().unwrap();
+            call(&mut state, NAME);
+            Ok(Some(follow(&now.log, &home.ours, &state)))
+        })
+    })
+    .unwrap();
+    finds(&home, other_keys);
+    // Whoever changes the DID with `plc change` was asked whether they are as they should be.
+    home.with(|s| {
+        s.carry_out(&home.did, By::PlcChange, &mut |now| {
+            let mut state = now.state.clone().unwrap();
+            call(&mut state, "third.example.org");
+            Ok(Some(follow(&now.log, &home.ours, &state)))
+        })
+    })
+    .unwrap();
+    assert_eq!(look(&home), None);
+
+    // Taken away and given back, while the account is active here.
+    let home = Home::new("state-look-given-back");
+    assert_eq!(look(&home), None);
+    let was = home.state_now();
+    home.by_others(&home.ours, away);
+    finds(&home, "names another key");
+    home.by_others(&home.ours, |state| {
+        *state = was;
+        state.rotation_keys[0] = theirs.clone();
+    });
+    finds(&home, other_keys);
+}
+
 /// Whoever has a rotation key can write what the directory takes and hardly anybody writes.
 /// That must not leave this server without an answer of what became of the DID.
 #[test]
@@ -536,6 +593,29 @@ fn a_look_says_that_a_did_was_ended() {
     home.plc.directory.take(&home.did, &end);
     finds(&home, "has been ended");
     assert!(home.post().is_err());
+}
+
+/// A server that wakes looks before it takes writes, and may have been cut off right after new
+/// keys were sent: that these are not in use here yet is nobody's theft.
+#[test]
+fn what_was_sent_from_here_is_no_alarm_while_writes_are_closed() {
+    let home = Home::new("state-look-dawn");
+    assert_eq!(look(&home), None);
+    let keys = home.store.next_keys_or_new(&home.did).unwrap();
+    let op = next(&home.plc.directory, &home.did, &home.ours, |state| {
+        name_key(state, &keys.signing.public());
+        state.rotation_keys[1] = did_key(&a_key(43));
+    });
+    home.with(|s| s.keep(&*s.seen(&home.did)?, &op, By::PlcChange))
+        .unwrap();
+    home.plc.directory.take(&home.did, &op);
+    home.store
+        .set_power(PowerState::Waking, None, home.now.get())
+        .unwrap();
+    assert_eq!(look(&home), None);
+    // What somebody else does on top of it is.
+    home.by_others(&home.owner, away);
+    finds(&home, "names another key");
 }
 
 #[test]
