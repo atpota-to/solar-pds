@@ -39,7 +39,11 @@ of who has written, but not what they wrote.
 So an app that shows a space asks the host to be let in, gets the list of
 those who wrote, and fetches from each of their servers what they wrote.
 If the authority deletes the space, its own records in it go with it, and
-what the others wrote stays with each of them.
+what the others wrote stays with each of them. It is still there if a space of
+the same type and key is made again, since the name is all that tells one space
+from another. Whoever is let in to the new one can then have from their servers
+what they wrote in the old one, here and elsewhere, if they know whom to ask
+about. So take another key for a space that is for other people.
 
 ## who can read what
 
@@ -60,7 +64,17 @@ likes. For a space kept here, being let in is good for ten minutes at a time.
 Somebody who is taken off the list is refused the next time, and until then
 what they have still opens the space. What they read before stays with them.
 
-Deleting a record takes it out of everything the server answers. The file
+Deleting a record takes what it said out of everything the server answers. The
+log of changes, from which an app catches up, still says that it was there: its
+collection, its key, when it was deleted and the digest of what it said, by
+which somebody who guesses that can tell that they are right. Whoever may read
+the space can have that log, those who came later as well. Where the list of
+members is published it says in the same way who was taken off. A change goes from
+the log after thirty days, or sooner if 4,096 others come after it. But it goes
+only when something is written in the same repo again, and with each write go 64
+old ones and as many more as are written. So of hundreds that were deleted at once
+the last go some writes later than the first, and while nothing is written none
+do. The file
 on the disk may have its bytes until something else is written over them,
 since SQLite is not told to wipe them.
 
@@ -89,7 +103,13 @@ What others learn without being let in:
 
 A picture that only records in spaces name is given only to those who may
 read such a record. If a public record of yours names the same picture, it is
-public.
+public. An app that may post for you can also learn whether you have a certain
+picture here, though you let it into no space: a post that names one that you
+have not is refused. For that it has to know the picture's CID, which is made
+from the picture, so mostly it has a copy. And an app that you have done no more
+than sign in to can learn whether you have a record in a space, if it knows the
+space's name, the collection and the record's key: see
+[13 below](#where-it-differs-from-the-reference).
 
 What you write in a space is not signed as a public post is. Whoever reads
 it from your server can tell that it is yours, and has nothing with which to
