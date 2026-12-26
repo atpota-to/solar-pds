@@ -21,6 +21,7 @@ import os
 import pathlib
 import queue
 import re
+import select
 import shutil
 import signal
 import socket
@@ -428,7 +429,8 @@ class Lines:
 
 
 class Door:
-    """Stands for solarpds-power.socket: takes a line, answers what it is told to."""
+    """Stands for solarpds-power.socket: takes a line, answers what it is told to. With None to
+    answer it is as if the command could not be run: nobody reads the line."""
 
     def __init__(self, path):
         self.path, self.answer = str(path), b""
@@ -445,6 +447,9 @@ class Door:
             except OSError:
                 return
             with c:
+                if self.answer is None:
+                    select.select([c], [], [], 10)
+                    continue
                 line = c.makefile().read()
                 self.taken.put((time.monotonic(), line))
                 with contextlib.suppress(OSError):
@@ -687,6 +692,9 @@ class AgainstTheStandIn(unittest.TestCase):
         p.log.wait(lambda line: line == 'reading refused: solarpds: "x" is not a percentage')
         self.door.answer = b""
         p.log.wait(lambda line: line == "readings are taken")
+        # The command is not there, say. To hear nothing of it would pass for a yes.
+        self.door.answer = None
+        p.log.wait(lambda line: line.startswith("reading refused: ConnectionResetError"))
         self.door.server.close()
         os.unlink(self.door.path)
         p.log.wait(lambda line: line.startswith("reading refused: FileNotFoundError"))
