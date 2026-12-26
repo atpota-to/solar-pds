@@ -639,12 +639,14 @@ On purpose, these are the ones an app or a person may notice:
     still tells it a little, as the reference does: the refusal names the leave
     that is lacking, which is to change a record where there is one with that
     key and to make one where there is none. An app reads there what to ask for.
-14. Most of the bounds above are this server's own.
+14. Somebody who is not let in takes away the listener their app asked with only
+    if it was made for them. The reference takes it away whoever it is for.
+15. Most of the bounds above are this server's own.
 
 [`kept.mjs`](../tests/oracles/spaces/kept.mjs) has every difference that the
 comparison met, with the reason, and the comparison fails if one of them is
-no longer so. The bounds, the 415 and what an app is told that may take nothing
-out are not in it.
+no longer so. The bounds, the 415, what an app is told that may take nothing out
+and whose listener a refusal takes away are not in it.
 
 ## how it is built
 
