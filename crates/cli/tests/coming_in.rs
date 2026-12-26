@@ -443,7 +443,7 @@ fn two_tools_at_once_bring_one_account() {
     );
 }
 
-/// A repo of many records is taken in while everybody else is answered, and one at a time.
+/// A repo of many records is taken in while everybody else is answered.
 #[test]
 fn others_are_answered_while_a_large_repo_is_taken_in() {
     let scene = Scene::new("large");
@@ -462,21 +462,15 @@ fn others_are_answered_while_a_large_repo_is_taken_in() {
     std::thread::scope(|all| {
         all.spawn(|| {
             let sent = Some((CAR, &car[..]));
-            while server.ask(("POST", IMPORT), Some(&session), sent).status == 503 {}
+            server.ask(("POST", IMPORT), Some(&session), sent).done();
             has_come.store(true, Relaxed);
         });
-        let (mut answered, mut refused) = (0, 0);
+        let mut answered = 0;
         while !has_come.load(Relaxed) {
             server.get(&there, "").done();
             answered += 1;
-            // One that is no repo at all.
-            let second = server.ask(("POST", IMPORT), Some(&session), Some((CAR, b"")));
-            if second.status == 503 {
-                assert!(second.header("retry-after").is_some(), "{second:?}");
-                refused += 1;
-            }
         }
-        assert!(answered > 3 && refused > 0, "{answered} {refused}");
+        assert!(answered > 3, "{answered}");
     });
     let status = server.get(STATUS, &session).done().json();
     assert_eq!(status["indexedRecords"], json!(10_001));

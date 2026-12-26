@@ -38,6 +38,7 @@ const HOST: &str = "pds.test";
 const THERE: &str = "did:web:new.test";
 const CREATE: &str = "com.atproto.server.createAccount";
 const UPLOAD: &str = "com.atproto.repo.uploadBlob";
+const IMPORT: &str = "com.atproto.repo.importRepo";
 const JSON: &str = "Content-Type: application/json\r\n";
 const HOUR: u64 = 3_600_000_000;
 
@@ -474,6 +475,45 @@ fn a_door_that_closes_in_the_middle_of_a_body_lets_nothing_of_it_in() {
     assert_eq!(upload(&server, &second.access, b"halfhalf").status, 200);
 }
 
+/// A repo may take days to come. One that comes slowly is nothing to whoever brings another.
+#[test]
+fn a_repo_that_is_still_coming_keeps_no_other_out() {
+    let (server, ann, bob) = with_two();
+    server.deactivate(&bob);
+    let slow = enter(&server, &ann, &inwards());
+    let _slow = begin(&server, IMPORT, &slow.access, 1_000_000_000, b"a little");
+    let other = enter(&server, &bob, &inwards());
+    let other = finish(begin(&server, IMPORT, &other.access, 4, b"junk"), b"");
+    is_error(&other, 400, "InvalidRequest");
+}
+
+/// Whoever closes a door has ended what is on its way through it, and does not wait for its end.
+#[test]
+fn a_repo_is_read_no_further_once_its_door_is_closed() {
+    let (server, ann, _) = with_two();
+    let pair = enter(&server, &ann, &inwards());
+    let stream = begin(&server, IMPORT, &pair.access, 1_000_000_000, b"a little");
+    close(&server, &ann);
+    is_error(&finish(stream, &[0; 12_000_000]), 400, "InvalidToken");
+}
+
+/// What a tool sends of a repo is written down as it comes, so it counts also if the rest
+/// never does.
+#[test]
+fn a_repo_that_is_cut_off_counts_at_its_door() {
+    let (server, ann, _) = with_two();
+    let pair = enter(&server, &ann, &inwards());
+    let stream = begin(&server, IMPORT, &pair.access, 1_000_000, &[0; 50_000]);
+    drop(stream);
+    for _ in 0..500 {
+        if door(&server, &ann).unwrap().taken == 50_000 {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("{:?}", door(&server, &ann));
+}
+
 #[test]
 fn what_an_account_may_have_no_more_once_it_is_active_is_refused_at_the_end_of_a_body() {
     let (server, ann, _) = with_two();
@@ -834,25 +874,26 @@ fn an_active_account_takes_only_the_blobs_that_its_records_name() {
     let taken = upload(&server, &tokens.access, blob);
     assert_eq!(taken.status, 200, "{}", taken.text());
     let counted = door(&server, &bob).unwrap().taken;
-    assert_eq!(counted, blob.len() as u64, "the refused one was counted");
+    assert_eq!(counted, 4096, "the refused one was counted");
 
-    // One that is not active yet takes all, up to what the door takes.
+    // One that is not active yet takes all, up to what the door takes. A file of a few bytes
+    // has no less of the disk than one of four KiB.
     let small = Terms {
-        most: 10,
+        most: 8200,
         ..inwards()
     };
     let tokens = enter(&server, &ann, &small);
     assert_eq!(upload(&server, &tokens.access, b"123456").status, 200);
     is_error(
-        &upload(&server, &tokens.access, b"12345"),
+        &upload(&server, &tokens.access, &[1; 4200]),
         413,
         "PayloadTooLarge",
     );
     assert_eq!(upload(&server, &tokens.access, b"1234").status, 200);
-    assert_eq!(door(&server, &ann).unwrap().taken, 10);
+    assert_eq!(door(&server, &ann).unwrap().taken, 8192);
     // What is here already takes no more room, and a tool that is run again brings it again.
     assert_eq!(upload(&server, &tokens.access, b"123456").status, 200);
-    assert_eq!(door(&server, &ann).unwrap().taken, 10);
+    assert_eq!(door(&server, &ann).unwrap().taken, 8192);
     // An archive of a space counts as well.
     let archive = mover::kept(&ann.space("den"), &by_members(false, false), &[], &[]);
     let stream = begin(&server, META, &tokens.access, archive.len(), &archive);

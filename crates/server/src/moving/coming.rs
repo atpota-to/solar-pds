@@ -15,7 +15,7 @@ use super::{Call, door, json, missing_blobs, name, not_for_a_move, sign_in, toke
 use crate::identity::{
     End, Halt, KEYS_BEFORE, Part, Present, is_at, keys_before, left_to_do, told,
 };
-use crate::oauth::unix_micros;
+use crate::oauth::{hold, unix_micros};
 use crate::respond::auth::auth_failure;
 use crate::respond::procedure::{nothing, session_answer, text};
 use crate::respond::{App, Auth, Failure, JSON, Response, internal, invalid, log, named, with};
@@ -243,7 +243,8 @@ fn has_repo(store: &Store, account: &Account) -> Result<bool, Error> {
 /// `com.atproto.repo.importRepo`: puts the repo that is sent in the place of the one here.
 ///
 /// It is read into a file as it comes, and taken from there over a connection of its own, so
-/// that everybody else is answered meanwhile. There is one at a time.
+/// that everybody else is answered meanwhile. That is done with one at a time: any other
+/// waits in its file.
 pub(super) fn import_repo(
     office: Office<'_>,
     _: &Call,
@@ -251,14 +252,11 @@ pub(super) fn import_repo(
     given: Given<'_>,
 ) -> Result<Response, Failure> {
     static TURN: Mutex<()> = Mutex::new(());
-    let Ok(_turn) = TURN.try_lock() else {
-        let words = "Another repo is being taken in: try again shortly";
-        return Err(Failure::new(503, "ServiceUnavailable", words).after(60));
-    };
     let auth = auth.ok_or_else(not_for_a_move)?;
     let did = auth.account.did.as_str();
     let mut file = receive(office, auth, given)?;
     let root = root(&mut file)?;
+    let _turn = hold(&TURN);
     {
         let app = office.app();
         at_the_door(&app, Some(auth))?;

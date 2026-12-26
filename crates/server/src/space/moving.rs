@@ -31,6 +31,7 @@ use solarpds_syntax::SpaceRef;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Seek, Write};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// How many archives are taken in at once. Each can have as much of the disk
 /// as the largest may, for as long as whoever sends it takes.
@@ -43,6 +44,13 @@ const MOST_EACH: usize = 2;
 /// How much of an archive is held at once on its way to or from a file, in
 /// bytes.
 const PIECE: usize = 32 * 1024;
+
+/// How much of what comes through a door is counted there at once, in bytes. Each time is a
+/// write to the store, which waits for the disk.
+const COUNTED_EACH: u64 = 8 * 1024 * 1024;
+
+/// How long it takes at the most, while something comes, until that is counted.
+const COUNTED_EVERY: Duration = Duration::from_secs(10);
 
 /// How large an archive that is given out can be and still be put together in
 /// memory, in bytes. Nearly all of them are smaller, and then none is kept from
@@ -308,28 +316,37 @@ fn nobody_could_check(
 }
 
 /// Puts a body in a file as it comes, to its end, and gives the file at its
-/// start. The store is not held meanwhile. What came through a door is counted there.
+/// start. The store is not held meanwhile.
+///
+/// What came through a door is counted there as it comes, since it is on the disk by then
+/// whether or not the rest follows. If the door was closed, no more is read.
 pub(crate) fn receive(office: Office<'_>, auth: &Auth, given: Given<'_>) -> Result<File, Failure> {
     let Given::Body(body) = given else {
         return Err(internal("an archive was not given as it comes"));
     };
     let mut file = office.app().store().scratch()?;
     let mut piece = vec![0; PIECE];
-    let mut size = 0;
+    let (mut uncounted, mut counted) = (0, Instant::now());
     loop {
-        let n = match body.read(&mut piece) {
-            Ok(0) => break,
-            Ok(n) => n,
+        let came = match body.read(&mut piece) {
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => return Err(invalid("The archive did not come whole.")),
+            came => came,
         };
-        let came = piece.get(..n).unwrap_or_default();
-        file.write_all(came).map_err(Error::Io)?;
-        size += n as u64;
+        let n = *came.as_ref().unwrap_or(&0);
+        let all = piece.get(..n).unwrap_or_default();
+        file.write_all(all).map_err(Error::Io)?;
+        uncounted += n as u64;
+        if n == 0 || uncounted >= COUNTED_EACH || counted.elapsed() >= COUNTED_EVERY {
+            takes(&*office.app_to_write()?, auth, uncounted)?;
+            (uncounted, counted) = (0, Instant::now());
+        }
+        match came {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => return Err(invalid("The archive did not come whole.")),
+        }
     }
     rewind(&mut file)?;
-    let app = office.app_to_write()?;
-    takes(&app, auth, size)?;
     Ok(file)
 }
 

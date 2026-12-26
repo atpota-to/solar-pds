@@ -2445,7 +2445,7 @@ fn run_moving(
     }
     // Whoever has shown nothing yet is waited for as a sign-in is, and a tool's words come
     // as fast. The repo is what a door was opened for: it may take its time, and nobody
-    // gets its place meanwhile. There is one at a time.
+    // gets its place meanwhile. A door has two at the most.
     let (kept, deadline) = match call.takes {
         moving::Takes::Car => (place.busy(), None),
         moving::Takes::Stranger => (place.arriving(Instant::now()), Some(limits.head)),

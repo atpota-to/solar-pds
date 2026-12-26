@@ -505,6 +505,9 @@ pub(crate) fn takes(app: &App, auth: &Auth, bytes: u64) -> Result<(), Failure> {
     Ok(())
 }
 
+/// What the smallest file takes of a disk, in bytes, on nearly every file system.
+const SMALLEST_FILE: u64 = 4096;
+
 /// Checks a blob that has come through a door, before it is kept, and counts it, but for one
 /// that is here already: a move that is run again brings all of them once more. An
 /// account that is active here has what its owner writes: it gets what a record names, and
@@ -523,7 +526,7 @@ pub(crate) fn takes_blob(app: &App, auth: &Auth, intake: &Intake) -> Result<(), 
     if intake.is_here() {
         return Ok(());
     }
-    takes(app, auth, intake.size())
+    takes(app, auth, intake.size().max(SMALLEST_FILE))
 }
 
 /// How many blobs the records of an account name that are not here. It may take seconds, as
