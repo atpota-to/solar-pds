@@ -111,6 +111,13 @@ class Arithmetic(unittest.TestCase):
         self.assertIn("--for 3600 ", line)
         self.assertLess(len(line), 200)  # `power -` takes 500 bytes
 
+    def test_the_zone_is_that_of_now_and_not_of_the_start(self):
+        """Somebody may set it while this runs. The C library looks again only if it is told to."""
+        self.addCleanup(time.tzset)
+        for name, wanted in (("UTC0", "+0000"), ("IST-5:30", "+0530"), ("NST3:30", "-0330")):
+            with mock.patch.dict(os.environ, TZ=name):
+                self.assertEqual(helper.zone_now(), wanted)
+
 
 class Units(unittest.TestCase):
     maxDiff = None

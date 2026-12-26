@@ -143,6 +143,13 @@ def panel(station, name):
     return watts
 
 
+def zone_now():
+    """How far the clock on the wall is from UTC. Without the first line it would be what it
+    was when this program started, whatever somebody has set since."""
+    time.tzset()
+    return time.strftime("%z")
+
+
 def reading(battery, means, zone):
     """The line that is handed over, or None if there is nothing to say."""
     words = [] if battery is None else [f"--battery {round(battery)}"]
@@ -277,7 +284,7 @@ class Watch:
             due += self.every
             await asyncio.sleep(due - time.monotonic())
             means = self.means.take(time.monotonic())
-            line = reading(self.battery, means, time.strftime("%z"))
+            line = reading(self.battery, means, zone_now())
             if not self.means.last:  # nothing is known any more, and this was from before
                 self.battery = None
             if line:
