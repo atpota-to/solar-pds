@@ -9,7 +9,7 @@ use std::process::Command;
 const DID: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 
 /// The ways to come to something that is not made yet, with as little as gets there.
-const NAMED: [&[&str]; 14] = [
+const NAMED: [&[&str]; 13] = [
     &["plc", "key", "a.key"],
     &["plc", "look", "s.db"],
     &["plc", "change", "s.db"],
@@ -22,13 +22,6 @@ const NAMED: [&[&str]; 14] = [
     &["move-out", "s.db", DID, "--leave-missing-blobs"],
     &["move-out", "s.db", DID, "--address-in-did"],
     &["move-out", "s.db", DID, "--allow-http"],
-    &[
-        "let-in",
-        "s.db",
-        "did:web:me.test",
-        "--hostname",
-        "here.test",
-    ],
     &[
         "let-out",
         "s.db",
