@@ -25,7 +25,8 @@ impl Store {
     /// The accounts active here whose repos have a revision that no relay takes yet by
     /// this time, and the times of those, in microseconds.
     pub fn repos_ahead(&self, now_micros: u64) -> Result<Vec<(String, u64)>, Error> {
-        let mut stmt = self.conn.prepare_cached(
+        // A server asks once, at its start, and need not keep the statement.
+        let mut stmt = self.conn.prepare(
             "SELECT did, rev FROM account WHERE rev > ?1 AND status IS NULL ORDER BY id",
         )?;
         let rows = stmt.query_map([borne(now_micros)], |row| Ok((row.get(0)?, row.get(1)?)))?;

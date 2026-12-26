@@ -93,11 +93,14 @@ fn make(path: &Path, store: &Path) -> Result<(), Error> {
 fn fill(file: &mut File) -> Result<(), Error> {
     file.write_all(HEAD)?;
     let mut left = SPARE_BYTES.saturating_sub(file.metadata()?.len());
+    // Not on the stack, which a server keeps as deep as it has ever been.
+    let mut bytes = vec![0; 256 * 1024];
     while left > 0 {
-        let bytes = session::random::<4096>()?;
+        session::fill_random(&mut bytes)?;
         let most = usize::try_from(left).unwrap_or(usize::MAX);
-        file.write_all(bytes.get(..most).unwrap_or(&bytes))?;
-        left = left.saturating_sub(4096);
+        let next = bytes.get(..most).unwrap_or(&bytes);
+        file.write_all(next)?;
+        left = left.saturating_sub(next.len() as u64);
     }
     Ok(())
 }

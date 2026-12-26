@@ -23,8 +23,13 @@ const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 /// to make them of, where the call waits for it.
 pub fn random<const N: usize>() -> Result<[u8; N], Error> {
     let mut out = [0u8; N];
-    getrandom::getrandom(&mut out).map_err(std::io::Error::from)?;
+    fill_random(&mut out)?;
     Ok(out)
+}
+
+/// The same for as many bytes as there is room for.
+pub(crate) fn fill_random(out: &mut [u8]) -> Result<(), Error> {
+    Ok(getrandom::getrandom(out).map_err(std::io::Error::from)?)
 }
 
 /// Random bits as base32 letters with a dash after every `group` of them:
