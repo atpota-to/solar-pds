@@ -147,7 +147,7 @@ fn a_gap_a_boot_and_a_clock_put_back_count_no_time() {
 }
 
 #[test]
-fn a_clock_years_ahead_or_behind_takes_nothing_away() {
+fn a_clock_ahead_takes_an_hour_for_each_that_it_has_and_a_clock_behind_takes_none() {
     let (_dir, store) = new("years");
     let keep = |hour| {
         store
@@ -159,9 +159,20 @@ fn a_clock_years_ahead_or_behind_takes_nothing_away() {
         (all(&store, false).len(), all(&store, true).len()),
         (840, 42)
     );
-    // Two months ahead for 900 hours. The true hours are taken for old ones meanwhile.
-    (2_400..3_300).for_each(keep);
-    assert_eq!(all(&store, false).len(), 840);
+    // Two months ahead, for a hundred hours and then for nine hundred: the true hours are
+    // taken for old ones meanwhile, as many as there are of the others. No day goes.
+    let first_ahead = MIDNIGHT + 2_400 * HOUR;
+    let true_left = || {
+        store
+            .power_sums(false, i64::MIN, first_ahead)
+            .unwrap()
+            .len()
+    };
+    (2_400..2_500).for_each(keep);
+    assert_eq!(true_left(), 740);
+    (2_500..3_300).for_each(keep);
+    assert_eq!((true_left(), all(&store, false).len()), (0, 840));
+    assert_eq!(all(&store, true).len(), 42 + 38);
     // Right again, and 840 true ones are kept, whatever is ahead of them.
     (1_000..1_900).for_each(keep);
     let now = MIDNIGHT + 1_899 * HOUR;

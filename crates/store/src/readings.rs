@@ -426,8 +426,10 @@ impl Store {
                         ],
                     )?;
                 }
-                // By number and not by time, and none for what is later than tomorrow: a
-                // clock that was years ahead, or years behind, takes nothing away.
+                // By number and not by time, and none for what is later than tomorrow. So a
+                // clock that was years behind takes nothing away, and one that was ahead a
+                // true hour for each that there were readings in, but no day: there is room
+                // for ten years of those.
                 self.run(DROP_OLD, &[&day, &kept, &(local + DAY)])?;
             }
         }
