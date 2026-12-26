@@ -260,11 +260,20 @@ impl Asking {
     /// Refuses a request that has let an app in already. Without this,
     /// someone who goes back a page would find their password again only to
     /// be told so after.
+    ///
+    /// That is asked of the account that the page is going to be for, if it
+    /// can be known. Where there are several, somebody else may have used the
+    /// same request for theirs, and this person is told what is so of their own
+    /// once they have said who they are.
     fn check_unused(&self, office: Office<'_>) -> Result<(), Stop> {
-        if office
-            .app()
-            .store()
-            .oauth_challenge_used(&self.request.challenge)?
+        let app = office.app();
+        let store = app.store();
+        let account = match self.hinted(store)? {
+            Some(account) => Some(account),
+            None => only_account(store)?,
+        };
+        if let Some(account) = account
+            && store.oauth_challenge_used(&account, &self.request.challenge)?
         {
             return Err(used());
         }

@@ -35,7 +35,7 @@ something is written in a space:
 | `power` | the [power state](power.md) the supervisor last set, in one row | none |
 | `account_password` | the one password an account approves apps with on this server's own page, as a SHA-256 of the DID and the password, and when it was made | account |
 | `oauth_session` | each app the owner has approved: whose it is, what it asked for and was given, the key its proofs are signed with, and its times | sixteen random bytes |
-| `oauth_challenge` | what each approval of the last day was asked with, so that a request is approved once | the challenge |
+| `oauth_challenge` | what each approval of the last day was asked with, so that an account approves a request once | the account's DID and the challenge |
 | `module` | which of the parts that bring tables of their own have theirs here, and in which version. Spaces are the only one so far | its name |
 | `blob_hold` | the blobs that something other than a public record needs, with the type and size it gives | account, blob CID, module |
 | `account_key` | an account's keys besides the one its repo is signed with: so far [the one for spaces](identity.md#the-key-for-spaces) | account, name |

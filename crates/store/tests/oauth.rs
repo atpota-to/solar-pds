@@ -267,9 +267,9 @@ fn an_approval_makes_a_code_with_all_that_was_asked() {
         dpop_jkt: None,
         ..asks("challenge")
     };
-    assert!(!store.oauth_challenge_used("challenge").unwrap());
+    assert!(!store.oauth_challenge_used(&account, "challenge").unwrap());
     let id = made(store.approve(&account, &hash, &new, NOW + 5).unwrap());
-    assert!(store.oauth_challenge_used("challenge").unwrap());
+    assert!(store.oauth_challenge_used(&account, "challenge").unwrap());
     assert_eq!(
         store.oauth_session(&id).unwrap().unwrap(),
         OauthSession {
@@ -318,7 +318,7 @@ fn a_session_too_long_to_keep_is_refused_and_uses_nothing_up() {
         store.approve(&account, &hash, &new, NOW),
         Err(Error::TooLong)
     ));
-    assert!(!store.oauth_challenge_used("challenge").unwrap());
+    assert!(!store.oauth_challenge_used(&account, "challenge").unwrap());
     // What the server lets through at the most is kept.
     let scope = "a".repeat(32 * 1024);
     let client_id = "c".repeat(8 * 1024);
@@ -427,17 +427,20 @@ fn allow_pressed_twice_gets_the_same_code() {
     ] {
         assert_eq!(press(&new, NOW + 1), Approved::Used, "{what}");
     }
-    // Nor is one by another account.
+    // One by another account is that account's first, with a code of its own.
     let password = store.set_account_password(&other, false, NOW).unwrap();
     let others = store
         .check_account_password(&other, &password)
         .unwrap()
         .unwrap();
-    assert_eq!(
-        store.approve(&other, &others, &same, NOW + 1).unwrap(),
-        Approved::Used
-    );
     assert_eq!(count(&dir.file("s.db"), "oauth_session"), 1);
+    assert!(!store.oauth_challenge_used(&other, "challenge").unwrap());
+    let theirs = |at| store.approve(&other, &others, &same, at).unwrap();
+    let their_id = made(theirs(NOW + 1));
+    assert_ne!(their_id, id);
+    assert_eq!(theirs(NOW + 2), Approved::Again(their_id));
+    assert_eq!(press(&same, NOW + 2), Approved::Again(id));
+    assert_eq!(count(&dir.file("s.db"), "oauth_session"), 2);
 
     // Once the code is brought there is nothing to give again, nor once the
     // session has ended.
@@ -445,7 +448,7 @@ fn allow_pressed_twice_gets_the_same_code() {
     assert_eq!(press(&same, NOW + 2), Approved::Used);
     assert!(store.end_oauth_session(&account, &id).unwrap());
     assert_eq!(press(&same, NOW + 2), Approved::Used);
-    assert!(store.oauth_challenge_used("challenge").unwrap());
+    assert!(store.oauth_challenge_used(&account, "challenge").unwrap());
 }
 
 /// The page checks the password, fetches what the app asks for with the
@@ -476,7 +479,7 @@ fn an_approval_under_way_does_not_survive_the_password_being_changed() {
         Approved::WrongPassword
     );
     // It wrote nothing, so the same request can still be approved.
-    assert!(!server.oauth_challenge_used("challenge").unwrap());
+    assert!(!server.oauth_challenge_used(&account, "challenge").unwrap());
     let new = hash(&command, &account);
     made(
         server
@@ -741,9 +744,9 @@ fn what_is_old_is_cleared_when_an_app_is_approved_and_not_before() {
     // Its challenge stays used for a day.
     assert_eq!(press("code", NOW + DAY), Approved::Used);
     made(press("fourth", NOW + DAY));
-    assert!(store.oauth_challenge_used("code").unwrap());
+    assert!(store.oauth_challenge_used(&account, "code").unwrap());
     made(press("fifth", NOW + DAY + 1));
-    assert!(!store.oauth_challenge_used("code").unwrap());
+    assert!(!store.oauth_challenge_used(&account, "code").unwrap());
     // One that was cleared can be approved like any other.
     made(press("code", NOW + DAY + 1));
 
@@ -1249,7 +1252,10 @@ fn the_power_going_leaves_all_of_an_approval_or_none() {
     );
     try_every_cut(&|after| {
         let made = after.oauth_session(&id).unwrap().is_some();
-        assert_eq!(after.oauth_challenge_used("challenge").unwrap(), made);
+        assert_eq!(
+            after.oauth_challenge_used(&account, "challenge").unwrap(),
+            made
+        );
         made
     });
 

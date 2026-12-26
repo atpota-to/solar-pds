@@ -314,11 +314,19 @@ fn clear_old(tx: &Transaction<'_>, now: u64) -> Result<(), Error> {
     Ok(())
 }
 
+/// What says in the table of used challenges that `account` has used this one.
+/// Whoever sees somebody's request on its way can read the challenge in it, and
+/// so have it used for an account of their own, which must not use it up for
+/// anybody else.
+fn used_by(account: &Account, challenge: &str) -> String {
+    format!("{} {challenge}", account.did)
+}
+
 /// Whether what `new` would make is what `there` is, all but when: the same
-/// request approved by the same owner. Its challenge is known to be the same.
-fn same_approval(there: &OauthSession, account: &Account, new: &NewSession<'_>) -> bool {
-    there.account.id == account.id
-        && there.client_id == new.client_id
+/// request, approved again. Its owner and its challenge are known to be the
+/// same.
+fn same_approval(there: &OauthSession, new: &NewSession<'_>) -> bool {
+    there.client_id == new.client_id
         && there.client_key.as_ref() == new.client_key
         && there.dpop_jkt.as_deref() == new.dpop_jkt
         && there.asked == new.asked
@@ -424,12 +432,12 @@ impl Store {
             .filter(|kept| *kept == hash))
     }
 
-    /// Whether a request with this challenge has been approved already.
-    pub fn oauth_challenge_used(&self, challenge: &str) -> Result<bool, Error> {
+    /// Whether this account has approved a request with this challenge already.
+    pub fn oauth_challenge_used(&self, account: &Account, challenge: &str) -> Result<bool, Error> {
         Ok(self
             .conn
             .prepare_cached("SELECT 1 FROM oauth_challenge WHERE challenge = ?1")?
-            .query_row([challenge], |_| Ok(()))
+            .query_row([used_by(account, challenge)], |_| Ok(()))
             .optional()?
             .is_some())
     }
@@ -438,7 +446,7 @@ impl Store {
     ///
     /// `password_hash` is what [`Store::check_account_password`] returned,
     /// and `now_micros` is [`Store::oauth_now`]'s. In one transaction: the
-    /// password is still that one, the challenge has not been used, the
+    /// password is still that one, this account has not used the challenge, the
     /// session is made, and the challenge is used. Unless the answer is
     /// [`Approved::Made`], nothing is written.
     pub fn approve(
@@ -469,15 +477,16 @@ impl Store {
             return Ok(Approved::WrongPassword);
         }
         clear_old(&tx, now_micros)?;
-        let used: Option<SessionId> = tx
+        let used = used_by(account, new.challenge);
+        let before: Option<SessionId> = tx
             .prepare_cached("SELECT session FROM oauth_challenge WHERE challenge = ?1")?
-            .query_row([new.challenge], id_column)
+            .query_row([&used], id_column)
             .optional()?;
-        if let Some(id) = used {
+        if let Some(id) = before {
             let again = read_session(&tx, &id)?.is_some_and(|there| {
                 there.generation == 0
                     && now_micros.saturating_sub(there.created) <= CODE_MICROS
-                    && same_approval(&there, account, new)
+                    && same_approval(&there, new)
             });
             return Ok(if again {
                 Approved::Again(id)
@@ -527,7 +536,7 @@ impl Store {
         tx.prepare_cached(
             "INSERT INTO oauth_challenge (challenge, session, used) VALUES (?1, ?2, ?3)",
         )?
-        .execute((new.challenge, id.as_slice(), now))?;
+        .execute((used, id.as_slice(), now))?;
         tx.commit()?;
         Ok(Approved::Made(id))
     }

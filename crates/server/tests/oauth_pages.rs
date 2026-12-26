@@ -730,6 +730,53 @@ fn allow_pressed_twice_is_answered_twice_with_the_same_code() {
     assert!(third.text().contains("This has been answered already"));
 }
 
+/// Whoever sees somebody's request on its way can open it as well, or have a
+/// request made with the same challenge, which is there to be read, and sign in
+/// to an account of their own. That uses it up for them alone.
+#[test]
+fn a_request_that_somebody_else_used_is_still_good_for_its_own_person() {
+    let server = start("pages-others");
+    oauth_support::add_account(&server.store(), OTHER, "other.test");
+    let password = {
+        let store = server.store();
+        let other = store.account(OTHER).unwrap().unwrap();
+        store
+            .set_account_password(&other, false, now() * 1_000_000)
+            .unwrap()
+    };
+    let app = Client::public(1);
+    app.publish(&server.world, "atproto");
+    let address = pushed(&server, &app, "atproto", &[]);
+    let others = [("handle", "other.test"), ("password", password.as_str())];
+    let press_other = |page: &Reply| {
+        let more = [others[0], others[1], ("action", "allow")];
+        press(&server, page, &more)
+    };
+    let mut theirs = Client::public(2);
+    theirs.id = "https://other.example.com/client.json".into();
+    theirs.redirect_uri = "https://other.example.com/cb".into();
+    theirs.publish(&server.world, "atproto");
+    let same = [("code_challenge", app.challenge())];
+    let same: Vec<(&str, &str)> = same.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let copied = pushed(&server, &theirs, "atproto", &same);
+    assert_eq!(press_other(&open(&server, &copied)).status, 303);
+    // The page still opens, and lets the app in.
+    let page = open(&server, &address);
+    assert_eq!(page.status, 200, "{}", page.text());
+    let first = allow(&server, &page);
+    assert_eq!(first.status, 303, "{}", first.text());
+    let code = code(&first);
+    app.exchange(&server, &code).tokens();
+    // For each of the two it is used up all the same.
+    assert_eq!(allow(&server, &page).status, 400);
+    let again = pushed(&server, &app, "atproto", &[]);
+    let again = open(&server, &again);
+    for reply in [allow(&server, &again), press_other(&again)] {
+        assert_eq!(reply.status, 400);
+        assert!(reply.text().contains("This has been answered already"));
+    }
+}
+
 #[test]
 fn deny_takes_no_password_and_leaves_nothing_behind() {
     let server = start("pages-deny");

@@ -345,6 +345,12 @@ On purpose, each for the reason given:
     [that names the command](server.md#what-is-never-passed-on). The reference
     says that OAuth is not supported for it, which here would send people to
     look for another way to sign in.
+24. A request's `code_challenge` is used up for the account that approved it,
+    and at the reference for everybody. It can be read in the page's address, so
+    anybody with an account here who saw that could have it used up before the
+    person whose request it is had typed their password. Where there are several
+    accounts and the app named none, the page does not know whose it will be, and
+    says that a request was answered already only after the password is typed.
 
 And like the reference, looser than the specification:
 
