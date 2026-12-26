@@ -153,7 +153,16 @@ fn a_door_in_is_opened_changed_shown_and_closed() {
     // Whole lines to copy, for each tool.
     says(
         &said,
-        &format!("move-out <store> {did} --to https://here.test --password {pass}\n"),
+        &format!(
+            "move-out '<store at the old server>' {did} --to https://here.test --password {pass}\n"
+        ),
+    );
+    says(&said, "Write nothing at the old server");
+    // What it lets in, and what puts an end to it.
+    says(&said, "It takes in 20 GB at most");
+    says(
+        &said,
+        "A tool that signs out does not: solarpds let-in here.db",
     );
     says(
         &said,
@@ -177,6 +186,7 @@ fn a_door_in_is_opened_changed_shown_and_closed() {
         &said,
         "--new-handle ann.here.test --new-password '<the pass",
     );
+    says(&said, "It takes in 3 GB at most");
     // What the terms say of the handle, `move-out` has to be told as well.
     says(&said, "from before>' --handle ann.here.test\n");
     assert!(opens(&scene, &did, &pass));

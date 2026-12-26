@@ -170,24 +170,31 @@ goat account migrate --pds-host https://pds.example.com --new-handle pds.example
 - The address for mail and the invite code can be anything. There are none here.
 - **Give your own key to `let-in`**, and leave the field that a tool may have for
   one empty. A tool takes every other key out of the DID.
+- **Write nothing at the old server** from the first line of the tool until its last has
+  ended. What an app posts there meanwhile stays there.
 - If it stops, run the same line of `goat account migrate` again, with a new code if
-  the old one was used.
+  the old one was used. If that says that the account is active here already, only the
+  old server is left to be told: sign in there with `goat account login`, and run `goat
+  account deactivate`.
 - Afterwards look at what `solarpds accounts store.db` says of the account, and in
   the log for what is left to do.
 
-The door closes by itself. `solarpds let-in store.db <did> --close` closes it at
-once.
+The door closes by itself when its time is over, and stays open until then even if the
+account has come. `solarpds let-in store.db <did> --close` closes it at once. Nothing
+else ends what a tool can do that has signed in with the pass, not even its own button
+for signing out.
 
 ## from one Solar PDS to another
 
-This takes all of it along, spaces as well. Nothing is needed but the two machines.
+This takes all of it along, spaces as well. Nothing is needed but the two machines. The
+new one is to be set up [with its service](trying-it.md#the-server) by the second step.
 
 **1. At the new machine**, let the account in and start the server:
 
 ```sh
 solarpds let-in store.db <did> --hostname new.example.com --recovery-key <your key> \
   --handle new.example.com
-sudo systemctl start solarpds
+sudo systemctl enable --now solarpds
 ```
 
 `--handle` is for a handle that is the old server's name or below it. One of your
@@ -242,8 +249,10 @@ something was written at both, the command stops before it changes anything and
 
 ## away from here
 
-To a server of another kind there are again two ways. `move-out` signs with this
-store's own key, so no code is needed:
+To a server of another kind there are again two ways. Have a key of your own in the DID
+first: without one nobody but the new server could change it afterwards, and `move-out`
+asks for a yes before it goes on. It signs with this store's own key, so no code is
+needed:
 
 ```sh
 printf '%s\n' "$pw" | solarpds move-out store.db <did> --to https://new.example.com \
@@ -286,7 +295,7 @@ solarpds let-out store.db <did> --code
 goat account login -u <did> -p <new> --pds-host https://new.example.com
 goat account plc recommended > wish.json
 goat account login -u <did> -p <pass> --pds-host https://pds.example.com
-goat account plc sign --token <code> wish.json > signed.json
+goat account plc sign --token '<code>' wish.json > signed.json
 goat account login -u <did> -p <new> --pds-host https://new.example.com
 goat account plc submit signed.json
 goat account activate

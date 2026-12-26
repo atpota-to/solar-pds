@@ -127,7 +127,12 @@ fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms, us: &str) -> Result<
     } else {
         say_how(whose, found, terms, us)?;
     }
-    println!("To close it: {} --close", whose.command("let-in"));
+    println!(
+        "It takes in {} GB at most: --most sets another bound. Only this closes it, and ends who \
+         has signed in with the pass. A tool that signs out does not: {} --close",
+        terms.most / GB,
+        whose.command("let-in")
+    );
     Ok(())
 }
 
@@ -170,9 +175,11 @@ fn say_how(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms, us: &str) -> Res
     println!(
         "\nIt comes with the handle {handle}. A name that is the old server's stops working once \
          the account has left: give another with --handle. The new password for whatever tool \
-         brings it is the pass. `solarpds serve` has to be running, and to be reached at {us}.\n\n\
+         brings it is the pass. `solarpds serve` has to be running, and to be reached at {us}. \
+         Write nothing at the old server from the first line of a tool until its last has ended: \
+         it would stay there.\n\n\
          From a Solar PDS, at the machine that it runs on:\n  \
-         solarpds move-out <store> {did} --to {us} --password {pass}{with}{another}\n\
+         solarpds move-out '<store at the old server>' {did} --to {us} --password {pass}{with}{another}\n\
          From any server, with goat:\n  \
          goat account login -u {did} -p '<password at the old server>'\n  \
          goat account plc request-token\n  \
