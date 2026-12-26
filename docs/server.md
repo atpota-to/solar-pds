@@ -1107,9 +1107,9 @@ minutes ahead, and one with it five years ahead, which is the first case above.
 - **Stopping cleanly.** The process ends when it is killed. `solarpds
   wind-down`, run before that, closes writes and leaves everything in the
   store's file; see [power](power.md).
-- **Account status beyond deactivation.** An account can be deactivated
-  and activated again (see [identity](identity.md#account-status)); nothing
-  is ever taken down or suspended.
+- **Taking down and suspending.** An account can be deactivated, activated
+  again and deleted (see [identity](identity.md#account-status)); nothing is ever
+  taken down or suspended.
 
 ## what an independent review found
 

@@ -148,6 +148,10 @@ given the time by the network: systemd's would keep the server waiting for ever.
 
 ## the account
 
+This is for an account that is new. To bring one that you have, from Bluesky or
+another server, [move it here](moving.md#i-want-to-bring-my-account-here) in the place
+of what follows, and come back for the app passwords.
+
 `create-account` makes the account and its `did:plc` in one step. It signs
 the DID's first operation with a rotation key the store keeps, names a new
 key for the repo, and sends the operation to the PLC directory. Sending it
@@ -155,24 +159,17 @@ makes the DID public, for good: the directory keeps every DID's history,
 and a mistake can be corrected by a later operation, not taken back.
 
 Whoever holds the store can move the account anywhere. A recovery key of
-your own, listed first, lets you take it back without the store. One way to
-make one, unless it is there already:
+your own, listed first, lets you take it back without the store:
 
 ```sh
-[ -s recovery.key ] \
-  || (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > recovery.key)
-# Its public half, as a did:key: the first rotation key of a throwaway DID
-# made only to print it, and sent nowhere.
-recovery="$(solarpds plc genesis recovery.key --handle x.invalid --pds x.invalid \
-  | jq -r '.operation.rotationKeys[0]')"
+recovery="$(solarpds plc key recovery.key | grep -o 'did:key:.*')"
 echo "$recovery"
 ```
 
-The last line has to print something that begins with `did:key:`. That the
-operation names no key for spaces, as it says as well, does not matter: this DID
-is thrown away. No command here uses the key yet. The reference's own library
-does, and in a closed network it pointed the DID at another server with that key
-alone.
+The key is one line in `recovery.key`, which only you can read, and what the last
+line prints is its public half. With that key [`recover`](moving.md#my-board-died)
+has the account back when the machine is gone, or [when somebody has taken
+it](moving.md#having-an-account-back).
 
 Then the account, with the handle the host name itself, which the server
 can vouch for without any DNS record of its own:
@@ -188,11 +185,11 @@ minute and a half. Whatever else it says, or if it was cut off, the very same
 command again goes on with the DID it has begun, or begins another if nothing of
 that one was sent, and never publishes a second one. A new terminal has forgotten
 `$recovery`, so there the commands above come first once more: with
-`recovery.key` still there they print the same key again. If the handle leads to
+`recovery.key` still there they make no other, and print the same key again. If the handle leads to
 another DID already, it stops before anything is sent.
 
 Once the account is made, keep `recovery.key` somewhere other than the machine,
-and delete it there.
+with the DID written beside it, and delete it there.
 
 Without `--recovery-key` the store's key is the only one, and the store is then
 all there is to have the account by.
@@ -429,10 +426,15 @@ opens as little as can be.
   solarpds`. The same goes for the store itself: without that line the server says
   that it cannot be opened, and `Read-only file system`.
 - **A box that runs from a battery** has [more to it](power.md#with-systemd).
+- **To go to another server**, of this kind or another, or to have an account back
+  after a machine has died: [moving an account](moving.md).
 - **To end it**, while the server runs: `sudo -u solarpds solarpds deactivate
   /var/lib/solarpds/store.db "$did"`, which relays hear of, and a little later
-  `sudo systemctl disable --now solarpds`. The DID stays in the directory for
-  good, and without the store or the recovery key nobody can change it again.
+  `sudo systemctl disable --now solarpds`. To take away all that the account has
+  here as well, `solarpds delete-account /var/lib/solarpds/store.db "$did"
+  --still-named-here` comes between the two, and cannot be taken back. The DID stays
+  in the directory for good, and without the store or the recovery key nobody can
+  change it again.
 
 ## another proxy
 
@@ -475,9 +477,10 @@ Look at each of them: a proxy may do none of this unless it is told to.
 - **Spaces.** No app that people use has kept anything in one here. Where
   others are in the space, this server and theirs have to reach each other over
   the internet, and that has been done only on one machine.
-- **What the app offers and this server does not do.** Changing the handle, the
-  password or the email address, and deleting the account, are not things an app
-  can do here.
+- **What the app offers and this server does not do.** Changing the handle or the
+  password, and deleting the account, are done at the machine: `solarpds plc change
+  … --handle`, `solarpds password` and `solarpds delete-account`. The app is told so
+  when it asks. There is no email address here.
 
 Anything that goes wrong is worth writing down with the commands that led
 to it, and with what the log had to say.

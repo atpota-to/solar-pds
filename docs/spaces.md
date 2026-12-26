@@ -810,5 +810,5 @@ in 258 to 348 ms, and the server had 6,316 KiB at the most.
   are in a copy of the whole store, and move with the account.
 - `spaces check` looks at whether a picture is there and how long it is, and
   not at what is in it.
-- Moving from one Solar PDS to another, with spaces or without: see
-  [identity](identity.md#not-done).
+- Moving with a tool of others, such as goat, with what is in spaces: it stays
+  behind. [`move-out`](moving.md) takes it along, also to another Solar PDS.

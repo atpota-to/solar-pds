@@ -17,9 +17,10 @@ cuts out.
 > written there is for the members of the space and not for everybody. All of
 > that has been tested with the reference's client libraries against stand-in
 > services, not yet with a real app. Accounts can be made with a new
-> `did:plc`, and moved in from another PDS and back out; that has been done
-> with the reference PDS and PLC directory on one machine, not over the
-> internet. Writes can be closed before the power goes and opened once it is
+> `did:plc`, moved in from another PDS, on to another Solar PDS and back out,
+> and had back with a key of the owner's after a machine has died; that has been
+> done with the reference PDS and PLC directory on one machine, not over the
+> internet. [`docs/moving.md`](docs/moving.md) has what to type. Writes can be closed before the power goes and opened once it is
 > back. It builds for 64-bit and 32-bit ARM and is tested there under
 > emulation. Nothing has run on a board. [`docs/core.md`](docs/core.md),
 > [`docs/store.md`](docs/store.md), [`docs/server.md`](docs/server.md),
@@ -49,8 +50,9 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/power.md`](docs/power.md) | The solar part, as far as the server goes: the power states, writes closed from winding down until the wake checklist has passed, the status endpoint, and what is not built |
 | [`docs/oauth.md`](docs/oauth.md) | Signing in to apps with OAuth: how to use it, what the page shows, how a session works, where it differs from the reference and why, and what is not done |
 | [`docs/spaces.md`](docs/spaces.md) | Spaces, atproto's permissioned data: who can read what is written in one, how to turn them on, the two parts this server plays, where it differs from the reference, what they cost, and what is not done |
-| [`docs/identity.md`](docs/identity.md) | An account's DID and keys: making one, the key for spaces, and moving an account in from another PDS and out again |
+| [`docs/identity.md`](docs/identity.md) | An account's DID and keys: making one, the key for spaces, how an account moves in and out and is had back, and what is not done |
 | [`docs/trying-it.md`](docs/trying-it.md) | The steps from an empty machine to an account in the Bluesky app and in an app that uses OAuth: the name and the certificate, the account, the service, the relay, and how to keep it running |
+| [`docs/moving.md`](docs/moving.md) | What to type to bring an account here, to go from one Solar PDS to another, to leave, and to have an account back after a machine has died or somebody has its key |
 | [`docs/targets.md`](docs/targets.md) | Where it builds and what was checked there: ARM under emulation, the static binaries and their size, the heap and stack the store needs at small cache sizes, and what the measurements say about an ESP32-S3 |
 | [`deploy/solarpds.service`](deploy/solarpds.service) | The systemd service that starts the server at boot and keeps it running |
 | [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. `http`, which reads requests and writes responses, `lexicon`, which checks records, `oauth`, the rules of signing in to apps, and `space`, those of spaces, need none either. Then `store`, which puts repos in a SQLite file, `fetch`, which asks other servers, `server`, which answers requests, and `cli`, the `solarpds` command |
@@ -88,7 +90,8 @@ is the option of a smaller board, and better use of the power it has:
   back it checks the clock first, then asks relays to reconnect so they replay
   what they missed.
 - **A handful of accounts, nothing extra.** The owner creates each one from a
-  CLI. No sign-ups, invite codes, email or moderation queue.
+  CLI, or brings one from another server. No sign-ups, invite codes, email or
+  moderation queue.
 - **A small base, with modules.** The base is everything needed to exist on the
   network and use the Bluesky app. OAuth, account migration, power awareness,
   spaces and the rest are meant to be modules chosen when the binary is built.
@@ -152,7 +155,8 @@ phone or the internet. Step 0, measuring on the hardware, has not started.
 2. **Power awareness.** Power states, write gating, the wake checklist, crawl
    requests on wake, a status endpoint, and the front door with its napping
    reply. Solar first, then wall power and a UPS. Account migration in and out
-   lands here too.
+   lands here too, and is [built](docs/moving.md), though not yet tried with a real
+   server or directory.
 3. **OAuth.** A full authorization server, so OAuth-only apps can sign in.
    Built, and not yet tried with an app on the internet: see
    [`docs/oauth.md`](docs/oauth.md). [Spaces](docs/spaces.md), which the study

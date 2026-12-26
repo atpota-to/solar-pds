@@ -216,8 +216,8 @@ have read from the box since. Put back the latest there is.
 An account that has come here since, and was never here before, is not in it,
 though its identity names this server, and is active nowhere. The server it came
 from still has it as it left, deactivated, and makes it active only once the
-identity names that server again. That takes an operation signed by one of the
-identity's rotation keys, and there is no command for it here.
+identity names that server again. With your recovery key, and a file of the repo,
+[`recover`](moving.md#my-board-died) has it back here instead.
 
 Stop the server, and put the file and the folder where they were. See that
 nothing of the old store is left beside them: its `-wal` and `-shm` files are the
@@ -342,9 +342,9 @@ puts an end to that:
 | what they have | what it lets them do | what ends it |
 | --- | --- | --- |
 | what the signed-in apps are known by | read and write here as the account | signing them all out |
-| the key that an account signs with | pass for the account at Bluesky's services, its direct messages included, and send files to this server | a new key |
+| the key that an account signs with | pass for the account at Bluesky's services, its direct messages included, and send files to this server | a [new key](moving.md#new-keys-for-a-store-that-somebody-has) |
 | the key for spaces | answer for the account's server in spaces | a new key |
-| the rotation key | give the identity to another server, or to other keys, for good | a new key. What was done already, only [a recovery key](trying-it.md#the-account), and only for 72 hours |
+| the rotation key | give the identity to another server, or to other keys, for good | a new key. What was done already, only your recovery key, and only for 72 hours |
 
 So do these at once, for each account that `solarpds accounts store.db` names.
 If the machine is gone too, put the latest copy on another one first, [as
@@ -356,23 +356,18 @@ solarpds app-password store.db <did> list
 solarpds app-password store.db <did> revoke <name>
 solarpds sessions store.db <did> revoke-all
 solarpds password store.db <did>
-curl -s https://plc.directory/<did>/data
+solarpds plc look store.db <did>
 ```
 
 The second is for every name that the first one shows, and then each app is
 given a new one. The fourth is only for an account that has a password. The last
-shows where the identity leads: `services` has to name this server still, and
-`rotationKeys` has to be the list that it was. If somebody has changed it,
-whoever has the recovery key has 72 hours from then to sign another operation in
-its place. No command here does that; the library of the PLC directory does.
+shows where the identity leads, whose each of its keys is, and what was done with
+it lately. If somebody has changed it, you have 72 hours from then to [have the
+account back](moving.md#having-an-account-back) with your recovery key.
 
-<!-- A place for `plc change` with new keys: what to run, and what it changes. Once it
-is there, the next paragraph goes, and "a new key" in the table leads here. -->
-
-That leaves the keys, and there is no command here yet that gives an account new
-ones. Until there is, only a [move](identity.md) to another server does, which
-signs with keys of its own. Look at `rotationKeys` afterwards: the key of this
-store must not be among them.
+That leaves the keys. [`plc change --new-keys`](moving.md#new-keys-for-a-store-that-somebody-has)
+makes new ones for every account and for the store, in two steps, with a copy between
+them.
 
 The best time for all this is before. A copy that somebody has encrypted, with a
 password that is kept elsewhere, is of no use to whoever finds it. The program

@@ -1,15 +1,15 @@
 # identity
 
-> **Status, 24 December 2026.** Step 5 of the [build plan](build-plan.md)
+What to type to move an account, or to have one back, is under [moving an account, and
+having one back](moving.md). This page has how it works.
+
+> **Status, 26 December 2026.** Step 5 of the [build plan](build-plan.md)
 > has met its check on this machine: an account that is in two
 > [spaces](spaces.md) moved from the reference PDS to Solar PDS and back, with
-> the reference PLC directory between them (`tools/compare-moving.sh`). The core
-> makes, signs and checks the operations of a `did:plc`; the store keeps a
-> rotation key of its own; `create-account` makes an account with a new
-> `did:plc`; `spaces on` gives an older account the key it needs for spaces;
-> accounts can be deactivated and activated; and `move-in` and `move-out` move
-> an account. None of it has met the real PLC directory or a real PDS over the
-> internet.
+> the reference PLC directory between them (`tools/compare-moving.sh`). Since then
+> an account can go from one Solar PDS to another, tools of others can bring one here
+> and take one away, and what a DID says can be changed, or had back, at the machine.
+> None of it has met the real PLC directory or a real PDS over the internet.
 
 ## what a did:plc is
 
@@ -56,14 +56,12 @@ others can read. The store can make a new one, and then keeps those from before
 as well, since a DID may still list one of them. [`crates/server/src/plc_directory.rs`](../crates/server/src/plc_directory.rs)
 asks the directory for a DID's operations and checks them whole before
 believing them, and sends it new ones.
-[`crates/server/src/identity.rs`](../crates/server/src/identity.rs) has what is
-done with that: whether a DID names this server and this store's key, and one more
-operation checked against the chain that was seen, sent and read back. The
-commands and the server share it, so it prints nothing: whoever asks says where its
-words go and how it waits. The files under
-[`crates/server/src/identity/`](../crates/server/src/identity) have what is done
-with an operation until it is known what became of it, which is
-[below](#an-operation-on-its-way).
+[`crates/server/src/identity.rs`](../crates/server/src/identity.rs) and the files
+under [`identity/`](../crates/server/src/identity) have what is done with that: whether
+a DID names this server and this store's key, what its next operation is to be, and
+what is done with that one until it is known what became of it, which is
+[below](#an-operation-on-its-way). The commands and the server share it, so it prints
+nothing: whoever asks says where its words go and how it waits.
 
 The command line:
 
@@ -72,6 +70,9 @@ solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>
                         [--recovery-key <did:key>]... [--any-handle]
 solarpds create-account <store> --forget <did>
 solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
+solarpds activate <store> <did> [--without-asking] [--plc <url>]
+solarpds deactivate <store> <did>
+solarpds delete-account <store> <did> [--still-named-here] [--forget] [--plc <url>]
 solarpds spaces on <store> <did> [--plc <url>]
 solarpds plc check <did> <log.json|->
 solarpds plc genesis <key-file> --handle <handle> --pds <url>
@@ -121,8 +122,8 @@ Whoever sends an operation to the directory may never hear whether it came. So
 one that moves an account, or changes what its DID says, is kept in the
 [store](store.md#an-identity-on-its-way) before it is sent, and stays there until
 the directory's own operations show what became of it. `Settling` does this, for
-the commands and for the server: `let-in` and `let-out`, `plc change`, `recover`,
-`activate` and `spaces on` go by it.
+the commands and for the server: `move-in` and `move-out`, `let-in` and `let-out`,
+`plc change`, `recover`, `activate` and `spaces on` go by it.
 
 - **What is here is read first, then the directory is asked, and then the store
   does what follows if nothing has changed since.** If something has, it is all
@@ -155,7 +156,8 @@ these that is so: the DID names this server, which has no key for the account; i
 was ended; it names another key while the account is active, which stops its
 writes; it names this server, and the account is not active; it names this server
 by another address; it was changed by an operation that this store knows nothing of,
-and whether that gave it other rotation keys. A command that reads the DID before the
+and whether that gave it other rotation keys. An account that has just come here is
+left out of that last one: a tool or its old server sent the operation, as was wanted. A command that reads the DID before the
 look does writes that last one down in its place, since what it has read is known from
 then on. It stays until the DID changes again. Of an account that was deleted here it is
 only asked whether its DID names this server. Who looks, and when, is under
@@ -179,7 +181,9 @@ A recovery key that is given goes above the store's and below the owner's others
 is sent for any account before all is found to be possible for each: of several, half
 would be at another address. It refuses to leave an account with no key above the
 store's, and to sign with a key that ranks below the store's, since whoever has the
-store could undo that. Before `--hostname` it asks the new address whether this very
+store could undo that. If a key goes that ranks above the one that signs, whoever has it
+can undo that too, so it asks for a yes first, and names the way round it: to sign with
+that very key. Before `--hostname` it asks the new address whether this very
 server answers there and has the account.
 
 **New keys** are for a store that somebody else may have a copy of. With `--new-keys`
@@ -202,12 +206,17 @@ given other rotation keys. It asks nobody but the directory. What it does, in or
    a yes if keys would go that rank above the one that signs, as they may be the owner's.
    It asks as well if the DID still names the key here and only the rotation keys are
    others than the store knew: then the owner may have done it.
-3. If something that is undone was signed with one of the store's own keys, somebody has a
-   copy of the store. It gets another rotation key and other secrets, and the account new
-   keys, all in the one operation.
+3. If something was signed with one of the store's own keys and not here, somebody has a
+   copy of the store. That is whatever is undone, and whatever came after the DID was last
+   as it is here, if the account is still active: this store makes one inactive before it
+   signs that it leaves. The store gets another rotation key and other secrets, and the
+   account new keys, all in the one operation.
 4. The repo comes from a file. It has to be this account's, signed by a key that the DID has
-   named, and no older than what is here.
+   named, and no older than what is here. Its pictures come from a folder, which may be a
+   copy of the one beside a store.
 5. The operation goes as every other. The account is active once the directory shows it.
+
+On a machine that has no store yet it makes one, if it was given a key.
 
 For a `did:web` it prints the document that its owner has to publish, and goes on once
 that is there.
@@ -382,7 +391,7 @@ account and a time. This is in
 | `getPreferences`, `putPreferences` | as for an app, and the birth date with them if the tool has it |
 | `checkAccountStatus` | how much is here, and whether the DID names this server. A tool reads from the number of records whether it has to begin with the repo |
 | `getRecommendedDidCredentials` | the whole of what the DID is to be: as it is, with this server's part put in |
-| `submitPlcOperation` | sends the operation that the old server signed |
+| `submitPlcOperation` | sends the operation that the old server signed. The same one again, once it has landed, is a yes: a tool may not have heard the first |
 | `activateAccount` | has the account active if its DID says that it is here |
 
 What holds:
@@ -416,7 +425,8 @@ What holds:
 What the owner has to see to stands in the log once the account is active: that it did
 not get its handle, and why, that the DID does not name the key for its spaces, and
 every rotation key that is neither this store's nor given to `let-in`. The tool is told
-none of that, since none shows it.
+none of that, since none shows it. The commands say the same in the same words, each
+after `SEE TO THIS`.
 
 A `did:web` has no operations. `submitPlcOperation` refuses with the document that the
 owner has to publish, and where. Once that is there, `activateAccount` does the rest. All
@@ -669,8 +679,8 @@ Running the command again once the DID names the new server only finishes the mo
 the account what the directory does, its own address and its key.
 
 What the account wrote in spaces stays in this store after it has moved, as its
-public repo does. Nobody is served it, and no command removes it: it goes only
-with the store's file, the folder of its blobs and the copies made of them. The
+public repo does. Nobody is served it. [`delete-account`](#account-status) takes it
+away with the rest of the account, but not from the copies made of the store. The
 last lines of `move-out` say so.
 
 With `--without-spaces` either command leaves what is in spaces where it is.
@@ -1117,22 +1127,15 @@ the refusal to sign has the document that its owner has to publish. The look at
   since this session's network intercepts TLS with a certificate authority
   the program does not trust; the reference directory has been reached on
   this machine over plain HTTP.
-- **Changing a DID** in place: a new handle, a new signing key. The core
-  makes such operations and `move-out` sends one; the only change with a
-  command of its own is `spaces on`.
-- **Moving to or from a real server.** Only the reference PDS on this
-  machine has been tried. A real move goes over HTTPS to a real PDS and
-  the real directory, with a real email code.
-- **Moving through the server's own API.** Migration tools such as `goat`
-  ask the old and new servers' XRPC methods (`createAccount` with a service
-  token, `importRepo`, `getRecommendedDidCredentials`, `signPlcOperation`,
-  `activateAccount`, `deactivateAccount`); this server does not answer
-  those yet, so only its own command line can move an account in or out. For
-  the same reason an account cannot move from one Solar PDS to another. Both
-  commands stop with the other server's words for it: `move-out` before it changes
-  anything, and `move-in` where it asks for the code, with a copy here that is not
-  active. Without `--without-spaces` a `move-in` stops earlier, where it asks for
-  the spaces, with "Bad token scope", which does not say why.
+- **Moving to or from a real server.** Only the reference PDS and other Solar PDSs on
+  this machine have been tried, with the commands, goat and what PDS MOOver runs. A
+  real move goes over HTTPS to a real PDS and the real directory, with a real email
+  code. [What was tried](moving.md#what-was-tried-and-what-was-not) has the list.
+- **Leaving by a tool with what is in spaces.** No tool knows of them. `move-out` takes
+  them along.
+- **Going on with goat** after its `account migrate` stopped on the way out: it begins by
+  making the account at the new server, which has it by then. The steps one by one [go
+  on](moving.md#away-from-here).
 - **Following a repo that went back.** `move-in --replace-posts` can put an older
   repo in the place of a newer one. Its records keep the older revision, so
   whoever then asks `getRepo` for what is new since the newer one is not given
