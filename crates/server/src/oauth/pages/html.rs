@@ -346,14 +346,19 @@ pub(super) fn crumbs(html: &mut Html, origin: &str, here: &str) {
 }
 
 /// Writes why nothing can be written to this server just now, on black at the head of a
-/// page, if that is so: the state it is in, or its clock.
+/// page, if that is so: the state it is in, or its clock. A server that is thrifty takes
+/// writes, and has a quiet line that says what that is.
 pub(super) fn closed(html: &mut Html, power: &Power, ahead: bool) {
     // The clock is said first. It is what somebody has to put right.
     let why = if ahead {
         "The clock of this server is wrong.</strong> Writes are closed until it is right: another server says it is more than five minutes ahead. Everything can be read"
     } else {
         match power.state {
-            PowerState::Awake | PowerState::Thrifty => return,
+            PowerState::Awake => return,
+            PowerState::Thrifty => {
+                html.put("<p class=\"set\"><strong>Thrifty.</strong> To save power, whole accounts and videos are sent out one at a time. Reading and writing go on as always.</p>");
+                return;
+            }
             PowerState::WindingDown => {
                 "Winding down.</strong> Writes are closed. The store is being put in order so that the power can go. Everything can still be read"
             }
@@ -747,7 +752,6 @@ mod tests {
     fn a_page_begins_with_why_nothing_can_be_written() {
         for (state, ahead, says) in [
             (PowerState::Awake, false, ""),
-            (PowerState::Thrifty, false, ""),
             (
                 PowerState::Awake,
                 true,
@@ -781,6 +785,35 @@ mod tests {
                     .ends_with(" read, and apps can be let in and signed out.</p>")
             );
         }
+    }
+
+    #[test]
+    fn a_page_says_what_thrifty_is_and_that_writes_are_open() {
+        let power = Power {
+            state: PowerState::Thrifty,
+            retry_after: None,
+            since_micros: 0,
+            set_this_boot: false,
+        };
+        let mut html = Html::new();
+        closed(&mut html, &power, false);
+        assert_eq!(
+            html.0,
+            "<p class=\"set\"><strong>Thrifty.</strong> To save power, whole accounts and videos \
+             are sent out one at a time. Reading and writing go on as always.</p>"
+        );
+        // A clock that is wrong closes them all the same.
+        let mut html = Html::new();
+        closed(&mut html, &power, true);
+        assert!(html.0.contains("The clock") && !html.0.contains("Thrifty"));
+    }
+
+    #[test]
+    fn a_place_is_named_without_a_way_out_of_it() {
+        let mut html = Html::new();
+        crumbs(&mut html, "https://pds.test", "app <passwords>");
+        let says = "<p><code>pds.test / <b>app &lt;passwords&gt;</b></code></p>";
+        assert_eq!(html.0, says);
     }
 
     #[test]

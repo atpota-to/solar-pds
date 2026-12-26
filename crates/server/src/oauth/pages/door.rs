@@ -118,6 +118,12 @@ mod tests {
                 true,
                 "This server is <mark>thrifty</mark>. Writes are closed.",
             ),
+            (
+                PowerState::Thrifty,
+                0,
+                false,
+                "This server is <mark>thrifty</mark>. Writes are open.",
+            ),
         ] {
             let power = Power {
                 state,
@@ -128,7 +134,8 @@ mod tests {
             let html = said("https://pds.test", Some(&power), ahead);
             let html = html.text();
             assert!(html.contains(says), "{html}");
-            let open = state.writes_open() && !ahead;
+            // How it is comes first where there is more to say of that.
+            let open = state == PowerState::Awake && !ahead;
             assert_eq!(html.starts_with("<h1>pds.test</h1>"), open, "{html}");
             assert!(!html.contains('%'), "{html}");
         }
