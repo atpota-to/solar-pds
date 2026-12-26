@@ -283,8 +283,9 @@ class Watch:
                 with contextlib.closing(door):
                     door.write(line.encode() + b"\n")
                     door.write_eof()
-                    # The command says nothing if all is well.
-                    answer = (await answers.read(500)).decode(errors="replace").strip()
+                    # The command says nothing if all is well. Read to the end, since what
+                    # it says may come in pieces.
+                    answer = (await answers.read()).decode(errors="replace").strip()
         except (OSError, TimeoutError) as e:
             answer = repr(e)
         refused = f"reading refused: {short(answer)}"

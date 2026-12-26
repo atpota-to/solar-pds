@@ -402,7 +402,9 @@ class Door:
                 line = c.makefile().read()
                 self.taken.put((time.monotonic(), line))
                 with contextlib.suppress(OSError):
-                    c.sendall(self.answer)
+                    for piece in self.answer.splitlines(keepends=True):
+                        c.sendall(piece)
+                        time.sleep(0.2)
 
     def next(self, seconds=30):
         try:
@@ -634,6 +636,9 @@ class AgainstTheStandIn(unittest.TestCase):
         self.connected(p)
         p.log.wait(lambda line: line == "reading refused: solarpds: the store is busy")
         self.door.next()
+        # A command may write what it has to say in pieces.
+        self.door.answer = b"solarpds:\n\"x\" is not\na percentage\n"
+        p.log.wait(lambda line: line == 'reading refused: solarpds: "x" is not a percentage')
         self.door.answer = b""
         p.log.wait(lambda line: line == "readings are taken")
         self.door.server.close()
