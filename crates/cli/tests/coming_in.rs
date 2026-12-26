@@ -364,6 +364,27 @@ fn the_same_call_twice_is_the_same_as_once() {
     scene.is_here(&server);
 }
 
+/// The old server asks the directory itself, and signs on what that says by then: this one may
+/// have asked a moment before somebody else did something with the DID.
+#[test]
+fn an_operation_that_follows_one_from_a_moment_ago_is_taken() {
+    let scene = Scene::new("moment");
+    let pass = scene.pass(&[]);
+    let server = scene.serve();
+    let session = access(&scene.create(&server, &pass).done());
+    scene.import(&server, &session).done();
+    assert_eq!(scene.bring_blobs(&server, &session), 1);
+    let wanted = server.get(WANTED, &session).done().json();
+    let handle = format!("at://{HANDLE}");
+    let since = json!({"alsoKnownAs": [handle, "https://me.example.org"]});
+    let since = coming::as_value(&scene.signed(&since));
+    scene.directory.take(&scene.did, since);
+    scene
+        .submit(&server, &session, &scene.signed(&wanted))
+        .done();
+    scene.is_here(&server);
+}
+
 /// Two tools with the same pass, each from its beginning to its end. One of them may be told
 /// to wait, or that all is done, and nothing that is wrong.
 #[test]

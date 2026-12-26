@@ -129,7 +129,8 @@ the commands and for the server: `move-in` and `move-out`, `let-in` and `let-out
   does what follows if nothing has changed since.** If something has, it is all
   asked anew, three times at most. Nothing is held while the directory is asked,
   so a server goes on answering. A server uses an answer again for a minute where
-  others can have it ask, unless something was sent since.
+  others can have it ask, unless something was sent since or a tool brings an operation:
+  the old server signs that on what the directory says just then.
 - **An answer to the sending is not what became of it.** The DID is read back, five
   times within some seconds, and only its operations count. A yes, a no that comes to an
   operation sent twice, and silence are all the same.

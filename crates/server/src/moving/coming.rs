@@ -507,6 +507,9 @@ pub(super) fn submit_plc_operation(
     all_has_come(office, did, &door)?;
     let mut is_over = false;
     let end = settling(office, |s| {
+        // The old server signed it on what the directory said just now, and not on an answer
+        // of a minute ago, in which the one that it follows may be missing.
+        s.ask_anew();
         s.carry_out(did, By::LetIn, &mut |_| {
             let app = office.app();
             // The owner may have said something else at the machine since.
