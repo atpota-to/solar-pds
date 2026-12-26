@@ -16,7 +16,10 @@ use super::html::{Html, typed};
 use super::places::{Place, owners};
 use crate::oauth::{Call, Office};
 use crate::respond::Response;
-use Said::{Ago, AgoShort, Clock, Day, DayAndClock, For, Hour, Number, Tenths, Text, Whole, Zone};
+use Said::{
+    Ago, AgoShort, Bytes, Clock, ClockAndSeconds, Day, DayAndClock, For, Hour, Number, Tenths,
+    Text, Whole, Zone,
+};
 use solarpds_store::Store;
 use solarpds_store::readings::{
     DAY, Flow, HOUR, LastReading, PowerSum, Reading, last_fall, tenths,
@@ -621,10 +624,14 @@ pub(super) enum Said<'a> {
     Clock(i64),
     /// `Sat 26 Dec, 13:42`.
     DayAndClock(i64),
+    /// `13:42:05`.
+    ClockAndSeconds(i64),
     /// `13`.
     Hour(i64),
     /// What the clock is called that is so far ahead of UTC: `UTC`, `UTC+1`, `UTC-3:30`.
     Zone(Option<i32>),
+    /// Bytes, in millions of them: `212 MB`.
+    Bytes(u64),
     /// `5 hours`.
     For(i64),
     /// `5 hours ago`.
@@ -649,6 +656,11 @@ impl Said<'_> {
             }
             Hour(at) => part(&written(at), 17, 19).into(),
             Zone(zone) => zone_name(zone.unwrap_or(0)),
+            ClockAndSeconds(at) => part(&written(at), 17, 25).into(),
+            Bytes(bytes) => match bytes.saturating_add(500_000) / 1_000_000 {
+                0 if bytes > 0 => "under 1\u{a0}MB".into(),
+                n => format!("{n}\u{a0}MB"),
+            },
             For(secs) => lasting(secs, false),
             Ago(..60) => "just now".into(),
             Ago(secs) => lasting(secs, false) + " ago",
@@ -671,7 +683,8 @@ pub(super) fn tell(html: &mut Html, markup: &'static str, values: &[Said<'_>]) {
 /// How long that is, in words or, if it is to be `short`, in signs.
 fn lasting(secs: i64, short: bool) -> String {
     let (n, sign, word) = match secs {
-        ..7_200 => (secs / 60, "min", "minute"),
+        ..60 => return "less than a minute".into(),
+        60..7_200 => (secs / 60, "min", "minute"),
         7_200..172_800 => (secs / 3_600, "h", "hour"),
         _ => (secs / 86_400, "d", "day"),
     };

@@ -183,7 +183,7 @@ pub(crate) enum Route {
     Passwords,
     /// The page where the owner of the box sees its battery and its panel.
     Power,
-    /// Where they are to see how the server is. Nothing is there yet.
+    /// The page where they see how the machine and the server are.
     TheBox,
 }
 
@@ -369,7 +369,8 @@ pub(crate) fn answer(office: Office<'_>, call: &Call, body: &[u8]) -> Response {
         (Route::Passwords, Method::Post) => pages::passwords(office, call, body),
         (Route::Power, Method::Get) => pages::ask_who(office, Place::Power),
         (Route::Power, Method::Post) => pages::power(office, call, body),
-        (Route::TheBox, Method::Get | Method::Post) => pages::nothing_there(office),
+        (Route::TheBox, Method::Get) => pages::ask_who(office, Place::TheBox),
+        (Route::TheBox, Method::Post) => pages::the_box(office, call, body),
         _ => not_that_way(call.route),
     }
 }

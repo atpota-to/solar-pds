@@ -1,6 +1,6 @@
-//! The battery and the panel in a browser, over real connections: that whoever is named as
-//! the owner of the box sees them, and that nobody else is told anything of them. What the
-//! page says of which figures is tried where it is written.
+//! The two places of the box in a browser, over real connections: that whoever is named as
+//! its owner sees them, and that nobody else is told anything of what they show. What they
+//! say of which figures is tried where they are written.
 
 #![allow(
     dead_code,
@@ -26,16 +26,25 @@ const OTHER: &str = "did:plc:pppppppppppppppppppppppp";
 const ZONE: i32 = 5 * 3_600 + 1_800;
 
 /// Every page that somebody can come to by its address.
-const OPEN: [&str; 6] = [
+const OPEN: [&str; 7] = [
     "/",
     "/nothing/there",
     "/account",
     "/account/apps",
     "/account/passwords",
     "/power",
+    "/box",
 ];
 /// Every place that takes a form.
-const PLACES: [&str; 4] = ["/account", "/account/apps", "/account/passwords", "/power"];
+const PLACES: [&str; 5] = [
+    "/account",
+    "/account/apps",
+    "/account/passwords",
+    "/power",
+    "/box",
+];
+/// Those that are for the owner of the box.
+const OWNERS: [&str; 2] = ["/power", "/box"];
 
 fn open(server: &Server, path: &str) -> Reply {
     request(server, "GET", path, OPENS, "")
@@ -96,6 +105,10 @@ fn tells(server: &Server, page: &str) -> bool {
         "<aside",
         "<svg",
         "class=\"m\"",
+        "The machine",
+        "The server",
+        "free of",
+        "df -h",
         &path,
     ]
     .iter()
@@ -108,9 +121,11 @@ fn the_owner_sees_the_battery_and_can_keep_the_page_in_a_tab() {
     let store = server.store();
     name_owner(&store, Some(DID));
 
-    let refused = request(&server, "PUT", "/power", "", "");
-    assert_eq!(refused.status, 405);
-    assert_eq!(refused.header("allow"), Some("GET, HEAD, POST"));
+    for path in OWNERS {
+        let refused = request(&server, "PUT", path, "", "");
+        assert_eq!(refused.status, 405);
+        assert_eq!(refused.header("allow"), Some("GET, HEAD, POST"));
+    }
 
     let who = [("handle", HANDLE), ("password", &*server.password)];
     // There is something to say before anything was ever read, with the line that gives a
@@ -203,11 +218,13 @@ fn whoever_is_not_the_owner_is_told_nothing_of_the_box() {
             let who = [("handle", "other.test"), ("password", &*password)];
             let page = send(&server, path, &who);
             let text = body(&page);
-            assert_eq!(page.status, if path == "/power" { 403 } else { 200 });
+            assert_eq!(page.status, if OWNERS.contains(&path) { 403 } else { 200 });
             assert!(!tells(&server, &text), "{path}: {text}");
             assert!(!text.contains(HANDLE) && !text.contains(DID), "{text}");
             // They are not shown a way there either.
-            assert!(!text.contains("formaction=\"/power\""), "{text}");
+            for place in OWNERS {
+                assert!(!text.contains(&format!("formaction=\"{place}\"")), "{text}");
+            }
             assert!(text.contains("</strong> UTC</time>"), "{text}");
         }
     }
@@ -229,6 +246,62 @@ fn whoever_is_not_the_owner_is_told_nothing_of_the_box() {
     assert_eq!(send(&server, "/account", &back).status, 200);
 }
 
+#[test]
+fn the_owner_sees_the_box_and_who_has_an_account_on_it() {
+    let server = start("power-box");
+    let store = server.store();
+    name_owner(&store, Some(DID));
+    let who = [("handle", HANDLE), ("password", &*server.password)];
+    let page = send(&server, "/box", &who);
+    assert_eq!(page.status, 200, "{}", page.text());
+    assert!(page.text().contains("<title>The box (pds.test)</title>"));
+    let text = body(&page);
+    let folder = server.path.parent().unwrap().display();
+    for said in [
+        "/ <b>the box</b></code></p><h1>The box</h1><p>Read just now, for this page. None of it is kept.</p><form id=\"f\" method=\"post\" action=\"/box\">",
+        ">Keep open in a tab of its own</button>",
+        // What the machine that this runs on has, whatever it is.
+        "<h2>The machine</h2><ul class=\"f g\"><li><b>",
+        " free of ",
+        "<h2>The server</h2><ul class=\"f g\"><li><b>Writes</b><span>Open.</span></li>",
+        " UTC. No other server has said that it is wrong.</span>",
+        "<li><b>Running</b><span>For less than a minute</span></li><li><b>Store</b><span>",
+        // Nobody made room for a full disk here: that is for the command that serves.
+        "<strong>The disk is full, or was.</strong>",
+        &format!("<pre>df -h {folder}</pre>"),
+        "<h2>Accounts</h2><ul class=\"f\"><li><strong>owner.test</strong>",
+        "<br>Active. No records. Apps: 0. Pictures and videos: 0\u{a0}MB.</p></li></ul><footer>",
+        "<b aria-current=\"page\">The box</b>",
+    ] {
+        assert!(text.contains(said), "no {said} in {text}");
+    }
+
+    // A hundred are shown, and how to see the others.
+    store.deactivate(DID, now() * 1_000_000).unwrap();
+    for n in 0..99 {
+        add_account(&store, &format!("did:web:n{n}.test"), &format!("n{n}.test"));
+    }
+    let own = [("handle", DID), ("ticket", &*ticket(&text)), ("tab", "own")];
+    let text = body(&send(&server, "/box", &own));
+    assert!(
+        text.contains("</code><br>Switched off. No records. "),
+        "{text}"
+    );
+    assert_eq!(text.matches("<br>Active. ").count(), 99);
+    assert!(!text.contains("The first 100"), "{text}");
+    add_account(&store, "did:web:last.test", "last.test");
+    let text = body(&send(&server, "/box", &own));
+    assert_eq!(text.matches("<br>Active. ").count(), 99);
+    let line = format!(
+        "The first 100. This prints all of them:</p><pre>solarpds accounts {}</pre>",
+        server.path.display()
+    );
+    assert!(
+        text.contains(&line) && !text.contains("last.test"),
+        "{text}"
+    );
+}
+
 /// Whoever was the owner until a moment ago may have the page open in a tab.
 #[test]
 fn an_owner_who_is_no_longer_one_sees_no_more_of_it() {
@@ -243,7 +316,7 @@ fn an_owner_who_is_no_longer_one_sees_no_more_of_it() {
     name_owner(&store, None);
     for path in PLACES {
         let page = send(&server, path, &own);
-        assert_eq!(page.status, if path == "/power" { 403 } else { 200 });
+        assert_eq!(page.status, if OWNERS.contains(&path) { 403 } else { 200 });
         assert!(!tells(&server, &body(&page)), "{path}: {}", body(&page));
     }
 }

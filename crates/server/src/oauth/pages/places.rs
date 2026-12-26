@@ -23,10 +23,6 @@ const WEEK_SECS: u64 = 7 * 24 * 60 * 60;
 
 /// A place that is somebody's own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "one of the places is not there yet")
-)]
 pub(in crate::oauth) enum Place {
     /// The account.
     Account,
@@ -146,7 +142,7 @@ pub(super) fn owners(
         if !who.owner {
             // Nothing of the box was read yet but whose it is.
             crumbs(&mut html, origin, &word);
-            not_yours(&mut html, who);
+            not_yours(&mut html, place, who);
             let title = "Problem: This page is for the owner";
             return theirs(office, store, who, 403, title, "", html);
         }
@@ -192,10 +188,16 @@ fn again(html: &mut Html, place: Place, who: &Let, is_own: bool) {
     html.put(says);
 }
 
-/// Writes what somebody is told who is not the owner of the box.
-fn not_yours(html: &mut Html, who: &Let) {
+/// Writes what somebody is told who is not the owner of the box, at a place of it.
+fn not_yours(html: &mut Html, place: Place, who: &Let) {
     let me = name_of(&who.account);
-    html.fill("<h1>This page is for the owner</h1><p>How full the battery is and when the sun shines on the panel say where this server stands, so they are shown to one account only, and that is not \u{1}. Whoever runs this server can name it:</p>", &[me]);
+    html.put("<h1>This page is for the owner</h1><p>")
+        .put(if place == Place::Power {
+            "How full the battery is and when the sun shines on the panel say where this server stands, so they are"
+        } else {
+            "What this server runs on and who has an account here is"
+        })
+        .fill(" shown to one account only, and that is not \u{1}. Whoever runs this server can name it:</p>", &[me]);
     typed(html, "owner", None).fill(" \u{1}</pre>", &[me]);
     go(html, "/account", who, |html| {
         html.put("<p><button class=\"b\">Back to your account</button></p>");
@@ -518,7 +520,7 @@ mod tests {
         });
     }
 
-    /// Power is looked at in a tab that stays open, where nobody types anything. It is
+    /// Both are looked at in a tab that stays open, where nobody types anything. They are
     /// shown for as long as whoever opened it is named as the owner, and no longer.
     #[test]
     fn a_place_of_the_box_is_shown_for_seven_days_to_whoever_is_its_owner_by_then() {
@@ -554,6 +556,7 @@ mod tests {
                 assert!(page.contains("It is asked for after seven days"), "{page}");
             };
             see(Route::Power);
+            see(Route::TheBox);
         });
     }
 
