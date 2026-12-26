@@ -263,9 +263,9 @@ fn the_owner_sees_the_box_and_who_has_an_account_on_it() {
         // What the machine that this runs on has, whatever it is.
         "<h2>The machine</h2><ul class=\"f g\"><li><b>",
         " free of ",
-        "<h2>The server</h2><ul class=\"f g\"><li><b>Writes</b><span>Open.</span></li>",
+        "<h2>The server</h2><ul class=\"f g\"><li><b>Writes</b><span>Open</span></li>",
         " UTC. No other server has said that it is wrong.</span>",
-        "<li><b>Running</b><span>For less than a minute</span></li><li><b>Store</b><span>",
+        "<li><b>Running</b><span>For less than a minute</span></li><li><b>Store</b><span>Takes ",
         // Nobody made room for a full disk here: that is for the command that serves.
         "<strong>The disk is full, or was.</strong>",
         &format!("<pre>df -h {folder}</pre>"),

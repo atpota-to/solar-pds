@@ -17,8 +17,8 @@ use super::places::{Place, owners};
 use crate::oauth::{Call, Office};
 use crate::respond::Response;
 use Said::{
-    Ago, AgoShort, Bytes, Clock, ClockAndSeconds, Day, DayAndClock, For, Hour, Number, Tenths,
-    Text, Watts, Whole, Zone,
+    Ago, AgoShort, Bytes, Clock, ClockAndSeconds, Day, DayAndClock, For, Hour, Memory, Number,
+    Tenths, Text, Watts, Whole, Zone,
 };
 use solarpds_store::Store;
 use solarpds_store::readings::{
@@ -649,6 +649,9 @@ pub(super) enum Said<'a> {
     Zone(Option<i32>),
     /// Bytes, in millions of them: `212 MB`.
     Bytes(u64),
+    /// Memory, in units of 1,024 bytes, as boards are sold by it: `7.9 GB` of 1,073,741,824
+    /// bytes each, or `432 MB` if it is less than one.
+    Memory(u64),
     /// `5 hours`.
     For(i64),
     /// `5 hours ago`.
@@ -682,6 +685,10 @@ impl Said<'_> {
             Bytes(bytes) => match bytes.saturating_add(500_000) / 1_000_000 {
                 0 if bytes > 0 => "under 1\u{a0}MB".into(),
                 n => format!("{n}\u{a0}MB"),
+            },
+            Memory(kib) => match kib.saturating_add(512) / 1_024 {
+                mib @ ..1_024 => format!("{mib}\u{a0}MB"),
+                _ => tenths(kib.saturating_mul(1_000) / 1_048_576) + "\u{a0}GB",
             },
             For(secs) => lasting(secs, false),
             Ago(..60) => "just now".into(),

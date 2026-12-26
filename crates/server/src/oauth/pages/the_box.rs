@@ -83,10 +83,10 @@ fn machine(html: &mut Html, read: &dyn Fn(&str) -> String) {
     }
     let memory = read("/proc/meminfo") + &read("/proc/self/status");
     // They say kB and mean 1024 bytes.
-    let bytes = |of| Some(Said::Bytes(number(&memory, of)?.saturating_mul(1_024)));
-    let all = (bytes("MemAvailable:"), bytes("MemTotal:"), bytes("VmRSS:"));
+    let of = |name| number(&memory, name).map(Said::Memory);
+    let all = (of("MemAvailable:"), of("MemTotal:"), of("VmRSS:"));
     if let (Some(free), Some(all), Some(own)) = all {
-        let says = "\u{1} free of \u{1}. This server has \u{1} of it";
+        let says = "\u{1} free of \u{1}. This server uses \u{1}.";
         line(html, "Memory", says, &[free, all, own]);
     }
     // In thousandths of a degree. A sensor that is not ready says nought, or something out
@@ -105,7 +105,7 @@ fn machine(html: &mut Html, read: &dyn Fn(&str) -> String) {
             let says = if low == 0 {
                 "Enough in the last two seconds"
             } else {
-                "Too low in the last two seconds. The board may slow down, or stop"
+                "Too low in the last two seconds. The board may slow down, or stop."
             };
             line(html, "Supply", says, &[]);
         }
@@ -138,12 +138,7 @@ fn running(html: &mut Html, secs: u64) {
 
 /// Writes how this server is. `at` is the time by its clock.
 fn server(html: &mut Html, is_open: bool, at: i64, wrong: Option<&Wrong>, up_secs: u64) {
-    line(
-        html,
-        "Writes",
-        if is_open { "Open." } else { "Closed." },
-        &[],
-    );
+    line(html, "Writes", if is_open { "Open" } else { "Closed" }, &[]);
     let at = Said::ClockAndSeconds(at);
     if let Some(wrong) = wrong {
         let by = Said::For(i64::try_from(wrong.by.as_secs()).unwrap_or(i64::MAX));
@@ -161,7 +156,7 @@ fn server(html: &mut Html, is_open: bool, at: i64, wrong: Option<&Wrong>, up_sec
 /// whether some was kept.
 fn room(html: &mut Html, store: &Path, here: &Here) {
     let room = [Said::Bytes(here.store_bytes), Said::Bytes(here.file_bytes)];
-    let says = "\u{1}, and \u{1} of pictures and videos beside it";
+    let says = "Takes \u{1}, and \u{1} of pictures and videos beside it";
     line(html, "Store", says, &room);
     html.put("</ul>");
     if !here.has_spare {
@@ -260,7 +255,7 @@ mod tests {
     fn a_machine_is_what_its_files_say_and_no_more() {
         let pi = "Board: Raspberry Pi 5 Model B Rev 1.0\nRunning: For 12 days\n\
                   Load: 0.08, 0.03 and 0.01 over 1, 5 and 15 minutes\n\
-                  Memory: 7803_MB free of 8453_MB. This server has 9_MB of it\n\
+                  Memory: 7.3_GB free of 7.9_GB. This server uses 9_MB.\n\
                   Temperature: 48_°C\nSupply: ";
         assert_eq!(says(&PI), format!("{pi}Enough in the last two seconds"));
         let mut low = PI;
@@ -269,7 +264,7 @@ mod tests {
                 file.1 = "1\n";
             }
         }
-        let too_low = "Too low in the last two seconds. The board may slow down, or stop";
+        let too_low = "Too low in the last two seconds. The board may slow down, or stop.";
         assert_eq!(says(&low), format!("{pi}{too_low}"));
 
         // A PC has no such supply, and its name elsewhere.
@@ -292,8 +287,23 @@ mod tests {
             ]),
             "Board: ThinkCentre M720q\nRunning: For less than a minute\n\
              Load: 1.52, 0.61 and 0.22 over 1, 5 and 15 minutes\n\
-             Memory: 12190_MB free of 16673_MB. This server has 9_MB of it\nTemperature: 28_°C"
+             Memory: 11.4_GB free of 15.5_GB. This server uses 9_MB.\nTemperature: 28_°C"
         );
+
+        // A board with less than one of them, and one with as much as one is sold with.
+        for (free, all, says) in [
+            (1_048_063, 1_048_064, "1023_MB free of 1.0_GB"),
+            (102_400, 442_368, "100_MB free of 432_MB"),
+            (511, 1_048_576, "0_MB free of 1.0_GB"),
+        ] {
+            let memory = format!("MemTotal: {all} kB\nMemAvailable: {free} kB\n");
+            let files = [
+                ("/proc/meminfo", &*memory),
+                ("/proc/self/status", "VmRSS: 1 kB"),
+            ];
+            let line = format!("Memory: {says}. This server uses 0_MB.");
+            assert_eq!(self::says(&files), line);
+        }
     }
 
     #[test]
@@ -368,7 +378,7 @@ mod tests {
         let now = 1_798_292_525;
         assert_eq!(
             lines(|html| server(html, true, now, None, 7_199)),
-            "Writes: Open.\nClock: 13:42:05 UTC. No other server has said that it is wrong.\n\
+            "Writes: Open\nClock: 13:42:05 UTC. No other server has said that it is wrong.\n\
              Running: For 119 minutes"
         );
         for (ahead, by, says) in [
@@ -383,7 +393,7 @@ mod tests {
             assert_eq!(
                 lines(|html| server(html, !ahead, now, Some(&wrong), 59)),
                 format!(
-                    "Writes: {}.\nClock: 13:42:05 UTC. It is {says}, by what plc.example says.\n\
+                    "Writes: {}\nClock: 13:42:05 UTC. It is {says}, by what plc.example says.\n\
                      Running: For less than a minute",
                     if ahead { "Closed" } else { "Open" }
                 )
@@ -414,7 +424,7 @@ mod tests {
             assert_eq!(
                 lines(|html| room(html, store, &here)),
                 format!(
-                    "Store: 212_MB, and 0_MB of pictures and videos beside it\n</ul><p>How much \
+                    "Store: Takes 212_MB, and 0_MB of pictures and videos beside it\n</ul><p>How much \
                      of the disk is free, the system says:</p><pre>df -h {folder}</pre>"
                 )
             );
