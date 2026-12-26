@@ -363,8 +363,9 @@ pub(crate) struct Failure {
     pub message: Cow<'static, str>,
     /// In how many seconds to come back, where that is known.
     wait: Option<u64>,
-    /// What the account has left to write, where that is counted.
-    left: Option<Left>,
+    /// What the account has left to write, where that is counted. Few have it,
+    /// and every function that can fail makes room for one of these.
+    left: Option<Box<Left>>,
 }
 
 impl Failure {
@@ -394,7 +395,7 @@ impl Failure {
     /// The same, saying what the account has left to write.
     pub(crate) fn having(self, left: Left) -> Failure {
         Failure {
-            left: Some(left),
+            left: Some(Box::new(left)),
             ..self
         }
     }
@@ -445,7 +446,7 @@ pub(crate) fn failed(failure: &Failure) -> Response {
         let wait = wait.to_string().into();
         response.headers.push(("retry-after", wait));
     }
-    if let Some(left) = failure.left {
+    if let Some(left) = &failure.left {
         left.say(&mut response);
     }
     response
