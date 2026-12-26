@@ -239,7 +239,7 @@ A+++FFFFTT app.bsky.feed.getTimeline
 5555FFF+TT com.atproto.identity.requestPlcOperationSignature
 ++++++++++ com.atproto.identity.resolveHandle
 5555FFFbTT com.atproto.identity.signPlcOperation
-5555+FFFTT com.atproto.identity.submitPlcOperation
+5555+++FTT com.atproto.identity.submitPlcOperation
 ATT+FFFFTT com.atproto.memberspace.listMembers
 ATT+FFFFTT com.atproto.memberspace.putMembers
 ATT+FFFFTT com.atproto.memberspace.removeMembers

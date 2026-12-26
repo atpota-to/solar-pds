@@ -355,9 +355,10 @@ fn the_same_call_twice_is_the_same_as_once() {
     assert_eq!(server.get(WANTED, &session).done().json(), wanted);
     let op = scene.signed(&wanted);
     scene.submit(&server, &session, &op).done();
-    // The account is here, and asks for no operation any more.
-    let again = scene.submit(&server, &session, &op);
-    again.refused(403, "Forbidden", "not any more");
+    scene.submit(&server, &session, &op).done();
+    // The account is here, and asks for no other operation any more.
+    let another = scene.submit(&server, &session, &scene.signed(&wanted));
+    another.refused(403, "Forbidden", "not any more");
     server.post_nothing(ACTIVATE, &session).done();
     server.post_nothing(ACTIVATE, &session).done();
     scene.is_here(&server);

@@ -206,7 +206,7 @@ pub(crate) static TABLE: [Line; 28] = {
         .by(Nothing, recommended),
         Line::of(
             "com.atproto.identity.submitPlcOperation",
-            Some(Active),
+            Some(Closed),
             false,
         )
         .by(Json, coming::submit_plc_operation),

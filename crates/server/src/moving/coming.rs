@@ -479,6 +479,9 @@ pub(super) fn recommended(
 
 /// `com.atproto.identity.submitPlcOperation`: sends the operation that the old server
 /// signed, and has the account active once the directory shows it.
+///
+/// A tool whose answer was lost sends the same one again. By then the server may have found
+/// out by itself that it landed, so one that is in the DID is as good as sent.
 pub(super) fn submit_plc_operation(
     office: Office<'_>,
     _: &Call,
@@ -496,13 +499,21 @@ pub(super) fn submit_plc_operation(
         return Err(to_publish(office, auth, &door)?);
     }
     let operation = operation.ok_or_else(|| invalid("operation is required"))?;
+    if is_active(&office.app(), did)? {
+        return has_landed(office, did, &operation);
+    }
     all_has_come(office, did, &door)?;
+    let mut is_over = false;
     let end = settling(office, |s| {
         s.carry_out(did, By::LetIn, &mut |_| {
             let app = office.app();
             // The owner may have said something else at the machine since.
             let (_, door) =
                 at_the_door(&app, Some(auth)).map_err(|why| why.message.into_owned())?;
+            is_over = is_active(&app, did).map_err(|e| e.to_string())?;
+            if is_over {
+                return Ok(None);
+            }
             let ours = Ours::of(app.store(), &auth.account, &door).map_err(|e| e.to_string())?;
             let state = plc::state_of(&operation).map_err(|e| e.to_string())?;
             ours.part(address).check(&state)?;
@@ -511,6 +522,7 @@ pub(super) fn submit_plc_operation(
     });
     let ending = match end.map_err(halted)? {
         End::Settled(ending) => ending,
+        End::Nothing if is_over => return has_landed(office, did, &operation),
         End::Stays(why) => {
             note(
                 &door,
@@ -530,6 +542,24 @@ pub(super) fn submit_plc_operation(
     }
     say_it_is_here(office, did, &door, Some(ending.operation.signed.state()))?;
     Ok(nothing())
+}
+
+/// Whether an account is active here.
+fn is_active(app: &App, did: &str) -> Result<bool, Error> {
+    let store = app.store();
+    let account = store.account(did)?.ok_or(Error::NoSuchAccount)?;
+    Ok(store.account_status(&account)?.is_none())
+}
+
+/// The answer to an operation that is sent for an account which is active here: all is well
+/// if its DID has it, and there is nothing that a tool may send besides.
+fn has_landed(office: Office<'_>, did: &str, operation: &Value) -> Result<Response, Failure> {
+    let now = settling(office, |s| {
+        s.ask_anew();
+        s.seen(did)
+    });
+    let is_there = now.map_err(halted)?.log.contains(operation);
+    is_there.then(nothing).ok_or_else(not_for_a_move)
 }
 
 /// `com.atproto.server.activateAccount`: has the account active, if its DID says that it is
