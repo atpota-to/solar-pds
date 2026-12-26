@@ -365,13 +365,21 @@ fn connect(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Timed,
     Err(Error::Connect(last))
 }
 
+/// Whether a character is not seen itself, or has others shown in another order than they
+/// come in. With one of them a name or an address can look like another.
+fn is_unseen(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+        | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+        | '\u{e0000}'..='\u{e007f}')
+}
+
 /// Text another server sent, made safe to show: at most `max` characters,
-/// with control characters, which a terminal could take as commands, written
-/// as escapes.
+/// with control characters, which a terminal could take as commands, and those
+/// that nobody sees written as escapes.
 pub fn printable(text: &[u8], max: usize) -> String {
     let mut out = String::new();
     for c in String::from_utf8_lossy(text).chars().take(max) {
-        if c.is_control() {
+        if c.is_control() || is_unseen(c) {
             out.extend(c.escape_default());
         } else {
             out.push(c);
@@ -915,6 +923,15 @@ mod tests {
         assert_eq!(e.to_string(), "connecting: no answer in time");
         let e = Error::Io(io::Error::other("no TLS there"));
         assert_eq!(e.to_string(), "no TLS there");
+    }
+
+    /// What another server writes neither drives a terminal nor looks like something else.
+    #[test]
+    fn what_others_write_is_shown_as_it_is() {
+        let said = "caf\u{e9} \u{1f33b} \u{1b}[2J\u{202e}ten.elpmaxe\u{2066}\u{200b}\u{feff}";
+        let shown = "caf\u{e9} \u{1f33b} \\u{1b}[2J\\u{202e}ten.elpmaxe\\u{2066}\\u{200b}\\u{feff}";
+        assert_eq!(printable(said.as_bytes(), 100), shown);
+        assert_eq!(printable(said.as_bytes(), 4), "caf\u{e9}");
     }
 
     /// Nobody is there only where that is sure: not where the name servers cannot say,
