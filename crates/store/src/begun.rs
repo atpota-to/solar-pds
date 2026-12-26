@@ -167,6 +167,14 @@ pub(crate) fn refuse(conn: &Connection, did: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// Refuses while there is one for any DID.
+pub(crate) fn refuse_any(conn: &Connection) -> Result<(), Error> {
+    match all(conn)?.into_iter().next() {
+        Some((did, _)) => Err(Error::Begun(did)),
+        None => Ok(()),
+    }
+}
+
 /// Puts one in, as sent by this many runs, in the caller's transaction.
 fn put(tx: &Transaction<'_>, new: &Begun, sends: i64) -> Result<(), Error> {
     tx.prepare_cached("INSERT INTO secret (name, value) VALUES (?1, ?2)")?
@@ -207,8 +215,10 @@ impl Store {
     /// meanwhile, that one is given and this one is not kept; the caller goes on with
     /// the other, or not at all.
     ///
-    /// Refused if an account here has the handle, while writes are closed, and if the
-    /// store's files can be read by other users.
+    /// Refused if an account here has the handle, while writes are closed, if the
+    /// store's files can be read by other users, and if the operation names rotation keys
+    /// but not the newest of the store's own ([`Error::OldStoreKey`]): then it is to be
+    /// made again.
     pub fn begin_account(&self, new: &Begun) -> Result<Option<Begun>, Error> {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
@@ -226,6 +236,7 @@ impl Store {
         if is_taken {
             return Err(Error::HandleTaken(new.handle.clone()));
         }
+        crate::keys::names_the_newest(&tx, &new.operation)?;
         put(&tx, new, 1)?;
         tx.commit()?;
         Ok(None)

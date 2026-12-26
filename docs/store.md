@@ -30,7 +30,7 @@ something is written in a space:
 | `event` | each firehose event, as the frame that is sent | [a number by the clock](#the-numbers-of-events) that only goes up and is never used twice, even after old events are trimmed |
 | `app_password` | each account's app passwords, as a SHA-256 of the DID and the password, whether privileged, when made, and the random key its sessions' access tokens carry | account, name |
 | `refresh_token` | the refresh tokens given out and not used up, and the token each used one was replaced by | the token's id |
-| `secret` | secrets only this server knows, such as what session tokens are signed with, and the keys and first operation of each [new DID](identity.md#a-new-did) whose account is not made yet, which nothing but going on with it can make | name |
+| `secret` | secrets only this server knows, such as what session tokens are signed with, and the keys and first operation of each [new DID](identity.md#a-new-did) whose account is not made yet, which nothing but going on with it can make. Also [what is known of an identity that is on its way](#an-identity-on-its-way) | name |
 | `preference` | each account's preferences for the app | account |
 | `power` | the [power state](power.md) the supervisor last set, in one row | none |
 | `account_password` | the one password an account approves apps with on this server's own page, as a SHA-256 of the DID and the password, and when it was made | account |
@@ -175,6 +175,40 @@ The tables for spaces have a version of their own, which is 1. A table or an
 index can be added to them without a new one: a store that lacks it is given it
 when it is opened, and an older program that does not know it opens the store
 all the same.
+
+## an identity on its way
+
+Moving an account, or giving it new keys, takes an operation in the PLC
+directory, and whoever sends one may never hear whether it came. So the store
+keeps what is needed to go on, in rows of `secret` that are named after the DID.
+There are none for most accounts most of the time. Each is a map in canonical
+DRISL, and a field that a version of the program does not know stays in it.
+
+| row | holds | goes |
+| --- | --- | --- |
+| `operation:<did>` | an operation, kept before it is sent, with what made it, whether the account was active and the chain that it followed | once the directory shows that it landed or never can |
+| `known:<did>` | the newest chain that the store has seen of the DID, when somebody looked last and what they found, and the commit that the last import kept | never |
+| `next:<did>` | a signing key and a key for spaces that are not in use yet | when they come into use |
+| `still:<did>` | why no writes to the account are taken for a while, with a place for each reason | with what it was for |
+| `door:<did>` | a door that the owner opened for a move: its terms, its end, and its pass and code as SHA-256 | when it is closed, is over, or the account has left |
+| `plc-rotation:<number>` | the store's own rotation keys from before the newest, which is `plc-rotation` | never |
+
+What the directory said is acted on only in a transaction that finds all as it
+was when the directory was asked: the same operation, the same door, the same
+key and status of the account, and no newer chain in `known:`. `Store::before`
+gives what there is, and each such transaction takes that along with the
+answer. If anything changed it does nothing and says so, and the directory is
+asked again.
+
+Of two answers for a DID the later one is told without a clock. If one is the
+beginning of the other, it is the older. Where they part, the one whose
+operation there was signed by the key that ranks higher is the newer, since only
+such a key can undo.
+
+While no writes to an account are taken, the store refuses in the transaction of
+the write itself every change that an account which is not active may not make
+either: to its repo, its preferences, its repos in spaces and the spaces it
+keeps. It is read as ever, and relays are told nothing.
 
 ## apps signed in with OAuth
 

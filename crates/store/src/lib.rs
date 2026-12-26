@@ -10,31 +10,46 @@
 
 mod begun;
 mod blob;
+mod chain;
+mod door;
 mod elsewhere;
 mod error;
 mod export;
 mod import;
+mod keys;
 mod oauth;
+mod operation;
 mod power;
+mod row;
 mod schema;
 mod session;
+mod settle;
 pub mod space;
 mod status;
+mod still;
 mod write;
 
 pub use begun::Begun;
 pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_BLOB_LEN};
+pub use chain::{Chain, Known, Link, Order, Seen, Signed};
+pub use door::{
+    DOOR_BYTES, DOOR_HOURS, Destination, Door, DoorId, MAX_DOOR_HOURS, SPACES_AFTER_MICROS, Terms,
+};
 pub use elsewhere::{Compared, Difference, Differs, Elsewhere, Since, Stand, preferences_digest};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
+pub use keys::Keys;
 pub use oauth::{
     Approved, CODE_MICROS, Change, ClientKey, KEYED_IDLE, MAX_OAUTH_SESSIONS, NewSession,
     OauthSession, PasswordShape, SessionId, password_shape,
 };
+pub use operation::{Before, By, Copied, Here, Maker, Operation, Then};
 pub use power::{Power, PowerState};
 pub use session::{AppPassword, Refreshed};
+pub use settle::{Done, Settled};
 pub use status::DEACTIVATED;
+pub use still::{NoWrites, RUN_MICROS, Why};
 pub use write::{
     BlobDifference, Committed, Expect, MAX_EVENTS_KEPT, NUMBERS_PAST, NextEvents, RecordWrite,
     WriteError,

@@ -17,7 +17,7 @@ use super::{
     schema,
 };
 use crate::session::micros;
-use crate::{Account, Error, Store, WriteError, account_row, rev_column};
+use crate::{Account, Error, Store, account_row, rev_column};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::from_json;
 use solarpds_space::Policy;
@@ -188,9 +188,7 @@ impl Store {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
-        if self.account_status(account)?.is_some() {
-            return Err(SpaceError::Write(WriteError::Deactivated));
-        }
+        self.takes_changes(account, None)?;
         let changed = change(&tx)?;
         tx.commit()?;
         self.announce();

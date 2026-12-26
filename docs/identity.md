@@ -52,7 +52,8 @@ requires for these.
 The store keeps one rotation key for all its accounts, made the first time
 it is needed, as the reference PDS keeps one for the whole server
 (`Store::plc_rotation_key`); it is never given out of a store whose files
-others can read. [`crates/server/src/plc_directory.rs`](../crates/server/src/plc_directory.rs)
+others can read. The store can make a new one, and then keeps those from before
+as well, since a DID may still list one of them. [`crates/server/src/plc_directory.rs`](../crates/server/src/plc_directory.rs)
 asks the directory for a DID's operations and checks them whole before
 believing them, and sends it new ones.
 [`crates/server/src/identity.rs`](../crates/server/src/identity.rs) has what is

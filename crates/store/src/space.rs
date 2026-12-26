@@ -41,7 +41,7 @@ mod schema;
 mod told;
 mod writers;
 
-pub(crate) use keys::keep_kem_key;
+pub(crate) use keys::{keep_kem_key, keep_kem_key_or};
 pub(crate) use listeners::Listening;
 pub(crate) use revoked::Revoked;
 pub(crate) use schema::{MODULE, complete};

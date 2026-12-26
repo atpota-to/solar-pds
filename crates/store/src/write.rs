@@ -529,11 +529,11 @@ impl Store {
     /// commits. The key is the account itself: whoever has the store file
     /// can sign as the account.
     ///
-    /// Refused if the store's files can be read by other users.
+    /// Refused if the store's files can be read by other users, and while an operation is
+    /// on its way, which names a key.
     pub fn set_signing_key(&self, did: &str, key: &SigningKey) -> Result<(), Error> {
-        self.check_private()?;
-        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        crate::power::open_for_writes(&tx)?;
+        let tx = self.changing()?;
+        crate::operation::refuse(&tx, did)?;
         let changed = tx.execute(
             "UPDATE account SET signing_key = ?2 WHERE did = ?1",
             (did, key_bytes(key)),
@@ -593,7 +593,7 @@ impl Store {
     ) -> Result<(), WriteError> {
         self.check_private()?;
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        Store::create_account_in(&tx, did, key, kem, now_micros)?;
+        Store::create_account_in(&tx, did, key, kem, true, now_micros)?;
         crate::identity_in(&tx, did, handle, did_doc, now_micros)?;
         crate::begun::remove(&tx, did)?;
         tx.commit()?;
@@ -614,19 +614,72 @@ impl Store {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx).map_err(WriteError::Store)?;
         crate::begun::refuse(&tx, did)?;
-        let made = Store::create_account_in(&tx, did, key, kem, now_micros)?;
+        let made = Store::create_account_in(&tx, did, key, kem, true, now_micros)?;
         tx.commit()?;
         self.announce();
         Ok(made)
     }
 
+    /// Takes on an account that is on its way here: it is inactive, relays are told nothing
+    /// of it, and it has both its keys from the start. They are the ones that are kept for
+    /// it ([`Store::next_keys`]) or else new ones, from the system's random numbers. One
+    /// that is here already and inactive is given as it is, with a key for what it has none
+    /// for, so that this can be asked again. In the same transaction every sign-in that it
+    /// had goes: whoever could write as it when it was here before cannot do so now. Also
+    /// gives the ids of the apps' sessions among those.
+    ///
+    /// Refused if anything changed since `before` ([`Error::Moved`]), or what was read of
+    /// the DID is older than what was read before ([`Error::Behind`]); if the account is
+    /// active here; for a DID that is begun here ([`Error::Begun`]); while an operation is
+    /// on its way ([`Error::OnItsWay`]) and while writes are closed. That it may come is for
+    /// the caller.
+    pub fn account_arrives(
+        &self,
+        before: &crate::Before,
+        seen: &crate::Seen,
+        now_micros: u64,
+    ) -> Result<(Account, Vec<crate::SessionId>), WriteError> {
+        let did = before.did.as_str();
+        let tx = self.changing()?;
+        let now = before.stands(&tx, Some(seen))?;
+        crate::operation::refuse(&tx, did)?;
+        crate::begun::refuse(&tx, did)?;
+        let keys = match crate::keys::next(&tx, did)? {
+            Some(keys) => keys,
+            None => crate::Keys::draw()?,
+        };
+        let mut ended = Vec::new();
+        match (now.account, now.id) {
+            (crate::Here::Active, _) => return Err(WriteError::AccountExists),
+            (_, None) => {
+                let (key, kem) = (&keys.signing, Some(&keys.kem));
+                Store::create_account_in(&tx, did, key, kem, false, now_micros)?;
+                crate::keys::come_into_use(&tx, did, key)?;
+            }
+            (_, Some(id)) => {
+                ended = crate::oauth::end_sign_ins(&tx, id)?;
+                if now.signing.is_none() {
+                    tx.prepare_cached("UPDATE account SET signing_key = ?2 WHERE id = ?1")?
+                        .execute((id, key_bytes(&keys.signing)))?;
+                    crate::keys::come_into_use(&tx, did, &keys.signing)?;
+                }
+                crate::space::keep_kem_key_or(&tx, id, &keys.kem)?;
+            }
+        }
+        let account = self.account(did)?.ok_or(WriteError::NoSuchAccount)?;
+        tx.commit()?;
+        Ok((account, ended))
+    }
+
     /// The same in the caller's transaction, once it is known that the store's
-    /// files are their owner's alone.
+    /// files are their owner's alone. One that is not to be active comes without a word to
+    /// relays.
     fn create_account_in(
         tx: &Transaction<'_>,
         did: &str,
         key: &SigningKey,
         kem: Option<&[u8; 32]>,
+        is_active: bool,
         now_micros: u64,
     ) -> Result<Committed, WriteError> {
         if Did::new(did).is_err() {
@@ -643,8 +696,8 @@ impl Store {
         commit.encode(&mut commit_bytes);
         let commit_cid = Cid::of_drisl(&commit_bytes);
         tx.execute(
-            "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, signing_key)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO account (did, commit_cid, commit_bytes, rev, data_cid, signing_key, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             (
                 did,
                 commit_cid.as_bytes().as_slice(),
@@ -652,6 +705,7 @@ impl Store {
                 rev_number,
                 root.as_bytes().as_slice(),
                 key_bytes(key),
+                (!is_active).then_some(crate::DEACTIVATED),
             ),
         )?;
         let account = tx.last_insert_rowid();
@@ -662,6 +716,16 @@ impl Store {
             "INSERT INTO node (account, cid, bytes, rev) VALUES (?1, ?2, ?3, ?4)",
             (account, root.as_bytes().as_slice(), &root_bytes, rev_number),
         )?;
+        let mut made = Committed {
+            seq: None,
+            commit: commit_cid,
+            rev,
+            ops: Vec::new(),
+            records: Vec::new(),
+        };
+        if !is_active {
+            return Ok(made);
+        }
         let mut car = Vec::new();
         write_header(&mut car, &commit_cid);
         write_block(&mut car, &commit_cid, &commit_bytes);
@@ -682,7 +746,7 @@ impl Store {
                 status: None,
             },
         )?;
-        let seq = append_event(
+        made.seq = Some(append_event(
             tx,
             account,
             now_micros,
@@ -695,14 +759,8 @@ impl Store {
                 ops: &[],
                 prev_data: None,
             }),
-        )?;
-        Ok(Committed {
-            seq: Some(seq),
-            commit: commit_cid,
-            rev,
-            ops: Vec::new(),
-            records: Vec::new(),
-        })
+        )?);
+        Ok(made)
     }
 
     /// Commits a batch of record writes to the account's repo, signed with
@@ -761,6 +819,7 @@ impl Store {
         if status.is_some() {
             return Err(WriteError::Deactivated);
         }
+        crate::still::takes_writes(&tx, did, Some(now_micros))?;
         if let Some(commit) = &expect.commit
             && *commit != account.commit
         {

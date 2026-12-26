@@ -66,6 +66,36 @@ pub enum Error {
     /// Writes are closed: the server is winding down or waking (see
     /// [`PowerState`](crate::PowerState)).
     WritesClosed,
+    /// No writes to this account are taken for a while: it is on its way to another server,
+    /// or its identity is with another one. Another account's go on. Whoever is asked over
+    /// the network answers that it is to be tried again later.
+    NoWrites(crate::NoWrites),
+    /// What was read of the DID is older than what this store has seen of it. It is worth
+    /// nothing, and the DID is to be read again.
+    Behind,
+    /// Something of the account changed here since [`Store::before`](crate::Store::before).
+    /// Nothing was done, and all is to be read again.
+    Moved,
+    /// An operation of the DID is on its way, made by this command.
+    OnItsWay(crate::Maker),
+    /// The operation does not follow the chain that was read.
+    BadOperation,
+    /// The signing key that the DID or the operation names is not one that this store has
+    /// for the account.
+    OtherKey,
+    /// The DID names the account's signing key here, so the account has not left.
+    StillNamed,
+    /// A door is open for the account, or for some account.
+    DoorOpen,
+    /// No door is open for the account, or not that one.
+    NoDoor,
+    /// The code is not the one that was made last, or was used for another operation.
+    WrongCode,
+    /// More would come in through the door than it takes.
+    DoorFull,
+    /// The operation does not name the newest of the store's own keys: another was made
+    /// since. See [`Store::new_plc_rotation_key`](crate::Store::new_plc_rotation_key).
+    OldStoreKey,
 }
 
 impl Error {
@@ -169,6 +199,42 @@ impl fmt::Display for Error {
             ),
             Error::WritesClosed => f.write_str(
                 "writes are closed for want of power: `solarpds wake <store>` opens them",
+            ),
+            Error::NoWrites(no) => write!(f, "{no}"),
+            Error::Behind => f.write_str(
+                "what was read of the DID is older than what this store has seen of it: the PLC \
+                 directory is a little late, so try again in a minute",
+            ),
+            Error::Moved => f.write_str(
+                "something of the account changed here while its DID was looked up: try again",
+            ),
+            Error::OnItsWay(maker) => write!(
+                f,
+                "an operation of `solarpds {}` is on its way for this DID, and what became of it \
+                 is not known yet. The same command goes on with it",
+                maker.name()
+            ),
+            Error::BadOperation => {
+                f.write_str("the operation does not follow the DID's chain as it was read")
+            }
+            Error::OtherKey => f.write_str(
+                "that names another signing key than the one this store has for the account",
+            ),
+            Error::StillNamed => f.write_str("the DID still names the account's key at this server"),
+            Error::DoorOpen => {
+                f.write_str("a door is open: `let-in` or `let-out` with `--close` closes it")
+            }
+            Error::NoDoor => f.write_str("no such door is open for this account"),
+            Error::WrongCode => f.write_str(
+                "that is not the code that `solarpds let-out --code` made last, or it has been used",
+            ),
+            Error::DoorFull => f.write_str(
+                "that is more than the door takes in: `solarpds let-in` with `--most <GB>` has it \
+                 take more",
+            ),
+            Error::OldStoreKey => f.write_str(
+                "the operation does not name the newest key that this store signs such operations \
+                 with",
             ),
         }
     }
