@@ -741,7 +741,10 @@ static x86-64 build, with the made-up 20,001-record repo, and held to
 ceilings in [`budgets.toml`](../budgets.toml), which has the story of each
 number. Last measured on 26 December 2026, at 7e76b83, ten times: a figure here
 is the highest of them. This is a server nobody uses spaces on: what they
-cost one that does is in [spaces.md](spaces.md).
+cost one that does is in [spaces.md](spaces.md). Nor does it
+[look at the identities](#looking-at-the-identities): its name is one for tests, and its
+account is made up. A server that has looked has some 60 to 110 KiB more of the program's
+file resident, for as long as the kernel keeps them, and has allocated no more.
 
 | | measured | the plan's target |
 | --- | --- | --- |
