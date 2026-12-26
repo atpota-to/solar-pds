@@ -359,6 +359,13 @@ impl Store {
         Ok(before)
     }
 
+    /// Whether an operation that names another server is on its way for a DID. It can be
+    /// asked within a [`Store::snapshot`], as [`Store::before`] cannot.
+    pub fn is_leaving(&self, did: &str) -> Result<bool, Error> {
+        let operation = Operation::read(&self.conn, did)?;
+        Ok(operation.is_some_and(|operation| operation.maker.then() == Then::Leave))
+    }
+
     /// All operations that are on their way, in order of DID. `None` for one that does not
     /// read.
     pub fn operations(&self) -> Result<Vec<(String, Option<Operation>)>, Error> {

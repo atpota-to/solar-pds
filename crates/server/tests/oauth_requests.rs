@@ -1173,19 +1173,32 @@ fn a_service_token_is_made_only_for_what_the_app_may_ask() {
     let server = start("oauth-service-auth");
     let generic = App::new(&server, "atproto transition:generic");
     let upload = "com.atproto.repo.uploadBlob";
-    // How an account begins to move away, private messages, and what is
-    // asked of this server alone.
-    for lxm in [
-        "com.atproto.server.createAccount",
-        "COM.atproto.server.CREATEACCOUNT",
-        "chat.bsky.convo.listConvos",
-        "Chat.Bsky.convo.listConvos",
-    ] {
+    // Private messages, and what is asked of this server alone.
+    for lxm in ["chat.bsky.convo.listConvos", "Chat.Bsky.convo.listConvos"] {
         let reply = service_auth(
             &generic,
             &format!("aud=did:web:other.example.com&lxm={lxm}"),
         );
         assert_eq!(reply.error(), (403, "ScopeMissingError".into()), "{lxm}");
+    }
+    // How an account begins to move away, which no app does, whatever it was let do.
+    let mover = App::new(
+        &server,
+        "atproto rpc:com.atproto.server.createAccount?aud=*",
+    );
+    for app in [&generic, &mover] {
+        for lxm in [
+            "com.atproto.server.createAccount",
+            "COM.atproto.server.CREATEACCOUNT",
+        ] {
+            let reply = service_auth(app, &format!("aud=did:web:other.example.com&lxm={lxm}"));
+            assert_eq!(reply.error(), (400, "InvalidRequest".into()), "{lxm}");
+            assert!(
+                reply.text().contains("solarpds let-out"),
+                "{}",
+                reply.text()
+            );
+        }
     }
     let any = App::new(
         &server,

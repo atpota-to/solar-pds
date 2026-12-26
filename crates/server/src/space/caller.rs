@@ -357,9 +357,11 @@ const MAX_SERVICE_SECS: u64 = 3600;
 const MAX_AHEAD_MICROS: u64 = 5 * 60 * 1_000_000;
 
 /// The kinds of token that are never a service token.
-const OTHER_KINDS: [&str; 6] = [
+const OTHER_KINDS: [&str; 8] = [
     "at+jwt",
     "refresh+jwt",
+    crate::moving::KINDS[0],
+    crate::moving::KINDS[1],
     "dpop+jwt",
     "atproto-space-delegation+jwt",
     "atproto-space-credential+jwt",

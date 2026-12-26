@@ -13,6 +13,7 @@
 
 use crate::crawl;
 use crate::cursor::{self, Reader, Start, TurnedAway};
+use crate::moving::{self, Turn};
 use crate::oauth::{self, Memory};
 use crate::respond::{
     App, Auth, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall,
@@ -607,8 +608,9 @@ struct Client {
 }
 
 /// Whether an address is this machine or a private network: where the
-/// proxy in front of the server would connect from.
-fn is_local(ip: IpAddr) -> bool {
+/// proxy in front of the server would connect from, and where a server may be asked
+/// without TLS.
+pub fn is_local(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             let [a, b, ..] = v4.octets();
@@ -850,6 +852,9 @@ fn serve_with(
         proxy_turn: Condvar::new(),
     });
     listen_for_news(&shared);
+    // Nothing goes through a door that is over, whether its row is there or not. While
+    // writes are closed it stays, for the next time.
+    let _ = shared.app().store().clear_doors(oauth::unix_micros());
     // What another server was to be told when this one stopped is still to be
     // told.
     shared.notifier.heard(shared.app().store());
@@ -1037,6 +1042,8 @@ enum Next {
     /// request said about itself.
     Respond {
         response: Response,
+        /// The turn of a session that moves an account, until the response is sent.
+        turn: Option<Turn>,
         used: usize,
         head_only: bool,
         keep_alive: bool,
@@ -1075,6 +1082,18 @@ enum Next {
     /// Something of spaces, whose body, if it has one, is still to be read.
     Space {
         call: Box<space::Call>,
+        used: usize,
+        framing: solarpds_http::Body,
+        expect_continue: bool,
+        keep_alive: bool,
+        head_only: bool,
+        http11: bool,
+        dpop: bool,
+    },
+    /// Something that only a move of an account asks, whose body, if it has one,
+    /// is still to be read.
+    Moving {
+        call: Box<moving::Call>,
         used: usize,
         framing: solarpds_http::Body,
         expect_continue: bool,
@@ -1177,6 +1196,18 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                         dpop,
                     });
                 }
+                if let Some(call) = moving::call(&request, &credentials) {
+                    return Ok(Next::Moving {
+                        call: Box::new(call),
+                        used,
+                        framing: request.body,
+                        expect_continue: request.expect_continue,
+                        keep_alive: request.keep_alive,
+                        head_only: request.method == "HEAD",
+                        http11: request.http11,
+                        dpop,
+                    });
+                }
                 // A procedure's body is read before the store is taken: a
                 // slow client must not hold up everyone else.
                 if let Some((call, takes, needs)) = procedure_call(&request, &credentials) {
@@ -1215,8 +1246,10 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                         dpop,
                     });
                 }
+                let (response, turn) = respond_with(&shared.app(), &request, &credentials);
                 return Ok(Next::Respond {
-                    response: respond_with(&shared.app(), &request, &credentials),
+                    response,
+                    turn,
                     used,
                     head_only: request.method == "HEAD",
                     // A body is never read here, so what follows a request
@@ -1428,23 +1461,29 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
         if buf.is_empty() && buf.capacity() > KEEP {
             buf = Vec::new();
         }
+        // Until the answer has been sent: the end of this turn of the loop.
+        let _turn;
         let (response, used, head_only, keep_alive, http11, dpop) =
             match next(&mut stream, &mut buf, place, first)? {
                 Next::Respond {
                     response,
+                    turn,
                     used,
                     head_only,
                     keep_alive,
                     http11,
                     dpop,
-                } => (
-                    shared.marked(response, dpop),
-                    used,
-                    head_only,
-                    keep_alive,
-                    http11,
-                    dpop,
-                ),
+                } => {
+                    _turn = turn;
+                    (
+                        shared.marked(response, dpop),
+                        used,
+                        head_only,
+                        keep_alive,
+                        http11,
+                        dpop,
+                    )
+                }
                 Next::Refuse(response, head_only) => {
                     if let Body::Bytes(body) = &response.body {
                         whole(&mut out, &response, body, false, head_only)?;
@@ -1546,6 +1585,38 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     )?;
                     let keep_alive = keep_alive && whole_body;
                     let answer = (shared.marked(response, dpop), long);
+                    let how = How {
+                        keep_alive,
+                        head_only,
+                        http11,
+                        dpop,
+                    };
+                    if !finish(&mut stream, &mut out, place, answer, how)? {
+                        return Ok(());
+                    }
+                    continue;
+                }
+                Next::Moving {
+                    call,
+                    used,
+                    framing,
+                    expect_continue,
+                    keep_alive,
+                    head_only,
+                    http11,
+                    dpop,
+                } => {
+                    first = false;
+                    buf.drain(..used.min(buf.len()));
+                    let (response, whole_body) = run_moving(
+                        &mut stream,
+                        &mut buf,
+                        place,
+                        &call,
+                        (framing, expect_continue),
+                    )?;
+                    let keep_alive = keep_alive && whole_body;
+                    let answer = (shared.marked(response, dpop), ());
                     let how = How {
                         keep_alive,
                         head_only,
@@ -2101,7 +2172,7 @@ fn run_procedure(
             // An app someone signed in to with OAuth is less than they are,
             // and gives its place up too, though it may take its time.
             let open_to_anyone = auth.is_none();
-            let gives_way = open_to_anyone || auth.as_ref().is_some_and(Auth::is_oauth);
+            let gives_way = open_to_anyone || auth.as_ref().is_some_and(Auth::gives_way);
             let kept = match (open_to_anyone, gives_way) {
                 (true, _) => place.arriving(Instant::now()),
                 (false, true) => place.app_body(),
@@ -2110,7 +2181,10 @@ fn run_procedure(
             if !kept {
                 return Err(body_error("the place was taken"));
             }
-            let deadline = open_to_anyone.then(|| Instant::now() + limits.head);
+            // A tool that moves an account sends these from a good line, or not at all,
+            // and has two at once at the most.
+            let moves = auth.as_ref().is_some_and(|auth| auth.moving().is_some());
+            let deadline = (open_to_anyone || moves).then(|| Instant::now() + limits.head);
             let read = read_small_body(
                 stream,
                 buf,
@@ -2139,10 +2213,11 @@ fn run_procedure(
             let Some(auth) = auth else {
                 return Ok((body_refused("an upload needs a token"), false));
             };
-            // An app someone signed in to gives its place up here too. Slow
-            // uploads could otherwise hold every place, and the person who
-            // let the app in would find their own server busy.
-            let gives_way = auth.is_oauth();
+            // An app someone signed in to gives its place up here too, and so
+            // does a tool that moves an account. Slow uploads could otherwise
+            // hold every place, and the person who let them in would find
+            // their own server busy.
+            let gives_way = auth.gives_way();
             if gives_way && !place.app_body() {
                 return Err(body_error("the place was taken"));
             }
@@ -2239,9 +2314,82 @@ fn run_oauth(
     })
 }
 
+/// Answers something that only a move of an account asks, whose handler reads the body as it
+/// comes. Returns the answer, and whether the body was read to its end.
+///
+/// Kept out of [`connection`], as [`run_oauth`] is.
+#[inline(never)]
+fn run_moving(
+    stream: &mut TcpStream,
+    buf: &mut Vec<u8>,
+    place: &Place,
+    call: &moving::Call,
+    (framing, expect_continue): (solarpds_http::Body, bool),
+) -> io::Result<(Response, bool)> {
+    let shared = &place.shared;
+    let limits = &shared.limits;
+    let office = space::Office::new(&shared.app, &shared.oauth, &shared.notifier);
+    let no_body = matches!(
+        framing,
+        solarpds_http::Body::None | solarpds_http::Body::Length(0)
+    );
+    // Who is asking, before the body: a request that is refused is not read.
+    let auth = match moving::admit(office, call) {
+        Ok(auth) => auth,
+        Err(refused) => return Ok((*refused, no_body)),
+    };
+    if call.takes == moving::Takes::Nothing {
+        let answer = moving::answer(office, call, auth.as_ref(), space::Given::Nothing);
+        return Ok((answer, no_body));
+    }
+    let max = call.takes.most();
+    let too_large = || {
+        let why = format!("the body is larger than {max} bytes");
+        refusal(413, "PayloadTooLarge", &why)
+    };
+    if let solarpds_http::Body::Length(length) = framing
+        && length > max
+    {
+        return Ok((too_large(), false));
+    }
+    // Whoever has shown nothing yet is waited for as a sign-in is, and a tool's words come
+    // as fast. The repo is what a door was opened for: it may take its time, and nobody
+    // gets its place meanwhile. There is one at a time.
+    let (kept, deadline) = match call.takes {
+        moving::Takes::Car => (place.busy(), None),
+        moving::Takes::Stranger => (place.arriving(Instant::now()), Some(limits.head)),
+        moving::Takes::Json | moving::Takes::Nothing => (place.app_body(), Some(limits.head)),
+    };
+    if !kept {
+        return Err(body_error("the place was taken"));
+    }
+    let deadline = deadline.map(|most| Instant::now() + most);
+    let mut body = Coming {
+        body: BodyReader::new(stream, buf, framing, limits).until(deadline),
+        place,
+        invite: expect_continue && !no_body,
+        left: max,
+        state: Arrival::Coming,
+    };
+    let answer = moving::answer(office, call, auth.as_ref(), space::Given::Body(&mut body));
+    match body.state {
+        Arrival::Whole => Ok((answer, true)),
+        Arrival::TooLarge => Ok((too_large(), false)),
+        // The client has gone, or is as good as gone.
+        Arrival::Broken => Err(body_error("the body did not come")),
+        // Answered without all of it being read.
+        Arrival::Coming if place.busy() => Ok((answer, no_body)),
+        Arrival::Coming => Err(body_error("the place was taken")),
+    }
+}
+
+/// What is kept until a request about a space has been answered: the place the answer has
+/// if it is a long one, and the turn of a session that moves an account.
+type HeldForSpace<'a> = (Option<StreamPlace<'a>>, Option<Turn>);
+
 /// What a request about a space comes to: the answer, whether the body was
-/// read to its end, and the place the answer has if it is a long one.
-type SpaceAnswer<'a> = (Response, bool, Option<StreamPlace<'a>>);
+/// read to its end, and what is held until it has been sent.
+type SpaceAnswer<'a> = (Response, bool, HeldForSpace<'a>);
 
 /// Answers something of spaces, its body read first if it has one that is
 /// JSON.
@@ -2277,7 +2425,7 @@ fn run_space<'a>(
     // Who is asking, before the body: a request that is refused is not read.
     let caller = match space::admit(office, call) {
         Ok(caller) => caller,
-        Err(refused) => return Ok((*refused, no_body, None)),
+        Err(refused) => return Ok((*refused, no_body, (None, None))),
     };
     let too_large = |max: u64| {
         let why = format!("the body is larger than {max} bytes");
@@ -2326,7 +2474,7 @@ fn run_space<'a>(
             if let solarpds_http::Body::Length(length) = framing
                 && length > max
             {
-                return Ok((too_large(max), false, None));
+                return Ok((too_large(max), false, (None, None)));
             }
             // It gives its place up as an upload does.
             if !place.app_body() {
@@ -2361,7 +2509,7 @@ fn run_space<'a>(
     {
         response = space::dressed(call, too_many());
     }
-    Ok((response, whole_body, long.into_inner()))
+    Ok((response, whole_body, (long.into_inner(), caller.turn())))
 }
 
 /// What has become of a body that a handler reads as it comes.
@@ -2509,7 +2657,7 @@ fn run_proxy<'a>(
     // Only a procedure's body is passed on. Any other request's body is
     // left unread, and the connection ends with the answer.
     let (body, whole_body) = if prepared.method == "POST" {
-        let gives_way = prepared.auth.is_oauth();
+        let gives_way = prepared.auth.gives_way();
         if gives_way && !place.app_body() {
             return Err(body_error("the place was taken"));
         }

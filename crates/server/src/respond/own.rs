@@ -82,7 +82,7 @@ pub(super) fn stays_here(nsid: &str) -> bool {
 /// An app that uses OAuth is told the same: nor is there another way to sign in
 /// that would do it. But it hears first of a token or a proof that is no good,
 /// and asks again with a good one.
-pub(super) fn not_here(nsid: &str, credentials: &Credentials) -> Failure {
+pub(crate) fn not_here(nsid: &str, credentials: &Credentials) -> Failure {
     if let Credentials::Refused(why) = credentials {
         return why.clone();
     }
