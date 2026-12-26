@@ -31,7 +31,7 @@
 //! solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
 //! solarpds activate <store> <did> [--without-asking] [--plc <url>]
 //! solarpds deactivate <store> <did>
-//! solarpds delete-account <store> <did> [--still-named-here]
+//! solarpds delete-account <store> <did> [--still-named-here] [--forget] [--plc <url>]
 //! solarpds power <store> [awake|thrifty] [--battery <percent>]
 //! solarpds wind-down <store> [--retry-after <seconds>]
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
@@ -146,6 +146,13 @@
 //! `activate` makes it active again, or for the first time, as when it has
 //! moved in, once its DID document names the key the store signs with;
 //! relays are told it is active, who it is and where its repo stands.
+//!
+//! `delete-account` takes an account that is not active, and all that is kept of it, out of
+//! the store for good. It refuses while a door is open for the account or an operation of
+//! its DID is on its way, which `--forget` lets go of; and while the DID names the account
+//! here, or nobody can say, unless `--still-named-here`. A run that was cut off is gone on
+//! with by the same command. The PLC directory that is asked is the one that the server on
+//! this store went by last, unless `--plc` names one.
 //!
 //! `accounts` lists the accounts, each with whether it is active and how it stands: an open
 //! door, an operation on its way, why nothing can be written to it, and what the server
@@ -386,7 +393,7 @@ const USAGE: &str = "usage:
   solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
   solarpds activate <store> <did> [--without-asking] [--plc <url>]
   solarpds deactivate <store> <did>
-  solarpds delete-account <store> <did> [--still-named-here]
+  solarpds delete-account <store> <did> [--still-named-here] [--forget] [--plc <url>]
   solarpds power <store> [awake|thrifty] [--battery <percent>]
   solarpds wind-down <store> [--retry-after <seconds>]
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]

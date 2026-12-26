@@ -290,6 +290,22 @@ active, since whatever is moving it needs one; and its writes are refused,
 and `review11_deactivated_answers.rs`, the last against what the reference
 PDS answered when the review of 53edacf ran it.
 
+`solarpds delete-account <store> <did>` takes a deactivated account out of the store
+for good, as [described there](store.md#an-account-that-is-deleted). First it settles
+what is on its way for the DID, and then it asks the directory. It refuses
+
+- while a door is open for the account, or an operation is on its way still:
+  `--forget` lets go of that one, and whoever has it can send it all the same;
+- while the DID names the account's key here, or the directory cannot be asked:
+  nobody could write to the account anywhere once it is gone. With
+  `--still-named-here` nobody is asked.
+
+The directory is the one that the server on the store went by last, unless `--plc`
+names another. Where none of the DID's operations ever named the account here, or
+somebody used a door in for it, the command says that its old server may have signed
+one that does. That one can be sent at any time, and then the DID names a server that
+has nothing of the account.
+
 ## moving in and out
 
 Moving an account is the migration the reference describes, done by the
