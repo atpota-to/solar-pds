@@ -279,6 +279,28 @@ fn a_new_door_is_for_the_operation_that_was_signed_at_the_last() {
     assert_eq!(again.signed, out);
 }
 
+#[test]
+fn nothing_is_signed_by_what_was_said_of_a_door_before() {
+    let world = World::new("door-said-anew");
+    open(&world, &way_out(), None, NOW).unwrap();
+    let code = world.store.new_door_code(&world.did, NOW).unwrap();
+    let (before, seen) = (world.before(), world.seen());
+    let terms = Terms {
+        handle: Some("other.example.org".into()),
+        ..way_out()
+    };
+    open(&world, &terms, None, NOW).unwrap();
+    let out = world.signed(&world.ours, away);
+    let keep = |before| {
+        let by = By::LetOut(&code);
+        let store = &world.store;
+        store.keep(before, &seen, &out, by, did::PLC, NOW)
+    };
+    assert!(matches!(keep(&before), Err(Error::Moved)));
+    assert!(world.is_active());
+    keep(&world.before()).unwrap();
+}
+
 /// `let-in` for an account that has arrived is for reading its spaces, for an hour from
 /// then.
 #[test]

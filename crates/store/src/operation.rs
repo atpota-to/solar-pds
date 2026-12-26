@@ -15,7 +15,7 @@
 //! What becomes of a row is in `settle`.
 
 use crate::chain::{Chain, Seen, Signed};
-use crate::door::{self, Door, DoorId};
+use crate::door::{self, Door, DoorId, Terms};
 use crate::row::{self, BROKEN, Row};
 use crate::{Error, Known, Store, keys, still};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -254,13 +254,17 @@ impl Before {
         Ok(now)
     }
 
+    /// Which door there is, and what was said of it, which is a part of what is acted on.
+    fn said_of_door(&self) -> Option<(DoorId, &Terms)> {
+        self.door.as_ref().map(|door| (door.id, &door.terms))
+    }
+
     /// Refuses unless all that matters is as it was, and gives what there is.
     pub(crate) fn is_as_it_was(&self, tx: &Transaction<'_>) -> Result<Before, Error> {
         let now = Before::read(tx, &self.did)?;
         let operation = |of: &Before| of.operation.as_ref().map(|kept| *kept.signed.cid());
-        let door = |of: &Before| of.door.as_ref().map(|door| door.id);
         if operation(&now) != operation(self)
-            || door(&now) != door(self)
+            || now.said_of_door() != self.said_of_door()
             || now.signing != self.signing
             || now.account != self.account
             || now.id != self.id
