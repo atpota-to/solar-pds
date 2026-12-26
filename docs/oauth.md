@@ -523,10 +523,13 @@ for TLS and takes a fifth of the time `p256` does.
   then until it ends by itself, after 14 days for an app without a key, or is
   ended at `/account/apps`. For that they need the app's verifier too, and an app
   that asked without a proof.
-- **Signing out of a tab from somewhere else.** Whoever gets at a tab that was left
-  open on Power or The box can read those two for seven days from when somebody signed
-  in, and one on any other place for ten minutes. A new account password or a start of
-  the server ends all of them. No list says which tabs there are.
+- **Signing out of a tab from somewhere else.** Whoever gets at a tab that the owner
+  of the box left open, at any of the places, can read Power and The box for seven days
+  from when the owner signed in: the ticket is the same in all of them. For ten minutes
+  a tab opens the other places as well. The tab that somebody signed in on opens
+  everything for as long as it is there, since it has the password. A new account
+  password ends all of them, and a start of the server all but that one. No list says
+  which tabs there are.
 - **Second factors, passkeys, a password of one's own choosing.** The
   password is the one the program made.
 - **Email.** `transition:email` is granted and there is no address to give.
