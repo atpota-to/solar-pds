@@ -2,9 +2,9 @@
 //! copy is put back. `docs/power.md` says that "the first run of the `move-in` that it
 //! came by prints the command that finishes its move once more". That run begins by
 //! signing in at the other server. Where that no longer has the account, or is no more,
-//! it ends there and prints no command: the account is active nowhere, `activate` is
-//! refused, and nothing that is printed or in those steps says what does help. That is
-//! the second run with any word for the code, of which only `docs/identity.md` speaks.
+//! it ended there and printed no command: the account was active nowhere, `activate` was
+//! refused, and nothing that was printed or in those steps said what does help. That is
+//! the second run with any word for the code, or `activate`, which asks the DID by now.
 
 #![allow(
     clippy::unwrap_used,
@@ -47,25 +47,27 @@ fn put_back(name: &str) -> Scene {
 fn told_a_way_on(scene: &Scene, reply: Reply) {
     scene.other.twist(move |_| Some(reply.clone()));
     let first = scene.copy_by_did();
-    assert!(!first.ok, "{}", first.said);
-    // What somebody would try by themselves does not do.
-    let line = format!("solarpds activate here.db {}", scene.did);
-    let activate = pasted(&scene.dir, &line).stopped(&["does not name the key"]);
-    assert_eq!(active(&scene.here(), &scene.did), Some(false));
-    // This does, and she cannot know.
+    assert!(
+        !first.ok && first.said.contains("--token"),
+        "{}",
+        first.said
+    );
+    // `activate` asks the DID, which says that she is here.
+    let line = format!(
+        "solarpds activate here.db {} --plc {}",
+        scene.did, scene.directory.url
+    );
+    pasted(&scene.dir, &line).done();
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    // So does what the first run said.
+    let away = format!("solarpds deactivate here.db {}", scene.did);
+    pasted(&scene.dir, &away).done();
     let last = scene.run(scene.did_args(), &["--token", "x"]);
     if active(&scene.here(), &scene.did) != Some(true) {
         pasted(&scene.dir, &line).done();
     }
-    assert_eq!(active(&scene.here(), &scene.did), Some(true));
-    assert!(
-        first.said.contains("--token"),
-        "she is active nowhere, and the first run says no more than this:\n{}\n`activate` \
-         says:\n{activate}\nWith `--token x`, of which neither says anything, she is active \
-         again:\n{}",
-        first.said,
-        last.said
-    );
+    let is_active = active(&scene.here(), &scene.did);
+    assert_eq!(is_active, Some(true), "{}", last.said);
 }
 
 /// She deleted the account that was left there, or whoever runs that server did.
