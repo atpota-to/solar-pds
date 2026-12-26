@@ -380,7 +380,7 @@ class Solar extends Server {
   }
 
   activate(person) {
-    return this.command('activate', this.store, person.did)
+    return this.command('activate', this.store, person.did, '--plc', this.directory)
   }
 
   // Its page is a form.
