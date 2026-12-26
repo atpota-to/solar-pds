@@ -480,11 +480,11 @@ fn changing_any_one_character_of_a_proof_spoils_it() {
 fn a_proof_is_used_once_by_each_session() {
     let nonces = Nonces::new(&[7; 32]);
     let proof = made(&nonces, |_, _| {});
-    let mut replays = Replays::new(8, 8);
+    let mut replays = Replays::new(&[7; 32], 8, 8);
     let mut send = |now_ms: u64, session: &[u8]| -> Result<_, ProofError> {
         let proof = check(&proof, "POST", HERE, &nonces, now_ms, Some(ACCESS), verify)?;
         let now = counter(now_ms);
-        Ok(replays.first_use(proof.counter, now, session, &proof.jti))
+        Ok(replays.first_use(proof.counter, now, (b"owner", session), &proof.jti))
     };
     assert_eq!(send(0, b"a"), Ok(Ok(())));
     assert_eq!(send(0, b"b"), Ok(Ok(())));
@@ -501,10 +501,11 @@ fn an_assertion_is_remembered_for_as_long_as_it_can_be_good() {
     // Wherever in a minute it first comes, and for the 90 seconds from half
     // a minute before it was made to a minute after.
     for first in [60_000, 90_000, 119_999] {
-        let mut replays = Replays::new(8, 8);
+        let mut replays = Replays::new(&[7; 32], 8, 8);
         let mut send = |now_ms: u64, jti| {
             let now = counter(now_ms);
-            replays.first_use(now + 1, now, b"https://app.example/client.json", jti)
+            let client = &b"https://app.example/client.json"[..];
+            replays.first_use(now + 1, now, (client, client), jti)
         };
         assert_eq!(send(first, "a"), Ok(()));
         for after in [0, 1, 60_000, 90_000] {

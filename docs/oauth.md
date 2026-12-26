@@ -222,7 +222,26 @@ SD card and a battery. So a request leaves nothing behind:
 - **What an app signed with its key** is remembered for a minute or two, so
   that nobody can use it again: 64 for one app and 512 in all. When that is
   full, whoever has the most there loses their oldest, so one stranger with
-  many apps cannot keep others from signing in.
+  many apps cannot keep others from signing in. What comes with somebody's
+  session is on a list of its own as well, where it is the account that loses.
+- **The proofs that were used** are remembered until their nonce is too old,
+  three minutes at the most: 2,048 of one session and 8,192 in all, which are
+  224 KiB at the most. Strangers cannot add to them, since the token is looked
+  at first. When they are full, the account that has the most there loses its
+  oldest, and has to wait (429) for a new one of its own. So one account with
+  apps that never rest keeps nobody else's out, however many sessions it has.
+  What is forgotten early could be used a second time, by somebody who caught
+  the request on its way: once more the same method at the same address, with
+  another body if they like, for as long as the nonce is good. That is why it
+  is never a proof of an account that has fewer. The account that filled the
+  list has only itself to thank. For it to be somebody else, several accounts
+  here would have to make requests together, and the one it hits to have made
+  more in those minutes than each of them.
+
+Both lists keep a few bytes in place of each name, four of them for whose it is.
+They are hashed with a secret that is made at each start, so nobody can look for
+the name of an app or an account that would count as another's, and use up that
+one's share.
 
 A restart ends requests on their way and changes the nonces, which clients
 take in their stride. Sessions are in the store and stay.
