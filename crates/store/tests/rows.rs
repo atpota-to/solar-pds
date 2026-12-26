@@ -120,6 +120,54 @@ fn a_write_is_refused_if_it_cannot_be_read_whether_it_may_be() {
     }
 }
 
+/// An operation that a later version of the program kept, for a command that this one does not
+/// know, stops all that is done with the account. The owner can let go of it, and of nothing
+/// by that which can be read.
+#[test]
+fn a_row_that_does_not_read_can_be_let_go_of() {
+    for kind in ["operation:", "door:", "still:", "known:"] {
+        let world = World::new("rows-let-go");
+        let keys = world.store.next_keys_or_new(&world.did).unwrap();
+        let beside = Connection::open(world.path()).unwrap();
+        let put = |name: &str| {
+            beside
+                .execute(
+                    "INSERT OR REPLACE INTO secret (name, value) VALUES (?1, x'01')",
+                    [name],
+                )
+                .unwrap()
+        };
+        let other = format!("{kind}did:web:other.example");
+        put(&format!("{kind}{}", world.did));
+        put(&other);
+        let is_stuck = world.store.before(&world.did).is_err() || world.post().is_err();
+        assert!(is_stuck, "{kind}");
+        assert!(world.store.let_go_of_odd(&world.did).unwrap());
+        world.post().unwrap();
+        world.store.before(&world.did).unwrap();
+        // Another account's stays, and so do keys, whatever is the matter.
+        let left: i64 = beside
+            .query_row(
+                "SELECT count(*) FROM secret WHERE name = ?1",
+                [&other],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 1);
+        let there = world.store.next_keys(&world.did).unwrap().unwrap();
+        assert_eq!(there.signing.public(), keys.signing.public());
+    }
+
+    let world = World::new("rows-let-go-nothing");
+    world.open(&way_out());
+    let code = world.store.new_door_code(&world.did, NOW).unwrap();
+    let out = world.signed(&world.ours, away);
+    world.keep(&out, By::LetOut(&code)).unwrap();
+    let before = world.before();
+    assert!(!world.store.let_go_of_odd(&world.did).unwrap());
+    assert_eq!(world.before(), before);
+}
+
 /// The same for an account that is begun: it is told of, and stands in nobody's way.
 #[test]
 fn an_account_that_is_begun_and_odd_is_told_of() {

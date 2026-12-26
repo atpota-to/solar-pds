@@ -207,6 +207,12 @@ fn an_operation_that_nobody_should_send_is_none() {
     };
     long(3000).unwrap();
     is_malformed(long(4000));
+    // One that says that it is something else, and has all the fields of an operation too:
+    // a directory that looks at no more than it needs could end the DID by it.
+    for kind in ["plc_tombstone", "create", "nonsense"] {
+        let op = did::of_kind(kind, &log, &world.owner, &world.state());
+        is_malformed(Signed::checked(&log, &op).map(|_| ()));
+    }
 }
 
 /// An answer that is late is worth nothing, whatever it is for, and one that is newer is

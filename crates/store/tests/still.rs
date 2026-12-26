@@ -334,6 +334,56 @@ fn an_active_account_takes_writes_again_when_its_document_names_it() {
     assert_eq!(why(&world, NOW).unwrap().why, Why::Elsewhere);
 }
 
+/// The owner of a `did:web` changes its key by hand: a key here, another document at its host,
+/// and `solarpds identity` with that document. Whoever gives it has just read it.
+#[test]
+fn an_account_takes_writes_once_its_document_is_given_that_names_its_new_key() {
+    let world = World::new("still-by-hand");
+    let document = solarpds_drisl::Value::decode(&world.seen().document).unwrap();
+    let right = solarpds_store::Seen::of_document(&document, None, None).unwrap();
+    let before = world.before();
+    world.store.looked(&before, &right, None, NOW).unwrap();
+    world.post().unwrap();
+    let new = did::a_key(77);
+    world.store.set_signing_key(&world.did, &new).unwrap();
+    assert_eq!(why(&world, NOW).unwrap().why, Why::Elsewhere);
+    let mut state = world.state();
+    name_key(&mut state, &new.public());
+    let mut bytes = Vec::new();
+    assert!(solarpds_repo::plc::document(&world.did, &state).encode(&mut bytes));
+    world
+        .store
+        .set_identity(&world.did, None, &bytes, NOW)
+        .unwrap();
+    assert_eq!(why(&world, NOW), None);
+    world.post().unwrap();
+}
+
+/// A look was slow, and has the document of a `did:web` from before the last change. Somebody
+/// else has read the new one meanwhile, so it is asked anew.
+#[test]
+fn a_document_that_was_read_late_does_not_take_the_place_of_a_newer_one() {
+    let world = World::new("still-late-document");
+    let document = |state: &solarpds_repo::plc::State| {
+        let document = solarpds_repo::plc::document(&world.did, state);
+        solarpds_store::Seen::of_document(&document, None, None).unwrap()
+    };
+    let here = document(&world.state());
+    let mut state = world.state();
+    name_key(&mut state, &did::a_key(9).public());
+    let gone = document(&state);
+    for (newer, older) in [(&here, &gone), (&gone, &here)] {
+        let slow = world.before();
+        let before = world.before();
+        world.store.looked(&before, newer, None, NOW).unwrap();
+        let late = world.store.looked(&slow, older, None, NOW);
+        assert!(matches!(late, Err(Error::Moved)), "{late:?}");
+        // Nor is it noted by the way.
+        world.store.heard(&world.did, older).unwrap();
+        assert_eq!(why(&world, NOW).is_some(), std::ptr::eq(newer, &gone));
+    }
+}
+
 /// That the identity is elsewhere is asked of what is known, and not only written down by a
 /// look: whatever reads the DID shuts the account, or opens it.
 #[test]

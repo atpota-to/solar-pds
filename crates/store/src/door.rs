@@ -15,7 +15,7 @@ use rusqlite::{Connection, Transaction};
 use solarpds_drisl::Value;
 
 /// The kind of these rows.
-const DOOR: &str = "door:";
+pub(crate) const DOOR: &str = "door:";
 
 /// What names a door, or a run of `move-out`: sixteen random bytes.
 pub type DoorId = [u8; 16];
@@ -172,8 +172,9 @@ pub(crate) fn code_used(tx: &Transaction<'_>, did: &str) -> Result<(), Error> {
     Row::set(tx, DOOR, did, &[("code-used", Value::Bool(true))])
 }
 
-/// Notes since when the account of a door in is active.
-pub(crate) fn is_active(tx: &Transaction<'_>, did: &str, time: u64) -> Result<(), Error> {
+/// Notes that the account of a door in is active from now on.
+pub(crate) fn is_active(tx: &Transaction<'_>, did: &str, now_micros: u64) -> Result<(), Error> {
+    let time = still::latest(tx, Some(now_micros))?;
     Row::set(tx, DOOR, did, &[("active", row::number(time))])
 }
 
@@ -284,7 +285,7 @@ impl Store {
         if terms.to.is_some() && now.account == Here::No {
             return Err(Error::NoSuchAccount);
         }
-        let there = now.door.filter(|door| time < door.end);
+        let there = open(&tx, did, now_micros)?;
         if there.as_ref().is_some_and(|door| door.terms.to != terms.to) {
             return Err(Error::DoorOpen);
         }

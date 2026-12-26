@@ -184,8 +184,7 @@ fn an_account_arrives_in_silence_with_both_its_keys() {
         let before = world.before();
         world.store.account_arrives(&before, &world.seen(), NOW)
     };
-    let (account, ended) = arrive(&world).unwrap();
-    assert!(ended.is_empty());
+    let account = arrive(&world).unwrap();
     assert_eq!(account.did, world.did);
     assert_eq!(world.events(), 0);
     let now = world.before();
@@ -196,7 +195,7 @@ fn an_account_arrives_in_silence_with_both_its_keys() {
     assert!(world.store.next_keys(&world.did).unwrap().is_none());
     // The app asks again, since it did not hear the answer.
     world.reopen();
-    let (again, _) = arrive(&world).unwrap();
+    let again = arrive(&world).unwrap();
     assert_eq!(again, account);
     assert_eq!(world.before(), now);
     assert_eq!(world.store.kem_key(&again).unwrap(), Some(waiting.kem));
@@ -207,7 +206,7 @@ fn an_account_arrives_in_silence_with_both_its_keys() {
 fn without_keys_that_wait_an_account_arrives_with_new_ones() {
     let world = World::elsewhere("arrives-drawn");
     let before = world.before();
-    let (account, _) = world
+    let account = world
         .store
         .account_arrives(&before, &world.seen(), NOW)
         .unwrap();
@@ -236,7 +235,7 @@ fn an_account_that_comes_back_has_none_of_its_old_sign_ins() {
     let gone = world.next(&world.ours, did::away);
     world.take(&gone);
     let before = world.before();
-    let (back, _) = world
+    let back = world
         .store
         .account_arrives(&before, &world.seen(), NOW)
         .unwrap();
@@ -261,7 +260,7 @@ fn an_account_without_keys_gets_them_when_it_arrives() {
         .unwrap();
     assert_eq!(world.before().signing, None);
     let before = world.before();
-    let (account, _) = world
+    let account = world
         .store
         .account_arrives(&before, &world.seen(), NOW)
         .unwrap();
@@ -327,7 +326,7 @@ fn all_sign_ins_of_an_account_end_at_once() {
             .set_account_password(account, false, NOW)
             .unwrap();
     }
-    assert!(world.store.end_sign_ins(&account).unwrap().is_empty());
+    world.store.end_sign_ins(&account).unwrap();
     assert!(world.store.app_passwords(&account).unwrap().is_empty());
     assert!(!has_password(&world.store, &account));
     assert_eq!(world.store.app_passwords(&other).unwrap().len(), 1);

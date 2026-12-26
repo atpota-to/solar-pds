@@ -12,8 +12,10 @@ use solarpds_drisl::{Cid, Key, Map, Value};
 use std::cell::Cell;
 
 /// What is said of a row that does not read as one.
-pub(crate) const BROKEN: Error =
-    Error::Corrupt("what is kept of an identity that is begun or on its way is malformed");
+pub(crate) const BROKEN: Error = Error::Corrupt(
+    "what is kept of an identity that is begun or on its way is malformed. For an account that is \
+     here `solarpds let-out` with `--close --forget` lets go of it",
+);
 
 /// The value of the row of `secret` with this name, if there is one.
 pub(crate) fn value(conn: &Connection, name: &str) -> Result<Option<Vec<u8>>, Error> {

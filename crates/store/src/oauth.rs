@@ -334,9 +334,9 @@ fn same_approval(there: &OauthSession, account: &Account, new: &NewSession<'_>) 
 }
 
 /// Ends every way in to an account that anybody was given: its app passwords and what was
-/// signed in with them, its own password, and the sessions of apps, whose ids it gives. For
-/// an account that has moved: whoever could write as it before is not asked for again.
-pub(crate) fn end_sign_ins(tx: &Transaction<'_>, account: i64) -> Result<Vec<SessionId>, Error> {
+/// signed in with them, its own password, and the sessions of apps. For an account that has
+/// moved: whoever could write as it before is not asked for again.
+pub(crate) fn end_sign_ins(tx: &Transaction<'_>, account: i64) -> Result<(), Error> {
     for sql in [
         "DELETE FROM app_password WHERE account = ?1",
         "DELETE FROM refresh_token WHERE account = ?1",
@@ -344,7 +344,7 @@ pub(crate) fn end_sign_ins(tx: &Transaction<'_>, account: i64) -> Result<Vec<Ses
     ] {
         tx.execute(sql, [account])?;
     }
-    end_all(tx, account)
+    end_all(tx, account).map(|_| ())
 }
 
 /// Ends every session of an account, and gives back what named them.
@@ -673,12 +673,13 @@ impl Store {
 
     /// Ends everything that signs in to an account, in one transaction: its app passwords
     /// and their sessions, its own password, and the apps' sessions, codes not yet brought
-    /// among them. Returns the ids that those had.
-    pub fn end_sign_ins(&self, account: &Account) -> Result<Vec<SessionId>, Error> {
+    /// among them. What a running server remembers by the ids of those says nothing about any
+    /// other session, and is forgotten in its turn.
+    pub fn end_sign_ins(&self, account: &Account) -> Result<(), Error> {
         let tx = self.beginning()?;
-        let ids = end_sign_ins(&tx, account.id)?;
+        end_sign_ins(&tx, account.id)?;
         tx.commit()?;
-        Ok(ids)
+        Ok(())
     }
 
     /// Ends all of the account's sessions, codes not yet brought among them,

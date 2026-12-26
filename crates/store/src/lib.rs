@@ -421,6 +421,9 @@ impl Store {
     /// An `#identity` event goes on the firehose with them, so that relays
     /// and app views look the account up again instead of keeping what
     /// they had.
+    ///
+    /// For a DID that is not in the PLC directory the document is also what the store goes by
+    /// from then on when it says whether the account's identity is still here.
     pub fn set_identity(
         &self,
         did: &str,
@@ -434,6 +437,11 @@ impl Store {
         )?;
         power::open_for_writes(&tx)?;
         identity_in(&tx, did, handle, did_doc, now_micros)?;
+        // A document is no evidence against the operations of one that is.
+        let known = chain::known(&tx, did)?.chain;
+        if known.is_some_and(|chain| chain.links().is_empty()) {
+            chain::names(&tx, did, did_doc)?;
+        }
         tx.commit()?;
         self.announce();
         Ok(())

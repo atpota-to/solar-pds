@@ -20,6 +20,8 @@ use did::{
 use solarpds_repo::plc;
 use solarpds_store::{By, Copied, Done, Error, Here, Keys, Order, Settled, Signed, WriteError};
 
+const OTHER: &str = "other.example.org";
+
 /// The kinds of the events from this one on.
 fn told(world: &World, from: usize) -> Vec<String> {
     let events = world.store.events_after(0, 1000).unwrap();
@@ -469,6 +471,126 @@ fn a_handle_that_another_account_has_does_not_come_along() {
     assert_eq!(done.handle_left_out.as_deref(), Some(HANDLE));
     assert!(world.is_active());
     assert_eq!(world.account().handle, None);
+}
+
+/// What the owner said at a door of the handle is for whoever comes through it. A door that
+/// nobody used says nothing any more once it is over, and one that is open nothing of a move
+/// that `move-in` does.
+#[test]
+fn a_door_says_which_handle_comes_only_of_what_comes_through_it() {
+    let hour = did::HOUR;
+    for (n, later) in [(0, 0), (1, 48 * hour)] {
+        let mut world = World::elsewhere(&format!("settle-other-way-{n}"));
+        world.open(&way_in());
+        let late = NOW + later;
+        let (before, seen) = (world.before(), world.seen());
+        world.store.account_arrives(&before, &seen, late).unwrap();
+        let new = arrival(&world, OTHER);
+        let (before, seen) = (world.before(), world.seen());
+        world
+            .store
+            .keep(&before, &seen, &new, By::MoveIn, did::PLC, late)
+            .unwrap();
+        world.send();
+        let (before, seen) = (world.before(), world.seen());
+        let settled = world.store.settle(&before, &seen, false, late).unwrap();
+        assert_eq!(settled, Settled::Landed(Done::default()));
+        assert_eq!(world.account().handle.as_deref(), Some(OTHER));
+    }
+
+    // By hand, and with keys that waited: nothing is on its way that came by the door.
+    for is_over in [true, false] {
+        let mut world = World::elsewhere(&format!("settle-by-hand-{is_over}"));
+        world.open(&way_in());
+        let late = if is_over { NOW + 48 * hour } else { NOW };
+        let (before, seen) = (world.before(), world.seen());
+        world.store.account_arrives(&before, &seen, late).unwrap();
+        let new = arrival(&world, OTHER);
+        world.take(&solarpds_drisl::Value::decode(new.bytes()).unwrap());
+        let (before, seen) = (world.before(), world.seen());
+        let done = world.store.take_up(&before, &seen, late).unwrap();
+        let handle = world.account().handle;
+        let left_out = done.handle_left_out;
+        if is_over {
+            assert_eq!(
+                (handle.as_deref(), left_out.as_deref()),
+                (Some(OTHER), None)
+            );
+        } else {
+            assert_eq!(
+                (handle.as_deref(), left_out.as_deref()),
+                (None, Some(OTHER))
+            );
+        }
+    }
+
+    // What came through the door while it was open is held to it afterwards.
+    let mut world = arriving("settle-late-by-the-door", OTHER);
+    world.send();
+    let late = NOW + 48 * hour;
+    let (before, seen) = (world.before(), world.seen());
+    let settled = world.store.settle(&before, &seen, false, late).unwrap();
+    let Settled::Landed(done) = settled else {
+        panic!("{settled:?}");
+    };
+    assert_eq!(done.handle_left_out.as_deref(), Some(OTHER));
+    assert_eq!(world.account().handle, None);
+}
+
+/// A thief changed no more than who may sign, so the DID names the account's key all along.
+/// The owner has it back, and at once once more with another key beside: the first of the two
+/// lands. The second never can, and all is as it was before.
+#[test]
+fn an_account_whose_did_named_it_all_along_is_active_whichever_way_back_lands() {
+    for was_active in [true, false] {
+        let mut world = World::new(&format!("settle-two-ways-back-{was_active}"));
+        let theirs = world.next(&world.ours, |state| {
+            state.rotation_keys = vec![did_key(&a_key(66))];
+        });
+        world.take(&theirs);
+        if !was_active {
+            world.store.deactivate(&world.did, NOW).unwrap();
+        }
+        let first = world.ledger.log(&world.did)[..1].to_vec();
+        let back = |world: &World, beside: u8| {
+            let mut state = plc::check_log(&world.did, &first).unwrap().unwrap();
+            state.rotation_keys.insert(1, did_key(&a_key(beside)));
+            follow(&first, &world.owner, &state)
+        };
+        let (one, two) = (back(&world, 70), back(&world, 71));
+        world.keep(&world.check(&one), By::Recover).unwrap();
+        world.keep(&world.check(&two), By::Recover).unwrap();
+        world.reopen();
+        world.take(&one);
+        assert_eq!(is_back(&world.settle()), was_active);
+        assert_eq!(world.is_active(), was_active);
+        assert!(world.before().is_named_by(&world.seen()));
+    }
+}
+
+/// Another program gave the DID another name, or an operation of ours was refused and came
+/// late all the same. An account that is active here is told of it as one that is taken up.
+#[test]
+fn an_active_account_takes_over_what_its_did_says_now() {
+    let mut world = World::new("settle-other-name");
+    let nothing_new = world.events();
+    let (before, seen) = (world.before(), world.seen());
+    world.store.take_up(&before, &seen, NOW).unwrap();
+    assert_eq!(world.events(), nothing_new, "it is said once");
+    let theirs = world.next(&world.owner, |state| {
+        state.also_known_as = vec![format!("at://{OTHER}")];
+    });
+    world.take(&theirs);
+    let (before, seen) = (world.before(), world.seen());
+    let done = world.store.take_up(&before, &seen, NOW).unwrap();
+    assert_eq!(done, Done::default());
+    let account = world.account();
+    assert_eq!(account.handle.as_deref(), Some(OTHER));
+    assert_eq!(
+        world.store.did_doc(&account).unwrap().unwrap(),
+        seen.document
+    );
+    assert_eq!(told(&world, nothing_new), ["#identity"]);
 }
 
 /// An arrival that is let go of can land after all, and is then taken up.

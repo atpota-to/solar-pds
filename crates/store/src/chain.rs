@@ -16,7 +16,7 @@ use solarpds_repo::{PublicKey, atproto_key};
 use solarpds_syntax::Handle;
 
 /// The kind of these rows.
-const KNOWN: &str = "known:";
+pub(crate) const KNOWN: &str = "known:";
 
 /// An operation in a chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,6 +206,10 @@ impl Signed {
     }
 
     fn of(operation: &Value, place: u8) -> Result<Signed, PlcError> {
+        // One of another kind can have all these fields too, and be taken for its kind.
+        if !matches!(operation.get("type"), Some(Value::Text(kind)) if kind == "plc_operation") {
+            return Err(PlcError::Malformed("type"));
+        }
         let Some(Value::Text(prev)) = operation.get("prev") else {
             return Err(PlcError::Malformed("prev"));
         };
@@ -337,8 +341,8 @@ pub struct Known {
 }
 
 /// Refuses a chain that is older than the one that is known, and keeps it if it is not the
-/// same. Of two without operations nobody can say which is older: the one that was read last
-/// counts.
+/// same. Of two without operations nobody can say which is older, so this keeps any: that
+/// nobody else has read the DID meanwhile is in [`Before`](crate::Before).
 pub(crate) fn heard(conn: &Connection, did: &str, seen: &Chain) -> Result<(), Error> {
     let mut row = Row::read_or_new(conn, KNOWN, did)?;
     let known = Chain::of(&row);
@@ -353,12 +357,14 @@ pub(crate) fn heard(conn: &Connection, did: &str, seen: &Chain) -> Result<(), Er
     }
 }
 
-/// Notes that the DID names this key, by a document that was read later than what is known.
-/// Nothing is noted where nothing is known.
-pub(crate) fn names(conn: &Connection, did: &str, key: Option<&PublicKey>) -> Result<(), Error> {
+/// Notes which key a DID names by this document, in canonical DRISL, which whoever gives it
+/// has just read. Nothing is noted where nothing is known.
+pub(crate) fn names(conn: &Connection, did: &str, document: &[u8]) -> Result<(), Error> {
     if known(conn, did)?.chain.is_none() {
         return Ok(());
     }
+    let key = Value::decode(document).ok();
+    let key = key.as_ref().and_then(atproto_key);
     let key = key.map_or(Value::Null, |key| Value::Text(key.to_did_key()));
     Row::set(conn, KNOWN, did, &[("signing", key)])
 }
@@ -409,8 +415,12 @@ impl Store {
 
     /// Notes what was read of a DID and nothing else, for an answer that nothing could be
     /// done by since something here had changed: which of two answers is the later does not
-    /// hang on that. Refused if it is older than one before ([`Error::Behind`]).
+    /// hang on that. Of a DID without operations nobody can say it, and nothing is noted.
+    /// Refused if it is older than one before ([`Error::Behind`]).
     pub fn heard(&self, did: &str, seen: &Seen) -> Result<(), Error> {
+        if seen.chain.links().is_empty() {
+            return Ok(());
+        }
         let tx = self.beginning()?;
         heard(&tx, did, &seen.chain)?;
         tx.commit()?;

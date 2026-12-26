@@ -625,8 +625,7 @@ impl Store {
     /// it ([`Store::next_keys`]) or else new ones, from the system's random numbers. One
     /// that is here already and inactive is given as it is, with a key for what it has none
     /// for, so that this can be asked again. In the same transaction every sign-in that it
-    /// had goes: whoever could write as it when it was here before cannot do so now. Also
-    /// gives the ids of the apps' sessions among those.
+    /// had goes: whoever could write as it when it was here before cannot do so now.
     ///
     /// Refused if anything changed since `before` ([`Error::Moved`]), or what was read of
     /// the DID is older than what was read before ([`Error::Behind`]); if the account is
@@ -638,7 +637,7 @@ impl Store {
         before: &crate::Before,
         seen: &crate::Seen,
         now_micros: u64,
-    ) -> Result<(Account, Vec<crate::SessionId>), WriteError> {
+    ) -> Result<Account, WriteError> {
         let did = before.did.as_str();
         let tx = self.changing()?;
         let now = before.stands(&tx, seen, now_micros)?;
@@ -648,7 +647,6 @@ impl Store {
             Some(keys) => keys,
             None => crate::Keys::draw()?,
         };
-        let mut ended = Vec::new();
         match (now.account, now.id) {
             (crate::Here::Active, _) => return Err(WriteError::AccountExists),
             (_, None) => {
@@ -657,7 +655,7 @@ impl Store {
                 crate::keys::come_into_use(&tx, did, key)?;
             }
             (_, Some(id)) => {
-                ended = crate::oauth::end_sign_ins(&tx, id)?;
+                crate::oauth::end_sign_ins(&tx, id)?;
                 if now.signing.is_none() {
                     tx.prepare_cached("UPDATE account SET signing_key = ?2 WHERE id = ?1")?
                         .execute((id, key_bytes(&keys.signing)))?;
@@ -668,7 +666,7 @@ impl Store {
         }
         let account = self.account(did)?.ok_or(WriteError::NoSuchAccount)?;
         tx.commit()?;
-        Ok((account, ended))
+        Ok(account)
     }
 
     /// The same in the caller's transaction, once it is known that the store's

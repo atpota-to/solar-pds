@@ -7,8 +7,7 @@ use crate::operation::{Before, Here};
 use crate::write::append_event;
 use crate::{Account, Error, Store};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
-use solarpds_drisl::Value;
-use solarpds_repo::{Event, atproto_key, write_block, write_header};
+use solarpds_repo::{Event, write_block, write_header};
 
 /// The status a deactivated account has, as `#account` events and
 /// `getRepoStatus` name it.
@@ -83,10 +82,7 @@ impl Store {
         crate::power::open_for_writes(&tx)?;
         if let Some((handle, did_doc)) = identity {
             crate::identity_in(&tx, did, handle, did_doc, now_micros)?;
-            // Whoever gives the document has just read it.
-            let key = Value::decode(did_doc).ok();
-            let key = key.as_ref().and_then(atproto_key);
-            crate::chain::names(&tx, did, key.as_ref())?;
+            crate::chain::names(&tx, did, did_doc)?;
         }
         let now = Before::read(&tx, did)?;
         let id = now.id.ok_or(Error::NoSuchAccount)?;
@@ -141,7 +137,7 @@ pub(crate) fn deactivate_in(
 }
 
 /// Makes an account active in the caller's transaction, and tells relays so: see
-/// [`Store::activate`].
+/// [`Store::activate`]. If a door in is open for it, it says since when.
 pub(crate) fn activate_in(
     tx: &Transaction<'_>,
     id: i64,
@@ -152,6 +148,9 @@ pub(crate) fn activate_in(
     tx.execute("UPDATE account SET status = NULL WHERE id = ?1", [id])?;
     crate::space::judge_from_now(tx, id)?;
     crate::space::none_to_follow(tx, id)?;
+    if crate::door::open(tx, did, now_micros)?.is_some_and(|door| !door.is_out()) {
+        crate::door::is_active(tx, did, now_micros)?;
+    }
     let handle: Option<String> =
         tx.query_row("SELECT handle FROM account WHERE id = ?1", [id], |row| {
             row.get(0)

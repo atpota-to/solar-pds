@@ -203,7 +203,9 @@ asked again.
 Of two answers for a DID the later one is told without a clock. If one is the
 beginning of the other, it is the older. Where they part, the one whose
 operation there was signed by the key that ranks higher is the newer, since only
-such a key can undo.
+such a key can undo. A `did:web` has a document and no operations, and of two
+documents nobody can tell. So an answer about one counts only if nobody else has
+read it since the question.
 
 A DID names this server if it names the signing key that the account has here,
 or the one in `next:`. The address is not asked: a server may get another name,
@@ -215,6 +217,14 @@ While no writes to an account are taken, the store refuses in the transaction of
 the write itself every change that an account which is not active may not make
 either: to its repo, its preferences, its repos in spaces and the spaces it
 keeps. It is read as ever, and relays are told nothing.
+
+A program from before these rows does not look at them, and takes writes all the
+same if it still has the store open. So here too the server is started anew once
+the program was replaced.
+
+A row that does not read, as when a file is damaged or a later version of the
+program wrote it, stops all that is done with its account. `--close --forget`
+takes such a row away, and none that can be read.
 
 ## apps signed in with OAuth
 

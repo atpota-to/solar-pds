@@ -416,3 +416,29 @@ fn a_door_in_is_open_for_the_operation_that_came_by_it() {
     world.store.close_door(&world.before(), false).unwrap();
     assert_eq!(world.before().operation, None);
 }
+
+/// What an account has in spaces is still read at its door for an hour after it has come. That
+/// is so too if the owner finishes at the machine what the tool did not.
+#[test]
+fn an_account_that_is_activated_by_hand_has_its_hour_as_well() {
+    let mut world = World::elsewhere("door-by-hand");
+    world.open(&way_in());
+    let before = world.before();
+    world
+        .store
+        .account_arrives(&before, &world.seen(), NOW)
+        .unwrap();
+    let signing = world.before().signing.unwrap();
+    let ours: SigningKey = world.ours.clone();
+    let come = world.next(&a_key(40), |state| come_here(state, &signing, &ours));
+    world.take(&come);
+    let before = world.before();
+    world
+        .store
+        .looked(&before, &world.seen(), None, NOW)
+        .unwrap();
+    let since = || world.store.door(&world.did, NOW).unwrap().unwrap().active;
+    assert_eq!(since(), None);
+    world.store.activate(&world.did, NOW).unwrap();
+    assert_eq!(since(), Some(NOW));
+}

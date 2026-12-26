@@ -17,14 +17,14 @@
 use crate::chain::{Chain, Seen, Signed};
 use crate::door::{self, Door, DoorId};
 use crate::row::{self, BROKEN, Row};
-use crate::{Error, Store, keys, still};
+use crate::{Error, Known, Store, keys, still};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::{Cid, Value};
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::State;
 
 /// The kind of these rows.
-const OPERATION: &str = "operation:";
+pub(crate) const OPERATION: &str = "operation:";
 
 /// What made an operation, by the name of the command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +186,9 @@ pub struct Before {
     pub account: Here,
     /// The account's number.
     pub(crate) id: Option<i64>,
+    /// What is known of a DID that has no operations: of two such answers nobody can say
+    /// which is older, so nobody else may have read it meanwhile.
+    pub(crate) known: Option<Known>,
 }
 
 impl Before {
@@ -202,6 +205,8 @@ impl Before {
             Some((id, key, Some(status))) => (Some(id), key, Here::Inactive(status)),
         };
         let key = key.as_deref().map(crate::write::key_from_bytes);
+        let known = crate::chain::known(conn, did)?;
+        let is_a_document = |chain: &Chain| chain.links().is_empty();
         Ok(Before {
             did: did.to_owned(),
             operation: Operation::read(conn, did)?,
@@ -209,6 +214,7 @@ impl Before {
             signing: key.transpose()?.map(|key| key.public()),
             account,
             id,
+            known: Some(known).filter(|known| known.chain.as_ref().is_some_and(is_a_document)),
         })
     }
 
@@ -227,7 +233,9 @@ impl Before {
     /// than what was read before. Every transaction on what the directory said begins with
     /// this. Notes what was read, and has the keys that wait come into use if the DID names
     /// them, but while an operation is on its way: one that can still land may name the key
-    /// that would be gone then. Gives what there is after that.
+    /// that would be gone then. Gives what there is after that, with the door only if it has a
+    /// say: that is the one that the operation on its way came by, over or not, and with
+    /// none on its way the one that is open.
     pub(crate) fn stands(
         &self,
         tx: &Transaction<'_>,
@@ -236,6 +244,10 @@ impl Before {
     ) -> Result<Before, Error> {
         let mut now = self.is_as_it_was(tx)?;
         crate::chain::heard(tx, &self.did, &seen.chain)?;
+        now.door = match (&now.operation, now.door) {
+            (Some(kept), door) => door.filter(|door| kept.door == Some(door.id)),
+            (None, _) => door::open(tx, &self.did, now_micros)?,
+        };
         if now.operation.is_none() && crate::power::open_for_writes(tx).is_ok() {
             crate::settle::use_what_waits(tx, &mut now, seen, now_micros)?;
         }
@@ -252,6 +264,7 @@ impl Before {
             || now.signing != self.signing
             || now.account != self.account
             || now.id != self.id
+            || now.known != self.known
         {
             return Err(Error::Moved);
         }

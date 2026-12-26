@@ -10,7 +10,7 @@
 )]
 
 use super::common::TempDir;
-use solarpds_drisl::{Cid, Value};
+use solarpds_drisl::{Cid, Key, Value};
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{Curve, PublicKey, SigningKey};
 use solarpds_store::{
@@ -245,6 +245,16 @@ pub fn position(log: &[Value], cid: &Cid) -> usize {
 pub fn follow(log: &[Value], by: &SigningKey, state: &State) -> Value {
     let prev = plc::cid(log.last().unwrap()).unwrap();
     plc::sign(&state.operation(Some(&prev)), by).unwrap()
+}
+
+/// The same with another word for what kind it is, as nobody honest makes one.
+pub fn of_kind(kind: &str, log: &[Value], by: &SigningKey, state: &State) -> Value {
+    let prev = plc::cid(log.last().unwrap()).unwrap();
+    let Value::Map(mut op) = state.operation(Some(&prev)) else {
+        panic!("no map");
+    };
+    op.insert(Key("type".into()), Value::Text(kind.into()));
+    plc::sign(&Value::Map(op), by).unwrap()
 }
 
 pub fn see(did: &str, log: &[Value]) -> Seen {

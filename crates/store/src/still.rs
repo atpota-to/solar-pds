@@ -21,7 +21,7 @@ use solarpds_repo::PublicKey;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The kind of these rows.
-const STILL: &str = "still:";
+pub(crate) const STILL: &str = "still:";
 
 /// The place of a door out that somebody has signed in at.
 pub(crate) const DOOR: &str = "door";
@@ -124,6 +124,15 @@ fn holds(
         Some(end) if latest(conn, now_micros)? < end => Ok(Some(end)),
         _ => Ok(None),
     }
+}
+
+/// Refuses a row that does not read.
+pub(crate) fn check(conn: &Connection, did: &str) -> Result<(), Error> {
+    let row = Row::read_or_new(conn, STILL, did)?;
+    for place in [DOOR, RUN] {
+        let _: (Option<DoorId>, _) = (row.exactly(place), row.number(end_of(place)));
+    }
+    row.check()
 }
 
 /// Whether a run of `move-out` still holds the writes back, and no other has since.

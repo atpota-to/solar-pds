@@ -12,11 +12,12 @@
 //! or the one that waits for it. The address is not looked at: a server can get another
 //! name, and only who has the key can write.
 
-use crate::chain::{Chain, Order, Seen};
+use crate::chain::{self, Chain, Order, Seen};
 use crate::door;
-use crate::operation::{Before, Here, Operation, Then};
+use crate::operation::{self, Before, Here, Operation, Then};
+use crate::row::Row;
 use crate::write::sign_head;
-use crate::{Error, SessionId, Store, keys, still};
+use crate::{Error, Store, keys, still};
 use rusqlite::Transaction;
 use solarpds_drisl::Cid;
 
@@ -86,8 +87,6 @@ pub struct Done {
     /// The handle that the DID gives and that the account has not got here: another
     /// account here has it, or it is not the one that the door was opened for.
     pub handle_left_out: Option<String>,
-    /// The apps' sessions that were ended, for whoever keeps something by them.
-    pub signed_out: Vec<SessionId>,
 }
 
 /// Has the keys that wait come into use if the DID names them, with the rest of what it
@@ -154,15 +153,6 @@ fn identity_from(
     Ok(left_out)
 }
 
-/// Makes an account that came in active, once what its DID says of it is kept.
-fn arrive(tx: &Transaction<'_>, now: &Before, id: i64, now_micros: u64) -> Result<(), Error> {
-    crate::status::activate_in(tx, id, &now.did, now_micros)?;
-    if now.door.as_ref().is_some_and(|door| !door.is_out()) {
-        door::is_active(tx, &now.did, still::latest(tx, Some(now_micros))?)?;
-    }
-    Ok(())
-}
-
 /// What follows once an account has left: it is inactive, nobody is signed in to it any
 /// more, and nothing is kept of how it went.
 fn leave(tx: &Transaction<'_>, now: &Before, id: i64, now_micros: u64) -> Result<Done, Error> {
@@ -171,15 +161,13 @@ fn leave(tx: &Transaction<'_>, now: &Before, id: i64, now_micros: u64) -> Result
     }
     door::remove(tx, &now.did)?;
     still::let_go(tx, &now.did, still::RUN)?;
-    Ok(Done {
-        handle_left_out: None,
-        signed_out: crate::oauth::end_sign_ins(tx, id)?,
-    })
+    crate::oauth::end_sign_ins(tx, id)?;
+    Ok(Done::default())
 }
 
-/// Undoes what an operation did here that never left: the account is active again if it
-/// was, and the door is closed. Only if the DID names the account's key, or it would be
-/// active at two servers. Says whether it is active again.
+/// Undoes what an operation did here that can never land: the account is active again if it
+/// was, and what it was to leave by is closed. Only if the DID names the account's key, or
+/// it would be active at two servers. Says whether it is active again.
 fn back(
     tx: &Transaction<'_>,
     now: &Before,
@@ -188,11 +176,14 @@ fn back(
     seen: &Seen,
     now_micros: u64,
 ) -> Result<bool, Error> {
-    if kept.maker.then() != Then::Leave || !now.is_named_by(seen) {
+    let then = kept.maker.then();
+    if then == Then::Change || !now.is_named_by(seen) {
         return Ok(false);
     }
-    door::remove(tx, &now.did)?;
-    still::let_go(tx, &now.did, still::RUN)?;
+    if then == Then::Leave {
+        door::remove(tx, &now.did)?;
+        still::let_go(tx, &now.did, still::RUN)?;
+    }
     let is_back = kept.was_active && now.account != Here::Active;
     if is_back {
         crate::status::activate_in(tx, id, &now.did, now_micros)?;
@@ -201,6 +192,30 @@ fn back(
 }
 
 impl Store {
+    /// Takes away what is kept of a DID that is on its way and does not read, as when a file
+    /// is damaged or a later version of the program wrote it: until then nothing can be done
+    /// with its account. What reads stays, and so do keys. An account that is inactive for an
+    /// operation stays so, and whoever has that can still send it. Says whether there was any.
+    ///
+    /// Refused while writes are closed.
+    pub fn let_go_of_odd(&self, did: &str) -> Result<bool, Error> {
+        let tx = self.changing()?;
+        let mut was_any = false;
+        for (kind, read) in [
+            (operation::OPERATION, Operation::read(&tx, did).map(|_| ())),
+            (door::DOOR, door::read(&tx, did).map(|_| ())),
+            (still::STILL, still::check(&tx, did)),
+            (chain::KNOWN, chain::known(&tx, did).map(|_| ())),
+        ] {
+            match read {
+                Err(Error::Corrupt(_)) => was_any |= Row::remove(&tx, kind, did)?,
+                other => other?,
+            }
+        }
+        self.finish(tx, false)?;
+        Ok(was_any)
+    }
+
     /// Commits, and tells a server that is running that there may be something new, or that
     /// an account has become active.
     pub(crate) fn finish(&self, tx: Transaction<'_>, is_active: bool) -> Result<(), Error> {
@@ -289,8 +304,9 @@ impl Store {
     }
 
     /// Makes an account active whose DID names the account's signing key, with the handle
-    /// and the document that the DID has: all of it at once. One that is active already is
-    /// left as it is.
+    /// and the document that the DID has: all of it at once. For one that is active already
+    /// these are kept if the DID says something else than what is kept here, as when another
+    /// program changed it.
     ///
     /// Refused as [`Store::settle`] is; while an operation is on its way
     /// ([`Error::OnItsWay`]), which settling goes on with; and if the DID names another key
@@ -306,9 +322,14 @@ impl Store {
         }
         let is_new = now.account != Here::Active;
         let mut done = Done::default();
-        if is_new {
+        let kept: Option<Vec<u8>> = tx
+            .prepare_cached("SELECT did_doc FROM account WHERE id = ?1")?
+            .query_row([id], |row| row.get(0))?;
+        if is_new || kept.as_ref() != Some(&seen.document) {
             done.handle_left_out = identity_from(&tx, &now, seen, now_micros)?;
-            arrive(&tx, &now, id, now_micros)?;
+        }
+        if is_new {
+            crate::status::activate_in(&tx, id, &now.did, now_micros)?;
         }
         self.finish(tx, is_new)?;
         Ok(done)
@@ -383,10 +404,7 @@ fn landed(
         None => identity_from(tx, now, seen, now_micros)?,
     };
     if then == Then::Arrive {
-        arrive(tx, now, id, now_micros)?;
+        crate::status::activate_in(tx, id, &now.did, now_micros)?;
     }
-    Ok(Settled::Landed(Done {
-        handle_left_out,
-        signed_out: Vec::new(),
-    }))
+    Ok(Settled::Landed(Done { handle_left_out }))
 }
