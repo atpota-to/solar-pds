@@ -1330,6 +1330,17 @@ fn password(args: &[String]) -> Result<(), String> {
             } else {
                 println!("apps approved before are signed out");
             }
+            // They are made with it as well, on this server's own page.
+            if !store
+                .app_passwords(&account)
+                .map_err(|e| e.to_string())?
+                .is_empty()
+            {
+                println!(
+                    "app passwords go on: revoke those you do not know, if somebody else had the \
+                     old password"
+                );
+            }
         }
         [store, did, "remove"] if !keep_sessions => {
             let store = open_to_end(store)?;

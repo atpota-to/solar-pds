@@ -123,6 +123,8 @@ fn a_password_is_shown_once_and_a_new_one_signs_the_apps_out() {
     let (store, account, other) = store(&dir);
     let said = done(&dir, &["password", "s.db", DID]);
     assert!(said.starts_with(&format!("account password for {DID}: ")));
+    // There are none that somebody else could have.
+    assert!(!said.contains("app passwords go on"), "{said}");
     let first = printed(&said);
     assert!(
         store
@@ -139,6 +141,9 @@ fn a_password_is_shown_once_and_a_new_one_signs_the_apps_out() {
         .unwrap();
     let said = done(&dir, &["password", "s.db", DID, "--keep-sessions"]);
     assert!(said.contains("stay signed in"), "{said}");
+    let go_on = "app passwords go on: revoke those you do not know, if somebody else had the old \
+                 password\n";
+    assert!(said.ends_with(go_on), "{said}");
     let second = printed(&said);
     assert_ne!(second, first);
     assert_eq!(
