@@ -9,10 +9,6 @@ import { plc } from '../reference-pds/pds.mjs'
 const S = 'com.atproto.space.'
 const Database = createRequire(new URL('../reference-pds/pds.mjs', import.meta.url))('better-sqlite3')
 
-// Why the two of these cannot do it, if they cannot.
-export const cannot = (from, to) =>
-  from.kind === 'solar' && to.kind === 'solar' ? 'Solar PDS takes an account from a server that can email its owner a code, and sends one to a server that makes accounts by request, and is neither' : undefined
-
 const well = (what, answer) => {
   assert.equal(answer.status, 200, `${what}: ${answer.status} ${answer.text}`)
   return answer.json
@@ -68,26 +64,40 @@ const byRequest = async (person, from, to, handle) => {
   return moved
 }
 
+// The account's password at a Solar PDS, which it gets anew at each.
+const passwordAt = async (server, did) => /^account password\b.*: (\S+)$/m.exec(await server.command('password', server.store, did))[1]
+
 const into = async (person, from, to) => {
   const words = ['move-in', to.store, '--from', from.address.origin, '--handle', person.handle, '--password', person.password, '--hostname', to.hostname, '--plc', to.directory]
   await to.command(...words)
   await to.command(...words, '--token', code(from, person.did))
-  const password = /^account password\b.*: (\S+)$/m.exec(await to.command('password', to.store, person.did))[1]
-  return { name: person.name, did: person.did, handle: person.handle, password, server: to }
+  return { name: person.name, did: person.did, handle: person.handle, password: await passwordAt(to, person.did), server: to }
 }
 
+// Each server is reached here by another address than it goes by.
+const sentTo = (person, from, to, password, handle) =>
+  from.command('move-out', from.store, person.did, '--to', to.address.origin, '--address-in-did', to.origin, '--password', password, '--handle', handle, '--email', `${person.name}@example.com`, '--plc', from.directory)
+
 const outOf = async (person, from, to, handle) => {
-  await from.command('move-out', from.store, person.did, '--to', to.address.origin, '--password', person.password, '--handle', handle, '--email', `${person.name}@example.com`, '--plc', from.directory)
+  await sentTo(person, from, to, person.password, handle)
   const moved = { name: person.name, did: person.did, handle, password: person.password, server: to }
   moved.whole = await to.signIn(moved, person.password, 'password')
   return moved
 }
 
+// From one Solar PDS to another, through the door that the new one opens.
+const between = async (person, from, to, handle) => {
+  const said = await to.command('let-in', to.store, person.did, '--hostname', to.hostname, '--handle', handle, '--plc', to.directory)
+  await sentTo(person, from, to, /shown this once: (\S+)/.exec(said)[1], handle)
+  return { name: person.name, did: person.did, handle, password: await passwordAt(to, person.did), server: to }
+}
+
 // The same person at the new server, with an app let in there.
 export const move = async (person, from, to, scope) => {
   const handle = `${person.name}-moved.${to.name}.test`
-  const moved =
-    from.kind === 'solar' ? await outOf(person, from, to, handle) : to.kind === 'solar' ? await into(person, from, to) : await byRequest(person, from, to, handle)
+  const [leaves, arrives] = [from, to].map(({ kind }) => kind === 'solar')
+  const way = leaves ? (arrives ? between : outOf) : arrives ? into : byRequest
+  const moved = await way(person, from, to, handle)
   moved.app = await to.letIn(moved, scope)
   return moved
 }

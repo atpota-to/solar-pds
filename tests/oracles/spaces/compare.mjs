@@ -66,6 +66,7 @@ const applies = (entry, chapter, step) => {
   if (entry.chapter && entry.chapter !== chapter.title) return false
   if (!(entry.step instanceof RegExp ? entry.step.test(step) : entry.step === step)) return false
   const solar = Object.entries(chapter.cast).filter(([, { kind }]) => kind === 'solar').map(([role]) => role)
+  if (entry.alone && solar.length !== 1) return false
   if (entry.where) return [entry.where].flat().every((role) => solar.includes(role))
   return solar.length > 0
 }

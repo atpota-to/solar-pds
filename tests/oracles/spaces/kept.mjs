@@ -4,6 +4,7 @@
 // An entry is for a step, by its title or by a pattern of titles, in one
 // chapter. `where` is the place Solar PDS has to have for it, the `host` of
 // the space or the `guest`, if one of the two is meant and not both alike.
+// `alone` is for what holds only with the reference in the other.
 // `answer` is what Solar PDS is to say, or a function that makes it of what
 // the reference says. It is held to that: something else again is a fault,
 // and so is an entry for a step where the two say the same. What a refusal
@@ -79,6 +80,14 @@ export const KEPT = [
     step: /^a token for (managedspace\.checkAccess|space\.getRecord), for an app password$/,
     answer: refusal(400, 'InvalidRequest'),
     why: 'an app password has no part in spaces, here as in every other method of theirs',
+  },
+
+  // ── What a browser sees ──
+  {
+    chapter: 'what a browser sees',
+    step: /^(a record|a commit with a MAC|an archive|a page of records|a refusal), for (a session|a credential|nobody)$/,
+    answer: (expected) => ({ ...expected, sniff: 'nosniff' }),
+    why: 'every answer says that its type is not to be guessed. The reference says it of blobs alone, which are what somebody else has made',
   },
 
   // ── Archives taken in, and what a host keeps ──
@@ -229,6 +238,7 @@ export const KEPT = [
   {
     chapter: 'moving',
     where: 'guest',
+    alone: true,
     step: /^the old server, asked for (her repo|the repo of one who stayed)$/,
     answer: refusal(401, 'BadJwtSignature'),
     why: 'as soon as she is active at her new server, that asks the members who stayed what they wrote meanwhile, with a credential signed with her new key. By that the reference finds out that the old one is no longer good. A reader asks for a new credential after a 401 and gets it from her new server',

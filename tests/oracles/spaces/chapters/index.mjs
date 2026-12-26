@@ -10,11 +10,9 @@ import * as moving from './moving.mjs'
 import * as records from './records.mjs'
 import { simcluster } from './simcluster.mjs'
 import * as together from './together.mjs'
-import { cannot } from '../moves.mjs'
 
 const alone = (title, tell) => ({ title, roles: ['server'], tell: ({ server }) => tell(server) })
-// `not` says why a chapter cannot be told of two servers, if it cannot.
-const between = (title, tell, not) => ({ title, roles: ['host', 'guest'], tell: ({ host, guest }) => tell(host, guest), not: not && (({ host, guest }) => not(host, guest)) })
+const between = (title, tell) => ({ title, roles: ['host', 'guest'], tell: ({ host, guest }) => tell(host, guest) })
 
 export const CHAPTERS = [
   alone('who may ask', asking.whoMayAsk),
@@ -44,6 +42,6 @@ export const CHAPTERS = [
   between('a managed space', listening.managedSpaces),
   between('away and back', listening.away),
   between('a night asleep', asleep),
-  between('moving', moving.moving, cannot),
+  between('moving', moving.moving),
   between('simcluster.net', simcluster),
 ]

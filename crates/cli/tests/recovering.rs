@@ -249,11 +249,11 @@ fn a_thief_who_leaves_the_owners_key_is_locked_out_as_well() {
         state.rotation_keys.insert(0, did_key(1));
     };
     let joined = |state: &mut State| state.rotation_keys.push(did_key(66));
-    let ways: [(&dyn Fn(&mut State), bool); 3] = [(&moved, false), (&moved, true), (&joined, true)];
-    for (n, (theft, is_seen)) in ways.into_iter().enumerate() {
+    let thefts: [&dyn Fn(&mut State); 3] = [&moved, &moved, &joined];
+    for (n, theft) in thefts.into_iter().enumerate() {
         let (scene, did, mine, stolen_key) = here(&format!("mover-{n}"));
         scene.change(&did, &stolen_key, None, theft).unwrap();
-        if is_seen {
+        if n != 0 {
             scene.run(&["plc", "look", "here.db", &did]).done();
         }
         let args = recover(&did, &["--key", &mine]);

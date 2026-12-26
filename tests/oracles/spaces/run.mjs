@@ -62,17 +62,12 @@ await Promise.all(Object.values(servers).map((server) => server.settled))
 
 if (given.said) fs.mkdirSync(given.said, { recursive: true })
 const book = new Book()
-for (const { title, roles, tell, not } of CHAPTERS) {
+for (const { title, roles, tell } of CHAPTERS) {
   if (given.only && !title.includes(given.only)) continue
   // One server is asked by itself, two in both ways round.
   const casts = roles.length === 1 ? [['a'], ['b']] : [['a', 'b'], ['b', 'a']]
   for (const cast of casts) {
     const played = Object.fromEntries(roles.map((role, i) => [role, servers[cast[i]]]))
-    const why = not?.(played)
-    if (why) {
-      console.log(`${title}: not told, since ${why}`)
-      continue
-    }
     elsewhere()
     const chapter = await book.chapter(title, Object.fromEntries(roles.map((role, i) => [role, { name: cast[i], kind: kinds[cast[i]] }])), tell(played))
     const who = roles.map((role, i) => `${roles.length > 1 ? `${role} ` : ''}${cast[i]}, ${kinds[cast[i]]}`).join('; ')
