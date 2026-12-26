@@ -6,8 +6,8 @@
 //! ever seen when they are made: here are their hashes.
 
 use crate::chain::Seen;
-use crate::operation::{Before, Here, Maker, Operation};
-use crate::row::{BROKEN, Row};
+use crate::operation::{self, Before, Here, Maker, Operation};
+use crate::row::{self, Row};
 use crate::session::{base32_groups, password_hash, random};
 use crate::still;
 use crate::{Error, PasswordShape, Store, password_shape};
@@ -101,8 +101,8 @@ impl Door {
     }
 
     /// The one in a row.
-    fn of(row: &Row) -> Result<Door, Error> {
-        let to = match (row.text("to")?, row.text("in-did")?, row.text("server")?) {
+    fn of(row: &Row) -> Option<Door> {
+        let to = match (row.text("to"), row.text("in-did"), row.text("server")) {
             (Some(address), Some(in_did), Some(server)) => Some(Destination {
                 address,
                 in_did,
@@ -110,32 +110,33 @@ impl Door {
             }),
             (None, None, None) => None,
             // Taking it for a door in would open what was never meant to be.
-            _ => return Err(BROKEN),
+            _ => return None,
         };
-        Ok(Door {
-            id: row.exactly("id")?.ok_or(BROKEN)?,
+        row.whole(Door {
+            id: row.exactly("id")?,
             terms: Terms {
                 to,
-                handle: row.text("handle")?,
-                directory: row.text("directory")?.ok_or(BROKEN)?,
-                recovery_keys: row.texts("recovery")?,
-                drop_keys: row.texts("drop")?,
+                handle: row.text("handle"),
+                directory: row.text("directory")?,
+                recovery_keys: row.texts("recovery"),
+                drop_keys: row.texts("drop"),
                 leave_missing_blobs: row.says("leave-missing"),
                 replace_posts: row.says("replace-posts"),
-                most: row.number("most")?.ok_or(BROKEN)?,
+                most: row.number("most")?,
             },
-            end: row.number("end")?.ok_or(BROKEN)?,
-            signed_in: row.number("signed-in")?,
-            active: row.number("active")?,
-            taken: row.number("taken")?.unwrap_or(0),
+            end: row.number("end")?,
+            signed_in: row.number("signed-in"),
+            active: row.number("active"),
+            taken: row.number("taken").unwrap_or(0),
             code_used: row.says("code-used"),
-            pass: row.exactly("pass")?.ok_or(BROKEN)?,
-            code: row.exactly("code")?,
+            pass: row.exactly("pass")?,
+            code: row.exactly("code"),
         })
     }
 
-    /// Puts it in a row.
-    fn put(&self, row: &mut Row) {
+    /// Keeps it, with whatever else is in its row.
+    fn keep(&self, tx: &Transaction<'_>, did: &str) -> Result<(), Error> {
+        let mut row = Row::read_or_new(tx, DOOR, did)?;
         let to = self.terms.to.as_ref();
         row.put_text("to", to.map(|to| to.address.as_str()));
         row.put_text("in-did", to.map(|to| to.in_did.as_str()));
@@ -155,6 +156,7 @@ impl Door {
         row.put("code-used", Value::Bool(self.code_used));
         row.put_bytes("pass", Some(&self.pass));
         row.put_bytes("code", self.code.as_ref().map(<[u8; 32]>::as_slice));
+        row.write(tx, DOOR, did)
     }
 
     /// Whether this is the code that was made for it last. That it was used is not looked
@@ -163,21 +165,21 @@ impl Door {
         password_shape(code) == Some(PasswordShape::MoveCode)
             && self.code == Some(password_hash(did, &code.trim().to_ascii_lowercase()))
     }
+}
 
-    /// Keeps it, with whatever else is in its row.
-    pub(crate) fn keep(&self, tx: &Transaction<'_>, did: &str) -> Result<(), Error> {
-        let mut row = Row::read(tx, DOOR, did)?.unwrap_or_default();
-        self.put(&mut row);
-        row.write(tx, DOOR, did)
-    }
+/// Notes in the row of a door that the code made last is used up.
+pub(crate) fn code_used(tx: &Transaction<'_>, did: &str) -> Result<(), Error> {
+    Row::set(tx, DOOR, did, &[("code-used", Value::Bool(true))])
+}
+
+/// Notes since when the account of a door in is active.
+pub(crate) fn is_active(tx: &Transaction<'_>, did: &str, time: u64) -> Result<(), Error> {
+    Row::set(tx, DOOR, did, &[("active", row::number(time))])
 }
 
 /// The one of a DID, over or not.
 pub(crate) fn read(conn: &Connection, did: &str) -> Result<Option<Door>, Error> {
-    Row::read(conn, DOOR, did)?
-        .as_ref()
-        .map(Door::of)
-        .transpose()
+    Row::read_as(conn, DOOR, did, Door::of)
 }
 
 /// The one of a DID that is open.
@@ -214,7 +216,7 @@ fn clear(tx: &Transaction<'_>, now_micros: u64) -> Result<Vec<String>, Error> {
     let mut over = Vec::new();
     for (did, row) in Row::all(tx, DOOR)? {
         // One that does not say when it ends is not this program's to judge.
-        let end = row.and_then(|row| row.number("end").ok().flatten());
+        let end = row.and_then(|row| row.number("end"));
         if end.is_some_and(|end| end <= time) {
             remove(tx, &did)?;
             over.push(did);
@@ -246,11 +248,7 @@ impl Store {
     /// All doors, those that are over among them, in order of DID. `None` for one that
     /// does not read.
     pub fn doors(&self) -> Result<Vec<(String, Option<Door>)>, Error> {
-        let all = Row::all(&self.conn, DOOR)?;
-        Ok(all
-            .into_iter()
-            .map(|(did, row)| (did, row.and_then(|row| Door::of(&row).ok())))
-            .collect())
+        Row::all_as(&self.conn, DOOR, Door::of)
     }
 
     /// Opens a door, for so many hours from now, or for [`DOOR_HOURS`]: at most
@@ -313,7 +311,7 @@ impl Store {
             let (letters, hash) = made(did, 6)?;
             (pass, door.pass) = (Some(letters), hash);
         }
-        if let Some(mut operation) = now.operation
+        if let Some(operation) = &now.operation
             && operation.door != Some(door.id)
         {
             let server = operation.signed.state().pds();
@@ -321,8 +319,7 @@ impl Store {
             if operation.maker != Maker::LetOut || !is_same_server(server, leads_there) {
                 return Err(Error::OnItsWay(operation.maker));
             }
-            operation.door = Some(door.id);
-            operation.keep(&tx, did)?;
+            operation::is_of_door(&tx, did, &door.id)?;
         }
         door.terms = terms.clone();
         if let Some(hours) = hours {
@@ -390,26 +387,26 @@ impl Store {
             return Ok(None);
         }
         let hash = password_hash(did, &pass.trim().to_ascii_lowercase());
-        let there = |conn: &Connection| -> Result<Option<Door>, Error> {
-            Ok(open(conn, did, now_micros)?.filter(|door| door.pass == hash))
-        };
-        match there(&self.conn)? {
+        let with_pass = |door: &Door| door.pass == hash;
+        // Without a transaction that writes, for every time but the first.
+        match open(&self.conn, did, now_micros)?.filter(with_pass) {
             None => return Ok(None),
             Some(door) if door.signed_in.is_some() => return Ok(Some((door, false))),
             Some(_) => {}
         }
         let tx = self.changing()?;
-        let Some(mut door) = there(&tx)? else {
+        let Some(mut door) = open(&tx, did, now_micros)?.filter(with_pass) else {
             return Ok(None);
         };
         let is_first = door.signed_in.is_none();
-        door.signed_in = door
-            .signed_in
-            .or(Some(still::latest(&tx, Some(now_micros))?));
-        if door.is_out() {
-            still::hold(&tx, did, still::DOOR, &door.id, door.end)?;
+        if is_first {
+            let time = still::latest(&tx, Some(now_micros))?;
+            door.signed_in = Some(time);
+            Row::set(&tx, DOOR, did, &[("signed-in", row::number(time))])?;
+            if door.is_out() {
+                still::hold(&tx, did, still::DOOR, &door.id, door.end)?;
+            }
         }
-        door.keep(&tx, did)?;
         tx.commit()?;
         Ok(Some((door, is_first)))
     }
@@ -420,12 +417,13 @@ impl Store {
     /// Refused if no door out is open ([`Error::NoDoor`]).
     pub fn new_door_code(&self, did: &str, now_micros: u64) -> Result<String, Error> {
         let tx = self.changing()?;
-        let mut door = open(&tx, did, now_micros)?
-            .filter(Door::is_out)
-            .ok_or(Error::NoDoor)?;
+        if !open(&tx, did, now_micros)?.is_some_and(|door| door.is_out()) {
+            return Err(Error::NoDoor);
+        }
         let (letters, hash) = made(did, 8)?;
-        (door.code, door.code_used) = (Some(hash), false);
-        door.keep(&tx, did)?;
+        let code = Value::Bytes(hash.to_vec());
+        let is_used = Value::Bool(false);
+        Row::set(&tx, DOOR, did, &[("code", code), ("code-used", is_used)])?;
         tx.commit()?;
         Ok(letters)
     }
@@ -442,14 +440,13 @@ impl Store {
         now_micros: u64,
     ) -> Result<(), Error> {
         let tx = self.changing()?;
-        let mut door = open(&tx, did, now_micros)?
-            .filter(|door| door.id == *id)
-            .ok_or(Error::NoDoor)?;
-        door.taken = door.taken.saturating_add(bytes);
-        if door.taken > door.terms.most {
+        let door = open(&tx, did, now_micros)?.filter(|door| door.id == *id);
+        let door = door.ok_or(Error::NoDoor)?;
+        let taken = door.taken.saturating_add(bytes);
+        if taken > door.terms.most {
             return Err(Error::DoorFull);
         }
-        door.keep(&tx, did)?;
+        Row::set(&tx, DOOR, did, &[("taken", row::number(taken))])?;
         tx.commit()?;
         Ok(())
     }

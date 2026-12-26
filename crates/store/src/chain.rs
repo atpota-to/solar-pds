@@ -7,7 +7,7 @@
 //! operation is undone only by one that is signed with a higher key, so where two answers
 //! part, the higher key says which came later.
 
-use crate::row::{BROKEN, Row};
+use crate::row::{self, Row};
 use crate::{Error, Store};
 use rusqlite::Connection;
 use solarpds_drisl::{Cid, Value};
@@ -217,9 +217,8 @@ impl Signed {
     }
 
     /// One from what is kept of it.
-    pub(crate) fn kept(bytes: &[u8], place: u8) -> Result<Signed, Error> {
-        let operation = Value::decode(bytes).map_err(|_| BROKEN)?;
-        Signed::of(&operation, place).map_err(|_| BROKEN)
+    pub(crate) fn kept(bytes: &[u8], place: u8) -> Option<Signed> {
+        Signed::of(&Value::decode(bytes).ok()?, place).ok()
     }
 
     fn of(operation: &Value, place: u8) -> Result<Signed, PlcError> {
@@ -321,21 +320,21 @@ impl Chain {
     }
 
     /// The one in a row, if there is one.
-    pub(crate) fn of(row: &Row) -> Result<Option<Chain>, Error> {
-        let Some(bytes) = row.bytes("chain")? else {
-            return Ok(None);
-        };
-        let link = |bytes: &[u8]| match bytes.split_last() {
-            Some((&place, cid)) => crate::cid_column(cid).map(|cid| Link { cid, place }),
-            None => Err(BROKEN),
-        };
-        let links = bytes.chunks(Cid::LEN + 1).map(link);
-        Ok(Some(Chain {
-            links: links.collect::<Result<_, _>>()?,
-            server: row.text("server")?,
-            signing: row.text("signing")?,
-            rotation: row.texts("rotation")?,
-        }))
+    pub(crate) fn of(row: &Row) -> Option<Chain> {
+        let mut links = Vec::new();
+        for link in row.bytes("chain")?.chunks(Cid::LEN + 1) {
+            let (&place, cid) = link.split_last()?;
+            let Ok(cid) = Cid::from_bytes(cid) else {
+                return row.odd();
+            };
+            links.push(Link { cid, place });
+        }
+        Some(Chain {
+            links,
+            server: row.text("server"),
+            signing: row.text("signing"),
+            rotation: row.texts("rotation"),
+        })
     }
 }
 
@@ -356,8 +355,10 @@ pub struct Known {
 /// Refuses a chain that is older than the one that is known, and keeps it if it is newer.
 /// One without operations is not kept.
 pub(crate) fn heard(conn: &Connection, did: &str, seen: &Chain) -> Result<(), Error> {
-    let mut row = Row::read(conn, KNOWN, did)?.unwrap_or_default();
-    match Chain::of(&row)?.map_or(Order::Newer, |known| seen.order(&known)) {
+    let mut row = Row::read_or_new(conn, KNOWN, did)?;
+    let known = Chain::of(&row);
+    row.check()?;
+    match known.map_or(Order::Newer, |known| seen.order(&known)) {
         Order::Older => Err(Error::Behind),
         Order::Newer if !seen.links.is_empty() => {
             seen.put(&mut row);
@@ -369,9 +370,8 @@ pub(crate) fn heard(conn: &Connection, did: &str, seen: &Chain) -> Result<(), Er
 
 /// Notes in the transaction of an import which commit it keeps.
 pub(crate) fn imported(conn: &Connection, did: &str, commit: &Cid) -> Result<(), Error> {
-    let mut row = Row::read(conn, KNOWN, did)?.unwrap_or_default();
-    row.put_bytes("import", Some(commit.as_bytes()));
-    row.write(conn, KNOWN, did)
+    let commit = Value::Bytes(commit.as_bytes().to_vec());
+    Row::set(conn, KNOWN, did, &[("import", commit)])
 }
 
 /// Notes when the directory answered a look, and what was found.
@@ -381,23 +381,22 @@ pub(crate) fn looked(
     found: Option<&str>,
     now_micros: u64,
 ) -> Result<(), Error> {
-    let mut row = Row::read(conn, KNOWN, did)?.unwrap_or_default();
-    row.put_number("looked", Some(now_micros));
-    row.put_text("found", found);
-    row.write(conn, KNOWN, did)
+    let found = found.map_or(Value::Null, |found| Value::Text(found.to_owned()));
+    let looked = row::number(now_micros);
+    Row::set(conn, KNOWN, did, &[("looked", looked), ("found", found)])
 }
 
 /// What is known of a DID.
 pub(crate) fn known(conn: &Connection, did: &str) -> Result<Known, Error> {
-    let Some(row) = Row::read(conn, KNOWN, did)? else {
-        return Ok(Known::default());
+    let row = Row::read_or_new(conn, KNOWN, did)?;
+    let known = Known {
+        chain: Chain::of(&row),
+        import: row.cid("import"),
+        looked: row.number("looked"),
+        found: row.text("found"),
     };
-    Ok(Known {
-        chain: Chain::of(&row)?,
-        import: row.cid("import")?,
-        looked: row.number("looked")?,
-        found: row.text("found")?,
-    })
+    row.check()?;
+    Ok(known)
 }
 
 impl Store {

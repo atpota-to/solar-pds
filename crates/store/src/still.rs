@@ -10,7 +10,7 @@
 
 use crate::door::DoorId;
 use crate::operation::{Operation, Then};
-use crate::row::Row;
+use crate::row::{self, Row};
 use crate::{Error, Store};
 use rusqlite::Connection;
 use solarpds_drisl::Value;
@@ -83,19 +83,6 @@ pub(crate) fn latest(conn: &Connection, now_micros: Option<u64>) -> Result<u64, 
     Ok(crate::oauth::newest_written(conn)?.max(now))
 }
 
-/// Puts these in the row of a DID, and takes the row away if nothing is left in it.
-fn put(conn: &Connection, did: &str, places: &[(&str, Value)]) -> Result<(), Error> {
-    let mut row = Row::read(conn, STILL, did)?.unwrap_or_default();
-    for (name, value) in places {
-        row.put(name, value.clone());
-    }
-    if row.is_empty() {
-        Row::remove(conn, STILL, did)?;
-        return Ok(());
-    }
-    row.write(conn, STILL, did)
-}
-
 /// The name of the end of a place.
 fn end_of(place: &str) -> &'static str {
     if place == DOOR { "door-end" } else { "run-end" }
@@ -109,21 +96,17 @@ pub(crate) fn hold(
     by: &DoorId,
     end: u64,
 ) -> Result<(), Error> {
-    let end = i64::try_from(end).unwrap_or(i64::MAX);
     let places = [
         (place, Value::Bytes(by.to_vec())),
-        (end_of(place), Value::Int(end)),
+        (end_of(place), row::number(end)),
     ];
-    put(conn, did, &places)
+    Row::set(conn, STILL, did, &places)
 }
 
 /// Empties the place of a door or a run.
 pub(crate) fn let_go(conn: &Connection, did: &str, place: &str) -> Result<(), Error> {
-    put(
-        conn,
-        did,
-        &[(place, Value::Null), (end_of(place), Value::Null)],
-    )
+    let places = [(place, Value::Null), (end_of(place), Value::Null)];
+    Row::set(conn, STILL, did, &places)
 }
 
 /// Says whether the identity is elsewhere.
@@ -133,7 +116,7 @@ pub(crate) fn elsewhere(conn: &Connection, did: &str, is_so: bool) -> Result<(),
     } else {
         Value::Null
     };
-    put(conn, did, &[(ELSEWHERE, is_so)])
+    Row::set(conn, STILL, did, &[(ELSEWHERE, is_so)])
 }
 
 /// Until when a place holds the writes back, if it does at this moment.
@@ -143,7 +126,9 @@ fn holds(
     place: &str,
     now_micros: Option<u64>,
 ) -> Result<Option<u64>, Error> {
-    match row.number(end_of(place))? {
+    let end = row.number(end_of(place));
+    row.check()?;
+    match end {
         Some(end) if latest(conn, now_micros)? < end => Ok(Some(end)),
         _ => Ok(None),
     }
@@ -156,10 +141,8 @@ pub(crate) fn is_held_by(
     run: &DoorId,
     now_micros: u64,
 ) -> Result<bool, Error> {
-    let Some(row) = Row::read(conn, STILL, did)? else {
-        return Ok(false);
-    };
-    Ok(row.exactly(RUN)? == Some(*run) && holds(conn, &row, RUN, Some(now_micros))?.is_some())
+    let row = Row::read_or_new(conn, STILL, did)?;
+    Ok(row.exactly(RUN) == Some(*run) && holds(conn, &row, RUN, Some(now_micros))?.is_some())
 }
 
 /// Why no writes to an account are taken at this moment, if so. What has no end is said
@@ -229,8 +212,8 @@ impl Store {
         }
         crate::operation::refuse(&tx, did)?;
         crate::door::refuse(&tx, did, now_micros)?;
-        let row = Row::read(&tx, STILL, did)?.unwrap_or_default();
-        if again && row.exactly(RUN)? != Some(*run) {
+        let row = Row::read_or_new(&tx, STILL, did)?;
+        if again && row.exactly(RUN) != Some(*run) {
             return Err(Error::Changed);
         }
         let end = latest(&tx, Some(now_micros))?.saturating_add(RUN_MICROS);
@@ -243,8 +226,8 @@ impl Store {
     /// for one that stops before it has kept an operation.
     pub fn let_writes(&self, did: &str, run: &DoorId) -> Result<(), Error> {
         let tx = self.changing()?;
-        let row = Row::read(&tx, STILL, did)?.unwrap_or_default();
-        if row.exactly(RUN)? == Some(*run) {
+        let row = Row::read_or_new(&tx, STILL, did)?;
+        if row.exactly(RUN) == Some(*run) {
             let_go(&tx, did, RUN)?;
             tx.commit()?;
         }

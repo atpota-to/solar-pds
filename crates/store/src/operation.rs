@@ -16,11 +16,12 @@
 
 use crate::chain::{Chain, Seen, Signed};
 use crate::door::{self, Door, DoorId};
-use crate::row::{BROKEN, Row};
+use crate::row::{self, BROKEN, Row};
 use crate::{Error, Store, keys, still};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
-use solarpds_drisl::Cid;
+use solarpds_drisl::{Cid, Value};
 use solarpds_repo::PublicKey;
+use solarpds_repo::plc::State;
 
 /// The kind of these rows.
 const OPERATION: &str = "operation:";
@@ -118,54 +119,37 @@ impl Operation {
     }
 
     /// The one in a row.
-    fn of(row: &Row) -> Result<Operation, Error> {
-        let maker = row.text("maker")?.ok_or(BROKEN)?;
-        let place = row.number("place")?.ok_or(BROKEN)?;
-        Ok(Operation {
-            signed: Signed::kept(
-                row.bytes("operation")?.ok_or(BROKEN)?,
-                u8::try_from(place).map_err(|_| BROKEN)?,
-            )?,
-            directory: row.text("directory")?.ok_or(BROKEN)?,
-            maker: Maker::ALL
-                .into_iter()
-                .find(|known| known.name() == maker)
-                .ok_or(BROKEN)?,
-            door: row.exactly("door")?,
+    fn of(row: &Row) -> Option<Operation> {
+        let maker = row.text("maker")?;
+        let place = u8::try_from(row.number("place")?).ok()?;
+        row.whole(Operation {
+            signed: Signed::kept(row.bytes("operation")?, place)?,
+            directory: row.text("directory")?,
+            maker: Maker::ALL.into_iter().find(|known| known.name() == maker)?,
+            door: row.exactly("door"),
             was_active: row.says("was-active"),
-            followed: Chain::of(row)?.ok_or(BROKEN)?,
-            new_key: row.text("new-key")?,
-            sends: row.number("sends")?.unwrap_or(0),
+            followed: Chain::of(row)?,
+            new_key: row.text("new-key"),
+            sends: row.number("sends")?,
         })
     }
 
     /// The one for a DID, if there is one.
     pub(crate) fn read(conn: &Connection, did: &str) -> Result<Option<Operation>, Error> {
-        Row::read(conn, OPERATION, did)?
-            .as_ref()
-            .map(Operation::of)
-            .transpose()
+        Row::read_as(conn, OPERATION, did, Operation::of)
     }
 
     /// Takes the one for a DID away.
     pub(crate) fn remove(tx: &Transaction<'_>, did: &str) -> Result<(), Error> {
         Row::remove(tx, OPERATION, did).map(|_| ())
     }
+}
 
-    /// Keeps it, with whatever else is in its row.
-    pub(crate) fn keep(&self, tx: &Transaction<'_>, did: &str) -> Result<(), Error> {
-        let mut row = Row::read(tx, OPERATION, did)?.unwrap_or_default();
-        row.put_bytes("operation", Some(self.signed.bytes()));
-        row.put_number("place", Some(self.signed.place().into()));
-        row.put_text("directory", Some(&self.directory));
-        row.put_text("maker", Some(self.maker.name()));
-        row.put_bytes("door", self.door.as_ref().map(<[u8; 16]>::as_slice));
-        row.put("was-active", solarpds_drisl::Value::Bool(self.was_active));
-        self.followed.put(&mut row);
-        row.put_text("new-key", self.new_key.as_deref());
-        row.put_number("sends", Some(self.sends));
-        row.write(tx, OPERATION, did)
-    }
+/// Has the one of a DID belong to this door, in the place of the one that it was handed
+/// out at.
+pub(crate) fn is_of_door(tx: &Transaction<'_>, did: &str, door: &DoorId) -> Result<(), Error> {
+    let door = Value::Bytes(door.to_vec());
+    Row::set(tx, OPERATION, did, &[("door", door)])
 }
 
 /// Refuses while there is one for a DID, for whatever would get in its way.
@@ -310,19 +294,22 @@ impl By<'_> {
     }
 }
 
+/// The key that a state names by this name.
+fn method<'a>(state: &'a State, name: &str) -> Option<&'a String> {
+    let mut methods = state.verification_methods.iter();
+    methods
+        .find(|(method, _)| method == name)
+        .map(|(_, key)| key)
+}
+
 /// Whether a new operation may take the place of one that is on its way.
 fn may_replace(there: &Operation, new: &Signed, maker: Maker, chain: &Chain) -> bool {
-    let method = |state: &solarpds_repo::plc::State, name: &str| {
-        let mut methods = state.verification_methods.iter();
-        methods
-            .find(|(method, _)| method == name)
-            .map(|(_, key)| key.clone())
-    };
-    let names_same = |name| method(there.signed.state(), name) == method(new.state(), name);
+    let (old, wanted) = (there.signed.state(), new.state());
     if there.maker.then() == Then::Arrive
         && maker.then() == Then::Arrive
-        && names_same("atproto")
-        && names_same("atproto_kem")
+        && ["atproto", "atproto_kem"]
+            .into_iter()
+            .all(|name| method(old, name) == method(wanted, name))
     {
         return true;
     }
@@ -330,7 +317,7 @@ fn may_replace(there: &Operation, new: &Signed, maker: Maker, chain: &Chain) -> 
     // first operation, if it is the one that lands, would leave a key that nobody has in
     // use.
     if there.maker == maker && matches!(maker, Maker::PlcChange | Maker::Recover) {
-        return there.new_key.is_none() || there.new_key.as_deref() == new.state().signing_key();
+        return there.new_key.is_none() || there.new_key.as_deref() == wanted.signing_key();
     }
     // A higher key undoes what is there, wherever it follows before that or beside it.
     let place = |signed: &Signed| chain.position(signed.prev());
@@ -375,11 +362,7 @@ impl Store {
     /// All operations that are on their way, in order of DID. `None` for one that does not
     /// read.
     pub fn operations(&self) -> Result<Vec<(String, Option<Operation>)>, Error> {
-        let all = Row::all(&self.conn, OPERATION)?;
-        Ok(all
-            .into_iter()
-            .map(|(did, row)| (did, row.and_then(|row| Operation::of(&row).ok())))
-            .collect())
+        Row::all_as(&self.conn, OPERATION, Operation::of)
     }
 
     /// Keeps an operation that is about to be sent, or handed out. It is on the disk when
@@ -423,93 +406,87 @@ impl Store {
         let did = before.did.as_str();
         let maker = by.maker();
         let tx = self.changing()?;
-        let mut now = before.stands(&tx, Some(seen))?;
+        let now = before.stands(&tx, Some(seen))?;
         let id = now.id.ok_or(Error::NoSuchAccount)?;
         let after = seen.chain.position(new.prev());
         let last = seen.chain.links().len().checked_sub(1);
         if after.is_none() || maker != Maker::Recover && after != last {
             return Err(Error::BadOperation);
         }
-        let there = now.operation.take();
-        let is_same = there
-            .as_ref()
-            .is_some_and(|there| there.signed.cid() == new.cid());
-        let mut at = now.door.take();
-        if at.is_some() {
-            at = door::open(&tx, did, now_micros)?;
-        }
+        let there = now.operation.as_ref();
+        let is_same = there.is_some_and(|there| there.signed.cid() == new.cid());
+        let at = door::open(&tx, did, now_micros)?;
         if let By::LetOut(code) = by {
-            let door = at.as_mut().filter(|door| door.is_out());
+            let door = at.as_ref().filter(|door| door.is_out());
             let door = door.ok_or(Error::NoDoor)?;
             if !door.opens_with(did, code) || door.code_used && !is_same {
                 return Err(Error::WrongCode);
             }
-            door.code_used = true;
-            door.keep(&tx, did)?;
+            door::code_used(&tx, did)?;
         }
-        if let (true, Some(there)) = (is_same, &there) {
-            tx.commit()?;
-            return Ok(there.clone());
-        }
-        if let Some(there) = &there
-            && !may_replace(there, new, maker, &seen.chain)
-        {
-            return Err(Error::OnItsWay(there.maker));
-        }
-        let mut new_key = None;
-        if maker.then() != Then::Leave {
-            let named = new.state().signing_key().ok_or(Error::OtherKey)?;
-            if now.signing_key().as_deref() != Some(named) {
-                let next = keys::next(&tx, did)?.map(|next| next.signing.public().to_did_key());
-                if next.as_deref() != Some(named) {
-                    return Err(Error::OtherKey);
-                }
-                new_key = next;
+        if !is_same {
+            if let Some(there) = there
+                && !may_replace(there, new, maker, &seen.chain)
+            {
+                return Err(Error::OnItsWay(there.maker));
             }
-        }
-        match by {
-            By::LetIn if at.as_ref().is_none_or(Door::is_out) => return Err(Error::NoDoor),
-            By::MoveOut(copied) => {
-                let head: Vec<u8> = tx
-                    .prepare_cached("SELECT commit_cid FROM account WHERE id = ?1")?
-                    .query_row([id], |row| row.get(0))?;
-                if at.is_some() {
-                    return Err(Error::DoorOpen);
+            let mut new_key = None;
+            if maker.then() != Then::Leave {
+                let named = new.state().signing_key().ok_or(Error::OtherKey)?;
+                if now.signing_key().as_deref() != Some(named) {
+                    let next = keys::next(&tx, did)?;
+                    if next.is_none_or(|next| next.signing.public().to_did_key() != named) {
+                        return Err(Error::OtherKey);
+                    }
+                    new_key = Some(named);
                 }
-                if !still::is_held_by(&tx, did, &copied.run, now_micros)?
-                    || head != copied.commit.as_bytes()
-                    || crate::elsewhere::preferences_now(&tx, id)? != copied.preferences
-                {
-                    return Err(Error::Changed);
+            }
+            match by {
+                By::LetIn if at.as_ref().is_none_or(Door::is_out) => return Err(Error::NoDoor),
+                By::MoveOut(copied) => {
+                    if at.is_some() {
+                        return Err(Error::DoorOpen);
+                    }
+                    let head: Vec<u8> = tx
+                        .prepare_cached("SELECT commit_cid FROM account WHERE id = ?1")?
+                        .query_row([id], |row| row.get(0))?;
+                    if !still::is_held_by(&tx, did, &copied.run, now_micros)?
+                        || head != copied.commit.as_bytes()
+                        || crate::elsewhere::preferences_now(&tx, id)? != copied.preferences
+                    {
+                        return Err(Error::Changed);
+                    }
+                    still::let_go(&tx, did, still::RUN)?;
                 }
-                still::let_go(&tx, did, still::RUN)?;
+                By::Recover => {
+                    door::remove(&tx, did)?;
+                    crate::oauth::end_sign_ins(&tx, id)?;
+                }
+                _ if new_key.is_some() && at.is_some() => return Err(Error::DoorOpen),
+                _ => {}
             }
-            By::Recover => {
-                door::remove(&tx, did)?;
-                crate::oauth::end_sign_ins(&tx, id)?;
+            let is_active = now.account == Here::Active;
+            if is_active && maker.then() != Then::Change {
+                crate::status::deactivate_in(&tx, id, did, now_micros)?;
             }
-            _ if new_key.is_some() && at.is_some() => return Err(Error::DoorOpen),
-            _ => {}
+            // A new row: whatever else was in the one before was of the operation before.
+            let mut row = Row::default();
+            row.put_bytes("operation", Some(new.bytes()));
+            row.put_number("place", Some(new.place().into()));
+            row.put_text("directory", Some(directory));
+            row.put_text("maker", Some(maker.name()));
+            if let (By::LetIn | By::LetOut(_), Some(door)) = (by, &at) {
+                row.put_bytes("door", Some(&door.id));
+            }
+            let was_active = is_active || there.is_some_and(|there| there.was_active);
+            row.put("was-active", Value::Bool(was_active));
+            seen.chain.put(&mut row);
+            row.put_text("new-key", new_key);
+            row.put_number("sends", Some(1));
+            row.write(&tx, OPERATION, did)?;
         }
-        let was_active = now.account == Here::Active;
-        if was_active && maker.then() != Then::Change {
-            crate::status::deactivate_in(&tx, id, did, now_micros)?;
-        }
-        let kept = Operation {
-            signed: new.clone(),
-            directory: directory.to_owned(),
-            maker,
-            door: at
-                .filter(|_| matches!(maker, Maker::LetIn | Maker::LetOut))
-                .map(|door| door.id),
-            was_active: was_active || there.is_some_and(|there| there.was_active),
-            followed: seen.chain.clone(),
-            new_key,
-            sends: 1,
-        };
-        // Whatever else the row of the one before had was of that one.
-        Operation::remove(&tx, did)?;
-        kept.keep(&tx, did)?;
+        // As it reads, so that nothing is sent that could not be gone on with.
+        let kept = Operation::read(&tx, did)?.ok_or(BROKEN)?;
         tx.commit()?;
         self.announce();
         Ok(kept)
@@ -520,16 +497,15 @@ impl Store {
     /// gone, or somebody else has it to send.
     pub fn send_again(&self, before: &Before) -> Result<bool, Error> {
         let tx = self.changing()?;
-        let kept = |of: &Before| of.operation.as_ref().map(|kept| *kept.signed.cid());
-        let there = Before::read(&tx, &before.did)?;
-        if kept(&there) != kept(before) {
-            return Ok(false);
-        }
-        let Some(mut operation) = there.operation.filter(|there| !there.is_handed_out()) else {
+        let there = Operation::read(&tx, &before.did)?;
+        let (Some(operation), Some(kept)) = (there, &before.operation) else {
             return Ok(false);
         };
-        operation.sends = operation.sends.saturating_add(1);
-        operation.keep(&tx, &before.did)?;
+        if operation.signed.cid() != kept.signed.cid() || operation.is_handed_out() {
+            return Ok(false);
+        }
+        let sends = row::number(operation.sends.saturating_add(1));
+        Row::set(&tx, OPERATION, &before.did, &[("sends", sends)])?;
         tx.commit()?;
         Ok(true)
     }

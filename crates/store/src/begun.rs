@@ -14,14 +14,14 @@
 //! They are few, one as a rule and none most of the time, so they have no table
 //! of their own: each is a row of `secret`, named after its DID.
 
+use crate::row::{BROKEN, Row};
 use crate::write::{key_bytes, key_from_bytes};
 use crate::{Error, Store};
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
-use solarpds_drisl::{Key, Map, Value};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use solarpds_repo::SigningKey;
 use std::fmt;
 
-/// What the names of these rows begin with. The DID follows.
+/// The kind of these rows.
 const NAME: &str = "begun-account:";
 
 /// An account that has been begun: a DID that the PLC directory may have by now,
@@ -57,105 +57,58 @@ impl fmt::Debug for Begun {
 }
 
 impl Begun {
-    /// As it is kept. `sends` is how many runs were about to send the operation.
-    fn encoded(&self, sends: i64) -> Result<Vec<u8>, Error> {
-        let bytes = |bytes: &[u8]| Value::Bytes(bytes.to_vec());
-        let text = |text: &str| Value::Text(text.to_owned());
-        let entries = [
-            ("did", text(&self.did)),
-            ("handle", text(&self.handle)),
-            ("hostname", text(&self.hostname)),
-            ("directory", text(&self.directory)),
-            ("operation", bytes(&self.operation)),
-            ("signing", bytes(&key_bytes(&self.signing))),
-            ("kem", bytes(&self.kem)),
-            ("sends", Value::Int(sends)),
-        ];
-        let entries = entries
-            .into_iter()
-            .map(|(key, value)| (Key(key.to_owned()), value))
-            .collect();
-        let mut out = Vec::new();
-        // The names differ, and there is no link among them.
-        let map = Map::from_entries(entries).map_err(|_| BROKEN)?;
-        if Value::Map(map).encode(&mut out) {
-            Ok(out)
-        } else {
-            Err(BROKEN)
-        }
-    }
-
-    /// The other way about, with how many runs were about to send it. It has to be the
-    /// one that its row is named after.
-    fn decoded(row: &str, value: &[u8]) -> Result<(Begun, i64), Error> {
-        let value = Value::decode(value).map_err(|_| BROKEN)?;
-        let text = |key: &str| match value.get(key) {
-            Some(Value::Text(text)) => Ok(text.clone()),
-            _ => Err(BROKEN),
-        };
-        let bytes = |key: &str| match value.get(key) {
-            Some(Value::Bytes(bytes)) => Ok(bytes.as_slice()),
-            _ => Err(BROKEN),
-        };
-        let Some(Value::Int(sends)) = value.get("sends") else {
-            return Err(BROKEN);
-        };
+    /// The one in a row, with how many runs were about to send its operation.
+    fn of(row: &Row) -> Option<(Begun, u64)> {
         let begun = Begun {
-            did: text("did")?,
-            handle: text("handle")?,
-            hostname: text("hostname")?,
-            directory: text("directory")?,
-            operation: bytes("operation")?.to_vec(),
-            signing: key_from_bytes(bytes("signing")?)?,
-            kem: bytes("kem")?.try_into().map_err(|_| BROKEN)?,
+            did: row.text("did")?,
+            handle: row.text("handle")?,
+            hostname: row.text("hostname")?,
+            directory: row.text("directory")?,
+            operation: row.bytes("operation")?.to_vec(),
+            signing: key_from_bytes(row.bytes("signing")?).ok()?,
+            kem: row.exactly("kem")?,
         };
-        if name(&begun.did) != row {
-            return Err(BROKEN);
-        }
-        Ok((begun, *sends))
+        Some((begun, row.number("sends")?))
     }
-}
 
-/// What is said of a row that does not read as one.
-const BROKEN: Error = Error::Corrupt("what is kept of an account that was begun is malformed");
+    /// The one for a DID. It has to be the one that its row is named after.
+    fn read(conn: &Connection, did: &str) -> Result<Option<(Begun, u64)>, Error> {
+        match Row::read_as(conn, NAME, did, Begun::of)? {
+            Some((begun, _)) if begun.did != did => Err(BROKEN),
+            read => Ok(read),
+        }
+    }
 
-/// The name of the row for a DID.
-fn name(did: &str) -> String {
-    format!("{NAME}{did}")
+    /// Keeps it, as sent by this many runs, in the caller's transaction.
+    fn keep(&self, tx: &Transaction<'_>, sends: u64) -> Result<(), Error> {
+        let mut row = Row::default();
+        row.put_text("did", Some(&self.did));
+        row.put_text("handle", Some(&self.handle));
+        row.put_text("hostname", Some(&self.hostname));
+        row.put_text("directory", Some(&self.directory));
+        row.put_bytes("operation", Some(&self.operation));
+        row.put_bytes("signing", Some(&key_bytes(&self.signing)));
+        row.put_bytes("kem", Some(&self.kem));
+        row.put_number("sends", Some(sends));
+        row.write(tx, NAME, &self.did)
+    }
 }
 
 /// The rows that there are, in order of DID: each with the DID that it is named after, and
 /// what is in it if that reads.
 fn all(conn: &Connection) -> Result<Vec<(String, Option<Begun>)>, Error> {
-    // `;` is the character after `:`.
-    let mut found = conn.prepare_cached(
-        "SELECT name, value FROM secret WHERE name > 'begun-account:' AND name < 'begun-account;'
-         ORDER BY name",
-    )?;
-    let rows = found.query_map([], |row| {
-        let (name, value): (String, Vec<u8>) = (row.get(0)?, row.get(1)?);
-        let begun = Begun::decoded(&name, &value).ok().map(|(begun, _)| begun);
-        let did = name.strip_prefix(NAME).unwrap_or_default().to_owned();
-        Ok((did, begun))
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
-}
-
-/// The one for a DID, if there is one, with how many runs were about to send it.
-fn one(conn: &Connection, did: &str) -> Result<Option<(Begun, i64)>, Error> {
-    let name = name(did);
-    let value: Option<Vec<u8>> = conn
-        .prepare_cached("SELECT value FROM secret WHERE name = ?1")?
-        .query_row([&name], |row| row.get(0))
-        .optional()?;
-    value.map(|value| Begun::decoded(&name, &value)).transpose()
+    let mut all = Vec::new();
+    for (did, begun) in Row::all_as(conn, NAME, Begun::of)? {
+        let begun = begun.map(|(begun, _)| begun);
+        let begun = begun.filter(|begun| begun.did == did);
+        all.push((did, begun));
+    }
+    Ok(all)
 }
 
 /// Whether there is one for a DID, readable or not.
 fn is_begun(conn: &Connection, did: &str) -> Result<bool, Error> {
-    Ok(conn
-        .prepare_cached("SELECT EXISTS (SELECT 1 FROM secret WHERE name = ?1)")?
-        .query_row([name(did)], |row| row.get(0))?)
+    Ok(crate::row::value(conn, &[NAME, did].concat())?.is_some())
 }
 
 /// Refuses a DID that is begun, for whatever makes an account of it otherwise than by
@@ -169,26 +122,16 @@ pub(crate) fn refuse(conn: &Connection, did: &str) -> Result<(), Error> {
 
 /// Refuses while there is one for any DID.
 pub(crate) fn refuse_any(conn: &Connection) -> Result<(), Error> {
-    match all(conn)?.into_iter().next() {
+    match Row::all(conn, NAME)?.into_iter().next() {
         Some((did, _)) => Err(Error::Begun(did)),
         None => Ok(()),
     }
 }
 
-/// Puts one in, as sent by this many runs, in the caller's transaction.
-fn put(tx: &Transaction<'_>, new: &Begun, sends: i64) -> Result<(), Error> {
-    tx.prepare_cached("INSERT INTO secret (name, value) VALUES (?1, ?2)")?
-        .execute((name(&new.did), new.encoded(sends)?))?;
-    Ok(())
-}
-
 /// Takes the one for a DID away, in the caller's transaction. Says whether there was
 /// one.
 pub(crate) fn remove(tx: &Transaction<'_>, did: &str) -> Result<bool, Error> {
-    let gone = tx
-        .prepare_cached("DELETE FROM secret WHERE name = ?1")?
-        .execute([name(did)])?;
-    Ok(gone > 0)
+    Row::remove(tx, NAME, did)
 }
 
 impl Store {
@@ -237,7 +180,9 @@ impl Store {
             return Err(Error::HandleTaken(new.handle.clone()));
         }
         crate::keys::names_the_newest(&tx, &new.operation)?;
-        put(&tx, new, 1)?;
+        // Of one that does not read the keys may still be what somebody needs.
+        refuse(&tx, &new.did)?;
+        new.keep(&tx, 1)?;
         tx.commit()?;
         Ok(None)
     }
@@ -256,7 +201,7 @@ impl Store {
             return Ok(false);
         }
         self.check_private()?;
-        put(&tx, begun, 2)?;
+        begun.keep(&tx, 2)?;
         tx.commit()?;
         Ok(true)
     }
@@ -267,11 +212,10 @@ impl Store {
     pub fn send_begun_again(&self, did: &str) -> Result<bool, Error> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
-        let Some((begun, sends)) = one(&tx, did)? else {
+        let Some((begun, sends)) = Begun::read(&tx, did)? else {
             return Ok(false);
         };
-        tx.prepare_cached("UPDATE secret SET value = ?2 WHERE name = ?1")?
-            .execute((name(did), begun.encoded(sends.saturating_add(1))?))?;
+        begun.keep(&tx, sends.saturating_add(1))?;
         tx.commit()?;
         Ok(true)
     }
@@ -287,7 +231,7 @@ impl Store {
     pub fn forget_begun_account(&self, did: &str, only_if_unsent: bool) -> Result<bool, Error> {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
-        if only_if_unsent && !matches!(one(&tx, did)?, Some((_, 1))) {
+        if only_if_unsent && Begun::read(&tx, did)?.is_none_or(|(_, sends)| sends != 1) {
             return Ok(false);
         }
         let gone = remove(&tx, did)?;

@@ -115,21 +115,15 @@ impl Store {
     /// The secret by this name, made the first time it is asked for: 32
     /// random bytes that never leave the store.
     pub fn secret(&self, name: &str) -> Result<[u8; 32], Error> {
-        let read = |store: &Store| -> Result<Option<Vec<u8>>, Error> {
-            Ok(store
-                .conn
-                .prepare_cached("SELECT value FROM secret WHERE name = ?1")?
-                .query_row([name], |row| row.get(0))
-                .optional()?)
-        };
-        let value = match read(self)? {
+        let value = match crate::row::value(&self.conn, name)? {
             Some(value) => value,
             None => {
                 // Two processes may make one at once; the first kept wins.
                 self.conn
                     .prepare_cached("INSERT OR IGNORE INTO secret (name, value) VALUES (?1, ?2)")?
                     .execute((name, random::<32>()?.as_slice()))?;
-                read(self)?.ok_or(Error::Corrupt("a secret was not kept"))?
+                crate::row::value(&self.conn, name)?
+                    .ok_or(Error::Corrupt("a secret was not kept"))?
             }
         };
         value

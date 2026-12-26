@@ -130,9 +130,8 @@ fn arrive(
 ) -> Result<Done, Error> {
     let handle_left_out = identity_from(tx, now, id, seen, are_new, now_micros)?;
     crate::status::activate_in(tx, id, &now.did, now_micros)?;
-    if let Some(mut door) = now.door.clone().filter(|door| !door.is_out()) {
-        door.active = Some(still::latest(tx, Some(now_micros))?);
-        door.keep(tx, &now.did)?;
+    if now.door.as_ref().is_some_and(|door| !door.is_out()) {
+        door::is_active(tx, &now.did, still::latest(tx, Some(now_micros))?)?;
     }
     Ok(Done {
         handle_left_out,

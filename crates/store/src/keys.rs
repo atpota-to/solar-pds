@@ -5,7 +5,7 @@
 //! What names it may be with the PLC directory already although nobody here heard so, and
 //! then whoever has the key is the only one who can go on.
 
-use crate::row::Row;
+use crate::row::{self, Row};
 use crate::session::random;
 use crate::write::{key_bytes, key_from_bytes};
 use crate::{Error, Store};
@@ -18,12 +18,9 @@ use std::fmt;
 /// The kind of the rows with the keys that an account does not use yet.
 const NEXT: &str = "next:";
 
-/// The name in `secret` of the newest of the store's own keys.
+/// The name in `secret` of the newest of the store's own keys. After it an older one has a
+/// colon and a number: the last one that was the newest has the highest.
 const NEWEST: &str = "plc-rotation";
-
-/// What the names of its older ones begin with: a number follows, and the last one that
-/// was the newest has the highest.
-const OLDER: &str = "plc-rotation:";
 
 /// The two keys of an account: that its repo is signed with, and that its repos in spaces
 /// are read with.
@@ -73,13 +70,12 @@ impl Keys {
 
 /// The keys that are kept for a DID and not in use yet.
 pub(crate) fn next(conn: &Connection, did: &str) -> Result<Option<Keys>, Error> {
-    let Some(row) = Row::read(conn, NEXT, did)? else {
-        return Ok(None);
-    };
-    Ok(Some(Keys {
-        signing: key_from_bytes(row.bytes("signing")?.unwrap_or_default())?,
-        kem: row.exactly("kem")?.ok_or(crate::row::BROKEN)?,
-    }))
+    Row::read_as(conn, NEXT, did, |row| {
+        Some(Keys {
+            signing: key_from_bytes(row.bytes("signing")?).ok()?,
+            kem: row.exactly("kem")?,
+        })
+    })
 }
 
 /// Gives an account these two keys in the caller's transaction: they are waiting no longer.
@@ -107,35 +103,17 @@ pub(crate) fn come_into_use(
     Ok(())
 }
 
-/// The store's key by this name.
+/// One of the store's keys, as it is kept.
 fn rotation_key(bytes: &[u8]) -> Result<SigningKey, Error> {
     SigningKey::from_bytes(Curve::K256, bytes)
         .map_err(|_| Error::Corrupt("the PLC rotation key is not a key"))
 }
 
-/// The older of the store's keys, the newest of them first.
-fn older(conn: &Connection) -> Result<Vec<SigningKey>, Error> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT value FROM secret WHERE name > ?1 AND name < 'plc-rotation;' ORDER BY name DESC",
-    )?;
-    let mut rows = stmt.query([OLDER])?;
-    let mut keys = Vec::new();
-    while let Some(row) = rows.next()? {
-        let bytes = row.get_ref(0)?.as_blob().map_err(rusqlite::Error::from)?;
-        keys.push(rotation_key(bytes)?);
-    }
-    Ok(keys)
-}
-
 /// The newest of the store's keys, if it has one yet.
 fn newest(conn: &Connection) -> Result<Option<SigningKey>, Error> {
-    let mut stmt = conn.prepare_cached("SELECT value FROM secret WHERE name = ?1")?;
-    let mut rows = stmt.query([NEWEST])?;
-    let Some(row) = rows.next()? else {
-        return Ok(None);
-    };
-    let bytes = row.get_ref(0)?.as_blob().map_err(rusqlite::Error::from)?;
-    rotation_key(bytes).map(Some)
+    row::value(conn, NEWEST)?
+        .map(|bytes| rotation_key(&bytes))
+        .transpose()
 }
 
 /// Refuses the first operation of a new DID if it names rotation keys and the newest of the
@@ -172,8 +150,18 @@ impl Store {
     /// a DID that lists an older one is still this server's to sign for. Only the newest is
     /// ever given to a DID.
     pub fn plc_rotation_keys(&self) -> Result<Vec<SigningKey>, Error> {
-        let mut keys = vec![self.plc_rotation_key()?];
-        keys.extend(older(&self.conn)?);
+        self.plc_rotation_key()?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT value FROM secret WHERE name = ?1
+             OR name > 'plc-rotation:' AND name < 'plc-rotation;'
+             ORDER BY name = ?1 DESC, name DESC",
+        )?;
+        let mut rows = stmt.query([NEWEST])?;
+        let mut keys = Vec::new();
+        while let Some(row) = rows.next()? {
+            let bytes = row.get_ref(0)?.as_blob().map_err(rusqlite::Error::from)?;
+            keys.push(rotation_key(bytes)?);
+        }
         Ok(keys)
     }
 
@@ -190,23 +178,21 @@ impl Store {
         now_micros: u64,
     ) -> Result<SigningKey, Error> {
         let tx = self.changing()?;
-        let old = newest(&tx)?.ok_or(Error::OldStoreKey)?;
-        if old.public() != *before {
-            return Ok(old);
+        if self.plc_rotation_key()?.public() == *before {
+            crate::begun::refuse_any(&tx)?;
+            crate::door::refuse_any(&tx, now_micros)?;
+            // How many there are has six digits, so that they stay in order.
+            tx.execute(
+                "INSERT INTO secret (name, value)
+                 SELECT 'plc-rotation:' || printf('%06d', (SELECT count(*) FROM secret
+                     WHERE name > 'plc-rotation:' AND name < 'plc-rotation;')), value
+                 FROM secret WHERE name = 'plc-rotation'",
+                [],
+            )?;
+            row::put_value(&tx, NEWEST, &new_signing_key()?.to_bytes())?;
         }
-        crate::begun::refuse_any(&tx)?;
-        crate::door::refuse_any(&tx, now_micros)?;
-        let new = new_signing_key()?;
-        tx.prepare_cached(
-            "INSERT INTO secret (name, value)
-             SELECT ?1 || printf('%06d', count(*)), ?2 FROM secret
-             WHERE name > ?1 AND name < 'plc-rotation;'",
-        )?
-        .execute((OLDER, old.to_bytes()))?;
-        tx.prepare_cached("UPDATE secret SET value = ?2 WHERE name = ?1")?
-            .execute((NEWEST, new.to_bytes()))?;
         tx.commit()?;
-        Ok(new)
+        self.plc_rotation_key()
     }
 
     /// The keys that were made for a DID and are not in use yet, if there are any.
