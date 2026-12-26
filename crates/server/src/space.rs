@@ -47,7 +47,9 @@ mod sync;
 mod whole;
 mod writes;
 
+pub(crate) use caller::ServiceToken;
 pub(crate) use memory::SpaceMemory;
+pub(crate) use moving::{receive, rewind, store_failed};
 pub(crate) use notifier::{Lines, Notifier, Room};
 
 use crate::moving::{Turn, refuse};

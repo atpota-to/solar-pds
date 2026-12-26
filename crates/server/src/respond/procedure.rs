@@ -676,7 +676,9 @@ fn put_preferences(app: &App, auth: &Auth, body: &Value) -> Handled {
             "Some preferences are not in the app.bsky namespace",
         ));
     }
-    if kinds.contains(&PERSONAL_DETAILS) {
+    // A tool that moves the account here brings all that its old server has.
+    let is_brought = auth.moving().is_some();
+    if kinds.contains(&PERSONAL_DETAILS) && !is_brought {
         return Err(invalid(format!(
             "Do not have authorization to set preferences: {PERSONAL_DETAILS}"
         )));
@@ -684,19 +686,23 @@ fn put_preferences(app: &App, auth: &Auth, body: &Value) -> Handled {
     // The new list replaces what a session here may set. What it may not,
     // the birth date, an age that came from another server and anything kept
     // from before that is not the app's, stays as it was. An app gives back
-    // the age it was given, which is not kept.
+    // the age it was given, which is not kept. One that is brought takes the place of
+    // the one here, and if none comes that one stays: the old server may show it to
+    // no tool.
     //
     // The command line may have ended the session since, as in [`write`].
     auth.still_there(app)?;
-    app.store.change_preferences(&auth.account, |kept| {
+    let change = |kept: Option<&[u8]>| {
         let mut kept = preference_list(kept)?;
         kept.retain(|p| {
-            text(p, "$type").is_none_or(|t| !app_preference(t) || not_for_a_session(t))
+            text(p, "$type").is_none_or(|t| {
+                !app_preference(t) || (not_for_a_session(t) && !(is_brought && kinds.contains(&t)))
+            })
         });
         kept.extend(
             items
                 .iter()
-                .filter(|p| text(p, "$type") != Some(DECLARED_AGE))
+                .filter(|p| is_brought || text(p, "$type") != Some(DECLARED_AGE))
                 .cloned(),
         );
         let mut bytes = Vec::new();
@@ -704,7 +710,13 @@ fn put_preferences(app: &App, auth: &Auth, body: &Value) -> Handled {
             return Err(invalid("a preference holds a link that is not a CID"));
         }
         Ok(bytes)
-    })?;
+    };
+    if is_brought {
+        let all = change(app.store.preferences(&auth.account)?.as_deref())?;
+        app.store.bring_preferences(&auth.account, &all)?;
+    } else {
+        app.store.change_preferences(&auth.account, change)?;
+    }
     Ok(nothing())
 }
 
@@ -1198,11 +1210,15 @@ pub(crate) fn begin_upload(app: &App, auth: &Auth) -> Result<Intake, Box<Respons
             .clear_unused_blobs(now)
             .map_err(|e| failed("clearing unused uploads", e.into()))?;
     }
-    // However fast an app uploads, no more than this waits to be used.
-    let unused = app
-        .store
-        .unused_blob_bytes(&auth.account)
-        .map_err(|e| failed("counting unused uploads", e.into()))?;
+    // However fast an app uploads, no more than this waits to be used. What a move brings
+    // is counted at its door instead, once it is here whole.
+    let unused = match auth.moving() {
+        Some(_) => 0,
+        None => app
+            .store
+            .unused_blob_bytes(&auth.account)
+            .map_err(|e| failed("counting unused uploads", e.into()))?,
+    };
     if unused >= MAX_UNUSED_BYTES {
         return Err(Box::new(super::refusal(
             429,
