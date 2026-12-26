@@ -351,6 +351,15 @@ pub(crate) fn too_large(office: Office<'_>, call: &Call) -> Response {
     }
 }
 
+/// Answers a request that the store could not be had for.
+pub(crate) fn no_store(office: Office<'_>, call: &Call, why: solarpds_store::Error) -> Response {
+    if call.route.is_page() {
+        pages::no_store(office, why)
+    } else {
+        desk::no_store(office, why)
+    }
+}
+
 /// A document that says how this server is set up. Anyone may read it, and
 /// may keep it for five minutes.
 fn fixed(json: String) -> Response {

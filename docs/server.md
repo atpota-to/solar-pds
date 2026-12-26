@@ -922,6 +922,24 @@ too: 37,760 bytes smaller and one crate more, at the price of a box whose
 trust depends on what its system holds. Compiled in, they change with each
 release of the program.
 
+## a store that another program is writing to
+
+One program at a time can write to the store. Most commands take a moment, and an
+import of a large repo takes minutes. SQLite would wait for that by itself, for five
+seconds, and here with the lock in hand that every answer needs.
+
+So before a request that writes is answered, the server tries whether a write could
+begin (`BEGIN IMMEDIATE`, and back). If not, it lets go of the lock and tries again
+after a few milliseconds, then after a tenth of a second each time, for five seconds. Whoever
+only reads is answered meanwhile. After that the answer is 503 with `Retry-After: 5`,
+and with OAuth `temporarily_unavailable`. What the server writes by itself waits for a
+minute.
+
+Between the trying and the write another program can still get in first. Then that
+one request waits as before, and is told the same if it takes too long.
+[Checked](../crates/cli/tests/busy_store.rs) with the store held for three seconds and
+for ten.
+
 ## a clock that is wrong
 
 One post written while the clock is a year ahead keeps everything the account

@@ -5,6 +5,10 @@
 
 use crate::{USAGE, check_hostname, now_micros, open, open_to_end, request_crawl};
 use solarpds_store::{PowerState, Store};
+use std::time::{Duration, Instant};
+
+/// How long `wind-down` waits for a write that somebody else is at.
+const WRITER: Duration = Duration::from_secs(60);
 
 /// The `power` command: shows the state, or sets it to awake or thrifty,
 /// and keeps the battery's charge if given.
@@ -110,10 +114,7 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
     // a wind-down that is still emptying the log. A second wind-down waits.
     let held = wind_down_lock(&store)?;
     held.lock().map_err(|e| e.to_string())?;
-    let since = now_micros()?;
-    store
-        .set_power(PowerState::WindingDown, retry_after, since)
-        .map_err(|e| e.to_string())?;
+    let since = close_writes(&store, retry_after)?;
     println!("writes are closed: a write is told to come back later");
     // Every commit in the log is synced: the store is whole without the
     // checkpoint, and only takes longer to open. Writes stay closed,
@@ -156,6 +157,35 @@ pub fn wind_down(args: &[String]) -> Result<(), String> {
         ),
     }
     Ok(())
+}
+
+/// Closes writes, and gives the time that is noted with that. A write that is under way
+/// elsewhere, as of a repo that is taken in whole, is waited for.
+fn close_writes(store: &Store, retry_after: Option<u32>) -> Result<u64, String> {
+    let until = Instant::now() + WRITER;
+    let mut is_said = false;
+    loop {
+        let since = now_micros()?;
+        match store.set_power(PowerState::WindingDown, retry_after, since) {
+            Ok(()) => return Ok(since),
+            Err(e) if e.is_busy() && Instant::now() < until => {
+                if !is_said {
+                    println!(
+                        "something else is being written to the store, as when a repo is taken in: \
+                         waiting for that, for a minute at most"
+                    );
+                }
+                is_said = true;
+            }
+            Err(e) if e.is_busy() => {
+                return Err(format!(
+                    "{e}: another program has been writing to the store for a minute. Writes are \
+                     open still, and the power should not go: run wind-down again"
+                ));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
 }
 
 /// Moves the write-ahead log into the database file. A write already under

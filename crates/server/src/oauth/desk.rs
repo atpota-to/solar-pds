@@ -67,6 +67,12 @@ pub(super) fn revoke(office: Office<'_>, call: &Call, body: &[u8]) -> Response {
     finish(office, 200, done)
 }
 
+/// Answers what the store could not be had for.
+pub(super) fn no_store(office: Office<'_>, why: solarpds_store::Error) -> Response {
+    let fault = Fault::from(why);
+    finish(office, 200, Err(fault))
+}
+
 /// Answers a body that was too large to read.
 pub(super) fn too_large(office: Office<'_>) -> Response {
     let fault = Fault::new(413, "invalid_request", "the body is over 32 KiB");

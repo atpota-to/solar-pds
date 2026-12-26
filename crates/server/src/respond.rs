@@ -528,6 +528,14 @@ fn refused(e: &solarpds_store::Error) -> Option<Failure> {
         | Error::OtherKey
         | Error::StillNamed
         | Error::WrongCode => invalid(e.to_string()),
+        // Another program is writing to it, such as an import from the command line, which
+        // ends.
+        _ if e.is_busy() => Failure::new(
+            503,
+            "ServiceUnavailable",
+            "Something else has had this server's store for too long. Try again shortly.",
+        )
+        .after(5),
         _ => return None,
     })
 }

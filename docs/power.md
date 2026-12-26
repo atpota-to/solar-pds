@@ -97,7 +97,9 @@ writes were opened in, so that moving to thrifty does not make a state left
 from an earlier boot look new. On a store never told, it keeps no boot:
 `wake` has not opened writes in this one.
 
-`wind-down` closes writes, then checkpoints the write-ahead log. Each try
+`wind-down` closes writes. If another program is writing to the store at that moment, as
+while a repo is imported, it says so and waits, for a minute at most. After that it
+fails, and writes are open still. Then it checkpoints the write-ahead log. Each try
 waits a tenth of a second at most behind a write or a reader, such as an
 export, which keeps part of the log in use, so that it holds up nothing
 else for long; it tries for ten seconds. Then it sets the state to asleep,
