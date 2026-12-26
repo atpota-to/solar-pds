@@ -16,7 +16,7 @@ use std::path::Path;
 /// A key in a file.
 pub(crate) struct KeyFile<'a> {
     /// The file's name.
-    file: &'a str,
+    pub(crate) file: &'a str,
     /// The key, or both that it may be.
     keys: Vec<SigningKey>,
 }

@@ -7,7 +7,7 @@ use crate::letting::{host_of, is_below, shown};
 use crate::moving::typed;
 use crate::plc::{our_keys, show_change, span};
 use solarpds_repo::plc;
-use solarpds_server::identity::Present;
+use solarpds_server::identity::{Present, same_address};
 use solarpds_store::{Here, Store};
 use std::io::Write;
 
@@ -97,9 +97,10 @@ impl Wish<'_> {
     pub(super) fn has_to_agree(&self, now: &Present, plan: &Plan, rotation: &[String]) -> bool {
         if let Some(before) = &plan.before {
             println!(
-                "{} still names this server, and its rotation keys are not what they were when this \
-                 server last saw it.",
-                self.did
+                "{} still names the key that this server has for the account, at {}, and its \
+                 rotation keys are not what they were when this server last saw it.",
+                self.did,
+                server_of(now)
             );
             let listed = now.seen.chain.rotation_keys();
             let (came, went) = (
@@ -174,6 +175,17 @@ impl Wish<'_> {
              {}{keys}. Nothing was changed.",
             server_of(now)
         );
+        let server = now.seen.chain.server();
+        if server.is_none_or(|server| !same_address(server, &self.address())) {
+            println!(
+                "That is not {}. If that is where this server is now, have the DID name it: \
+                 `solarpds plc change {path} --hostname {}`. If this server was never at the address \
+                 that the DID names, somebody else has a key that can change the DID, and more than \
+                 the address has to be changed: `solarpds plc change {path} --new-keys`.",
+                self.address(),
+                self.hostname
+            );
+        }
         if let Some(kept) = &now.before.operation {
             println!(
                 "An operation of `solarpds {}` is on its way for it. The same command goes on with \
@@ -208,8 +220,8 @@ impl Wish<'_> {
             );
         }
         println!(
-            "Do now:\n  Give the account a password: `solarpds password {path} {did}`. Those that it \
-             had here before are gone, and every app has to be signed in anew."
+            "Do now:\n  Give the account a password, since it has none any more: `solarpds password \
+             {path} {did}`. Every app has to be signed in anew."
         );
         if plan.is_some_and(|plan| plan.is_copied) {
             println!(
@@ -221,8 +233,8 @@ impl Wish<'_> {
         println!("  Make a copy of the store: no older one has the keys that count now.");
         if let Some(file) = &self.key {
             println!(
-                "  Take {} off this machine: whoever has it can take the account.",
-                file.name()
+                "  Take {} off this machine: whoever has the key in it can take the account.",
+                file.file
             );
         }
     }

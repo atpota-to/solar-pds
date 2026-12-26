@@ -187,7 +187,6 @@ fn a_look_at_a_stolen_did_says_who_did_it_and_until_when_it_can_be_undone() {
 fn what_somebody_else_changed_is_said_by_whichever_command_comes_first() {
     let scene = Scene::new("first");
     let did = scene.account("here.db", "ann.example.com", "here.test", &[1]);
-    assert_eq!(scene.looks(&did), None);
     let add = |state: &mut solarpds_repo::plc::State| state.rotation_keys.push(did_key(66));
     scene.change(&did, &key(1), None, add).unwrap();
     let words = "was changed by an operation that this store knows nothing of, and it has other \

@@ -265,9 +265,13 @@ impl<'a> Wish<'a> {
         let is_here = now.before.is_named_by(&now.seen) && !now.is_ended();
         let listed = now.seen.chain.rotation_keys();
         let kept = now.before.operation.as_ref();
+        let ours = our_keys(store)?;
         let mut before = None;
         if is_here {
-            if !changed_by_others(now, known, kept).is_some_and(|found| has_other_keys(&found)) {
+            let found = changed_by_others(now, known, kept);
+            // Of a DID that was never read here before nobody can say who changed it.
+            let is_shut_out = known.chain.is_none() && ours.iter().all(|key| !listed.contains(key));
+            if !found.is_some_and(|found| has_other_keys(&found)) && !is_shut_out {
                 return Ok(None);
             }
             let known = known
@@ -288,8 +292,8 @@ impl<'a> Wish<'a> {
         })?;
         let links = now.seen.chain.links();
         let not_after = kept.map(|kept| kept.signed.prev());
-        let ours = store.plc_rotation_keys().map_err(|e| e.to_string())?;
-        let keys = self.key.as_ref().map_or(ours.as_slice(), KeyFile::each);
+        let own = store.plc_rotation_keys().map_err(|e| e.to_string())?;
+        let keys = self.key.as_ref().map_or(own.as_slice(), KeyFile::each);
         let ways = keys.iter().filter_map(|key| {
             let name = key.public().to_did_key();
             let follow = to_follow(&now.log, links, &ages, &name, not_after)?;
@@ -304,10 +308,10 @@ impl<'a> Wish<'a> {
         let base = base.ok_or("the operation to follow cannot be read")?;
         let undone = links.iter().skip(follow.after.saturating_add(1));
         let mut signers = undone.zip(now.log.iter().skip(follow.after));
-        let is_ours = |key: &String| ours.iter().any(|ours| ours.public().to_did_key() == *key);
         let is_copied = signers.any(|(link, op)| {
             let keys = plc::rotation_keys(op);
-            keys.get(usize::from(link.place)).is_some_and(is_ours)
+            keys.get(usize::from(link.place))
+                .is_some_and(|key| ours.contains(key))
         });
         Ok(Some(Plan {
             key: key.clone(),

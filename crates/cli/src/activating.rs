@@ -144,7 +144,8 @@ fn may_be(store: &Store, path: &str, now: &Present) -> Result<(), String> {
         return Err(format!(
             "{did} lists none of this server's rotation keys, so nothing of it could be changed \
              from here. Whoever has one of those that it lists puts this server's there with \
-             `solarpds plc change {} {did} --key <key-file> --recovery-key <the same key>`: {}",
+             `solarpds plc change {} {did} --key <key-file> --recovery-key <the same key>`: {}. If \
+             those are none of yours: {recover}",
             typed(path),
             state.rotation_keys.join(", ")
         ));

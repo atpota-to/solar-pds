@@ -42,6 +42,7 @@ use solarpds_server::identity::{document, read_back, unended};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Begun, Error as StoreError, Store};
 use solarpds_syntax::{Did, Handle};
+use std::slice;
 use std::time::Duration;
 
 /// The DID that a handle leads to, as other servers find it.
@@ -764,7 +765,12 @@ impl<'a> Going<'a> {
             );
         }
         self.say_made();
-        Ok(())
+        // What is known of the DID from now on: whatever comes after it and not from here is
+        // somebody else's. Without this the first look would take it all for good.
+        let first = solarpds_store::Seen::checked(&begun.did, slice::from_ref(&self.op));
+        let first = first.map_err(|e| e.to_string())?;
+        let heard = self.store.heard(&begun.did, &first.0);
+        heard.map_err(|e| e.to_string())
     }
 
     /// Says that the account is made, and what is still to be done for its handle.

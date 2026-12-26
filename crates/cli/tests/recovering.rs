@@ -296,7 +296,8 @@ fn rotation_keys_that_somebody_else_changed_are_shown_and_asked_about() {
         let args = recover(&did, &["--key", &mine]);
         let gone = ours.public().to_did_key();
         scene.run(&args).stopped(&[
-            "its rotation keys are not what they were",
+            "names the key that this server has for the account, at https://here.test, and its \
+             rotation keys are not what they were",
             &format!("These came:\n  {}", did_key(66)),
             &format!("These went:\n  {gone}"),
             "nothing was sent",
@@ -310,6 +311,39 @@ fn rotation_keys_that_somebody_else_changed_are_shown_and_asked_about() {
         assert_eq!(scene.looks(&did), None);
         says(&scene.run(&args).done(), "nothing to recover");
     }
+}
+
+/// A thief may leave the key that the account is signed with, and only have the DID name
+/// another server and keys of their own. The store has never read the DID but as it made it.
+#[test]
+fn a_did_that_names_the_key_here_and_another_server_is_recovered_or_put_right() {
+    let (scene, did, mine, ours) = here("half");
+    let half = |state: &mut State| {
+        state.rotation_keys = vec![did_key(66)];
+        state.services[0].1.endpoint = "https://thief.test".to_owned();
+    };
+    scene.change(&did, &ours, None, half).unwrap();
+    let args = recover(&did, &["--key", &mine]);
+    scene.run(&args).stopped(&[
+        "at https://thief.test, and its rotation keys",
+        "nothing was sent",
+    ]);
+    let said = scene.run_saying(&args, "yes\n").done();
+    says(&said, "SOMEBODY HAS A COPY OF THIS STORE");
+    assert_eq!(scene.directory.state(&did).pds(), Some("https://here.test"));
+
+    // Only the address: either this server had that name, or somebody has a key.
+    let (scene, did, mine, ours) = here("address");
+    scene
+        .change(&did, &ours, None, |state| {
+            state.services[0].1.endpoint = "https://old.test".to_owned();
+        })
+        .unwrap();
+    let said = scene.run(&recover(&did, &["--key", &mine])).done();
+    says(&said, "at https://old.test");
+    says(&said, "`solarpds plc change here.db --hostname here.test`");
+    says(&said, "somebody else has a key that can change the DID");
+    assert_eq!(scene.operations(&did), 2);
 }
 
 /// What the owner changed with this program, or what is not about the rotation keys, is
