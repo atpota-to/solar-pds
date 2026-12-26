@@ -94,7 +94,8 @@ pub(in crate::space::notifier) fn far(names: &[&str]) -> Vec<FarWriter> {
         )
         .unwrap();
     }
-    let found = store.space_writers_elsewhere(None, now, 1000).unwrap();
+    let found = store.space_writers_elsewhere(false, None, now, 1000);
+    let found = found.unwrap();
     assert_eq!(found.len(), names.len());
     found
 }
@@ -1158,6 +1159,11 @@ fn writers_elsewhere_are_asked_one_at_a_time_page_by_page() {
     assert!(desk.wants_writers().is_none());
     desk.ask = true;
     desk.begin_asking(5, NOW);
+    // First whoever is on a list, of whom there is nobody.
+    for first in [More::Members(None), More::Unheard] {
+        assert_eq!(desk.wants_writers(), Some(first));
+        desk.writers(Vec::new(), NOW);
+    }
     assert_eq!(desk.wants_writers(), Some(More::Writers(None)));
     let all = far(&["a", "b", "c", "d"]);
     // One of them is on a server that is down.

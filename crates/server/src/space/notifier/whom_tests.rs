@@ -33,7 +33,7 @@ fn goes(
             }
             Next::Page => {
                 let from = match asking.wants_more().unwrap() {
-                    More::Unheard => all.len(),
+                    More::Members(_) | More::Unheard => all.len(),
                     More::Writers(None) => 0,
                     More::Writers(Some(last)) => {
                         all.iter().position(|one| one == last).unwrap() + 1
@@ -217,10 +217,11 @@ fn whoever_says_when_to_come_back_is_not_asked_before_that() {
     assert_eq!(asked, want);
 }
 
-/// They come once, after all others, and are asked again like the others if
-/// they are missed.
+/// Those who were never heard of come once, and are asked again like the others
+/// if they are missed. They are on a list as well, and so nobody who is on none
+/// comes before them.
 #[test]
-fn some_who_were_never_heard_of_are_asked_after_those_who_write() {
+fn whoever_is_on_no_list_comes_after_those_who_are_and_were_never_heard_of() {
     let all = crowd(6);
     let mut asking = Asking::new(5, NOW);
     let end = |at: usize| match at {
@@ -244,11 +245,16 @@ fn some_who_were_never_heard_of_are_asked_after_those_who_write() {
             Next::Page => {
                 let more = asking.wants_more().unwrap();
                 let page = match more {
-                    More::Writers(None) => &all[..2],
-                    More::Writers(Some(_)) => &[],
+                    More::Members(None) => &all[1..2],
+                    More::Writers(None) => &all[..1],
+                    More::Members(Some(_)) | More::Writers(Some(_)) => &[],
                     More::Unheard => &all[4..],
                 };
-                wanted.push(matches!(more, More::Unheard));
+                wanted.push(match more {
+                    More::Members(after) => ("on a list", after.cloned()),
+                    More::Unheard => ("unheard", None),
+                    More::Writers(after) => ("on none", after.cloned()),
+                });
                 asking.more(page.to_vec());
             }
             Next::Wait => {
@@ -258,8 +264,16 @@ fn some_who_were_never_heard_of_are_asked_after_those_who_write() {
             Next::Over => break,
         }
     }
-    assert_eq!(asked, [0, 1, 4, 5, 1, 5]);
-    assert_eq!(wanted, [false, false, true]);
+    assert_eq!(asked, [1, 4, 5, 0, 1, 5]);
+    // Each begins with their first, and not after the last of the others.
+    let want = [
+        ("on a list", None),
+        ("on a list", Some(all[1].clone())),
+        ("unheard", None),
+        ("on none", None),
+        ("on none", Some(all[0].clone())),
+    ];
+    assert_eq!(wanted, want);
 }
 
 #[test]

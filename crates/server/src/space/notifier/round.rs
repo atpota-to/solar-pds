@@ -266,12 +266,15 @@ fn writers(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), Er
     state.desk.begin_asking(now_micros, now_ms);
     while let Some(more) = state.desk.wants_writers() {
         let after = match more {
-            More::Writers(after) => Some(after.cloned()),
+            More::Members(after) => Some((true, after.cloned())),
+            More::Writers(after) => Some((false, after.cloned())),
             More::Unheard => None,
         };
         drop(state);
         let page = match after {
-            Some(after) => store.space_writers_elsewhere(after.as_ref(), now_micros, PAGE)?,
+            Some((listed, after)) => {
+                store.space_writers_elsewhere(listed, after.as_ref(), now_micros, PAGE)?
+            }
             None => {
                 let luck = random::<8>().map_or(now_micros, u64::from_be_bytes);
                 store.space_members_unheard(luck, UNHEARD)?

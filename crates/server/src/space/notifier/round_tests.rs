@@ -1560,6 +1560,44 @@ fn after_a_sleep_writers_elsewhere_are_asked_what_was_missed() {
     assert_eq!(two.world.count_asked(LATEST), 1);
 }
 
+/// In a space that anybody may write in, anybody can have written under as many
+/// DIDs as they like, with a server for each that never was there.
+#[test]
+fn whoever_is_on_a_list_is_asked_before_all_those_who_are_on_none() {
+    let mut two = two();
+    let club = two.ann.space("club");
+    // Cat may write there too, and has not yet, as far as is known.
+    let cat = Person::new("cat", "cats.test");
+    cat.publish(&two.world);
+    let members = [(&two.ben, true, true), (&cat, true, true)];
+    let policy = by_members(false, false);
+    two.home
+        .server
+        .keep_space(&two.ann, &club, &policy, &members);
+    let store = two.home.server.store();
+    let at = now() * 1_000_000;
+    let wrote = |space: &str, who: &str| {
+        let (who, rev) = (Did::new(who).unwrap(), Tid::from_parts(at, 0).unwrap());
+        let done = store.space_wrote(&hosted(&two.home, space), None, who, rev, &[7; 32], at);
+        done.unwrap();
+    };
+    // The space they wrote in comes before the other in the store.
+    for n in 0..20 {
+        wrote(&two.space, &format!("did:web:stranger{n}.test"));
+    }
+    wrote(&club, &two.ben.did);
+    settle(&two.home);
+    two.world.asked();
+    two.home.restart();
+    let last = "https://stranger9.test";
+    until("they are not asked", || two.world.count_asked(last) > 0);
+    let asked = two.world.asked();
+    let place = |of: &str| asked.iter().position(|asked| asked.at.starts_with(of));
+    let stranger = place("https://stranger").unwrap();
+    assert!(place(LATEST).unwrap() < stranger);
+    assert!(place("https://cats.test").unwrap() < stranger);
+}
+
 #[test]
 fn what_came_of_a_job_is_said_even_if_no_thread_can_be_had() {
     // The same work done by the one who hands it out.

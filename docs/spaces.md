@@ -264,7 +264,9 @@ sleeping box can keep an app that reads that way from showing the space.
 
 After it starts or wakes, the server says what it still had to say, and asks
 each writer elsewhere that wrote in its spaces in the last thirty days what
-they have now, one after another. After a second nap within an hour it waits
+they have now, one after another. Those on the list of the space come first, so
+that they do not wait for strangers, of whom there can be thousands where anybody
+may write. After a second nap within an hour it waits
 until that hour is over. A box is often there before the network is, so those
 who could not be reached, up to 128 of them, are asked again after a minute, and
 then after waits that grow to an hour, for a day. A server that did not answer
@@ -273,12 +275,12 @@ only if it fails again are the rest of them taken not to be reached.
 
 Somebody on a space's list who has not written yet may have written for the
 first time meanwhile. Of those with a repo elsewhere up to 64 are asked as well,
-others each time. Their servers, and the directory their DIDs are looked up in,
-learn by it that this server wants to know of them, and their servers also in
-which space. What anybody else on the list wrote first during a sleep is heard
-of with the next thing they write. Whoever was taken off the list of those who
-write, and may still write, is asked with them. Only what they wrote after that
-counts.
+before any strangers, and others each time. Their servers, and the directory
+their DIDs are looked up in, learn by it that this server wants to know of them,
+and their servers also in which space. What anybody else on the list wrote first
+during a sleep is heard of with the next thing they write. Whoever was taken off
+the list of those who write, and may still write, is asked with them. Only what
+they wrote after that counts.
 
 The same is asked when an account becomes active here, as at the end of a move
 or after `solarpds activate`: a server that told of a write meanwhile was turned

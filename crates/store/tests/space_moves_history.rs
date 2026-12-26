@@ -252,7 +252,9 @@ impl World {
             return;
         }
         let store = &self.stores[self.host];
-        let mut all = store.space_writers_elsewhere(None, self.now, 100).unwrap();
+        let writers = |listed| store.space_writers_elsewhere(listed, None, self.now, 100);
+        let mut all = writers(true).unwrap();
+        all.extend(writers(false).unwrap());
         all.extend(store.space_members_unheard(self.now, 64).unwrap());
         for one in all {
             let n = PEOPLE.iter().position(|d| *d == one.did).unwrap();

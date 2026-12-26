@@ -433,12 +433,15 @@ impl Model {
         self.desk.begin_asking(micros, self.now);
         while let Some(more) = self.desk.wants_writers() {
             let page = match more {
-                More::Writers(after) => {
+                More::Members(after) | More::Writers(after) => {
                     let from = after.map_or(0, |after| {
                         1 + self.far.iter().position(|(one, _)| one == after).unwrap()
                     });
-                    let rest = self.far[from..].iter().take(16);
-                    rest.map(|(one, _)| one.clone()).collect()
+                    // Every other one is on the list.
+                    let listed = matches!(more, More::Members(_));
+                    let rest = self.far.iter().enumerate().skip(from);
+                    let rest = rest.filter(|(n, _)| (n % 2 == 0) == listed).take(16);
+                    rest.map(|(_, (one, _))| one.clone()).collect()
                 }
                 More::Unheard => self.unheard.clone(),
             };
