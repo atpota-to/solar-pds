@@ -30,7 +30,7 @@ use std::time::Duration;
 /// How long an access token lasts: two hours.
 const ACCESS_SECS: u64 = 2 * 60 * 60;
 /// How long a refresh token lasts: ninety days.
-const REFRESH_SECS: u64 = 90 * 24 * 60 * 60;
+pub(crate) const REFRESH_SECS: u64 = 90 * 24 * 60 * 60;
 /// How long a used refresh token stays good, for a second request that
 /// raced the first: two hours.
 const GRACE_SECS: u64 = 2 * 60 * 60;

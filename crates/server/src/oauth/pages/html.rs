@@ -20,6 +20,7 @@ use crate::respond::{Body, Response};
 use solarpds_oauth::include;
 use solarpds_store::{Power, PowerState};
 use std::borrow::Cow;
+use std::path::Path;
 
 /// HTML being written.
 pub(super) struct Html(String);
@@ -349,6 +350,40 @@ pub(super) fn closed(html: &mut Html, power: &Power, ahead: bool) {
         .put(", and apps can be let in and signed out.</p>");
 }
 
+/// Begins a line for somebody to type on the machine this server is on: the program, what
+/// it is to do, and where the store is. The caller writes what comes after, and `</pre>`.
+///
+/// `store` is where the store is, and is given for the owner of the box alone. Nobody else
+/// is told where anything is on it, and has a line to send to whoever runs it.
+pub(super) fn typed<'a>(
+    html: &'a mut Html,
+    command: &'static str,
+    store: Option<&Path>,
+) -> &'a mut Html {
+    html.put("<pre>");
+    let store = match store {
+        Some(path) => {
+            if path.starts_with("/var/lib/solarpds") {
+                // Where the service has it, which runs as somebody of its own.
+                html.put("sudo -u solarpds ");
+            }
+            quoted(&path.to_string_lossy())
+        }
+        None => "<store>".into(),
+    };
+    html.put("solarpds ").put(command).put(" ").say(&store)
+}
+
+/// A path as a shell takes it for one word.
+fn quoted(path: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/._-".contains(c);
+    if path.chars().all(plain) {
+        path.into()
+    } else {
+        format!("'{}'", path.replace('\'', "'\\''"))
+    }
+}
+
 /// The day of a time in microseconds, by UTC, such as `2 Dec 2026`. Its parts stay on one
 /// line.
 pub(super) fn day(micros: u64) -> String {
@@ -657,6 +692,29 @@ mod tests {
     fn a_day_is_written_as_people_write_one() {
         assert_eq!(day(1_798_000_000_000_000), "23\u{a0}Dec\u{a0}2026");
         assert_eq!(day(0), "1\u{a0}Jan\u{a0}1970");
+    }
+
+    #[test]
+    fn a_line_to_type_is_whole_for_the_owner_and_names_no_place_to_anybody_else() {
+        let line = |store: Option<&str>| {
+            let mut html = Html::new();
+            typed(&mut html, "accounts", store.map(Path::new)).put("</pre>");
+            html.0
+        };
+        for (store, says) in [
+            (
+                Some("/var/lib/solarpds/store.db"),
+                "sudo -u solarpds solarpds accounts /var/lib/solarpds/store.db",
+            ),
+            (Some("s.db"), "solarpds accounts s.db"),
+            (
+                Some("/my disk/<it's>.db"),
+                "solarpds accounts &#39;/my disk/&lt;it&#39;\\&#39;&#39;s&gt;.db&#39;",
+            ),
+            (None, "solarpds accounts &lt;store&gt;"),
+        ] {
+            assert_eq!(line(store), format!("<pre>{says}</pre>"));
+        }
     }
 
     #[test]

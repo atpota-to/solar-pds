@@ -502,7 +502,7 @@ fn the_list_of_apps_says_which_reach_into_spaces_and_not_which_only_asked() {
     let server = start("spaces-apps");
     let list = |server: &Server| {
         let fields = [("handle", HANDLE), ("password", server.password.as_str())];
-        request(server, "POST", "/account", FORM, &form(&fields)).text()
+        request(server, "POST", "/account/apps", FORM, &form(&fields)).text()
     };
     stranger().sign_in(&server, "atproto space:net.example.album?action=create");
     assert!(!list(&server).contains("spaces</li>"));

@@ -1,6 +1,6 @@
 //! Review of 2af7278. What is said here was so there, and is mended since.
 //!
-//! docs/oauth.md says that `https://<hostname>/account` shows of each app
+//! docs/oauth.md says that `https://<hostname>/account/apps` shows of each app
 //! "what each asked for and was given", and that `solarpds sessions` is "the
 //! same from the command line". The command prints what the app asked for and
 //! not what it was given. For an app that asks by the name of a permission
