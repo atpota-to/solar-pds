@@ -19,13 +19,14 @@ use identity_support::{Home, Plc, call, next};
 use solarpds_drisl::Value;
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, State};
-use solarpds_server::identity::{End, Halt, PAUSES, Place, key_of_ours};
+use solarpds_server::identity::{End, Halt, PAUSES, Place, Settling, key_of_ours, told};
+use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_server::{App, Config};
 use solarpds_store::{By, Copied, Error, Maker, PowerState, Seen, Settled};
 use solarpds_testkit::plc::{Answer, How, json};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const HOUR: Duration = Duration::from_secs(3600);
 const NAME: &str = "other.example.org";
@@ -430,6 +431,157 @@ fn an_arrival_is_let_go_of_and_the_account_finishes_it_if_it_lands_after_all() {
     assert!(home.is_active());
 }
 
+/// The directory is needed only for what may still land and has to be undone there.
+#[test]
+fn what_needs_no_directory_is_closed_without_one() {
+    let mut home = Home::new("settling-close-alone");
+    home.open(&way_out());
+    home.plc.twist(|_, _| How::Says(Answer::timeout()));
+    assert!(matches!(close(&home, false), Ok(End::Nothing)));
+    assert_eq!(home.store.door(&home.did, home.now.get()).unwrap(), None);
+
+    let plc = Plc::start();
+    let coming = arriving("settling-close-arrival", &plc);
+    let op = arrival(&coming);
+    no(&coming);
+    stays(arrive(&coming, &op));
+    plc.twist(|_, _| How::Says(Answer::timeout()));
+    let gone = close(&coming, false);
+    assert!(matches!(gone, Ok(End::LetGo(Maker::LetIn))), "{gone:?}");
+    assert!(!coming.is_out());
+
+    // What leaves stays, and it is said why.
+    no(&home);
+    stays(move_out(&home));
+    home.reopen();
+    home.plc.twist(|_, _| How::Says(Answer::timeout()));
+    assert!(matches!(close(&home, false), Err(Halt::Unread(_))));
+    assert!(home.is_out());
+    // Nor is another command's closed by this one.
+    assert!(matches!(
+        home.with(|s| s.take_back(&home.did, true, None, false)),
+        Err(Halt::Store(Error::OnItsWay(Maker::MoveOut)))
+    ));
+}
+
+/// What does not read stops everything that is done with the account, and only the owner can
+/// say that it is to go.
+#[test]
+fn what_does_not_read_goes_only_if_that_is_said() {
+    let home = Home::new("settling-odd");
+    let beside = rusqlite::Connection::open(home.path()).unwrap();
+    beside
+        .execute(
+            "INSERT INTO secret (name, value) VALUES ('operation:' || ?1, x'a1616101')",
+            [&home.did],
+        )
+        .unwrap();
+    let why = close(&home, false).unwrap_err().to_string();
+    assert!(why.contains("--close --forget"), "{why}");
+    assert!(matches!(close(&home, true), Ok(End::Nothing)));
+    assert!(
+        home.said
+            .borrow()
+            .iter()
+            .any(|line| line.contains(&home.did))
+    );
+    has_landed(change(&home, NAME));
+}
+
+/// A change that was refused, and came late all the same, or that another program made: the
+/// command that wants the very same has nothing to send, and the store has it all the same.
+#[test]
+fn a_change_that_the_did_has_already_comes_into_the_store() {
+    let home = Home::new("settling-there-already");
+    home.by_others(&home.owner, |state| call(state, NAME));
+    assert_ne!(home.account().handle.as_deref(), Some(NAME));
+    assert!(matches!(change(&home, NAME), Ok(End::Nothing)));
+    assert_eq!(home.log().len(), 2);
+    assert_eq!(home.account().handle.as_deref(), Some(NAME));
+    // Once. And nothing comes into one that is not active, or is with somebody else.
+    let events = home.events();
+    assert!(matches!(change(&home, NAME), Ok(End::Nothing)));
+    assert_eq!(home.events(), events);
+    home.by_others(&home.owner, |state| {
+        call(state, "third.example.org");
+        name_key(state, &a_key(9).public());
+    });
+    assert!(matches!(
+        change(&home, "third.example.org"),
+        Ok(End::Nothing)
+    ));
+    assert_eq!(home.account().handle.as_deref(), Some(NAME));
+    assert!(home.is_active());
+}
+
+/// The owner has the account back twice, and the first of the two operations lands: the
+/// second never can, and the account is active or it is said how it gets so.
+#[test]
+fn an_arrival_that_is_not_needed_any_more_says_what_is_left_to_do() {
+    let home = Home::new("settling-twice-back");
+    let first = home.log();
+    let back = |n: u8| {
+        let mut state = home.state();
+        state.rotation_keys.insert(1, did_key(&a_key(n)));
+        after(&first, &home.owner, &state)
+    };
+    home.by_others(&home.ours, |state| {
+        state.rotation_keys = vec![did_key(&a_key(66))]
+    });
+    home.store.deactivate(&home.did, home.now.get()).unwrap();
+    let recover = |op: &Value| {
+        home.with(|s| s.carry_out(&home.did, By::Recover, &mut |_| Ok(Some(op.clone()))))
+    };
+    no(&home);
+    stays(recover(&back(70)));
+    stays(recover(&back(71)));
+    home.plc.usual();
+    home.plc.directory.take(&home.did, &back(70));
+    let Ok(End::Settled(ending)) = home.with(|s| s.go_on(&home.did)) else {
+        panic!();
+    };
+    let kept = &ending.operation;
+    let said = told(&home.did, kept, &ending.settled, &ending.now.seen);
+    assert!(said.contains("solarpds activate"), "{said}");
+}
+
+/// A server has only so long for an answer, whether it reads or sends.
+#[test]
+fn what_is_sent_is_waited_for_no_longer_than_what_is_read() {
+    let home = Home::new("settling-bounded");
+    home.plc.twist(|_, asked| {
+        if asked.is_post() {
+            std::thread::sleep(Duration::from_secs(8));
+        }
+        How::HangsUp
+    });
+    let asked = Instant::now();
+    let log = home.log();
+    let mut state = home.state_now();
+    call(&mut state, NAME);
+    let op = after(&log, &home.ours, &state);
+    let until = Some(asked + Duration::from_millis(300));
+    let sent = plc_directory::submit_by(&home.plc.directory.url, &home.did, &op, until);
+    assert!(matches!(sent, Err(SubmitError::Unknown(_))), "{sent:?}");
+    assert!(asked.elapsed() < Duration::from_secs(4));
+    // The same for whoever goes on with what is kept.
+    home.plc.usual();
+    no(&home);
+    stays(change_keys(&home));
+    home.plc.twist(|_, asked| {
+        if asked.is_post() {
+            std::thread::sleep(Duration::from_secs(8));
+        }
+        How::Usual
+    });
+    let asked = Instant::now();
+    home.with(|s| {
+        let until = Some(Instant::now() + Duration::from_secs(1));
+        stays(Settling { until, ..*s }.go_on(&home.did));
+    });
+    assert!(asked.elapsed() < Duration::from_secs(5));
+}
+
 /// An account that is coming in, with keys here and a door that is open.
 fn arriving(name: &str, plc: &Plc) -> Home {
     let mut home = Home::elsewhere(name, plc);
@@ -745,7 +897,7 @@ fn a_door_and_what_is_on_its_way_go_by_the_directory_they_were_made_with() {
     let nowhere = World::new("settling-directory-other");
     // Whoever settles it was given another directory, which has never heard of the DID.
     let settled = home.with(|s| {
-        let s = solarpds_server::identity::Settling {
+        let s = Settling {
             directory: &other.directory.url,
             ..*s
         };
@@ -816,7 +968,7 @@ fn a_did_web_is_read_at_its_own_host() {
     let mut state = home.state_now();
     let read = |document: Vec<u8>| {
         home.with(|s| {
-            let s = solarpds_server::identity::Settling {
+            let s = Settling {
                 read: &|url| {
                     assert_eq!(url, "https://me.example.org/.well-known/did.json");
                     Ok(document.clone())

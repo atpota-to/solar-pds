@@ -17,12 +17,12 @@ pub struct Look {
     pub found: Option<String>,
 }
 
-/// What is said if the DID was changed by an operation that nothing here had anything to do
-/// with.
+/// What is said if the DID was changed by an operation that this store knows nothing of. It
+/// may have been sent from here all the same, and let go of.
 fn by_others(did: &str) -> String {
     format!(
-        "{did} was changed by an operation that was not sent from here. `solarpds plc look` shows \
-         what it is now. If that was not you: solarpds recover"
+        "{did} was changed by an operation that this store knows nothing of. `solarpds plc look` \
+         shows what it is now. If that was not you: solarpds recover"
     )
 }
 

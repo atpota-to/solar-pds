@@ -188,6 +188,16 @@ pub fn state(base: &str, did: &str) -> Result<(Option<State>, Vec<Value>), Strin
 /// Sends a signed operation for `did` to the directory, which checks it
 /// and keeps it, or says why not.
 pub fn submit(base: &str, did: &str, op: &Value) -> Result<(), SubmitError> {
+    submit_by(base, did, op, None)
+}
+
+/// The same, given up on at `until` if that is given.
+pub fn submit_by(
+    base: &str,
+    did: &str,
+    op: &Value,
+    until: Option<Instant>,
+) -> Result<(), SubmitError> {
     let mut bytes = Vec::new();
     if !op.encode(&mut bytes) {
         return Err(SubmitError::NotSent(
@@ -202,7 +212,7 @@ pub fn submit(base: &str, did: &str, op: &Value) -> Result<(), SubmitError> {
         &url,
         &[("content-type", "application/json")],
         &json,
-        &limits(None),
+        &limits(until),
     )
     .map_err(|e| {
         let why = format!("sending {did}'s operation to the PLC directory: {e}");

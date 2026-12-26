@@ -142,7 +142,7 @@ A look compares what the DID says with what is here and writes down the first of
 these that is so: the DID names this server, which has no key for the account; it
 was ended; it names another key while the account is active, which stops its
 writes; it names this server, and the account is not active; it names this server
-by another address; it was changed by an operation that was not sent from here.
+by another address; it was changed by an operation that this store knows nothing of.
 
 `crates/server/tests/identity_trails.rs` runs all of this in random orders: the
 commands one after the other and one inside another, cut off anywhere, with

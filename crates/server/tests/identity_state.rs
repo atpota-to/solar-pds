@@ -155,6 +155,12 @@ fn what_the_old_server_signed_is_checked_and_a_key_that_it_left_in_is_named() {
                 service.endpoint = THERE.replace("new", "old");
             }
         }),
+        // No app would find the account at this one.
+        ("not as one that has accounts", &|state| {
+            for (_, service) in &mut state.services {
+                service.kind = "AtprotoLabeler".into();
+            }
+        }),
         ("does not name the keys", &|state| {
             name_key(state, &a_key(9).public());
         }),
@@ -432,7 +438,7 @@ fn a_look_says_what_somebody_has_to_see_to() {
     assert_eq!(look(&home), None);
     // Its handle was changed by a tool of the owner's, or by somebody else.
     home.by_others(&home.owner, |state| call(state, NAME));
-    finds(&home, "not sent from here");
+    finds(&home, "knows nothing of");
     home.post().unwrap();
     // It is with another server.
     home.by_others(&home.ours, away);
@@ -554,7 +560,7 @@ fn a_look_settles_first_and_what_was_sent_from_here_is_not_somebody_elses() {
     with(&|s| {
         let look = s.look(&home.did, HERE).unwrap();
         assert!(matches!(look.settled.unwrap().1, Settled::Dead { .. }));
-        assert!(look.found.unwrap().contains("not sent from here"));
+        assert!(look.found.unwrap().contains("knows nothing of"));
     });
 }
 

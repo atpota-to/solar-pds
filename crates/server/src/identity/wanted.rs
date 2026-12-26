@@ -91,6 +91,15 @@ impl Part<'_> {
                 self.address
             ));
         }
+        let is_pds =
+            |(name, service): &(String, Service)| name == PDS_SERVICE && service.kind == PDS_KIND;
+        if !state.services.iter().any(is_pds) {
+            return Err(
+                "the operation names this server, and not as one that has accounts: nobody would \
+                 look for the account here"
+                    .to_owned(),
+            );
+        }
         let spaces = self.spaces.map(PublicKey::to_did_key);
         if named("atproto") != Some(&self.signing.to_did_key())
             || named(SPACES_METHOD) != spaces.as_deref()

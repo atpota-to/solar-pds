@@ -88,7 +88,8 @@ pub struct Settling<'a> {
     pub say: &'a dyn Fn(&str),
     /// Waits.
     pub pause: &'a dyn Fn(Duration),
-    /// When each question to the directory has to be over, if there is such a time.
+    /// When all that is asked of the directory or sent to it has to be over, if there is such
+    /// a time.
     pub until: Option<Instant>,
 }
 
@@ -202,6 +203,14 @@ pub fn told(did: &str, kept: &Operation, settled: &Settled, seen: &Seen) -> Stri
         Settled::Dead {
             is_active_again: true,
         } => "can never land, and the account is active here again",
+        // Another did the same before it.
+        Settled::Dead { .. }
+            if kept.maker.then() == Then::Arrive
+                && kept.signed.state().signing_key() == seen.chain.signing_key() =>
+        {
+            "can never land and need not: the DID names the account's key here already, and \
+             `solarpds activate` does the rest"
+        }
         Settled::Dead { .. } => "can never land",
     };
     let maker = kept.maker.name();
@@ -377,7 +386,9 @@ impl Settling<'_> {
     /// same again, that one is sent again. If it makes another, that one takes its place
     /// where [`Store::keep`] lets it.
     ///
-    /// An arrival or a leave that has landed meanwhile is the end, and nothing is made.
+    /// An arrival or a leave that has landed meanwhile is the end, and nothing is made. If
+    /// nothing is made for a change, the store has the handle and the document of an active
+    /// account as the DID has them, whoever changed it.
     pub fn carry_out(
         &self,
         did: &str,
@@ -406,10 +417,17 @@ impl Settling<'_> {
             let there = now.before.operation.as_ref();
             let Some(operation) = make(now).map_err(Halt::Unfit)? else {
                 // All is as it should be, and would not stay so.
-                return match there {
-                    Some(there) => Err(Halt::Store(Error::OnItsWay(there.maker))),
-                    None => Ok(()),
-                };
+                if let Some(there) = there {
+                    return Err(Halt::Store(Error::OnItsWay(there.maker)));
+                }
+                // But for what the store has of it, if another program changed it.
+                let is_here = now.before.account == Here::Active;
+                if maker.then() == Then::Change && is_here && now.before.is_named_by(&now.seen) {
+                    let time = (self.now)();
+                    let store = self.place.store();
+                    store.take_up(&now.before, &now.seen, time)?;
+                }
+                return Ok(());
             };
             let new = self.keep(now, &operation, by)?;
             let is_first = there.is_none_or(|there| there.signed.cid() != new.signed.cid());
@@ -485,7 +503,7 @@ impl Settling<'_> {
     /// Sends an operation to the directory that another is for.
     fn submit(&self, did: &str, kept: &Operation, bytes: &[u8]) -> Result<(), SubmitError> {
         let operation = Value::decode(bytes).map_err(|e| SubmitError::NotSent(e.to_string()))?;
-        plc_directory::submit(&kept.directory, did, &operation)
+        plc_directory::submit_by(&kept.directory, did, &operation, self.until)
     }
 
     /// Settles until it is known what became of an operation that is kept, or was a moment
@@ -543,7 +561,9 @@ impl Settling<'_> {
     /// sent one that says what was so before, by the same key, so that the one that is on its
     /// way can never land. `key` is the one that signed it, if that is none of this store's.
     /// Only once the directory shows it is all as it was. `forget` lets go of the operation if
-    /// that cannot be had.
+    /// that cannot be had, and of whatever is kept that does not read.
+    ///
+    /// The directory need not answer where nothing or an arrival is on its way.
     ///
     /// Refused if another command's operation is on its way ([`Error::OnItsWay`]).
     pub fn take_back(
@@ -553,9 +573,19 @@ impl Settling<'_> {
         key: Option<&SigningKey>,
         forget: bool,
     ) -> Result<End, Halt> {
+        if forget && self.place.store().let_go_of_odd(did)? {
+            (self.say)(&format!(
+                "what was kept of {did} and its way could not be read, and is gone"
+            ));
+        }
         let (settled, mut now) = match self.settle(did) {
-            Err(Halt::Unread(_) | Halt::Store(Error::Behind)) if forget => {
-                return self.let_go(did, is_change, true);
+            Err(why @ (Halt::Unread(_) | Halt::Store(Error::Behind))) => {
+                let is_it = |maker: Maker| (maker.then() == Then::Change) == is_change;
+                return match self.let_go(did, is_change, forget) {
+                    // This one cannot be done without.
+                    Err(Halt::Store(Error::OnItsWay(maker))) if is_it(maker) => Err(why),
+                    done => done,
+                };
             }
             found => found?,
         };
