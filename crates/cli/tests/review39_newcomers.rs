@@ -154,7 +154,9 @@ fn goes(world: &World, first: bool, is: Is, name: &str, wrong: Wrong) -> Vec<Str
     let sh = |line: &str, good: bool, all: &mut Vec<String>| {
         let ran = pasted(
             &scene.dir,
-            &line.replace("<password>", if good { "the-password" } else { "wrong" }),
+            &line
+                .replace("--password - ", "--password <password> ")
+                .replace("<password>", if good { "the-password" } else { "wrong" }),
         );
         all.push(format!("$ {line}\n{}", ran.said));
         ran

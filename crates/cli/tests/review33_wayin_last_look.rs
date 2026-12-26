@@ -1,7 +1,7 @@
-//! The last look at what an account has in spaces, which a move in takes after the
-//! directory has named this server and before the account is active here. What it
-//! says is so, and whatever keeps the account from becoming active then is said
-//! together with where the move stands and what to do.
+//! The last look at what an account has in spaces, which a move in takes once the
+//! directory names this server and the account is active here. What it says is so, and
+//! whatever keeps it from being taken then is said together with where the move stands
+//! and what to do.
 
 #![allow(
     clippy::unwrap_used,
@@ -81,11 +81,11 @@ fn a_space_that_is_here_is_not_said_to_be_missing() {
 }
 
 /// Writes are closed here while the last look is on, as they are when the power
-/// goes. The identity names this server by then, and the account is active only
-/// where the identity does not lead any more: so the owner is told that, and how to
-/// go on.
+/// goes. The identity names this server by then, and the account is active here. What the
+/// last look would have brought is only there: so the old server is not told yet, and the
+/// owner is told that, and how to go on.
 #[test]
-fn what_stops_an_account_from_becoming_active_is_said_with_what_to_do() {
+fn what_stops_the_last_look_is_said_with_what_to_do() {
     let scene = copied("closed");
     let here = scene.dir.file("here.db");
     in_the_last_look(&scene, move |req| {
@@ -100,18 +100,19 @@ fn what_stops_an_account_from_becoming_active_is_said_with_what_to_do() {
     let ran = scene.finish();
     assert!(!ran.ok, "{}", ran.said);
     assert_eq!(scene.directory.endpoint(&scene.did), "https://here.test");
-    assert_eq!(active(&scene.here(), &scene.did), Some(false));
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(true));
     let last = ran.said.lines().last().unwrap_or_default();
     assert!(
         last.contains("https://here.test") && last.contains("run this same command again"),
-        "the identity names this server, the account is not active here, and all that is said \
-         of it is:\n{}",
+        "the identity names this server, the last look was not taken, and all that is said of \
+         it is:\n{}",
         ran.said
     );
 }
 
-/// The same, and then the writes are open again: the same command once more
-/// finishes the move, with nothing lost.
+/// The same, and then the writes are open again: the same command once more takes the last
+/// look and finishes the move, with nothing lost.
 #[test]
 fn a_move_that_was_stopped_in_the_last_look_is_finished_by_the_same_command() {
     let scene = copied("opened");
@@ -127,12 +128,16 @@ fn a_move_that_was_stopped_in_the_last_look_is_finished_by_the_same_command() {
     });
     assert!(!scene.finish().ok);
     scene.other.straight();
+    let far = scene.far();
+    write(&scene.other.store(), &scene.did, &far, "three", "x", &[]);
     let here = scene.here();
     here.set_power(PowerState::Awake, None, now()).unwrap();
     let said = scene.finish().done();
     assert_eq!(active(&here, &scene.did), Some(true), "{said}");
     assert_eq!(notes(&here, &scene.did, &scene.own()), ["one"], "{said}");
-    assert_eq!(notes(&here, &scene.did, &scene.far()), ["two"], "{said}");
+    let has = notes(&here, &scene.did, &far);
+    assert_eq!(has, ["three", "two"], "{said}");
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(false));
 }
 
 /// Nothing but the store itself may keep the account from being active here once its

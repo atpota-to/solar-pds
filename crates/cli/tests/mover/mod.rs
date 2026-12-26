@@ -85,14 +85,18 @@ pub struct Ran {
 }
 
 impl Ran {
+    /// What a run came to. Whatever that is, it has not shown the password that it was given.
+    #[track_caller]
     pub fn of(output: &Output) -> Ran {
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!said.contains("the-password"), "{said}");
         Ran {
             ok: output.status.success(),
-            said: format!(
-                "{}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            ),
+            said,
         }
     }
 
@@ -163,6 +167,8 @@ pub struct Reply {
     pub cut: Option<usize>,
     /// Whether the connection is then held open instead.
     pub hang: bool,
+    /// In how many seconds it is to be asked again, if it says so.
+    pub again: Option<u32>,
 }
 
 impl Reply {
@@ -173,6 +179,7 @@ impl Reply {
             body,
             cut: None,
             hang: false,
+            again: None,
         }
     }
 
@@ -197,6 +204,13 @@ impl Reply {
     pub fn cut(mut self, after: usize) -> Reply {
         self.cut = Some(after);
         self
+    }
+
+    /// That this was asked too much, and when to ask again.
+    pub fn too_much(again: Option<u32>) -> Reply {
+        let mut reply = Reply::error(429, "RateLimitExceeded", "Rate Limit Exceeded");
+        reply.again = again;
+        reply
     }
 
     /// The same, and nothing more after so many bytes.
@@ -289,11 +303,13 @@ fn serve(listener: TcpListener, handler: Handler) {
                 // One that hangs before its first byte says nothing at all: the
                 // head of an answer with no body is all of it.
                 if !(reply.hang && sent == 0) {
+                    let again = reply.again.map(|after| format!("retry-after: {after}\r\n"));
                     let _ = write!(
                         stream,
-                        "HTTP/1.1 {} X\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: \
+                        "HTTP/1.1 {} X\r\n{}content-type: {}\r\ncontent-length: {}\r\nconnection: \
                          close\r\n\r\n",
                         reply.status,
+                        again.unwrap_or_default(),
                         reply.kind,
                         reply.body.len()
                     );
@@ -538,7 +554,10 @@ impl Pds {
                 if store.account(&did).unwrap().is_some() {
                     return Reply::error(400, "InvalidRequest", "Account already exists");
                 }
-                let key = SigningKey::from_bytes(Curve::K256, &[0x32; 32]).unwrap();
+                // No two servers have the same key for an account.
+                let own = solarpds_drisl::Cid::of_raw(self.url.as_bytes());
+                let own: [u8; 32] = own.as_bytes()[4..].try_into().unwrap();
+                let key = SigningKey::from_bytes(Curve::K256, &own).unwrap();
                 let state = self.directory.state(&did);
                 let mut doc = Vec::new();
                 assert!(plc::document(&did, &state).encode(&mut doc));
@@ -639,9 +658,8 @@ impl Pds {
                 let mut doc = Vec::new();
                 assert!(plc::document(did, &self.directory.state(did)).encode(&mut doc));
                 store
-                    .set_identity(did, Some("mover.test"), &doc, now())
+                    .activate_as(did, Some("mover.test"), &doc, now())
                     .unwrap();
-                store.activate(did, now()).unwrap();
                 Reply::nothing()
             }
             "com.atproto.repo.listMissingBlobs" => {
@@ -1050,19 +1068,25 @@ pub fn enrol(store: &Store, uri: &str, members: &[&str]) {
     store.space_members_put(&hosted, &members, now()).unwrap();
 }
 
-/// Has a deactivated account do something all the same, as only a server that
-/// is broken would let it.
-pub fn while_active(store: &Store, did: &str, what: impl FnOnce()) {
+/// Has an account active in a store whatever the store knows of its DID, as only a server
+/// that is broken would.
+pub fn active_all_the_same(store: &Store, did: &str) {
     let who = store.account(did).unwrap().unwrap();
     let signing = store.signing_key_public(&who).unwrap().unwrap();
-    let kem = store.kem_key(&who).unwrap().unwrap();
-    let kem = SigningKey::from_bytes(Curve::P256, &kem).unwrap().public();
-    let state = plc::State::new(Vec::new(), &signing, "mover.test", "https://new.test")
-        .with_method("atproto_kem", &kem);
+    let mut state = plc::State::new(Vec::new(), &signing, "mover.test", "https://new.test");
+    if let Some(kem) = store.kem_key(&who).unwrap() {
+        let kem = SigningKey::from_bytes(Curve::P256, &kem).unwrap().public();
+        state = state.with_method("atproto_kem", &kem);
+    }
     let mut doc = Vec::new();
     assert!(plc::document(did, &state).encode(&mut doc));
-    store.set_identity(did, None, &doc, now()).unwrap();
-    store.activate(did, now()).unwrap();
+    let handle = who.handle.as_deref();
+    store.activate_as(did, handle, &doc, now()).unwrap();
+}
+
+/// Has a deactivated account do something all the same.
+pub fn while_active(store: &Store, did: &str, what: impl FnOnce()) {
+    active_all_the_same(store, did);
     what();
     store.deactivate(did, now()).unwrap();
 }

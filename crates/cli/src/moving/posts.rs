@@ -7,7 +7,8 @@
 //! `into` once the repo is copied, and `out` before it is sent and once it is there.
 
 use super::remote::{Failed, Remote, object, text_of};
-use super::{password_from_stdin, recommended, typed, writes_open};
+use super::{address_given, from_there, password_from_stdin, recommended, typed, writes_open};
+use crate::letting::shown;
 use crate::{USAGE, now_micros, open};
 use solarpds_drisl::{Cid, Value};
 use solarpds_fetch::Opened;
@@ -50,9 +51,10 @@ pub(super) struct Posts<'a> {
 const ASKED: &str = "as --leave-preferences asks";
 
 /// What `move-out` is told to do about preferences, where both have changed.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum Preferences {
     /// Nothing: it asks.
+    #[default]
     Ask,
     /// Those here take the place of those there.
     Replace,
@@ -86,11 +88,10 @@ impl<'a> Posts<'a> {
             latest => latest?,
         };
         match stand(&latest) {
-            None => Err(Failed {
-                status: Some(200),
-                error: None,
-                words: format!("{} names no commit of {did}'s repo", self.at.base),
-            }),
+            None => Err(Failed::odd(format!(
+                "{} names no commit of {did}'s repo",
+                self.at.base
+            ))),
             stand => Ok(stand),
         }
     }
@@ -210,10 +211,10 @@ impl<'a> Posts<'a> {
         let mut ways = Vec::new();
         if sure + only != 0 {
             ways.push(format!(
-                "`solarpds bring-posts {} {did} --from {} --password -{}` fetches here what was \
+                "`solarpds bring-posts {} {did} {} --password -{}` fetches here what was \
                  written there{}. ",
                 typed(self.path),
-                typed(to),
+                from_there(to),
                 if only == 0 { "" } else { " --all" },
                 if only == 0 {
                     ""
@@ -387,6 +388,16 @@ impl<'a> Posts<'a> {
         Ok(Ok(()))
     }
 
+    /// The digest of the preferences here.
+    pub(super) fn preferences_here(&self) -> Result<Option<Cid>, String> {
+        let here = self.store.preferences(self.account);
+        let here = here.map_err(|e| e.to_string())?;
+        Ok(match here.as_deref().map(Value::decode) {
+            Some(Ok(Value::Array(here))) => preferences_digest(&here),
+            _ => None,
+        })
+    }
+
     /// The preferences there, as that server answers.
     fn theirs(&self) -> Result<Value, Failed> {
         self.at
@@ -546,7 +557,7 @@ impl<'a> Posts<'a> {
             match why {
                 None => waiting.push((one, bytes)),
                 Some(why) => {
-                    println!("{} was not brought: {why}", name(&one));
+                    not_brought(&one, &why);
                     *left += 1;
                 }
             }
@@ -566,7 +577,10 @@ impl<'a> Posts<'a> {
             let asked = [("did", did), ("cid", cid.as_str())];
             let mut body = match self.at.open("com.atproto.sync.getBlob", &asked) {
                 Ok(opened) => opened.body,
-                Err(refused) if refused.status.is_some() => return Ok(Some(refused.words)),
+                // One that is asked too much has not said that it does not have it.
+                Err(refused) if refused.status.is_some() && !refused.is_too_much() => {
+                    return Ok(Some(refused.words));
+                }
                 Err(e) => return Err(e.words),
             };
             let now = now_micros()?;
@@ -576,10 +590,8 @@ impl<'a> Posts<'a> {
             // Whether it is the one that was asked for is seen when the record is written.
             if let Err(e) = taken {
                 let why = body.failure().map(|f| f.to_string());
-                return Err(format!(
-                    "blob {cid}: {}",
-                    why.unwrap_or_else(|| e.to_string())
-                ));
+                let why = why.unwrap_or_else(|| e.to_string());
+                return Err(format!("blob {cid}: {}", shown(Some(&why), "")));
             }
         }
         Ok(None)
@@ -632,7 +644,7 @@ impl<'a> Posts<'a> {
                     | WriteError::BlobDiffers(at, ..)),
                 ) if at < waiting.len() => {
                     let (one, _) = waiting.remove(at);
-                    println!("{} was not brought: {why}", name(&one));
+                    not_brought(&one, &why.to_string());
                     *left += 1;
                 }
                 Err(WriteError::Swap(why)) => {
@@ -655,6 +667,11 @@ pub(super) fn stand(latest: &Value) -> Option<Stand> {
     })
 }
 
+/// Says why a record was not brought. That can have in it what the record says of itself.
+fn not_brought(one: &Difference, why: &str) {
+    println!("{} was not brought: {}", name(one), shown(Some(why), ""));
+}
+
 /// A record by its name in the repo.
 fn name(one: &Difference) -> String {
     format!("{}/{}", one.collection, one.rkey)
@@ -672,7 +689,8 @@ fn names(some: &[Difference], all: u64) -> String {
 /// The `bring-posts` command.
 pub fn bring_posts(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
-    let (mut from, mut password, mut everything) = (None, None, false);
+    let (mut from, mut password) = (None, None);
+    let (mut everything, mut allow_http) = (false, false);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let mut value = |name: &str| {
@@ -684,12 +702,14 @@ pub fn bring_posts(args: &[String]) -> Result<(), String> {
             "--from" => from = Some(value("--from")?),
             "--password" => password = Some(value("--password")?),
             "--all" => everything = true,
+            "--allow-http" => allow_http = true,
             _ => plain.push(arg.as_str()),
         }
     }
     let ([path, did], Some(from), Some(password)) = (plain.as_slice(), from, password) else {
         return Err(USAGE.into());
     };
+    let from = address_given("--from", from, allow_http)?;
     let read;
     let password = match password {
         "-" => {
@@ -713,7 +733,9 @@ pub fn bring_posts(args: &[String]) -> Result<(), String> {
             typed(path)
         ));
     }
-    let mut at = Remote::new(from);
+    // For as long as this takes things in.
+    let _room = store.some_room().map_err(|e| e.to_string())?;
+    let mut at = Remote::new(&from);
     at.sign_in(did, password)?;
     // One that cannot say how it is named is not known here.
     let its = recommended(&at).ok();

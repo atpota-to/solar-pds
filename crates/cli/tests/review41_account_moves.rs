@@ -105,6 +105,9 @@ fn what_was_changed_since_is_not_called_late() {
     assert!(!ran.said.contains("does not show it yet"), "{}", ran.said);
     // Nor is it said to wait.
     assert!(!ran.said.contains("a few minutes"), "{}", ran.said);
+    assert!(ran.said.contains("names https://third.example.com now"));
+    let so = whereabouts(&scene);
+    assert!(so.there, "the old server was told: {so:?}");
 }
 
 #[test]

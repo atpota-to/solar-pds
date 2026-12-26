@@ -488,7 +488,7 @@ impl Her<'_> {
             let other = &self.world.scene.other.url;
             assert!(said.contains(&format!("--from {other},")), "{said}");
             let line = with(&step.line, "--from", other);
-            add("to that one", line, step.right, false, step.told);
+            add("to that one", line, step.right, sleeps, step.told);
         }
         // The first run, with the address that the directory's log has.
         if said.contains("and this goes on with it:") {
@@ -661,7 +661,8 @@ impl Her<'_> {
         let world = self.world;
         let scene = &world.scene;
         *world.is.lock().unwrap() = step.is;
-        let line = step.line.replace(
+        let line = step.line.replace("--password - ", "--password <password> ");
+        let line = line.replace(
             "<password>",
             if step.right { "the-password" } else { "wrong" },
         );
@@ -690,7 +691,9 @@ impl Her<'_> {
                 && (world.way != Way::ByHand || has("three"));
             // From a server that is gone, or has no such account, nothing could come.
             let could = !matches!(step.is, Is::Gone | Is::NoAccount);
-            if !all && !step.told && could {
+            // Or it said which server has the rest.
+            let told = step.told || said.contains("wrote there does not come with this");
+            if !all && !told && could {
                 self.fault(
                     "something was left behind, and nothing said so",
                     &step,

@@ -84,11 +84,13 @@ fn was_at(scene: &Scene, address: &str) {
 }
 
 #[test]
-fn an_address_in_the_log_is_a_word_to_a_shell_and_plain_at_a_terminal() {
+fn only_what_is_an_address_is_taken_from_the_log() {
     for (n, (address, is_said)) in [
+        ("http://127.0.0.1:9", true),
+        ("http://127.0.0.1:9/$(touch${IFS}a)", false),
         (
-            "http://127.0.0.1:9/$(touch${IFS}a)';touch${IFS}b;'`touch${IFS}c`&touch${IFS}d",
-            true,
+            "https://x.test';touch${IFS}b;'`touch${IFS}c`&touch${IFS}d",
+            false,
         ),
         ("https://x.test/\u{1b}[2J", false),
         ("https://x.test/\nsolarpds activate", false),
@@ -116,11 +118,8 @@ fn an_address_in_the_log_is_a_word_to_a_shell_and_plain_at_a_terminal() {
             .lines()
             .find(|it| it.starts_with("  solarpds"))
             .unwrap();
-        // It is asked, as it stands in the log, and nothing else is done.
-        let ran = pasted(&scene.dir, line).stopped(&[&format!("asking {address} for")]);
-        for file in ["a", "b", "c", "d"] {
-            assert!(!scene.dir.0.join(file).exists(), "{line}\n{ran}");
-        }
+        // It is asked, as it stands in the log.
+        pasted(&scene.dir, line).stopped(&[&format!("asking {address} for")]);
     }
 }
 

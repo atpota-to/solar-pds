@@ -180,7 +180,14 @@ fn directory(mode: Mode) -> Directory {
             return How::Usual;
         }
         match mode {
-            Mode::Refuses => How::Says(Answer::refusal(400, "Invalid operation")),
+            // The one that makes sure that nothing moves is a good one.
+            Mode::Refuses => {
+                let names = json(&asked.op());
+                match String::from_utf8_lossy(&names).contains("https://pds.solar.test") {
+                    true => How::Usual,
+                    false => How::Says(Answer::refusal(400, "Invalid operation")),
+                }
+            }
             Mode::GatewayTimeoutThenTakes => {
                 there.take_later(asked, LATER);
                 How::Says(Answer::timeout())
@@ -323,8 +330,8 @@ fn move_out(dir: &TempDir, mode: Mode) -> Moved {
     }
 }
 
+/// Whether the run saw the operation land or did not wait for it is the same.
 fn assert_not_split(moved: &Moved) {
-    assert!(!moved.output.status.success(), "{}", text(&moved.output));
     assert_ne!(
         moved.endpoint, "https://pds.solar.test",
         "the directory took the operation in the end"

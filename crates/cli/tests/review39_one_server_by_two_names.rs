@@ -36,6 +36,7 @@ fn put_back(name: &str, says: fn() -> Reply) -> (Scene, Pds) {
     write(&scene.here(), &scene.did, &own, "one", "here", &[]);
     let mut out = scene.out_args();
     out[4] = &door.url;
+    out.extend(["--address-in-did", &scene.other.url]);
     scene.run(out, &[]).done();
     assert_eq!(scene.directory.endpoint(&scene.did), scene.other.url);
     let run = |line: &str| pasted(&scene.dir, line).done();

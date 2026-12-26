@@ -15,6 +15,10 @@
 //!
 //! Only what the owner does from the command line may use it. An app can ask the
 //! server to end a session as well, and would have the room for the asking.
+//!
+//! A command that brings an account here from somewhere else has as much again to itself
+//! while it does that ([`Store::some_room`]). What it takes in can be larger than the disk,
+//! and whoever else lives here is to have room left after it.
 
 use crate::{Error, Store, session};
 use rusqlite::{Transaction, TransactionBehavior};
@@ -106,6 +110,16 @@ fn fill(file: &mut File, has: u64) -> Result<(), Error> {
 }
 
 impl Store {
+    /// A file with [`SPARE_BYTES`] of room that has no name ([`Store::scratch`]), for whoever
+    /// takes in what another server sends, for as long as that takes. If the disk fills up
+    /// then, so much of it is free again once this is let go of, and if there is not even that
+    /// much to begin with, this is refused.
+    pub fn some_room(&self) -> Result<File, Error> {
+        let mut file = self.scratch()?;
+        fill(&mut file, 0)?;
+        Ok(file)
+    }
+
     /// Opens the store as [`Store::open_existing`] does, for a command that ends or
     /// takes something away: if the disk is full, some of the room that is kept for that
     /// is given up for it. How much is left of it then is [`Store::spare_left`].

@@ -1130,9 +1130,7 @@ impl World {
             }
             if round > 0 && self.is_named(from) && self.dice.chance(25) {
                 // It goes on where it is for a while, or for good.
-                if self.is_active(from) != Some(true) {
-                    self.does(&["activate", from.db(), &did, "--plc", &plc]);
-                }
+                self.does(&["move-out", from.db(), &did, "--close", "--plc", &plc]);
                 if self.dice.chance(30) {
                     self.told.push(format!("GIVES UP going to {to:?}"));
                     return;
@@ -1150,6 +1148,7 @@ impl World {
             let mut args = vec!["move-out", from.db(), &did, "--to", &url];
             args.extend(["--password", "the-password", "--plc", &plc]);
             let mut command = solarpds(&self.scene.dir, &args);
+            command.args(["--address-in-did", &to.address()]);
             if without {
                 command.arg("--without-spaces");
             }
@@ -1344,7 +1343,7 @@ impl World {
                 .lines()
                 .find_map(|line| line.strip_prefix("  solarpds move-in "))
                 .unwrap_or_else(|| self.wrong(&format!("no second command: {}", ran.said)))
-                .replace("<password>", "the-password")
+                .replace("--password -", "--password the-password")
                 .replace("<code>", "12345");
             if self.finish((from, to), &second, &stays, &mut all_said) {
                 self.done((from, to), &self.has(from), &leave, &all_said);
@@ -1440,7 +1439,7 @@ impl World {
                         .lines()
                         .find_map(|line| line.strip_prefix("  solarpds move-in "))
                         .unwrap_or_else(|| self.wrong(&format!("no command: {}", ran.said)))
-                        .replace("<password>", "the-password")
+                        .replace("--password -", "--password the-password")
                         .replace("<code>", "12345");
                     SERVERS.iter().fold(line, |line, at| {
                         line.replace(

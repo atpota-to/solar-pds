@@ -671,6 +671,47 @@ fn many_are_brought_and_one_whose_picture_is_nowhere_is_left() {
     assert_eq!(texts(&scene.there(), &scene.did).len(), 233);
 }
 
+/// What a record there says of a picture is in the reason why it is not brought, and whoever
+/// wrote that has no say over the terminal.
+#[test]
+fn what_a_record_says_of_its_picture_does_not_drive_the_terminal() {
+    let scene = Scene::going("posts-type");
+    post(&scene.here(), &scene.did, "home", "from home", &[]);
+    scene.there_and_back();
+    let picture: &[u8] = b"\x89PNG at both";
+    let says = "image/\u{1b}[2J\u{202e}gnp";
+    scene.meanwhile(|there| {
+        let who = there.account(&scene.did).unwrap().unwrap();
+        there
+            .upload_blob(&who, &mut &picture[..], says, now())
+            .unwrap();
+        let mut one: Json = json!({
+            "$type": POSTS, "text": "a picture", "createdAt": "2026-12-24T01:00:00.000Z",
+        });
+        one["embed"] = json!({"$type": "app.bsky.embed.images", "images": [{"alt": "", "image": {
+            "$type": "blob", "ref": {"$link": Cid::of_raw(picture).to_string()},
+            "mimeType": says, "size": picture.len(),
+        }}]});
+        let (collection, rkey, record) = (POSTS, "odd", &drisl(&one)[..]);
+        let one = RecordWrite::Create {
+            collection,
+            rkey,
+            record,
+        };
+        there.write(&scene.did, &[one], now()).unwrap();
+    });
+    post(&scene.here(), &scene.did, "mine", "the same", &[picture]);
+    let said = scene.bring(&[]).stopped(&[
+        "app.bsky.feed.post/odd was not brought",
+        "taken in as image/png",
+    ]);
+    assert!(said.contains(r"image/\u{1b}[2J\u{202e}gnp"), "{said:?}");
+    assert!(
+        !said.contains('\u{1b}') && !said.contains('\u{202e}'),
+        "{said:?}"
+    );
+}
+
 /// Active at both, after a move home whose last step failed: posts can be fetched while
 /// it is, and the move goes on once it is deactivated there.
 #[test]

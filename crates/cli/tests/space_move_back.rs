@@ -423,7 +423,7 @@ fn a_space_that_is_half_sent_is_sent_whole_by_the_next_run() {
         scene.other.twist(|req| {
             (req.nsid == "com.atproto.space.importRepo").then(|| Reply::error(503, "NotNow", "no"))
         });
-        scene.leave(&[]).stopped(&[&own, "is active here again"]);
+        scene.leave(&[]).stopped(&[&own, "is active here"]);
         scene.other.straight();
         assert!(members(&scene.other.store(), &own).is_some());
         assert_eq!(notes(&scene.other.store(), &scene.did, &own), [""; 0]);

@@ -39,6 +39,7 @@ fn away(name: &str, flags: &[&str]) -> (Scene, Pds, String) {
     write(&scene.here(), &scene.did, &own, "one", "here", &[]);
     let mut out = scene.out_args();
     out[4] = &door.url;
+    out.extend(["--address-in-did", &scene.other.url]);
     scene.run(out, flags).done();
     let home = format!(
         "solarpds move-in here.db --from {} --handle mover.test --password <password> --hostname \

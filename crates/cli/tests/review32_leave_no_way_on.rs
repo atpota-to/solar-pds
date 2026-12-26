@@ -73,9 +73,10 @@ fn pictures_that_take_longer_than_a_session_lasts_all_get_there_in_the_end() {
     );
 }
 
-/// The commands that the runs before it have printed, in the order they were.
+/// The command that takes a move back, as the run before it has printed it, where the move
+/// was made all the same.
 #[test]
-fn an_account_that_is_active_here_as_was_offered_can_still_be_moved() {
+fn a_move_that_is_taken_back_too_late_is_a_move() {
     let scene = Scene::going("offered");
     furnish(&scene, &scene.here());
     // The directory takes the operation, and shows it only later.
@@ -83,21 +84,21 @@ fn an_account_that_is_active_here_as_was_offered_can_still_be_moved() {
     assert!(!scene.leave(&[]).ok);
     let second = scene.leave(&[]);
     assert!(!second.ok && whereabouts(&scene).named_there);
-    says(&second.said, "to stay");
-    pasted(&scene.dir, &printed(&second.said, "solarpds activate")).done();
-    straight(&scene);
-    let so = whereabouts(&scene);
-    let ran = scene.leave(&[]);
-    assert!(
-        ran.ok || ran.said.contains("solarpds deactivate"),
-        "after that it is {so:?}, and moving it once more says only:\n{}",
-        ran.said
+    let back = pasted(
+        &scene.dir,
+        &printed(&second.said, "solarpds move-out here.db"),
     );
+    assert!(!back.ok && !whereabouts(&scene).here, "{}", back.said);
+    straight(&scene);
+    let said = scene.leave(&[]).done();
+    let so = whereabouts(&scene);
+    assert!(so.there && so.named_there && !so.here, "{so:?}\n{said}");
 }
 
-/// The same with a directory that was slow to take it.
+/// The same where the directory has not taken it: once it is taken back it can never be
+/// taken any more, whoever has it and is late with it.
 #[test]
-fn an_account_that_was_moved_after_all_can_be_put_right() {
+fn a_move_that_is_taken_back_is_not_made_later() {
     let scene = Scene::going("after-all");
     furnish(&scene, &scene.here());
     let (directory, late) = (
@@ -113,25 +114,22 @@ fn an_account_that_was_moved_after_all_can_be_put_right() {
         Some(directory_does(&directory, req))
     });
     let first = scene.leave(&[]);
-    // It names this server when it is looked at, so the account is made active,
-    // as is said for that case; and then it takes the operation.
     assert!(!first.ok && !whereabouts(&scene).named_there);
-    let activate = format!("solarpds activate here.db {}", scene.did);
-    says(&first.said, &activate);
-    let plc = format!(" --plc {}", scene.directory.url);
-    pasted(&scene.dir, &(activate + &plc)).done();
     let op = late.lock().unwrap().take().unwrap();
-    scene
-        .directory
-        .take(&scene.did, solarpds_drisl::from_json(&op).unwrap());
     straight(&scene);
-    let ran = scene.leave(&[]);
-    assert!(
-        ran.ok || ran.said.contains("solarpds deactivate"),
-        "it is {:?}, and running the same command again says only:\n{}",
-        whereabouts(&scene),
-        ran.said
-    );
+    pasted(
+        &scene.dir,
+        &printed(&first.said, "solarpds move-out here.db"),
+    )
+    .done();
+    assert!(whereabouts(&scene).here);
+    let path = format!("/{}", scene.did);
+    let answer = scene.directory.ledger().answer("POST", &path, &op);
+    assert_eq!(answer.status, 400);
+    assert!(!whereabouts(&scene).named_there);
+    let said = scene.leave(&[]).done();
+    let so = whereabouts(&scene);
+    assert!(so.there && so.named_there && !so.here, "{so:?}\n{said}");
 }
 
 /// The directory has taken the operation of a move in, and then the server that
@@ -151,7 +149,10 @@ fn a_move_in_is_finished_when_the_old_server_is_gone_by_then() {
         })
     });
     let first = scene.finish();
-    says(&first.said, "that finishes the move");
+    says(
+        &first.said,
+        "finishes the move as soon as the directory names",
+    );
     straight(&scene);
     assert!(!first.ok && !whereabouts(&scene).named_there);
     scene
@@ -225,8 +226,8 @@ fn an_account_that_moved_away_since_is_not_active_here_after_a_copy_is_put_back(
     );
 }
 
-/// Two runs at once, of which the first fails when the second has sent all:
-/// it makes the account active here again, as if there were no other.
+/// Two runs at once, of which the first fails when the second has sent all. That one has
+/// writes held back still, and nothing is taken here that it does not send.
 #[test]
 fn what_is_written_here_between_two_runs_does_not_stay_behind_without_a_word() {
     let scene = Scene::going("between");
@@ -243,7 +244,7 @@ fn what_is_written_here_between_two_runs_does_not_stay_behind_without_a_word() {
         "before",
         &[],
     );
-    let meddler = Meddler::new(7, How::OvertakenIll);
+    let meddler = Meddler::with_first("repo.importRepo", How::OvertakenIll);
     let second = Mutex::new(None);
     meddled(&scene, &scene.out_args(), &meddler, &|| {
         let child = solarpds(&scene.dir, &scene.out_args())
@@ -269,7 +270,7 @@ fn what_is_written_here_between_two_runs_does_not_stay_behind_without_a_word() {
                     .args(write.split(' '))
                     .current_dir(&dir)
                     .status();
-                assert!(ran.unwrap().success());
+                assert!(!ran.unwrap().success());
             }
             None
         });

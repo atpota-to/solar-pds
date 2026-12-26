@@ -194,7 +194,7 @@ fn whoever_has_the_name_of_one_who_left_is_told_a_way_on() {
     });
     let told = scene
         .finish()
-        .stopped(&["run this same command again", "that finishes the move"]);
+        .stopped(&["run this same command again", "and finishes the move"]);
     straight(&scene);
     silent(&scene);
     let second = scene.finish().stopped(&["502"]);

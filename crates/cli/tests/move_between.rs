@@ -1,0 +1,397 @@
+//! An account goes from one Solar PDS to another, each of them the program itself: `let-in` at
+//! the one that it goes to, which is running, and `move-out` at the one that it leaves, with
+//! the pass that `let-in` prints. It has posts, pictures, preferences, a space of its own with
+//! members at both and one elsewhere, and repos in spaces of others.
+//!
+//! The servers have names below `localhost`, which nobody looks up: what they would tell each
+//! other or anybody else stays owed.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+mod mover;
+
+use common::TempDir;
+use mover::*;
+use serde_json::json;
+use solarpds_drisl::{Cid, Value, from_json};
+use solarpds_store::{RecordWrite, Store};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read};
+use std::process::Child;
+
+const POSTS: &str = "app.bsky.feed.post";
+const PICTURE: &[u8] = b"\x89PNG what everybody sees";
+const IN_THE_ROOM: &[u8] = b"\x89PNG what was seen in the room";
+const PASS: &str = "Its pass, which is shown this once:";
+
+/// One machine: its store, and its server while it runs.
+struct Machine {
+    /// Its name, before `.localhost`.
+    name: &'static str,
+    db: String,
+    /// Where its server listens.
+    url: String,
+    child: Child,
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Machine {
+    fn start(dir: &TempDir, name: &'static str, directory: &Directory) -> Machine {
+        let db = format!("{name}.db");
+        drop(Store::open(&dir.file(&db)).unwrap());
+        let host = format!("{name}.localhost");
+        let mut args = vec!["serve", &db, "--hostname", &host];
+        args.extend(["--listen", "127.0.0.1:0", "--plc", &directory.url]);
+        let mut child = solarpds(dir, &args).spawn().unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        let url = format!("http://{}", line.trim().rsplit(' ').next().unwrap());
+        // What it says is shown if a test fails.
+        let mut log = child.stderr.take().unwrap();
+        std::thread::spawn(move || {
+            let mut said = String::new();
+            let _ = log.read_to_string(&mut said);
+            println!("── {name} said:\n{said}");
+        });
+        Machine {
+            name,
+            db,
+            url,
+            child,
+        }
+    }
+
+    fn host(&self) -> String {
+        format!("{}.localhost", self.name)
+    }
+
+    /// The address that a DID names it by.
+    fn address(&self) -> String {
+        format!("https://{}", self.host())
+    }
+}
+
+/// Some machines, and the directory that all of them go by.
+struct Scene {
+    dir: TempDir,
+    directory: Directory,
+    machines: Vec<Machine>,
+    /// The one who moves.
+    did: String,
+    /// One at each of the machines who stays there, in this order.
+    others: Vec<String>,
+}
+
+/// What an account has, wherever it is.
+#[derive(Debug, PartialEq, Eq)]
+struct Had {
+    posts: BTreeMap<String, Vec<u8>>,
+    preferences: Option<Vec<u8>>,
+    /// By the space.
+    spaces: BTreeMap<String, Option<BTreeMap<String, Vec<u8>>>>,
+    members: Option<Vec<String>>,
+}
+
+impl Scene {
+    /// So many machines. Everybody is a member of the space of the one who moves, who is at the
+    /// first and writes in spaces of all the others and in one of nobody here.
+    fn new(name: &str, names: &[&'static str]) -> Scene {
+        let dir = TempDir::new(&format!("between-{name}"));
+        let directory = Directory::start();
+        let start = |name: &&'static str| Machine::start(&dir, name, &directory);
+        let machines: Vec<Machine> = names.iter().map(start).collect();
+        let account = |machine: &Machine, handle: &str| {
+            make_account(&dir, &machine.db, handle, &machine.host(), &directory)
+        };
+        let did = account(&machines[0], "mover.test");
+        let others = machines.iter().zip(1..);
+        let others = others
+            .map(|(machine, n)| account(machine, &format!("stays{n}.test")))
+            .collect();
+        let scene = Scene {
+            dir,
+            directory,
+            machines,
+            did,
+            others,
+        };
+        scene.furnish();
+        scene
+    }
+
+    fn furnish(&self) {
+        let first = self.store(0);
+        let mut members: Vec<&str> = self.others.iter().map(String::as_str).collect();
+        members.push(FAR);
+        found(&first, &self.did, &self.own(), &members, true);
+        write(
+            &first,
+            &self.did,
+            &self.own(),
+            "hello",
+            "hello",
+            &[IN_THE_ROOM],
+        );
+        write(
+            &first,
+            &self.did,
+            &room(FAR, "far"),
+            "far",
+            "from afar",
+            &[],
+        );
+        for (n, other) in self.others.iter().enumerate() {
+            let theirs = room(other, "theirs");
+            found(&self.store(n), other, &theirs, &[&self.did], true);
+            write(&first, &self.did, &theirs, "guest", "good evening", &[]);
+            let store = self.store(n);
+            write(&store, other, &self.own(), "reply", "hello to you", &[]);
+        }
+        post(&first, &self.did, "first", "good morning", &[PICTURE]);
+        self.prefer(0, "one");
+    }
+
+    fn store(&self, at: usize) -> Store {
+        Store::open_existing(&self.dir.file(&self.machines[at].db)).unwrap()
+    }
+
+    fn own(&self) -> String {
+        room(&self.did, "own")
+    }
+
+    /// Has the one who moves prefer something else, with an app.
+    fn prefer(&self, at: usize, what: &str) {
+        let store = self.store(at);
+        let who = store.account(&self.did).unwrap().unwrap();
+        let all = json!([{"$type": "app.bsky.actor.defs#savedFeedsPrefV2", "items": [
+            {"id": what, "type": "timeline", "value": "following", "pinned": true}
+        ]}]);
+        let mut bytes = Vec::new();
+        assert!(
+            from_json(all.to_string().as_bytes())
+                .unwrap()
+                .encode(&mut bytes)
+        );
+        store.set_preferences(&who, &bytes).unwrap();
+    }
+
+    fn had(&self, at: usize) -> Had {
+        let store = self.store(at);
+        let who = store.account(&self.did).unwrap().unwrap();
+        let mut posts = BTreeMap::new();
+        let mut take = |rkey: &str, _: &Cid, bytes: &[u8]| {
+            posts.insert(rkey.to_owned(), bytes.to_vec());
+            true
+        };
+        store
+            .list_records(&who, POSTS, None, false, usize::MAX, |a, b, c| {
+                take(a, b, c)
+            })
+            .unwrap();
+        let mut spaces: Vec<String> = self.others.iter().map(|did| room(did, "theirs")).collect();
+        spaces.extend([self.own(), room(FAR, "far")]);
+        let of = |space: String| {
+            let had = records(&store, &self.did, &space);
+            (space, had)
+        };
+        Had {
+            posts,
+            preferences: store.preferences(&who).unwrap(),
+            spaces: spaces.into_iter().map(of).collect(),
+            members: members(&store, &self.own()),
+        }
+    }
+
+    /// Opens a door at a machine, and gives the pass.
+    fn let_in(&self, to: usize, more: &[&str]) -> String {
+        let to = &self.machines[to];
+        let host = to.host();
+        let mut args = vec!["let-in", &to.db, &self.did, "--hostname", &host];
+        args.extend(["--plc", &self.directory.url]);
+        args.extend(more);
+        let said = Ran::of(&solarpds(&self.dir, &args).output().unwrap()).done();
+        let pass = said.split_once(PASS).unwrap().1;
+        pass.split_whitespace().next().unwrap().to_owned()
+    }
+
+    fn move_out(&self, from: usize, to: usize, pass: &str, more: &[String]) -> Ran {
+        let (from, to) = (&self.machines[from], &self.machines[to]);
+        let address = to.address();
+        let mut args = vec!["move-out", &from.db, &self.did, "--to", &to.url];
+        args.extend(["--address-in-did", &address, "--password", pass]);
+        args.extend(["--plc", &self.directory.url]);
+        args.extend(more.iter().map(String::as_str));
+        Ran::of(&solarpds(&self.dir, &args).output().unwrap())
+    }
+
+    /// The account goes from one machine to another with all that it has, and is there and
+    /// nowhere else. `asks` is whether it was at that one before and came here by another, so
+    /// that nobody knows which of the two copies is the later.
+    fn goes(&self, from: usize, to: usize, asks: bool) {
+        let was = self.had(from);
+        let pass = self.let_in(to, &[]);
+        let mut flags = Vec::new();
+        if asks {
+            let said = self.move_out(from, to, &pass, &[]);
+            let said = said.stopped(&["Nothing was changed", "--replace-preferences"]);
+            self.is_at(from);
+            flags.push("--replace-preferences".to_owned());
+            let asked = |space: &&String| said.contains(&format!("Give --replace-space {space}"));
+            for space in was.spaces.keys().filter(asked) {
+                flags.extend(["--replace-space".to_owned(), space.clone()]);
+            }
+        }
+        let said = self.move_out(from, to, &pass, &flags).done();
+        println!("── move-out said:\n{said}");
+        assert_eq!(self.had(to), was, "what is there is not what was here");
+        self.is_at(to);
+        // Its pictures as well.
+        let store = self.store(to);
+        let who = store.account(&self.did).unwrap().unwrap();
+        assert!(store.missing_blobs(&who).unwrap().is_empty());
+        let head = store.space_head(&who, space(&self.own())).unwrap().unwrap();
+        let blob = store.space_blob(&head, &Cid::of_raw(IN_THE_ROOM)).unwrap();
+        assert_eq!(std::fs::read(blob.unwrap().path).unwrap(), IN_THE_ROOM);
+        // And who else has written in its space is known there. The others' repos in it are
+        // where they are.
+        let hosted = store.hosted_space(space(&self.own())).unwrap().unwrap();
+        let mut writers = Vec::new();
+        store
+            .space_writers(&hosted, None, &mut |writer| {
+                writers.push(writer.did);
+                true
+            })
+            .unwrap();
+        assert!(writers.contains(&self.did), "{writers:?}");
+        for (n, other) in self.others.iter().enumerate() {
+            assert_eq!(notes(&self.store(n), other, &self.own()), ["reply"]);
+        }
+        // Run once more, it says so and changes nothing.
+        let again = self.move_out(from, to, &pass, &[]).done();
+        says(&again, "already: finishing the move");
+        self.is_at(to);
+        // The door stays open for an hour after that, and nobody goes on from there before.
+        let on = self.move_out(to, from, &pass, &[]);
+        assert!(on.stopped(&["a door is open"]).len() < 400);
+        let there = &self.machines[to];
+        let args = [
+            "let-in",
+            &there.db,
+            &self.did,
+            "--close",
+            "--plc",
+            &self.directory.url,
+        ];
+        Ran::of(&solarpds(&self.dir, &args).output().unwrap()).done();
+    }
+
+    /// The account is active at this one and at no other, and the DID names its keys there.
+    fn is_at(&self, at: usize) {
+        assert_eq!(
+            self.directory.endpoint(&self.did),
+            self.machines[at].address()
+        );
+        for n in 0..self.machines.len() {
+            let store = self.store(n);
+            let is_active = active(&store, &self.did) == Some(true);
+            assert_eq!(is_active, n == at, "at {}", self.machines[n].name);
+            let hosts = members(&store, &self.own()).is_some();
+            assert_eq!(hosts, n == at, "at {}", self.machines[n].name);
+        }
+        let store = self.store(at);
+        let who = store.account(&self.did).unwrap().unwrap();
+        let signing = store.signing_key_public(&who).unwrap().unwrap();
+        let signing = signing.to_did_key();
+        assert_eq!(self.directory.key(&self.did, "atproto"), Some(signing));
+        // Only that one can change the identity from now on.
+        let ours = store.plc_rotation_key().unwrap().public().to_did_key();
+        assert_eq!(self.directory.state(&self.did).rotation_keys, [ours]);
+    }
+
+    /// Something is changed at a machine, public and not.
+    fn lives_on(&self, at: usize, word: &str) {
+        let store = self.store(at);
+        post(&store, &self.did, word, word, &[]);
+        write(&store, &self.did, &self.own(), word, word, &[]);
+        let last = room(self.others.last().unwrap(), "theirs");
+        write(&store, &self.did, &last, word, word, &[]);
+        self.prefer(at, word);
+    }
+}
+
+/// Writes a post, with these pictures.
+fn post(store: &Store, did: &str, rkey: &str, text: &str, pictures: &[&[u8]]) {
+    let who = store.account(did).unwrap().unwrap();
+    let mut images = Vec::new();
+    for picture in pictures {
+        store
+            .upload_blob(&who, &mut &picture[..], "image/png", now())
+            .unwrap();
+        images.push(json!({"alt": "", "image": {
+            "$type": "blob", "ref": {"$link": Cid::of_raw(picture).to_string()},
+            "mimeType": "image/png", "size": picture.len(),
+        }}));
+    }
+    let mut record = json!({
+        "$type": POSTS, "text": text, "createdAt": "2026-12-26T01:00:00.000Z",
+    });
+    if !images.is_empty() {
+        record["embed"] = json!({"$type": "app.bsky.embed.images", "images": images});
+    }
+    let record: Value = from_json(record.to_string().as_bytes()).unwrap();
+    let mut bytes = Vec::new();
+    assert!(record.encode(&mut bytes));
+    let one = RecordWrite::Create {
+        collection: POSTS,
+        rkey,
+        record: &bytes,
+    };
+    store.write(did, &[one], now()).unwrap();
+}
+
+#[test]
+fn an_account_goes_to_another_solar_with_all_that_it_has() {
+    let scene = Scene::new("one-way", &["one", "two"]);
+    scene.is_at(0);
+    scene.goes(0, 1, false);
+}
+
+#[test]
+fn it_goes_back_to_the_first_with_what_was_written_at_the_second() {
+    let scene = Scene::new("back", &["one", "two"]);
+    scene.goes(0, 1, false);
+    scene.lives_on(1, "second");
+    scene.goes(1, 0, false);
+    scene.lives_on(0, "third");
+    scene.goes(0, 1, false);
+}
+
+/// Where it comes home by another way than it left, what is there from before is not known to
+/// be the older, and is replaced only by whoever says so.
+#[test]
+fn it_goes_round_three_of_them_and_is_home_again() {
+    let scene = Scene::new("ring", &["one", "two", "three"]);
+    for (from, to, asks, word) in [
+        (0, 1, false, "second"),
+        (1, 2, false, "third"),
+        (2, 0, true, "fourth"),
+        (0, 1, true, "fifth"),
+    ] {
+        scene.goes(from, to, asks);
+        scene.lives_on(to, word);
+    }
+}

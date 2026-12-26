@@ -1,9 +1,8 @@
 //! The directory took the operation of somebody's second run and gave no answer. She runs it
-//! again, mistypes the password, and begins again at the first run with the right one. That
-//! prints two commands: the one that finishes the move, and `solarpds activate`, which
-//! "makes it active here as well". The shorter one is run.
+//! again, mistypes the password, and begins again at the first run with the right one.
 //!
-//! The server that she comes from has never been told that she has gone.
+//! The server that she comes from has never been told that she has gone, and is told by
+//! that.
 
 #![allow(
     clippy::unwrap_used,
@@ -20,10 +19,10 @@ mod review32_leave;
 
 use mover::*;
 use review31_moving::Scene;
-use review32_leave::{directory_does, pasted, printed, straight, whereabouts};
+use review32_leave::{directory_does, straight, whereabouts};
 
 #[test]
-fn either_command_that_is_printed_leaves_her_active_in_one_place_or_says_so() {
+fn a_run_with_the_right_password_finishes_what_one_with_a_wrong_one_did_not() {
     let scene = Scene::coming("r38-either");
     scene.copy().done();
     let (directory, did) = (scene.directory.clone(), scene.did.clone());
@@ -40,23 +39,15 @@ fn either_command_that_is_printed_leaves_her_active_in_one_place_or_says_so() {
         let words = "Invalid identifier or password";
         Some(Reply::error(401, "AuthenticationRequired", words))
     });
+    // Nobody has said by that whose account it is.
     let second = scene.finish().stopped(&["Invalid identifier"]);
+    assert!(!whereabouts(&scene).here, "{second}");
     scene.other.straight();
-    let first = scene.copy().stopped(&["names this server"]);
-    // Whoever is told to choose by whether a move was under way knows which it is.
-    if !first.contains("solarpds activate") || first.contains("if a move here was under way") {
-        return;
-    }
-    let activate = first.lines().find(|it| it.contains("solarpds activate"));
-    let activate = activate.unwrap();
-    let last = pasted(&scene.dir, &printed(&first, "solarpds activate")).done();
+    // Either run does what is left to do by then.
+    let first = scene.copy().done();
     let so = whereabouts(&scene);
-    assert!(so.here && !so.named_there);
     assert!(
-        !so.there || activate.contains("deactivate") || last.contains(&scene.other.url),
-        "she is active here and at {}. The second run with a wrong password said this:\n{second}\n\
-         and the first run with the right one this:\n{first}\nof which she ran the last, and it \
-         said this:\n{last}",
-        scene.other.url
+        so.here && !so.named_there && !so.there,
+        "{so:?}:\n{second}\n{first}"
     );
 }

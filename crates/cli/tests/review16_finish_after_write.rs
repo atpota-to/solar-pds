@@ -195,13 +195,14 @@ fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
     (200, "application/json", body.into_bytes())
 }
 
-/// A PLC directory that answers the move's operation with a 504 and takes it 2.5 s later.
+/// A PLC directory that answers the move's operation with a 504 and takes it nine seconds later, which
+/// is longer than a run waits for it.
 fn directory() -> Directory {
     Directory::start_with(|there, asked| {
         if !asked.is_post() {
             return How::Usual;
         }
-        there.take_later(asked, Duration::from_millis(2500));
+        there.take_later(asked, Duration::from_secs(9));
         How::Says(Answer::timeout())
     })
 }
@@ -411,7 +412,7 @@ fn control_with_nothing_written_there_the_same_command_finishes() {
     let again = solarpds(&dir, &finishing);
     assert!(again.status.success(), "{}", text(&again));
     assert!(
-        text(&again).contains("names this server for"),
+        text(&again).contains("names this server already"),
         "{}",
         text(&again)
     );

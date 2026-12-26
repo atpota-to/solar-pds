@@ -109,7 +109,10 @@ fn what_was_sent_before_a_picture_failed_is_known_to_have_come_from_here() {
             (of_spaces != 0 && req.nsid == "com.atproto.repo.uploadBlob")
                 .then(|| Reply::error(503, "NotNow", "not now"))
         });
-        scene.leave(&[]).stopped(&["is active here again"]);
+        scene
+            .leave(&[])
+            .stopped(&["Run move-out again to try again"]);
+        assert_eq!(active(&scene.here(), &scene.did), Some(true));
         scene.other.straight();
     }
     let there = scene.other.store();

@@ -129,7 +129,7 @@ fn a_space_left_here_when_the_account_went_is_not_deleted_when_it_comes_back() {
     // As `move-out --without-spaces` leaves it.
     let (here, old) = (scene.here(), scene.old.store());
     here.deactivate(&scene.did, now()).unwrap();
-    old.activate(&scene.did, now()).unwrap();
+    active_all_the_same(&old, &scene.did);
     let account = old.account(&scene.did).unwrap().unwrap();
     let signing = old.signing_key_public(&account).unwrap().unwrap();
     let state = scene.directory.state(&scene.did);

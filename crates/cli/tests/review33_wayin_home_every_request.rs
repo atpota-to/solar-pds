@@ -139,7 +139,7 @@ fn at_each(second: bool) {
             let what = format!("{second}, {at}, {} {how:?}", meddler.name());
             let so = whereabouts(&scene);
             assert!(
-                !(so.here && so.there) || ran.said.contains("has moved here"),
+                !(so.here && so.there) || ran.said.contains("now, and it is active here"),
                 "{what}: {so:?}\n{}",
                 ran.said
             );

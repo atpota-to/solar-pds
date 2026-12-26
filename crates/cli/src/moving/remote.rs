@@ -4,10 +4,10 @@
 use solarpds_drisl::{Key, Map, Value, from_json, to_json};
 use solarpds_repo::SigningKey;
 use solarpds_space::credential_headers;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::{Read, Seek};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The largest repo taken in or sent out, and the largest blob.
 pub(super) const MAX_TRANSFER: usize = if (usize::MAX as u64) < (4 << 30) {
@@ -20,8 +20,19 @@ pub(super) const MAX_TRANSFER: usize = if (usize::MAX as u64) < (4 << 30) {
 const MAX_JSON: usize = 4 * 1024 * 1024;
 
 /// How long another server may take over what it was sent before it says
-/// anything: it writes a whole repo to its disk in that time.
+/// anything: it writes a whole repo to its disk in that time. No small answer may take
+/// longer than this from the question to its last byte.
 const TAKING_IN: Duration = Duration::from_secs(300);
+
+/// How long it may take over each [`PACE`](solarpds_fetch::PACE) of a large answer. What
+/// reads that writes it to a disk of its own meanwhile.
+const COMING_IN: Duration = Duration::from_secs(120);
+
+/// The most of an answer that is read where hardly more than its status is wanted.
+const MOST_SAID: usize = 64 * 1024;
+
+/// How long one run waits in all because a server says that it is asked too much.
+const MOST_WAITED: u64 = 60 * 60;
 
 /// Another PDS, asked as a client.
 pub(super) struct Remote {
@@ -29,6 +40,8 @@ pub(super) struct Remote {
     pub(super) base: String,
     /// The session there, once there is one.
     session: RefCell<Option<Session>>,
+    /// For how many seconds it has been waited for because it was asked too much.
+    waited: Cell<u64>,
 }
 
 /// A session at another server, with what it takes to begin it again: many
@@ -56,16 +69,32 @@ pub(super) struct Failed {
     pub(super) error: Option<String>,
     /// All of it in words, made safe to show.
     pub(super) words: String,
+    /// In how many seconds it may be asked again, where it was asked too much and says so.
+    wait: Option<u64>,
 }
 
 impl Failed {
     /// There was no answer that could be read.
-    fn unanswered(words: String) -> Failed {
+    pub(super) fn unanswered(words: String) -> Failed {
         Failed {
             status: None,
             error: None,
             words,
+            wait: None,
         }
+    }
+
+    /// There was an answer that says yes, and not what it has to.
+    pub(super) fn odd(words: String) -> Failed {
+        Failed {
+            status: Some(200),
+            ..Failed::unanswered(words)
+        }
+    }
+
+    /// Whether the server was asked too much. That says nothing of what it was asked for.
+    pub(super) fn is_too_much(&self) -> bool {
+        self.status == Some(429)
     }
 
     /// Whether the answer's error has this name.
@@ -167,6 +196,7 @@ impl Remote {
         Remote {
             base: base.trim_end_matches('/').to_owned(),
             session: RefCell::new(None),
+            waited: Cell::new(0),
         }
     }
 
@@ -182,6 +212,34 @@ impl Remote {
         url
     }
 
+    /// Asks, and again for as long as the server says that it is asked too much and when it
+    /// may be asked again, an hour in all.
+    fn patiently<T>(&self, ask: &mut dyn FnMut() -> Result<T, Failed>) -> Result<T, Failed> {
+        loop {
+            let mut why = match ask() {
+                Err(why) => why,
+                answer => return answer,
+            };
+            let Some(wait) = why.wait else {
+                return Err(why);
+            };
+            let waited = self.waited.get().saturating_add(wait);
+            if waited > MOST_WAITED {
+                why.words.push_str(&format!(
+                    ". It says to ask again in {wait} seconds, which is longer than this waits: \
+                     run this same command again then"
+                ));
+                return Err(why);
+            }
+            self.waited.set(waited);
+            println!(
+                "{}: it is asked again in {wait} seconds, as it says",
+                why.words
+            );
+            std::thread::sleep(Duration::from_secs(wait));
+        }
+    }
+
     /// Asks with the header of the session, if there is one, and once more if that
     /// has expired and can be begun again.
     fn with_session<T>(
@@ -193,12 +251,12 @@ impl Remote {
             session.as_ref().map(|one| format!("Bearer {}", one.access))
         };
         let first = auth();
-        let mut answer = ask(first.as_deref());
+        let mut answer = self.patiently(&mut || ask(first.as_deref()));
         if let (Some(_), Err(why)) = (&first, &answer)
             && why.is_expired()
             && self.begin_again()
         {
-            answer = ask(auth().as_deref());
+            answer = self.patiently(&mut || ask(auth().as_deref()));
         }
         if let (Ok(_), Some(session)) = (&answer, self.session.borrow_mut().as_mut()) {
             session.again = false;
@@ -232,19 +290,17 @@ impl Remote {
             ("password", Value::Text(password.to_owned())),
         ]))
         .map_err(Failed::unanswered)?;
-        let session = self.ask("POST", nsid, &[], Some(("application/json", &with)), None)?;
+        let with = Some(("application/json", &with[..]));
+        let session = self.patiently(&mut || self.ask("POST", nsid, &[], with, None))?;
         let access = text_of(&session, "accessJwt")
-            .ok_or_else(|| Failed {
-                status: Some(200),
-                error: None,
-                words: "the session has no access token".into(),
-            })?
+            .ok_or_else(|| Failed::odd("the session has no access token".into()))?
             .to_owned();
         Ok((session, access))
     }
 
-    /// What the server said when it refused, made safe to show.
-    fn refused(&self, nsid: &str, status: u16, body: &[u8]) -> Failed {
+    /// What the server said when it refused, made safe to show. `after` is its
+    /// `Retry-After`.
+    fn refused(&self, nsid: &str, status: u16, after: Option<&str>, body: &[u8]) -> Failed {
         let said = from_json(body).ok();
         let shown = |text: &str| solarpds_fetch::printable(text.as_bytes(), 300);
         let error = said.as_ref().and_then(|v| text_of(v, "error")).map(shown);
@@ -257,10 +313,12 @@ impl Remote {
                 format!("{} refused {nsid}: {status} {text}", self.base)
             }
         };
+        let wait = after.filter(|_| status == 429);
         Failed {
             status: Some(status),
             error,
             words,
+            wait: wait.and_then(|wait| Some(wait.trim().parse::<u64>().ok()?.max(1))),
         }
     }
 
@@ -292,6 +350,7 @@ impl Remote {
         }
         let limits = solarpds_fetch::Limits {
             max_answer: MAX_JSON,
+            deadline: Instant::now().checked_add(TAKING_IN),
             ..solarpds_fetch::Limits::default()
         };
         let answer = solarpds_fetch::request(
@@ -303,7 +362,8 @@ impl Remote {
         )
         .map_err(|e| Failed::unanswered(format!("asking {} for {nsid}: {e}", self.base)))?;
         if answer.status != 200 {
-            return Err(self.refused(nsid, answer.status, &answer.body));
+            let after = answer.header("retry-after");
+            return Err(self.refused(nsid, answer.status, after, &answer.body));
         }
         self.read(nsid, &answer.body)
     }
@@ -326,16 +386,23 @@ impl Remote {
         self.with_session(&mut |auth| self.ask("GET", nsid, query, None, auth))
     }
 
-    /// The same, asked up to three times if the answer may be another in a moment. For what
+    /// Asks a query, up to three times if the answer may be another in a moment. For what
     /// is not asked again by the next run.
     pub(super) fn get_with_patience(
         &self,
         nsid: &str,
         query: &[(&str, &str)],
     ) -> Result<Value, Failed> {
+        Remote::with_patience(&mut || self.get(nsid, query))
+    }
+
+    /// The same with whatever asks.
+    pub(super) fn with_patience(
+        ask: &mut dyn FnMut() -> Result<Value, Failed>,
+    ) -> Result<Value, Failed> {
         let mut waits = [1, 2].into_iter();
         loop {
-            let why = match self.get(nsid, query) {
+            let why = match ask() {
                 Err(why) if why.may_pass() => why,
                 answer => return answer,
             };
@@ -359,7 +426,7 @@ impl Remote {
         let shown = credential_headers(key, &auth, audience);
         let mut headers = vec![("authorization", auth.as_str())];
         headers.extend(shown.iter().map(|(name, value)| (*name, value.as_str())));
-        self.ask_with("GET", nsid, query, None, headers)
+        self.patiently(&mut || self.ask_with("GET", nsid, query, None, headers.clone()))
     }
 
     /// A procedure that takes no input, sent with no body.
@@ -378,7 +445,8 @@ impl Remote {
     pub(super) fn post_with(&self, nsid: &str, body: &Value, token: &str) -> Result<Value, Failed> {
         let bytes = json(body).map_err(Failed::unanswered)?;
         let body = Some(("application/json", &bytes[..]));
-        self.ask("POST", nsid, &[], body, Some(&format!("Bearer {token}")))
+        let auth = format!("Bearer {token}");
+        self.patiently(&mut || self.ask("POST", nsid, &[], body, Some(&auth)))
     }
 
     /// Opens a GET whose answer is large, to be read as it comes.
@@ -400,17 +468,26 @@ impl Remote {
         let headers: Vec<(&str, &str)> = auth.iter().map(|a| ("authorization", *a)).collect();
         let limits = solarpds_fetch::Limits {
             max_answer: MAX_TRANSFER,
+            io: COMING_IN,
+            paced: true,
             ..solarpds_fetch::Limits::default()
         };
         let mut opened =
             solarpds_fetch::open("GET", &self.url(nsid, query), &headers, None, &limits)
                 .map_err(|e| Failed::unanswered(format!("asking {} for {nsid}: {e}", self.base)))?;
         if opened.status != 200 {
-            let mut body = Vec::new();
-            let _ = (&mut opened.body).take(64 * 1024).read_to_end(&mut body);
-            return Err(self.refused(nsid, opened.status, &body));
+            return Err(self.why_not(nsid, &mut opened));
         }
         Ok(opened)
+    }
+
+    /// Reads why it was refused, as far as that comes.
+    fn why_not(&self, nsid: &str, opened: &mut solarpds_fetch::Opened) -> Failed {
+        let mut body = Vec::new();
+        let _ = (&mut opened.body)
+            .take(MOST_SAID as u64)
+            .read_to_end(&mut body);
+        self.refused(nsid, opened.status, opened.header("retry-after"), &body)
     }
 
     /// Sends a large body from a file, from its beginning, as it is read.
@@ -441,12 +518,15 @@ impl Remote {
         if let Some(auth) = auth {
             headers.push(("authorization", auth));
         }
+        // The other server may work for long before it answers. Once it does, all there is to
+        // come is a few words.
         let limits = solarpds_fetch::Limits {
-            max_answer: MAX_JSON,
+            max_answer: MOST_SAID,
             io: TAKING_IN,
+            paced: true,
             ..solarpds_fetch::Limits::default()
         };
-        let opened = solarpds_fetch::open(
+        let mut opened = solarpds_fetch::open(
             "POST",
             &self.url(nsid, &[]),
             &headers,
@@ -454,15 +534,13 @@ impl Remote {
             &limits,
         )
         .map_err(|e| Failed::unanswered(format!("sending {nsid} to {}: {e}", self.base)))?;
-        let status = opened.status;
-        let mut body = opened.body;
+        if opened.status != 200 {
+            return Err(self.why_not(nsid, &mut opened));
+        }
         let mut bytes = Vec::new();
-        body.read_to_end(&mut bytes).map_err(|e| {
+        opened.body.read_to_end(&mut bytes).map_err(|e| {
             Failed::unanswered(format!("reading {}'s answer to {nsid}: {e}", self.base))
         })?;
-        if status != 200 {
-            return Err(self.refused(nsid, status, &bytes));
-        }
         self.read(nsid, &bytes)
     }
 
@@ -494,6 +572,7 @@ mod tests {
         Remote::new("https://pds.test/").refused(
             "com.atproto.space.listSpaces",
             status,
+            None,
             body.as_bytes(),
         )
     }

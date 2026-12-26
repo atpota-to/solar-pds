@@ -18,6 +18,7 @@ use review31_moving::Scene;
 use serde_json::Value as Json;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_testkit::run;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The line a first run ends with, for the second.
@@ -40,7 +41,7 @@ fn the_second_run_as_it_is_printed_names_the_recovery_key_of_the_first() {
     let said = scene.run(scene.in_args(), &["--recovery-key", &key]).done();
     // What is printed is run as it is, with the two gaps filled.
     let line = second_run(&said)
-        .replace("<password>", "the-password")
+        .replace("--password -", "--password the-password")
         .replace("<code>", "12345-ABCDE");
     let args: Vec<&str> = line.split_whitespace().skip(1).collect();
     scene.run(args, &[]).done();
@@ -77,10 +78,12 @@ fn the_second_run_as_it_is_printed_has_all_that_the_first_was_told() {
     }
     assert!(!said.contains("the-password"), "{said}");
     // It is run by a shell, as it is but for the two gaps.
-    let line = line
-        .replace("<password>", "the-password")
-        .replace("<code>", "12345-ABCDE")
-        .replacen("solarpds", &run::typed(env!("CARGO_BIN_EXE_solarpds")), 1);
+    let line = line.replace("<code>", "12345-ABCDE").replacen(
+        "solarpds",
+        &run::typed(env!("CARGO_BIN_EXE_solarpds")),
+        1,
+    );
+    let line = format!("echo the-password | {line}");
     let ran = std::process::Command::new("sh")
         .args(["-c", &line])
         .current_dir(&scene.dir.0)
@@ -152,7 +155,8 @@ fn a_move_to_a_server_that_goes_by_another_address_is_finished_as_is_said() {
     // account is to be found at.
     let scene = Scene::going("address");
     found(&scene.here(), &scene.did, &scene.own(), &[], true);
-    let (other, first) = (scene.other.clone(), AtomicBool::new(true));
+    let is_ill = Arc::new(AtomicBool::new(true));
+    let (other, so) = (scene.other.clone(), is_ill.clone());
     scene.other.twist(move |req| match req.nsid.as_str() {
         "com.atproto.identity.getRecommendedDidCredentials" => {
             let mut reply = other.answer(req);
@@ -161,13 +165,18 @@ fn a_move_to_a_server_that_goes_by_another_address_is_finished_as_is_said() {
             reply.body = says.to_string().into_bytes();
             Some(reply)
         }
-        "com.atproto.server.activateAccount" => first.swap(false, Ordering::SeqCst).then(ill),
+        "com.atproto.server.activateAccount" => so.load(Ordering::SeqCst).then(ill),
         _ => None,
     });
+    let named = "--address-in-did https://one-of-many.other.test";
+    scene.leave(&[]).stopped(&[named]);
+    assert!(active(&scene.here(), &scene.did) == Some(true));
+    let named: Vec<&str> = named.split(' ').collect();
     scene
-        .leave(&[])
+        .leave(&named)
         .stopped(&["is not active yet", "run this same command again"]);
-    let ran = scene.leave(&[]);
+    is_ill.store(false, Ordering::SeqCst);
+    let ran = scene.leave(&named);
     says(
         &ran.said,
         &format!("https://one-of-many.other.test (at {})", scene.other.url),
@@ -189,10 +198,12 @@ fn a_move_whose_old_server_will_not_let_go_is_said_to_be_done() {
     let ran = scene.finish();
     assert_eq!(active(&scene.here(), &scene.did), Some(true));
     assert_eq!(active(&scene.other.store(), &scene.did), Some(true));
-    let repo = "com.atproto.sync.getLatestCommit";
-    scene.other.asked(repo);
-    scene.other.asked("com.atproto.space.listSpaces");
+    let code = "com.atproto.identity.signPlcOperation";
+    assert_eq!(scene.other.asked(code), 1);
     scene.other.straight();
+    // An app writes here at once.
+    let far = scene.far();
+    write(&scene.here(), &scene.did, &far, "new", "here", &[]);
     let again = scene.finish();
     assert!(
         ran.said.contains("has moved here") || again.said.contains("has moved here"),
@@ -202,14 +213,14 @@ fn a_move_whose_old_server_will_not_let_go_is_said_to_be_done() {
         again.said
     );
     // It is done, and what is left is; it was not twice, as the account is in
-    // use here, and nothing was copied over it.
+    // use here, and nothing was copied over what was written here.
     let said = ran.stopped(&["Internal Server Error", "Run this same command again"]);
     says(&said, "and it is active here");
     says(&again.done(), "it is deactivated at");
     assert_eq!(active(&scene.here(), &scene.did), Some(true));
     assert_eq!(active(&scene.other.store(), &scene.did), Some(false));
-    assert_eq!(scene.other.asked(repo), 0);
-    assert_eq!(scene.other.asked("com.atproto.space.listSpaces"), 0);
+    assert_eq!(scene.other.asked(code), 0);
+    assert!(notes(&scene.here(), &scene.did, &far).contains(&"new".to_owned()));
     // Once more does no harm.
     scene.finish().done();
     assert_eq!(active(&scene.here(), &scene.did), Some(true));
@@ -251,7 +262,7 @@ fn an_account_that_is_active_here_by_mistake_is_not_deactivated_elsewhere() {
     // deactivated there.
     let scene = Scene::coming("not-named");
     scene.copy().done();
-    scene.here().activate(&scene.did, now()).unwrap();
+    active_all_the_same(&scene.here(), &scene.did);
     scene.finish().stopped(&["is already here, and active"]);
     assert_eq!(scene.other.asked("com.atproto.server.deactivateAccount"), 0);
     assert_eq!(active(&scene.other.store(), &scene.did), Some(true));

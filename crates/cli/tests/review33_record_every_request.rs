@@ -80,13 +80,13 @@ fn change(scene: &Scene, store: &Store) {
     write(store, did, &scene.far(), "two", "since", &[]);
 }
 
-/// Takes all of that back, once the account is active here again: a run that was
-/// killed leaves it as it was then, and says how.
+/// Takes all of that back, once the account is in use here again: a run that was
+/// killed leaves writes held back for a while, and may have made an operation.
 fn take_back(scene: &Scene, store: &Store) {
     let (did, bare) = (scene.did.as_str(), room(&scene.did, "bare"));
-    if active(store, did) == Some(false) {
-        store.activate(did, now()).unwrap();
-    }
+    let close = ["--close", "--plc", &scene.directory.url];
+    scene.run(vec!["move-out", "here.db", did], &close).done();
+    assert_eq!(active(store, did), Some(true));
     let hosted = store.hosted_space(space(&bare)).unwrap().unwrap();
     let out = [Did::new(NEW).unwrap()];
     store.space_members_remove(&hosted, &out, now()).unwrap();

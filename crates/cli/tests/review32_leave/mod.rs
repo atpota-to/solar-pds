@@ -42,7 +42,9 @@ pub enum How {
 /// Something that meddles with one request of one run.
 pub struct Meddler {
     /// With which, counted from nought.
-    pub at: usize,
+    at: AtomicUsize,
+    /// Or with the first of this name.
+    of: Option<&'static str>,
     pub how: How,
     /// How many there have been.
     seen: AtomicUsize,
@@ -65,8 +67,18 @@ pub fn signal(pid: usize, what: &str) {
 
 impl Meddler {
     pub fn new(at: usize, how: How) -> Arc<Meddler> {
+        Meddler::with(at, None, how)
+    }
+
+    /// One that meddles with the first request of this name.
+    pub fn with_first(name: &'static str, how: How) -> Arc<Meddler> {
+        Meddler::with(usize::MAX, Some(name), how)
+    }
+
+    fn with(at: usize, of: Option<&'static str>, how: How) -> Arc<Meddler> {
         Arc::new(Meddler {
-            at,
+            at: at.into(),
+            of,
             how,
             seen: AtomicUsize::new(0),
             pid: AtomicUsize::new(0),
@@ -92,7 +104,8 @@ impl Meddler {
     /// The name of the request it meddled with.
     pub fn name(&self) -> String {
         let asked = self.asked.lock().unwrap();
-        asked.get(self.at).cloned().unwrap_or_default()
+        let at = self.at.load(Ordering::SeqCst);
+        asked.get(at).cloned().unwrap_or_default()
     }
 
     /// What becomes of a request, which `does` does.
@@ -104,8 +117,14 @@ impl Meddler {
         } else {
             name.to_owned()
         };
+        if self.of.is_some_and(|of| of == name) {
+            let none = usize::MAX;
+            let _ = self
+                .at
+                .compare_exchange(none, n, Ordering::SeqCst, Ordering::SeqCst);
+        }
         self.asked.lock().unwrap().push(name);
-        if n != self.at {
+        if n != self.at.load(Ordering::SeqCst) {
             return Some(does(req));
         }
         let ill = || Reply::error(500, "InternalServerError", "Internal Server Error");
@@ -257,7 +276,7 @@ pub fn printed(said: &str, begins: &str) -> String {
 }
 
 /// A command that was printed, run by a shell where the program is known by its
-/// name, with the gaps in it filled.
+/// name, with the gaps in it filled. The password is typed when it is asked for.
 pub fn pasted(dir: &TempDir, line: &str) -> Ran {
     let bin = dir.file("bin");
     let _ = std::fs::create_dir(&bin);
@@ -266,13 +285,21 @@ pub fn pasted(dir: &TempDir, line: &str) -> Ran {
     let line = line
         .replace("<password>", "the-password")
         .replace("<code>", "12345-ABCDE");
+    let typed = format!("{{ {line}\n}} <<< the-password");
     let ran = Command::new("bash")
-        .args(["-c", &line])
+        .args(["-c", &typed])
         .env("PATH", path)
         .current_dir(&dir.0)
         .output()
         .unwrap();
-    Ran::of(&ran)
+    let ran = Ran::of(&ran);
+    // `activate` is printed with the directory that it has to ask, and asks none yet.
+    match line.split_once(" --plc") {
+        Some((asks_nobody, _)) if ran.said.contains("activate --plc is not made yet") => {
+            pasted(dir, asks_nobody)
+        }
+        _ => ran,
+    }
 }
 
 /// What is in a space, for whoever keeps it or has written in it.

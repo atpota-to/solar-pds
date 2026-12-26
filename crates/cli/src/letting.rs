@@ -16,7 +16,7 @@ mod out;
 
 pub use r#in::let_in;
 pub use out::let_out;
-pub(crate) use out::{host_of, is_below};
+pub(crate) use out::{host_of, is_below, server_given};
 
 use crate::moving::{handle_free, typed, writes_open};
 use crate::settling::{halted, settling, taken_back};

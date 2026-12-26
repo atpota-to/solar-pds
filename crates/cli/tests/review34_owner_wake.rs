@@ -45,9 +45,9 @@ fn the_command_that_opens_writes_can_be_run_as_a_stopped_move_prints_it() {
     });
     let said = scene
         .finish()
-        .stopped(&["is not active here yet", "run this same command again"]);
+        .stopped(&["it is active there still", "run this same command again"]);
     scene.other.straight();
-    assert_eq!(active(&scene.here(), &scene.did), Some(false));
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(true));
     let line = printed(&said, "solarpds wake");
     let woken = pasted(&scene.dir, &line);
     assert!(
@@ -57,4 +57,5 @@ fn the_command_that_opens_writes_can_be_run_as_a_stopped_move_prints_it() {
     );
     scene.finish().done();
     assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    assert_eq!(active(&scene.other.store(), &scene.did), Some(false));
 }

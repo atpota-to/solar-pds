@@ -156,7 +156,7 @@ fn a_run_that_was_overtaken_does_not_make_the_account_active_here() {
     let here = active(&scene.here(), &scene.did);
     signal(&slow, "-CONT");
     let slow = Ran::of(&slow.wait_with_output().unwrap());
-    says(&quick.done(), "it is active there and deactivated here");
+    says(&quick.done(), "it is active there and not here");
     assert_eq!((here, there), (Some(false), Some(true)));
     assert_eq!(scene.directory.log(&scene.did).len(), 2);
     assert_eq!(

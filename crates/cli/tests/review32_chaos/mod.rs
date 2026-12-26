@@ -977,8 +977,7 @@ impl World {
                 let mut doc = Vec::new();
                 assert!(plc::document(&of, &directory.state(&of)).encode(&mut doc));
                 let (store, now) = (at.store(), now() * 1_000_000);
-                store.set_identity(&of, Some(&named), &doc, now).unwrap();
-                store.activate(&of, now).unwrap();
+                store.activate_as(&of, Some(&named), &doc, now).unwrap();
                 Some(DoorReply::nothing())
             }
             _ => None,
@@ -993,6 +992,8 @@ impl World {
             "the-password",
             "--handle",
             &handle,
+            "--address-in-did",
+            &format!("https://{}", host(to)),
             "--plc",
             &self.directory.url,
         ];

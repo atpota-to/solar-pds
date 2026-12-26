@@ -40,12 +40,14 @@ pub use into::move_in;
 pub use out::move_out;
 pub use posts::bring_posts;
 
+use crate::letting::{server_given, shown};
 use crate::now_micros;
 use remote::{Failed, Remote, text_of};
 use solarpds_drisl::Value;
-use solarpds_repo::plc::{self, PDS_SERVICE, State};
-use solarpds_server::identity::{address, document, names};
-use solarpds_store::{Account, Store};
+use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
+use solarpds_server::identity::{Present, address, names};
+use solarpds_server::plc_directory;
+use solarpds_store::{Account, Done, Seen, Store};
 use solarpds_syntax::{Did, SpaceRef};
 use std::fmt;
 
@@ -58,11 +60,8 @@ pub(crate) fn say(line: &str) {
 /// where it is, and the key it signs the account's repo with.
 fn recommended(server: &Remote) -> Result<State, Failed> {
     let said = server.get("com.atproto.identity.getRecommendedDidCredentials", &[])?;
-    plc::state_of(&said).map_err(|e| Failed {
-        status: Some(200),
-        error: None,
-        words: format!("{}'s recommended credentials: {e}", server.base),
-    })
+    plc::state_of(&said)
+        .map_err(|e| Failed::odd(format!("{}'s recommended credentials: {e}", server.base)))
 }
 
 /// The DID that the server at an address says is its own.
@@ -71,6 +70,27 @@ pub(crate) fn server_did(address: &str) -> Result<String, String> {
     let did = text_of(&said, "did").filter(|did| Did::new(did).is_ok());
     did.map(str::to_owned)
         .ok_or_else(|| format!("{address} does not say which server it is"))
+}
+
+/// The address of a server that was given to a flag, as [`server_given`] takes it. One that is
+/// asked without TLS may be anywhere if `allow_http`.
+fn address_given(flag: &str, url: &str, allow_http: bool) -> Result<String, String> {
+    match server_given(flag, url) {
+        Err(_) if allow_http && is_address(url) => Ok(url.trim_end_matches('/').to_owned()),
+        Err(why) if is_address(url) => {
+            Err(format!("{why}. --allow-http has it asked all the same"))
+        }
+        given => given,
+    }
+}
+
+/// The words that have `bring-posts` ask the server at this address, as they are typed.
+fn from_there(address: &str) -> String {
+    let allow = match server_given("", address) {
+        Ok(_) => "",
+        Err(_) => " --allow-http",
+    };
+    format!("--from {}{allow}", typed(address))
 }
 
 /// Whether two states name the same key for an account's repo, which only the
@@ -128,6 +148,21 @@ pub(crate) fn typed(word: &str) -> String {
     } else {
         format!("'{}'", word.replace('\'', "'\\''"))
     }
+}
+
+/// The flag that names a PLC directory to another command, if it is not the one that
+/// everybody goes by.
+fn plc_flag(directory: &str) -> String {
+    if directory == plc_directory::DEFAULT {
+        return String::new();
+    }
+    format!(" --plc {}", typed(directory))
+}
+
+/// The command that has an account active here again.
+fn activates(path: &str, did: &str, directory: &str) -> String {
+    let path = typed(path);
+    format!("solarpds activate {path} {did}{}", plc_flag(directory))
 }
 
 /// A space that was named to a command.
@@ -256,9 +291,65 @@ pub(crate) fn handle_free(store: &Store, handle: Option<&str>, did: &str) -> Res
     }
 }
 
-/// Keeps a DID's document and handle in the store, as `state` makes them.
-fn keep_identity(store: &Store, did: &str, state: &State) -> Result<(), String> {
+/// Keeps a DID's document and handle in the store, as they were read.
+fn keep_identity(store: &Store, did: &str, seen: &Seen) -> Result<(), String> {
+    let handle = seen.handle.as_deref();
     store
-        .set_identity(did, state.handle(), &document(did, state)?, now_micros()?)
+        .set_identity(did, handle, &seen.document, now_micros()?)
         .map_err(|e| e.to_string())
+}
+
+/// Says that an account has not got here the handle that its DID gives, if so.
+fn say_left_out(path: &str, did: &str, done: &Done) {
+    if let Some(handle) = &done.handle_left_out {
+        println!(
+            "{did} is here without its handle {}, which another account here has. `solarpds \
+             accounts {}` shows which",
+            shown(Some(handle), ""),
+            typed(path)
+        );
+    }
+}
+
+/// What a DID says, whether the directory has it or its own host.
+fn said_by(now: &Present) -> State {
+    now.state.clone().unwrap_or_else(|| {
+        let chain = &now.seen.chain;
+        let key = chain
+            .signing_key()
+            .map(|key| ("atproto".to_owned(), key.to_owned()));
+        let mut state = State {
+            rotation_keys: Vec::new(),
+            verification_methods: key.into_iter().collect(),
+            also_known_as: Vec::new(),
+            services: Vec::new(),
+        };
+        if let Some(handle) = &now.seen.handle {
+            state.also_known_as.push(format!("at://{handle}"));
+        }
+        if let Some(server) = chain.server() {
+            let service = Service {
+                kind: PDS_KIND.to_owned(),
+                endpoint: server.to_owned(),
+            };
+            state.services.push((PDS_SERVICE.to_owned(), service));
+        }
+        state
+    })
+}
+
+/// Refuses a DID that names as its server what is no server's address. It is shown and asked.
+fn plain_address(state: &State, did: &str) -> Result<(), String> {
+    match state.pds() {
+        Some(pds) if !is_address(pds) => Err(format!(
+            "{did} names {}, which is not a server's address",
+            shown(Some(pds), "")
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether this is the address of a server and nothing else, with TLS or without.
+fn is_address(url: &str) -> bool {
+    server_given("", &url.replacen("http:", "https:", 1)).is_ok()
 }

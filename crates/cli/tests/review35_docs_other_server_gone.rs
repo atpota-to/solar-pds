@@ -21,7 +21,7 @@ mod review32_leave;
 
 use mover::*;
 use review31_moving::Scene;
-use review32_leave::pasted;
+use review32_leave::{pasted, printed};
 
 /// Somebody who left, was away when the copy was made and came home, and a store that
 /// was put back to that copy, with all done that comes before her in the steps.
@@ -47,27 +47,21 @@ fn put_back(name: &str) -> Scene {
 fn told_a_way_on(scene: &Scene, reply: Reply) {
     scene.other.twist(move |_| Some(reply.clone()));
     let first = scene.copy_by_did();
-    assert!(
-        !first.ok && first.said.contains("--token"),
-        "{}",
-        first.said
-    );
-    // `activate` asks the DID, which says that she is here.
-    let line = format!(
-        "solarpds activate here.db {} --plc {}",
-        scene.did, scene.directory.url
-    );
-    pasted(&scene.dir, &line).done();
-    assert_eq!(active(&scene.here(), &scene.did), Some(true));
-    // So does what the first run said.
-    let away = format!("solarpds deactivate here.db {}", scene.did);
-    pasted(&scene.dir, &away).done();
+    assert!(!first.ok, "{}", first.said);
+    // This does it or says what does, and she cannot know.
     let last = scene.run(scene.did_args(), &["--token", "x"]);
     if active(&scene.here(), &scene.did) != Some(true) {
+        let line = printed(&last.said, "solarpds activate");
         pasted(&scene.dir, &line).done();
     }
-    let is_active = active(&scene.here(), &scene.did);
-    assert_eq!(is_active, Some(true), "{}", last.said);
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    assert!(
+        first.said.contains("--token"),
+        "she is active nowhere, and the first run says no more than this:\n{}\nWith `--token \
+         x`, of which it says nothing, she is active again:\n{}",
+        first.said,
+        last.said
+    );
 }
 
 /// She deleted the account that was left there, or whoever runs that server did.

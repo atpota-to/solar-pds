@@ -74,7 +74,10 @@ fn what_was_deleted_after_a_move_that_stopped_does_not_come_back() {
         (sent && req.nsid == "com.atproto.repo.uploadBlob")
             .then(|| Reply::error(503, "NotNow", "not now"))
     });
-    let first = scene.leave(&[]).stopped(&["is active here again"]);
+    let first = scene
+        .leave(&[])
+        .stopped(&["Run move-out again to try again"]);
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
     scene.other.straight();
     unwrite(&scene.here(), &scene.did, &far, "secret");
     assert_eq!(notes(&scene.here(), &scene.did, &far), ["first"]);
@@ -100,7 +103,10 @@ fn who_was_taken_out_after_a_move_that_stopped_is_not_in_again() {
     scene.other.twist(|req| {
         (req.nsid == "com.atproto.space.importRepo").then(|| Reply::error(503, "NotNow", "no"))
     });
-    let first = scene.leave(&[]).stopped(&["is active here again"]);
+    let first = scene
+        .leave(&[])
+        .stopped(&["Run move-out again to try again"]);
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
     scene.other.straight();
     let here = scene.here();
     let hosted = here.hosted_space(space(&own)).unwrap().unwrap();

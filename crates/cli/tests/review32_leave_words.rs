@@ -23,10 +23,10 @@ fn ill() -> Reply {
 
 /// Somebody who is on their way out and whose run was killed at one request:
 /// deactivated here, and not active anywhere yet.
-fn killed_at(name: &str, at: usize) -> Scene {
+fn killed_at(name: &str, how: How) -> Scene {
     let scene = Scene::going(name);
     furnish(&scene, &scene.here());
-    let killed = Meddler::new(at, How::KillAfter);
+    let killed = Meddler::with_first("POST directory", how);
     meddled(&scene, &scene.out_args(), &killed, &|| ());
     let so = whereabouts(&scene);
     assert!(!so.here && !so.there, "{} {so:?}", killed.name());
@@ -37,12 +37,12 @@ fn killed_at(name: &str, at: usize) -> Scene {
 /// before it, however it ends.
 #[test]
 fn an_account_left_deactivated_is_said_to_be_so_when_the_directory_is_down() {
-    let scene = killed_at("words-down", 7);
+    let scene = killed_at("words-down", How::KillBefore);
     scene.directory.twist(|_| Some(ill()));
     let ran = scene.leave(&[]);
     assert!(!ran.ok);
     assert!(
-        ran.said.contains("deactivated"),
+        ran.said.contains("is inactive here until"),
         "it takes no writes here and is not active there, and all that is said is:\n{}",
         ran.said
     );
@@ -50,13 +50,13 @@ fn an_account_left_deactivated_is_said_to_be_so_when_the_directory_is_down() {
 
 #[test]
 fn an_account_that_is_active_nowhere_is_said_to_be_so_when_the_new_server_is_ill() {
-    let scene = killed_at("words-ill", 19);
+    let scene = killed_at("words-ill", How::KillAfter);
     assert!(whereabouts(&scene).named_there);
     scene.other.twist(|_| Some(ill()));
     let ran = scene.leave(&[]);
     assert!(!ran.ok);
     assert!(
-        ran.said.contains("not active") || ran.said.contains("deactivated"),
+        ran.said.contains("may not be active at the one it went to"),
         "the directory names the new server, it is active at neither, and all that is said \
          is:\n{}",
         ran.said
@@ -85,10 +85,14 @@ fn a_space_that_is_left_at_the_old_server_is_not_said_to_be_here() {
 #[test]
 fn an_account_that_may_be_active_there_is_not_said_not_to_be() {
     let scene = Scene::going("words-late");
-    // It is in no space, so there are fewer requests.
-    let meddler = Meddler::new(10, How::Late);
-    let ran = meddled(&scene, &scene.out_args(), &meddler, &|| ());
-    assert_eq!(meddler.name(), "server.activateAccount");
+    let other = scene.other.clone();
+    scene.other.twist(move |req| {
+        (req.nsid == "com.atproto.server.activateAccount").then(|| {
+            other.answer(req);
+            Reply::error(504, "UpstreamTimeout", "Gateway Timeout")
+        })
+    });
+    let ran = scene.leave(&[]);
     assert!(!ran.ok && whereabouts(&scene).there);
     assert!(
         !ran.said.contains("where it is not active yet"),
@@ -106,14 +110,19 @@ fn what_is_let_go_of_by_name_and_is_nowhere_else_is_said_to_be_so() {
     let own = scene.own();
     found(&scene.here(), &scene.did, &own, &[FAR], false);
     write(&scene.here(), &scene.did, &own, "one", "at both", &[]);
-    let killed = Meddler::new(13, How::KillAfter);
-    meddled(&scene, &scene.out_args(), &killed, &|| ());
-    assert_eq!(killed.name(), "POST directory");
+    // It has left, and the new server does not have it active yet. While the operation is
+    // on its way the store takes no write at all.
+    let activate = "com.atproto.server.activateAccount";
+    scene
+        .other
+        .twist(move |req| (req.nsid == activate).then(ill));
+    assert!(!scene.leave(&[]).ok);
+    straight(&scene);
     while_active(&scene.here(), &scene.did, || {
         write(&scene.here(), &scene.did, &own, "two", "only here", &[]);
     });
     let before = scene.leave(&[]);
-    assert!(!before.ok);
+    assert!(!before.ok, "{}", before.said);
     says(&before.said, "is not let go of here");
     let said = scene.leave(&["--let-go", &own]).done();
     assert_eq!(notes(&scene.other.store(), &scene.did, &own), ["one"]);

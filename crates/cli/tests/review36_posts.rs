@@ -482,9 +482,12 @@ fn preferences_that_were_seen_to_be_the_same_are_known_to_be() {
     scene.prefer(&scene.here(), "first");
     scene.there_and_back();
     scene.never_kept();
-    scene
-        .directory
-        .twist(|req| (req.method == "POST").then(|| Reply::error(400, "InvalidRequest", "no")));
+    // It refuses the move, and takes what is sent to have it never come after all.
+    let mut first = true;
+    scene.directory.twist(move |req| {
+        let is_it = req.method == "POST" && std::mem::take(&mut first);
+        is_it.then(|| Reply::error(400, "InvalidRequest", "no"))
+    });
     assert!(!scene.leave(&[]).ok);
     scene.directory.straight();
     scene.prefer(&scene.here(), "here");

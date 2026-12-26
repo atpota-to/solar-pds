@@ -60,7 +60,7 @@ pub fn let_out(args: &[String]) -> Result<(), String> {
 /// The address of a server that was given to a flag, with no slash at its end. Nothing but
 /// a host is taken: this goes into a DID, and onto the screen of whoever moves. Without TLS
 /// only this machine is, and what is on a home network.
-fn server_given(flag: &str, url: &str) -> Result<String, String> {
+pub(crate) fn server_given(flag: &str, url: &str) -> Result<String, String> {
     let url = url.trim_end_matches('/');
     let (host, with_tls) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) {
         (Some(host), _) => (host, true),

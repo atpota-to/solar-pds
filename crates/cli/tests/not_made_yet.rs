@@ -6,16 +6,8 @@
 use std::path::Path;
 use std::process::Command;
 
-const DID: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
-
 /// The ways to come to something that is not made yet, with as little as gets there.
-const NAMED: [&[&str]; 8] = [
-    &["move-in", "s.db", "--allow-http"],
-    &["move-out", "s.db", DID, "--close"],
-    &["move-out", "s.db", DID, "--forget"],
-    &["move-out", "s.db", DID, "--leave-missing-blobs"],
-    &["move-out", "s.db", DID, "--address-in-did"],
-    &["move-out", "s.db", DID, "--allow-http"],
+const NAMED: [&[&str]; 2] = [
     &[
         "let-in",
         "s.db",

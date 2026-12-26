@@ -379,13 +379,16 @@ solarpds move-in <store> --from <pds url> --handle <handle> --password <password
                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]...
                  [--token <code>] [--leave-missing-blobs] [--replace-posts]
                  [--without-spaces] [--leave-space <space>]...
-                 [--replace-space <space>]...
+                 [--replace-space <space>]... [--allow-http]
 solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
                   [--email <email>] [--invite <code>] [--plc <url>] [--replace-posts]
                   [--replace-preferences | --leave-preferences] [--without-spaces]
                   [--leave-space <space>]... [--replace-space <space>]...
-                  [--let-go <space>]...
+                  [--let-go <space>]... [--leave-missing-blobs]
+                  [--address-in-did <url>] [--allow-http]
+solarpds move-out <store> <did> --close [--forget]
 solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
+                     [--allow-http]
 ```
 
 A password given as `-` is read from the first line of standard input,
@@ -394,6 +397,28 @@ instance with `read -rs pw; printf '%s\n' "$pw" | solarpds move-in ...
 --password -`.
 The program holds it in memory until it ends, since many pictures can take
 longer than a session at the other server lasts, which is then begun again.
+
+What the two have in common:
+
+- Every operation goes [one way](store.md#an-identity-on-its-way): it is in the store
+  before it is sent, the account is active or not by what the directory has, and the
+  same command goes on from wherever it was cut short.
+- The other server is asked with TLS, unless it is on this machine or a home network.
+  `--allow-http` is for one that is elsewhere and has none. An address is a name or a
+  number and nothing else, in what is typed and in what the DID names, and what another
+  server writes is shown with control characters, and those that nobody sees or that turn
+  a line round, written out.
+- Every answer has a time to come in: a small one five minutes in all, and a large one
+  two minutes for each 64 KiB. Sending a repo takes as long as it takes, and the other
+  server then has five minutes to take it in before it says something. A server that
+  answers 429 and says when it may be asked again is asked again
+  then, up to an hour in all for one run. If it does not say when, the run ends, and in
+  neither case does what it was asked for count as missing.
+- Before a repo or a file is taken in, as much room is held as the store keeps for the
+  commands that take away ([`spare.rs`](../crates/store/src/spare.rs)), and is let go of
+  at the end. An account that is larger than the disk stops the run, and whoever else lives
+  here can go on writing. The library that the program is made of cannot ask how much is
+  free, so it is not said beforehand.
 
 `move-in` runs twice. The first run signs in to the old server with the
 account's password; a full password, since an app password may not change an
@@ -405,13 +430,15 @@ taken in as it comes; then what the account has in spaces, with the blobs those
 records name; then the preferences, the birth date included. A birth date that is
 here already stays if none comes, as where `solarpds birth-date` was given one
 between two runs or where the reference is asked with an app password; one that
-comes takes its place. The run says either, and never a date. The repo in a space
+comes takes its place. The run says either, and never a date. It also says how many
+records the repo has and when it was last written to, by its own word. The repo in a space
 of the account's own is in a file beside the store, whole and checked, before
 the policy and the members are taken in: a space whose repo cannot be had is
 left here as it was. That takes room for the repo twice for a while. If there is
 room for it only once, the run stops between the two and says so, and the same
 command goes on once there is more. The account is here, deactivated, with a new
-signing key. Last, the old server is asked to email the account a code, and the
+signing key. If it was here before, its password, its app passwords and the apps that
+were signed in then are gone: whoever had them may have been why it left. Last, the old server is asked to email the account a code, and the
 run says how many blobs the records refer to are still not here, which of the
 DID's rotation keys the move will not keep, and the command that finishes it,
 with all that this one was told but for the password. If a space could not be
@@ -454,15 +481,24 @@ meanwhile is copied again and stops nothing. Then it has the old server sign the
 operation that names this server at `https://<hostname>`, this store's rotation
 key after any `--recovery-key`s, the new signing key and a new key for spaces,
 and keeps the rest of the DID as it was; checks that operation follows the chain
-and says what was asked; sends it to the directory and reads it back; copies
-once more what has changed in the spaces; keeps the new document and activates
-the account here, both or neither; and deactivates it there. If the preferences
-were changed there since the first run, and not here, it brings those as well, and
-so it does if the first run could not copy them. If they were changed at both,
+and says what was asked; keeps it, and sends it to the directory. In the step in which
+the store notes that the directory has it, it keeps the new document and activates
+the account. Then the run copies once more what has changed in the spaces there, and
+deactivates the account there. It says until when somebody with a key that stood above
+the one that signed can undo the move: 72 hours after the directory took it. If the
+preferences were changed there since the first run, and not here, it brings those as
+well, and so it does if the first run could not copy them. If they were changed at both,
 those here stay, and it says so.
 
 If only that last cannot be done, the run says that the move is made and what is
-left, and running it again does no more than that. If the directory gives no
+left. As long as the old server says that the account is active there too, either run
+looks there once more for what was changed, leaves what was changed here since as it
+is, and deactivates the account there. So it is where a server that runs with this store
+has seen by itself that the directory took the operation. If writes are closed here by
+then, the old server is not told yet: what could not be taken in is still to be had
+there. Nor is it told if somebody has the DID name another address by then with this
+store's key: the run says which, and the command that has it name this server. If the
+directory gives no
 answer, the run says to run the same command again: once the directory names
 this server with this store's key for the repo, that finishes the move whatever
 else has happened, and says what the old server took since the copy and which
@@ -499,7 +535,7 @@ another address in the log.
 What an app writes at the old server after it was last looked at, and before
 the account is deactivated there, is not brought along. For the public repo that
 look is before the operation is signed, and for spaces it is after the directory
-has it, right before the account is activated here.
+has it, right after the account is active here.
 
 Other servers tell the old one who has written in the account's spaces until
 they learn that it has moved. What the old server was told before that last look
@@ -520,15 +556,31 @@ which may not bring them in.
 A server from before spaces usually says so before the account is made there; if
 not, the account stays there, deactivated, the run says so, and the next one
 finds it. It stops as well if it cannot tell [what is to become of a
-space](#a-space-that-both-servers-have-something-of). Then it deactivates the
-account here, so that a write made while the move runs is refused rather than
-left behind. It sends the repo, written to a file beside the store and sent from
-it; the blobs the new server says it is missing; the preferences; and then each
-space, with what the new server has of it compared with what was sent.
+space](#a-space-that-both-servers-have-something-of), or if blobs that the records name
+are not here and `--leave-missing-blobs` is not given.
 
-Once all of it is there, it signs the operation the new server recommends,
-keeping any other rotation keys, such as the owner's recovery key, ahead of
-the new server's; checks and sends it; and activates the account there.
+The new server says what the DID is to name. Its address has to be the one of `--to`,
+or the one of `--address-in-did` if it goes by another than it is asked at. The name that
+it has for itself is only asked about if it is the `did:web` of another host than
+`--to`. Its rotation keys take the place of this store's, so whoever stood above this
+server stands above the new one, and the DID has five at most. What the DID says and the
+new server says nothing of stays: other names, services and keys. What the new server
+adds is named before anything is signed. A handle that is this server's name or below it
+cannot go along, so `--handle` has to give another.
+
+The repo goes first, written to a file beside the store and sent from it, and the blobs
+that the new server says it is missing, while the account is in use. Then the store
+holds back writes to the account for this run (`still:`), an hour at a time, and what
+was written since goes, with the preferences and each space, of which what the new server
+has is compared with what was sent. The transaction that keeps the operation makes the
+account inactive, and does neither if the writes are held back for another run by then,
+or if the repo or the preferences are not the ones that were sent: then those are sent
+once more. So no write that an app was told is kept stays behind, and a run that is
+killed at any moment before that leaves the account in use, with writes held back for an
+hour at most.
+
+Then the operation is sent, and the account is activated at the new server once the
+directory has it.
 
 Only then does this store let go of the account's own spaces: of each that the
 new server has, if what is here of it has been there as it is. One of which that
@@ -542,19 +594,20 @@ that has it from before, and has not changed it since. A run that only finishes
 a move cannot tell by then whether it was made again there, so it names the
 space and leaves it.
 
-If anything fails before the directory can have taken the operation, because
-it was never sent or the directory refused it, the account is made active here
-again, unless the directory names another server for it by then, as after
-another run that went past this one. A refusal is only believed once the
-directory has been asked as after a yes, since something in between may have sent
-the operation twice. An account that was deactivated before the run stays so, and
-the run says that too. If the operation was sent and no answer says whether it
-was taken, or it was refused and the directory cannot be asked since, the account
-stays deactivated here, so that it is never active in two places. Running the
-same command again once the directory answers finishes the move if the operation
-is there. `--to` may then be another address than the directory names, if the
-server there says of the account what the directory does, its own address and
-its key.
+If the directory refuses the operation, another that changes nothing takes its place,
+so that whoever has seen the refused one can never send it later, and with that the
+account is active here again. If nothing tells whether the operation was taken, the
+account stays inactive here, so that it is never active in two places, and the operation
+is kept: the same command sends the same one again and goes on once it is known.
+`move-out <store> <did> --close` takes it back instead, by the same operation that
+changes nothing. If the directory refuses that one too, `--forget` with it lets go of
+the operation here, and says that whoever has it can still send it. If the DID names
+another server than `--to` by the time that it has left, as when somebody with a key of
+its own changed it since, the run says so and activates nothing.
+
+Running the command again once the DID names the new server only finishes the move.
+`--to` may then be another address than the directory names, if the server there says of
+the account what the directory does, its own address and its key.
 
 What the account wrote in spaces stays in this store after it has moved, as its
 public repo does. Nobody is served it, and no command removes it: it goes only
@@ -591,7 +644,7 @@ Where it cannot tell whether a record was written here or deleted there, it name
 that too, and goes on: the record is public there again after the move. Whoever
 wants it gone deletes it in an app, here before the move or there after it.
 
-`bring-posts <store> <did> --from <pds url> --password <password>` fetches here
+`bring-posts <store> <did> --from <pds url> --password -` fetches here
 what was written there and is not here, and what was changed there and not here,
 with the pictures, as new commits of the account's. The account has to be active
 here, and nothing changes at the other server. A record that this one does not
@@ -772,12 +825,10 @@ so. Both runs of `move-in` name each such space, with the command that keeps in 
 file what is here of it.
 
 Only one move of an account may be under way at a time. Two runs at once are
-kept from making it active at both servers. `move-out` stops before the
-directory is told if the account has been active here or written to while it was
-sent, as when another run failed meanwhile. Between that look and the
-directory's answer something may still be written that stays behind. And a run
-that was held up goes on sending what it had begun to send, to an account that
-may be in use by then.
+kept from making it active at both servers: of two runs of `move-out` the later one
+has the writes held back for itself, and the earlier one can keep no operation after
+that and ends. But a run that was held up goes on sending what it had begun to send, to
+an account that may be in use by then.
 
 A handle another account here holds is refused before anything is sent to
 the directory, by `create-account`, `move-in` and `move-out` alike: once an
@@ -785,8 +836,14 @@ operation is in the directory it cannot be taken back.
 
 Repos and blobs go through as they come, not held in memory: the outbound
 client hands an answer's body to the store as a reader, and sends a body
-from a file. Only `did:plc` accounts move: a `did:web` names its server in
-its own domain's document.
+from a file.
+
+A `did:web` has no operations: its document is on its owner's own host. Both commands
+bring all that is to come along, print the whole document that is to be there and its
+address, and end. Run again once it is published, they read it and finish: `move-in`
+with the account active here, `move-out` with it active there. `move-out` holds writes
+back for an hour from when it ends. What is written later than that goes along only if
+the command is run once more before the document is published.
 
 ## how it is checked
 
@@ -837,6 +894,19 @@ its own domain's document.
   here once more, with something of both spaces at both ends and nothing asked;
   its own space and its records in the other, deleted on the reference in
   between, are deleted here.
+- **Moving, between Solar PDSs.**
+  [`move_between.rs`](../crates/cli/tests/move_between.rs) runs `solarpds serve` for each
+  server, with the tests' directory between them. An account with posts, pictures,
+  preferences, a space of its own with members at both and elsewhere, and repos in spaces
+  of others goes to another with `let-in` there and `move-out` here; goes back to the first
+  with what it wrote at the second; and goes round three of them and is home again. After
+  each step it is active at one of them alone, and that one has all of it.
+- **`move-out` as a whole.** [`move_out_held.rs`](../crates/cli/tests/move_out_held.rs)
+  writes to the account while it is sent, begins a second run in the middle of a first,
+  and has the directory refuse, be silent, and refuse what takes the move back.
+  [`move_out_signed.rs`](../crates/cli/tests/move_out_signed.rs) holds what a DID says
+  after a move, which addresses are taken, and how a server that wants to be asked later
+  is waited for.
 - [`crates/cli/tests/moving_safely.rs`](../crates/cli/tests/moving_safely.rs)
   and the `review11_move_*` tests run the moves against stand-ins for the
   directory and the other PDS: a first run cut short in the blobs, bytes

@@ -38,6 +38,7 @@ fn brings_what_she_chose(name: &str, first: bool) {
     write(&scene.here(), &scene.did, &own, "one", "before", &[]);
     let mut out = scene.out_args();
     out[4] = &door.url;
+    out.extend(["--address-in-did", &scene.other.url]);
     scene.run(out, &["--without-spaces"]).done();
     assert_eq!(scene.directory.endpoint(&scene.did), scene.other.url);
     run("solarpds wind-down here.db && mkdir copy && cp here.db copy/ && solarpds wake here.db");
