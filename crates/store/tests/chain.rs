@@ -273,6 +273,31 @@ fn a_look_is_noted_while_writes_are_closed() {
     assert!(world.store.known(&world.did).unwrap().chain.is_some());
 }
 
+/// What a look found was of the operations that it saw. Whoever reads the DID after it has
+/// changed again finds out anew.
+#[test]
+fn what_a_look_found_goes_once_the_did_has_changed_again() {
+    let mut world = World::new("chain-found");
+    let look = |world: &World| {
+        let (before, seen) = (world.before(), world.seen());
+        world.store.looked(&before, &seen, Some("a line"), NOW)
+    };
+    look(&world).unwrap();
+    let found = |world: &World| world.store.known(&world.did).unwrap().found;
+    let read = |world: &World| {
+        let taken = world.store.take_up(&world.before(), &world.seen(), NOW);
+        taken.unwrap();
+    };
+    read(&world);
+    assert_eq!(found(&world).as_deref(), Some("a line"));
+    let next = world.next(&world.owner, |state| {
+        state.also_known_as = vec!["at://b.example".into()];
+    });
+    world.take(&next);
+    read(&world);
+    assert_eq!(found(&world), None);
+}
+
 /// Another version of the program may keep more in a row than this one knows of.
 #[test]
 fn a_field_that_is_not_known_is_kept() {

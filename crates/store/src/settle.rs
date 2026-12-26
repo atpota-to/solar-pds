@@ -135,6 +135,14 @@ fn identity_from(
     let did = now.did.as_str();
     let mut left_out = None;
     let mut handle = seen.handle.as_deref();
+    // Where the DID gives none, an account goes on by the one that it is signed in to with.
+    let mut had: Option<String> = None;
+    if handle.is_none() && now.account == Here::Active {
+        had = tx
+            .prepare_cached("SELECT handle FROM account WHERE did = ?1")?
+            .query_row([did], |row| row.get(0))?;
+    }
+    handle = handle.or(had.as_deref());
     // The owner said at the machine which handle comes, and the DID was written by others.
     let expected = now.door.as_ref().filter(|door| !door.is_out());
     if let Some(expected) = expected.and_then(|door| door.terms.handle.as_deref())

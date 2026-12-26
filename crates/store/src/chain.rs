@@ -341,8 +341,9 @@ pub struct Known {
 }
 
 /// Refuses a chain that is older than the one that is known, and keeps it if it is not the
-/// same. Of two without operations nobody can say which is older, so this keeps any: that
-/// nobody else has read the DID meanwhile is in [`Before`](crate::Before).
+/// same. What a look found was of the one before, and goes. Of two without operations nobody
+/// can say which is older, so this keeps any: that nobody else has read the DID meanwhile is
+/// in [`Before`](crate::Before).
 pub(crate) fn heard(conn: &Connection, did: &str, seen: &Chain) -> Result<(), Error> {
     let mut row = Row::read_or_new(conn, KNOWN, did)?;
     let known = Chain::of(&row);
@@ -352,6 +353,7 @@ pub(crate) fn heard(conn: &Connection, did: &str, seen: &Chain) -> Result<(), Er
         Some(known) if seen.order(&known) == Order::Older => Err(Error::Behind),
         _ => {
             seen.put(&mut row);
+            row.put("found", Value::Null);
             row.write(conn, KNOWN, did)
         }
     }

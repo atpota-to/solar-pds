@@ -648,6 +648,17 @@ fn a_change_that_landed_is_what_the_store_keeps() {
     assert_eq!(account.commit, head, "the key is the same");
 }
 
+/// A DID may give no handle, and the account is signed in to here by the one that it has.
+#[test]
+fn an_account_whose_did_gives_no_handle_goes_on_by_the_one_that_it_has() {
+    let mut world = World::new("settle-no-handle");
+    let new = world.signed(&world.ours, |state| state.also_known_as.clear());
+    world.keep(&new, By::PlcChange).unwrap();
+    world.send();
+    assert_eq!(world.settle(), Settled::Landed(Done::default()));
+    assert_eq!(world.account().handle.as_deref(), Some(HANDLE));
+}
+
 /// With new keys the head is signed anew and relays are told of it: they would believe no
 /// commit of the old key once the DID names the new one.
 #[test]
