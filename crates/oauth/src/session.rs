@@ -14,6 +14,12 @@
 //! that went astray. If someone has that one, it is known for old when they
 //! bring it.
 //!
+//! A request can also be so long on its way that others go past it: an app
+//! refreshes twice within seconds, and then the server hears a third refresh,
+//! which was sent before those two. That looks like theft as well. Whoever
+//! brings such a token is told to come later and gets nothing, and if it comes
+//! again once the minute is over the session ends.
+//!
 //! [`judge_code`] and [`judge_refresh`] say what to write and what to
 //! answer. They have to be asked inside the transaction that writes, about
 //! the row as it is there: two requests with one token are common, and the
@@ -72,6 +78,12 @@ const LOOK_BLIND: u64 = 72 * HOUR;
 /// taken without question, in milliseconds: longer than two requests sent
 /// at the same moment can be apart.
 const OVERLAP_MS: u64 = 60_000;
+
+/// How many refreshes can overtake another on its way and that one still be
+/// taken for late and not for stolen. Without an end to this, whoever has the
+/// token and the key could refresh every few seconds, and the app would be told
+/// to come later for as long as he did. With it he is known within minutes.
+const OVERTAKING: u32 = 8;
 
 /// The most sessions [`Seen`] remembers.
 const MAX_SEEN: usize = 1024;
@@ -345,6 +357,10 @@ pub enum Verdict<'a> {
     /// Write nothing, and answer 503 `temporarily_unavailable`: this may
     /// well be good, and cannot be told now.
     Later,
+    /// Write nothing, and answer 503 `temporarily_unavailable`: the token was
+    /// used before, and so lately that its request may have been on its way
+    /// while others went past it.
+    Overtaken,
 }
 
 /// The end of the session, unless the proof was used before. Whoever saw a
@@ -504,6 +520,16 @@ pub fn judge_refresh<'a>(
     let crossed = last && recall.given_ago < OVERLAP_MS;
     let lost = last && recall.seen <= row.brought;
     if brought.generation < row.generation && !crossed && !lost {
+        // An app whose access tokens are refused refreshes for each request in
+        // turn. If it is several programs, or its line is bad, one of those
+        // refreshes can be heard after later ones. Whoever sent it is given
+        // nothing. If the token comes again when no request can be that late
+        // any more, it is stolen.
+        let overtaken = recall.brought_ago < OVERLAP_MS
+            && row.brought.saturating_sub(brought.generation) < OVERTAKING;
+        if overtaken && !brought.replayed_proof {
+            return Verdict::Overtaken;
+        }
         return end(brought.replayed_proof, "the refresh token was used before");
     }
     if row.is_over(now) {
@@ -1063,7 +1089,7 @@ mod tests {
     }
 
     #[test]
-    fn a_token_two_generations_old_ends_the_session_at_once() {
+    fn a_token_two_generations_old_ends_the_session_once_the_minute_is_over() {
         for generation in [1, 5, 6] {
             for recall in [
                 QUIET,
@@ -1081,6 +1107,38 @@ mod tests {
                 let verdict = judge_refresh(&row(8), &replayed, recall, true, NOW);
                 assert_eq!(verdict, Verdict::Replayed);
             }
+        }
+    }
+
+    #[test]
+    fn a_token_that_others_overtook_is_told_to_wait_for_a_minute_and_given_nothing() {
+        let judge = |generation, given_ago, brought_ago, replayed_proof| {
+            let recall = Recall {
+                seen: 20,
+                given_ago,
+                brought_ago,
+                ..QUIET
+            };
+            let brought = RefreshBrought {
+                replayed_proof,
+                ..token(generation)
+            };
+            judge_refresh(&row(20), &brought, recall, true, NOW)
+        };
+        // 19 was brought last, so 18 was overtaken by two and 12 by eight.
+        for generation in 12..=18 {
+            for (given_ago, brought_ago) in [(0, 0), (0, 59_999), (59_999, 59_999)] {
+                let verdict = judge(generation, given_ago, brought_ago, false);
+                assert_eq!(verdict, Verdict::Overtaken, "{generation}");
+                let verdict = judge(generation, given_ago, brought_ago, true);
+                assert_eq!(verdict, Verdict::Replayed, "{generation}");
+            }
+            let verdict = judge(generation, 0, 60_000, false);
+            assert!(matches!(verdict, Verdict::End(_)), "{generation}");
+        }
+        for generation in 1..12 {
+            let verdict = judge(generation, 0, 0, false);
+            assert!(matches!(verdict, Verdict::End(_)), "{generation}");
         }
     }
 

@@ -380,14 +380,19 @@ opens as little as can be.
   and `sudo systemctl restart solarpds`.
 - **A full disk** stops all writing, and signing in. Apps are told so, and the
   log says `database or disk is full`. Find what fills it, with `df -h` and `sudo
-  du -xh / | sort -h | tail`. If it is an app, sign it out: `sudo -u solarpds
+  du -xh / | sort -h | tail`. What the server has open for somebody who is reading a
+  [large repo in a space](spaces.md#what-is-bounded) is not in that list, and goes
+  when they have read it or when the server is restarted. If it is an app that fills
+  it, sign it out: `sudo -u solarpds
   solarpds app-password /var/lib/solarpds/store.db "$did" revoke phone`. If more
   than one may be at it, or you do not know which, run `sudo -u solarpds solarpds
   wind-down /var/lib/solarpds/store.db` first, which closes writes for all of them,
   and the same with `wake` once it is over and there is room. The server [keeps a
   little room](store.md#what-is-there) for commands that end something, enough for
   several; the account's page has no use of it. Once there is room again, start the
-  server again, so that it keeps as much for the next time.
+  server again, so that it keeps as much for the next time. That also gives back
+  what an app's tries have used up meanwhile of [what may be written in an
+  hour](server.md#how-much-may-be-written).
 - **An update** is another program in the place of the old one. The first
   command of a newer one, even one that only shows something, may change the store
   so that the older one refuses it from then on. So keep both the program and the

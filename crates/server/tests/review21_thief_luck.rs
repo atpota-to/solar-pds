@@ -369,7 +369,7 @@ fn no_app_is_brought_to_throw_its_session_away_by_bad_luck() {
 }
 
 #[test]
-fn a_token_two_behind_has_the_app_throw_its_session_away() {
+fn a_token_nine_behind_has_the_app_throw_its_session_away() {
     let server = start("thief-luck-control");
     let client = Client::public(1);
     let first = client.sign_in(&server, SCOPE);
@@ -378,8 +378,9 @@ fn a_token_two_behind_has_the_app_throw_its_session_away() {
         kept: Some(first.clone()),
         why: String::new(),
     };
-    app.refresh(&server).unwrap();
-    app.refresh(&server).unwrap();
+    for _ in 0..9 {
+        app.refresh(&server).unwrap();
+    }
     app.kept = Some(first);
     assert!(app.refresh(&server).is_err());
     assert!(app.kept.is_none());

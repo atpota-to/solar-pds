@@ -446,7 +446,7 @@ impl std::fmt::Debug for Notifier {
 }
 
 #[cfg(test)]
-pub(in crate::space) use round::tests::settle;
+pub(in crate::space) use round::tests::{is_running, settle};
 
 #[cfg(test)]
 #[path = "notifier/heard_tests.rs"]

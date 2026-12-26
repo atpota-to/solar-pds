@@ -273,16 +273,20 @@ Two things differ from the reference:
   leaves the points where they were, and a smaller one goes through.
 
 A write refused for something else, such as a record that does not keep to its
-lexicon, has taken its points, as at the reference.
+lexicon, has taken its points, as at the reference. So has one that there is no
+room for [on the disk](store.md#what-is-there): it is told to come back in a
+minute, and an app that tries more often than that can have used up the hour by
+the time there is room.
 
 The counts are in memory, so they begin anew when the server is started, which
 is also the way out when an app has used up a day. Not counted are the
 preferences, which take the place of those there were, and whatever does not
-come in as one of these calls: what the commands write, and a repo that is
-brought in by a move. Uploads are not counted either. Those that no record
-refers to may come to 1 GiB for an account, but an app that writes the records
-as well can still fill the disk with what they refer to. The reference takes
-1,000 uploads from an account in a day, whatever their size.
+come in as one of these calls: what the commands write, and a repo in a space
+that is [brought as an archive](spaces.md#what-is-bounded), as a move does it.
+Uploads are not counted either. Those that no record refers to may come to 1 GiB
+for an account, but an app that writes the records as well can still fill the disk
+with what they refer to. The reference takes 1,000 uploads from an account in a
+day, whatever their size.
 
 ## passing requests on
 
@@ -555,6 +559,11 @@ place still in use is never taken this way, or clients behind one address,
 or neighbours in one block of addresses, would throw each other out for
 ever.
 
+A place is given back before its reader is told that this is the end: that
+its cursor is in the future, or that its close was heard. Whoever comes back
+at once then finds it free, though the old connection may take two seconds
+more to end.
+
 When all 16 places are taken, a newcomer takes the place of the subscriber
 whose client has said nothing for longest, if that is over a minute. A
 relay pings every 30 seconds and the reference consumer every 10, so
@@ -622,8 +631,10 @@ listens on this machine only, and expects a proxy to be the only thing that
 connects. Told with `--listen` to take connections from a home network without
 one, it takes what a machine there writes in `X-Forwarded-For` for the word of a
 proxy, since it cannot tell the two apart. Whoever is on that network can then
-say they come from anywhere, and so get past what is counted by address: places
-at the firehose, and turns at having an app's document read.
+say they come from anywhere, and so get past whatever is counted by address or by
+network, here and in [spaces](spaces.md#what-is-bounded): places at the firehose,
+turns at having an app's document read, and large repos read whole out of a space,
+among others.
 
 ## how it is checked
 
@@ -920,7 +931,12 @@ While the clock is more than five minutes ahead by that, which is what Bluesky's
 relay bears, every write is refused with 503 and `Retry-After: 300`, as it is
 while [the box winds down](power.md). The log has one line, in capitals, with
 the host that says so, and at most one in an hour. `/xrpc/_status` says
-`"writes":false`. Reading goes on, and so does signing in. A clock that is
+`"writes":false`. Reading what is public goes on, and so does signing in. Tokens
+for [spaces](spaces.md) are made and judged by the wrong clock meanwhile. So an app
+that was let in by another server may be told that its credential has run out,
+though it has not, and one that asks here for a token to be let in elsewhere gets
+one from the future, which may be refused there. What was given out here by the
+same clock is taken here. A clock that is
 behind is only told of in the log, since it does no such harm. `create-account`
 does not make an account with a clock that is ahead by what the directory says:
 it stops once the directory has the DID, and the same command goes on with it

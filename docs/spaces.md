@@ -346,6 +346,8 @@ once more. Only what accounts that are not active here have written stays at the
 revision it has, which tells that it is older than what they took along. If the
 clock is ahead, nobody takes anything from here until that time has come, so
 without the flag the command shows the time it would go by and changes nothing.
+Nor does it help after a clock that was ahead: what is ahead goes on from where it
+is. [Nothing brings that back](store.md#the-numbers-of-events).
 
 It does not put right who is in the spaces kept here, which is as it was on the
 day of the copy. That is another of the steps, and
@@ -585,17 +587,29 @@ happens when there is too much of something:
   gone with the last of them, and a `HEAD` makes none. The bound in the table is
   on what is written for one network, since a credential does not say who has it.
   Whoever is over it is told 429 and when to come back. Until then they can have
-  what is new from `listRepoOps`, or every record page by page. Somebody with
-  many networks has as much for each. All those of whom this server cannot tell
-  where they ask from, because a proxy in front does not say or they are in its
-  own network, are one network. An account's own apps are not counted.
+  what is new from `listRepoOps`, or every record page by page. A try that is cut
+  off counts in full, and the next one begins from the start. So whoever takes less
+  than some [80 KiB in a second](server.md#limits) does better page by page.
+  Somebody with many networks has as much for each. All those of whom this server
+  cannot tell where they ask from, because a proxy in front does not say or they
+  are in its own network, are one network. An account's own apps are not counted,
+  since a move reads all that the account has as one of them. So an app that may
+  only read what its person wrote can have the disk written to for as long as it is
+  signed in.
+
+  Such a file needs as much room beside the store as the repo is long. On a full
+  disk there is none, and the repo is refused with 503 until there is.
 
 How much an account's own apps write is bounded [by the hour and the
 day](server.md#how-much-may-be-written), as for public posts. A record in a space
 takes as many points and bytes as a public one, from as many again that are for
 spaces alone. `clearRecords` and `removeWriter` take one point, `putMembers` two
 for each person and `removeMembers` one for each, as at the reference. Making,
-changing and deleting a space is counted neither there nor here.
+changing and deleting a space is counted neither there nor here. Nor is what comes
+as an archive with `importRepo`, since that is how a move brings it, and nothing
+tells a move from another app. So an app that may make, change and delete every
+record in a space can bring up to 128 MiB for it at a time, as often as it likes,
+and one that may do so in every space can fill the disk like that.
 
 ## where it differs from the reference
 

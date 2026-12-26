@@ -119,6 +119,9 @@ enum Rules {
     /// answer was lost is given the same generation again, and with it the
     /// one that someone else may have come for in its name.
     SameAgain,
+    /// A token that is two generations old or more is taken for stolen,
+    /// however lately it was used.
+    OvertakenIsStolen,
 }
 
 /// How a run differs from others.
@@ -142,6 +145,8 @@ struct Ways {
     /// How many answers in a hundred are followed by another refresh within
     /// seconds, though the new token has not run out.
     forced: u64,
+    /// Whether an answer that comes late is kept in the place of a newer one.
+    keeps_late: bool,
     rules: Rules,
 }
 
@@ -194,6 +199,8 @@ struct Told {
     caught_up: u64,
     /// A proof used before would have ended the session.
     replayed: u64,
+    /// A token was told to wait, since later ones may have overtaken it.
+    overtaken: u64,
 }
 
 impl World {
@@ -373,11 +380,15 @@ impl World {
         self.after(patience, Event::GiveUp(program, request));
     }
 
-    /// A program has new tokens. It keeps them, over whatever is there, and
-    /// goes on with what it was about.
+    /// A program has new tokens. It keeps them, over whatever is there unless
+    /// it is one that looks, and goes on with what it was about.
     fn answered(&mut self, program: usize, tokens: Tokens) {
         let is_thief = program == self.thief_program();
-        self.kept[usize::from(is_thief)] = Some(tokens);
+        let kept = &mut self.kept[usize::from(is_thief)];
+        let newer = kept.is_some_and(|there| there.generation > tokens.generation);
+        if self.ways.keeps_late || !newer {
+            *kept = Some(tokens);
+        }
         if self.rng.percent(self.ways.forced) {
             let wait = self.rng.between(0, 20 * SECOND);
             self.after(wait, Event::Force(program));
@@ -450,6 +461,9 @@ impl World {
             (Rules::StartNotCounted, None) => u64::MAX,
             _ => recall.given_ago,
         };
+        if self.ways.rules == Rules::OvertakenIsStolen {
+            recall.brought_ago = u64::MAX;
+        }
         let now = BEGAN + self.now * 1000;
         let grant = match judge_refresh(&row, &brought, recall, true, now) {
             Verdict::Move(mut change, mut grant) => {
@@ -480,6 +494,13 @@ impl World {
             }
             Verdict::Replayed if replayed_proof => {
                 self.told.replayed += 1;
+                return None;
+            }
+            // Its program hears nothing it can use, and goes on with what is
+            // kept when it next wakes.
+            Verdict::Overtaken => {
+                assert!(!replayed_proof);
+                self.told.overtaken += 1;
                 return None;
             }
             other => panic!("{other:?}"),
@@ -522,6 +543,7 @@ fn rough_ways(seed: u64) -> Ways {
         put_back: rng.one_of(&[0, 0, 50]),
         seen_again: rng.one_of(&[0, 30]),
         forced: 0,
+        keeps_late: true,
         rules: Rules::Built,
     }
 }
@@ -537,6 +559,7 @@ const QUIET: Ways = Ways {
     put_back: 0,
     seen_again: 0,
     forced: 0,
+    keeps_late: true,
     rules: Rules::Built,
 };
 
@@ -555,6 +578,7 @@ fn half_a_day_each(change: impl Fn(&mut Ways)) -> (u64, Told) {
         told.crossed += world.told.crossed;
         told.caught_up += world.told.caught_up;
         told.replayed += world.told.replayed;
+        told.overtaken += world.told.overtaken;
     }
     (signed_out, told)
 }
@@ -594,12 +618,34 @@ fn an_answer_lost_and_a_retry_that_crosses_another_do_not_sign_anyone_out() {
     }
 }
 
-/// What the rules do not forgive an honest client. A third refresh, sent
-/// before the first two and heard after both, is two generations old.
+/// A third refresh, sent before the first two and heard after both, is two
+/// generations old. One that three overtook is three, and so on.
 #[test]
-fn refreshing_twice_within_the_minute_can_still_sign_someone_out() {
+fn refreshing_several_times_within_the_minute_signs_nobody_out() {
+    for forced in [1, 20] {
+        let ways = |rules| {
+            half_a_day_each(|ways| {
+                ways.forced = forced;
+                ways.keeps_late = false;
+                ways.rules = rules;
+            })
+        };
+        let (signed_out, told) = ways(Rules::Built);
+        assert_eq!(signed_out, 0, "{forced}");
+        assert!(told.overtaken > 50, "{forced}: {told:?}");
+        // What it would be if they were taken for stolen.
+        let (signed_out, _) = ways(Rules::OvertakenIsStolen);
+        assert!(signed_out > 50, "{forced}: {signed_out}");
+    }
+}
+
+/// What the rules do not forgive an honest client: that of two answers it keeps
+/// the older one, because that came later. By the time it brings what it kept,
+/// the newer has been used.
+#[test]
+fn an_older_answer_kept_in_the_place_of_a_newer_one_can_still_sign_someone_out() {
     let (signed_out, _) = half_a_day_each(|ways| ways.forced = 1);
-    assert!((1..400).contains(&signed_out), "{signed_out}");
+    assert!((1..100).contains(&signed_out), "{signed_out}");
 }
 
 /// Steals a copy of what the client keeps in 500 runs, `later` after it was
@@ -663,6 +709,38 @@ fn a_thief_with_the_tokens_of_the_moment_is_caught_within_a_few_refreshes() {
         assert!(minutes[250] < 30, "{}", minutes[250]);
         assert!(minutes[499] < 2 * 60, "{}", minutes[499]);
         assert!(most < 10, "{most}");
+    }
+}
+
+/// One who refreshes so often that the client's token always seems to have been
+/// overtaken just now. The client is told to come later, and not for long.
+#[test]
+fn a_thief_who_refreshes_all_the_time_is_caught_within_ten_minutes() {
+    for every in [SECOND, 10 * SECOND, 59 * SECOND] {
+        let mut world = World::new(0, QUIET);
+        world.ahead.clear();
+        world.now = HOUR;
+        // Both have the same token, and he is the first to bring it. Each time
+        // he comes with the one from before as well, so that it was given just
+        // now. The client comes every second once he is two ahead.
+        let theirs = 1;
+        let (mut before, mut his) = (theirs, theirs);
+        while world.ended.is_none() {
+            let since = world.now - HOUR;
+            if since.is_multiple_of(every) {
+                world.judge(1, before, false).unwrap();
+                let got = world.judge(1, his, false).unwrap();
+                (before, his) = (his, got.generation);
+                world.seen.note(ID, his);
+            }
+            if since >= every {
+                assert_eq!(world.judge(0, theirs, false), None, "{since}");
+            }
+            assert!(since < 10 * MINUTE, "{every}");
+            world.now += SECOND;
+        }
+        assert_eq!(world.ended.unwrap().0, 0);
+        assert!(world.told.overtaken > 0, "{every}");
     }
 }
 
