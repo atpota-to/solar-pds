@@ -594,6 +594,7 @@ all 16 places come to well under a megabyte.
 | exports and videos at once, those out of spaces with them | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past two seconds; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
 | repos taken in at once | 1 | [a tool that brings an account](identity.md#an-account-that-a-tool-brings) sends it. It goes to a file as it comes, and from there into the store over a connection of its own, so everybody else is answered and can read. A write waits while the repo is [put in its place](store.md#how-an-import-works). Any number may be on their way here, two through one door at the most, and whichever has come waits in its file for its turn. The caches take 2 MiB, which is given back, and what is known of each record afterwards 16 bytes: the process went from 6.0 MB to 7.4 at the most with 1,000 records, to 11 with 100,000 and to 18 with 400,000, on x86-64 on 26 December 2026. A record can name any number of files besides, and a repo of 400 MB can name millions: how many of them are not here yet is counted over a connection of its own as well, without any being held |
 | what the PLC directory is asked about one account for a tool that moves it | 30 times a minute, what is sent to it among them | the directory is somebody else's, and turns away who asks too much. An answer is good for a minute, but a tool may just have sent something, and some of its calls have the directory asked again each time. What is more is told 503 and to come back. A move as goat does it took four |
+| lines in the log about what a tool at a door asks | one of each sort in ten seconds | whoever has the pass can ask the same as often as they like, and the log is on the SD card. An operation that was signed is one line for good |
 | uploads that no record names yet | 1 GiB for each account | an app could fill the disk. For an account that a tool brings they are counted at its door instead, against what `let-in --most` allows, 20 GB if nothing is said: the files may come before the posts that name them. Each file counts there as 4 KiB at least, which is what the disk has for one, and what comes of a repo counts as it is written, every 8 MiB or ten seconds, also if the rest never does. The door is looked at each time, so closing it ends what is on its way. A file that is cut off is not kept and not counted |
 | a request's head | 16 KiB, 30 s from its first byte | a request sent a byte at a time is given up on |
 | a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |
@@ -975,7 +976,9 @@ that nobody asks anything does not wake.
   --new-keys`: there is nothing to have back, but somebody can sign.
 - **What was sent from here is no alarm**, also if it landed while writes were closed and
   names new keys that are not in use yet: it is settled once they are open.
-- **What was on its way is settled**, and a door that is over is closed.
+- **What was on its way is settled**, and a door that is over is closed. If the command
+  that sent it was cut off, the line in the log also says what that would have said is
+  left: to restart the server for new keys, or to run the move again.
 - **Not while the store sleeps or winds down**: it may be being copied.
 
 Before the first request the server also says by what the store has, so without waiting
