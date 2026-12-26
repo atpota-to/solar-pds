@@ -112,11 +112,7 @@ fn nobody_else_on_the_machine_can_stand_between_the_proxy_and_the_server() {
     let listens = after.split(' ').next().unwrap();
     // A higher one can be taken by anybody with a login while the server is started
     // again, and gets every password from the proxy then.
-    let port: u16 = listens
-        .strip_prefix("127.0.0.1:")
-        .unwrap()
-        .parse()
-        .unwrap();
+    let port: u16 = listens.strip_prefix("127.0.0.1:").unwrap().parse().unwrap();
     assert!(port < 1024, "{port}");
     for set in ["AmbientCapabilities", "CapabilityBoundingSet"] {
         assert_eq!(of(&service, set), "CAP_NET_BIND_SERVICE", "{set}");
