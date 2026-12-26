@@ -111,6 +111,21 @@ pub struct Power {
     pub set_this_boot: bool,
 }
 
+/// [`Store::newest_revision_micros`], for whoever has only the connection.
+pub(crate) fn newest_written(conn: &Connection) -> Result<Option<u64>, Error> {
+    let rev: Option<i64> = conn
+        .prepare_cached("SELECT max(rev) FROM account")?
+        .query_row([], |row| row.get(0))?;
+    let rev = rev
+        .map(|rev| rev_column(rev).map(|rev| rev.timestamp_micros()))
+        .transpose()?;
+    let event: Option<i64> = conn
+        .prepare_cached("SELECT time FROM event ORDER BY seq DESC LIMIT 1")?
+        .query_row([], |row| row.get(0))
+        .optional()?;
+    Ok(rev.max(event.and_then(|time| u64::try_from(time).ok())))
+}
+
 impl Store {
     /// The power state: awake, if the store has never been told.
     pub fn power(&self) -> Result<Power, Error> {
@@ -245,24 +260,19 @@ impl Store {
         Ok(())
     }
 
-    /// The latest time the store has written down, in microseconds since
-    /// the Unix epoch: the newest commit's revision, or the newest event on
+    /// The newest time the store has written down, in microseconds since
+    /// the Unix epoch: the newest commit's revision, or the last event on
     /// the firehose, as an account's activation or a new handle, whichever
     /// is later. A clock earlier than this would make revisions, or event
     /// times, that go backwards.
+    ///
+    /// The last event, and not the one with the latest time. Events are in the
+    /// order they happened, so one with a later time than the last is from a clock
+    /// that was ahead, and has been put right since. To look for it would be to read
+    /// the whole log as well: 82 MB for 20,000 events of 3 KB, where this is asked for
+    /// at every token and every request.
     pub fn newest_revision_micros(&self) -> Result<Option<u64>, Error> {
-        let newest: Option<i64> = self
-            .conn
-            .prepare_cached("SELECT max(rev) FROM account")?
-            .query_row([], |row| row.get(0))?;
-        let rev = newest
-            .map(|rev| rev_column(rev).map(|rev| rev.timestamp_micros()))
-            .transpose()?;
-        let event: Option<i64> = self
-            .conn
-            .prepare_cached("SELECT max(time) FROM event")?
-            .query_row([], |row| row.get(0))?;
-        Ok(rev.max(event.and_then(|t| u64::try_from(t).ok())))
+        newest_written(&self.conn)
     }
 
     /// SQLite's quick check of the whole file: `None` if it found nothing

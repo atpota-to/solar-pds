@@ -1014,10 +1014,9 @@ fn time_does_not_run_behind_what_is_written_down() {
         .set_identity(DID, Some("a.test"), b"\xa0", NOW + 2 * DAY)
         .unwrap();
     assert_eq!(store.oauth_now(5).unwrap(), NOW + 2 * DAY);
-    assert_eq!(
-        store.newest_revision_micros().unwrap(),
-        Some(NOW + 400 * DAY)
-    );
+    // Waking goes by the same.
+    let newest = store.newest_revision_micros().unwrap();
+    assert_eq!(newest, Some(NOW + 2 * DAY));
 }
 
 #[test]

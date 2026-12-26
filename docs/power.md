@@ -118,10 +118,10 @@ keep `wake` from running between then and the power going.
 server's part goes:
 
 1. Writes are closed (the state is waking) if they were open.
-2. The clock is no earlier than the newest commit, firehose event or revision
-   in a space in the store. Every commit's revision is its time, those of
-   repos in spaces and of the spaces kept here too, and revisions and event
-   times must only go up; a board with no battery-backed clock that has not
+2. The clock is no earlier than the newest commit, the last firehose event or
+   the newest revision in a space in the store. Every commit's revision is its
+   time, those of repos in spaces and of the spaces kept here too, and revisions
+   and event times must only go up; a board with no battery-backed clock that has not
    yet been told the time is behind them. This catches a clock that is behind,
    not one that is wrong and ahead of the newest commit, which the server finds
    out only [once somebody has answered it](server.md#a-clock-that-is-wrong). So
@@ -134,7 +134,8 @@ server's part goes:
    that was wrong, keeps writes closed until the clock passes it, or until
    `wake --trust-clock`, which says so and goes on: revisions then follow on
    from the newest one, and relays take none of them until [`solarpds
-   renew`](store.md#the-numbers-of-events) has been run for the account.
+   renew`](store.md#the-numbers-of-events) has been run for the account. After
+   that `wake` opens without it.
 3. SQLite's quick check of the whole file finds nothing wrong. Opening the
    store has already replayed the write-ahead log.
 4. Writes open: the state is awake. This is done from waking; from asleep,

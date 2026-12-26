@@ -14,6 +14,7 @@ use super::{App, Failure, Handled, JSON, Params, Response, field, internal, inva
 use crate::age::{self, DECLARED_AGE, Day, PERSONAL_DETAILS};
 use crate::oauth::{random, unix_micros, unix_secs};
 use solarpds_drisl::{Cid, Key, Value, from_json, json_string, to_json};
+use solarpds_fetch::clock::TOLERATED;
 use solarpds_lexicon::Checked;
 use solarpds_oauth::scope::Action;
 use solarpds_repo::token;
@@ -22,6 +23,7 @@ use solarpds_store::{
     password_shape,
 };
 use solarpds_syntax::{AtIdentifier, Nsid, RecordKey, Tid};
+use std::time::Duration;
 
 /// How long an access token lasts: two hours.
 const ACCESS_SECS: u64 = 2 * 60 * 60;
@@ -768,6 +770,15 @@ fn clock_id() -> u16 {
     })
 }
 
+/// The next record key at this time. One is not later than the last if that is ahead of
+/// the clock by more than a clock is off: it was wrong then and has been put right, and
+/// every key would be from then until the server is started again.
+fn rkey_after(last: Option<Tid>, now_micros: u64) -> Option<Tid> {
+    let borne = Duration::from_micros(now_micros).saturating_add(TOLERATED);
+    let last = last.filter(|last| Duration::from_micros(last.timestamp_micros()) <= borne);
+    Tid::next(last, now_micros, clock_id())
+}
+
 /// A record key nobody has: one later than the last this made.
 pub(crate) fn next_rkey() -> String {
     let now = std::time::SystemTime::now()
@@ -777,7 +788,7 @@ pub(crate) fn next_rkey() -> String {
     let mut last = LAST_RKEY
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let next = Tid::next(*last, now, clock_id());
+    let next = rkey_after(*last, now);
     if next.is_some() {
         *last = next;
     }
@@ -1157,4 +1168,28 @@ pub(crate) fn upload_failed(what: &str, e: &BlobError) -> Response {
 /// A request without a body that a procedure needs, or with one too large.
 pub(crate) fn body_refused(why: &str) -> Response {
     super::refusal(400, "InvalidRequest", why)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn a_record_key_is_later_than_the_last_but_for_one_from_a_clock_that_was_ahead() {
+        const NOW: u64 = 1_800_000_000_000_000;
+        const MINUTE: u64 = 60 * 1_000_000;
+        let made = |last: Option<u64>| {
+            let last = last.map(|at| Tid::from_parts(at, 0x3ff).unwrap());
+            rkey_after(last, NOW).unwrap().timestamp_micros()
+        };
+        assert_eq!(made(None), NOW);
+        assert_eq!(made(Some(NOW - 1)), NOW);
+        assert_eq!(made(Some(NOW)), NOW + 1);
+        // The clock was set back a little, as it is all the time.
+        assert_eq!(made(Some(NOW + 4 * MINUTE)), NOW + 4 * MINUTE + 1);
+        assert_eq!(made(Some(NOW + 6 * MINUTE)), NOW);
+        assert_eq!(made(Some(NOW + 2_000_000 * MINUTE)), NOW);
+    }
 }

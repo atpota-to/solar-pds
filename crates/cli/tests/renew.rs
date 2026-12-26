@@ -102,6 +102,16 @@ fn a_revision_from_the_future_is_told_of_and_put_right() {
     let rev = store.account(DID).unwrap().unwrap().rev.timestamp_micros();
     assert!(now < rev && rev < now + YEAR, "{rev}");
     assert_eq!(started(&dir), "");
+    // Nor does a box that sleeps and wakes stay closed for what is left from then: the
+    // events stamped with that time are kept for some days.
+    for command in ["wind-down", "wake"] {
+        let ran = run::command(env!("CARGO_BIN_EXE_solarpds"))
+            .current_dir(&dir.0)
+            .args([command, "s.db"])
+            .output()
+            .unwrap();
+        assert!(ran.status.success(), "{ran:?}");
+    }
 
     let (went_well, said) = renew(&dir, &["s.db"]);
     assert!(!went_well && said.contains("solarpds renew <store> <did> [--trust-clock]"));

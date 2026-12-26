@@ -209,24 +209,8 @@ pub enum Change {
 }
 
 /// The newest time written down, by the newest commit or the last event.
-///
-/// Not [`Store::newest_revision_micros`], which looks for the latest event
-/// by its time and so reads the whole log: 82 MB for 20,000 events of 3 KB,
-/// where this is asked for at every token and every request. The two differ
-/// only after a clock was once ahead and then put right, when this one
-/// follows it back sooner.
 fn newest_written(conn: &Connection) -> Result<u64, Error> {
-    let rev: Option<i64> = conn
-        .prepare_cached("SELECT max(rev) FROM account")?
-        .query_row([], |row| row.get(0))?;
-    let rev = rev
-        .map(|rev| crate::rev_column(rev).map(|rev| rev.timestamp_micros()))
-        .transpose()?;
-    let event: Option<i64> = conn
-        .prepare_cached("SELECT time FROM event ORDER BY seq DESC LIMIT 1")?
-        .query_row([], |row| row.get(0))
-        .optional()?;
-    Ok(rev.unwrap_or(0).max(event.map_or(0, time_column)))
+    Ok(crate::power::newest_written(conn)?.unwrap_or(0))
 }
 
 /// A time from a column.
