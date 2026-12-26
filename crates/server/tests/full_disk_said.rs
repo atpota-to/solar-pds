@@ -22,6 +22,7 @@ use solarpds_testkit::run;
 use space_support::oauth::{Client, Reply};
 use space_support::{Person, World, by_members, start};
 use std::io::Write;
+use std::time::{Duration, Instant};
 
 const SCOPE: &str = "atproto repo:com.example.note space:*?authority=*&collection=*&manage=update";
 
@@ -43,6 +44,16 @@ fn an_app_whose_write_has_no_room_is_told_what_it_cost_and_when_to_come_back() {
     let wrong = String::from_utf8_lossy(&ran.stderr);
     assert!(ran.status.success(), "{said}{wrong}");
     assert!(said.contains("1 passed"), "{said}{wrong}");
+}
+
+/// How many files are open here that have no name any more. The server is in this process,
+/// and what it writes a large repo to is such a file until the reader is done with it.
+fn nameless() -> usize {
+    std::fs::read_dir("/proc/self/fd")
+        .unwrap()
+        .filter_map(|file| std::fs::read_link(file.ok()?.path()).ok())
+        .filter(|path| path.to_string_lossy().ends_with(" (deleted)"))
+        .count()
 }
 
 /// What an answer says is left for the hour, if it says so.
@@ -94,7 +105,15 @@ fn on_a_full_disk() {
         );
         session.call("GET", &path, "", "")
     };
+    let before = nameless();
     assert_eq!(whole(&wide).status, 200);
+    // The file goes a moment after its last byte has come. If the disk were filled before
+    // that, there would be room again afterwards.
+    let late = Instant::now() + Duration::from_secs(20);
+    while nameless() > before {
+        assert!(Instant::now() < late, "the file of a repo is still there");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 
     // Somebody has a film there, of the size that is left.
     let film = std::env::temp_dir().join("film");

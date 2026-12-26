@@ -28,13 +28,14 @@ const TIMES: usize = 8;
 /// against every other takes eight times its share.
 const SLACK: u32 = 3;
 
-/// The shortest of three runs: whatever else the machine does can only make a
-/// run longer.
-fn took(run: &dyn Fn()) -> Duration {
+/// The shortest of three tries at `run`, made `times` times without a stop.
+fn took(times: usize, run: &dyn Fn()) -> Duration {
     (0..3)
         .map(|_| {
             let began = Instant::now();
-            run();
+            for _ in 0..times {
+                run();
+            }
             began.elapsed()
         })
         .min()
@@ -42,21 +43,26 @@ fn took(run: &dyn Fn()) -> Duration {
 }
 
 /// Checks that `check` takes no longer than its share for what `make` gives at
-/// the larger size. A busy machine is given a few tries.
+/// the larger size.
+///
+/// The larger one is held against as many runs of the smaller as have the same
+/// size together. On a busy machine whatever takes long is stopped now and then
+/// to let others go on, and what is over in a moment is not: one short run
+/// against one long one would tell how busy the machine is. A few tries are
+/// given all the same.
 fn holds<T>(what: &str, make: impl Fn(usize) -> T, check: impl Fn(&T)) {
     let (small, large) = (make(SIZE), make(SIZE * TIMES));
     let mut last = (Duration::ZERO, Duration::ZERO);
     for _ in 0..5 {
-        let times = (took(&|| check(&small)), took(&|| check(&large)));
+        let times = (took(TIMES, &|| check(&small)), took(1, &|| check(&large)));
         // What takes next to no time cannot be measured, and does no harm.
-        let floor = times.0.max(Duration::from_micros(20));
-        if times.1 <= floor * TIMES as u32 * SLACK {
+        if times.1 <= times.0.max(Duration::from_micros(160)) * SLACK {
             return;
         }
         last = times;
     }
     panic!(
-        "{what}: {SIZE} bytes take {:?}, and {TIMES} times as many take {:?}",
+        "{what}: {TIMES} times {SIZE} bytes take {:?}, and as many in one take {:?}",
         last.0, last.1
     );
 }
