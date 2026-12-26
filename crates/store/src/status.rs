@@ -26,8 +26,9 @@ impl Store {
     }
 
     /// Deactivates an account: its repo stays, and takes no writes, and
-    /// relays are told it is not active. Nothing happens to one already
-    /// deactivated.
+    /// relays are told it is not active. A door in that is still open for it is closed, or
+    /// whoever has its pass could bring another repo and activate it again. Nothing happens
+    /// to one already deactivated.
     pub fn deactivate(&self, did: &str, now_micros: u64) -> Result<(), Error> {
         self.ending(|tx| {
             crate::power::open_for_writes(tx)?;
@@ -36,6 +37,9 @@ impl Store {
             };
             if status.as_deref() == Some(DEACTIVATED) {
                 return Ok(());
+            }
+            if crate::door::read(tx, did)?.is_some_and(|door| !door.is_out()) {
+                crate::door::remove(tx, did)?;
             }
             deactivate_in(tx, id, did, now_micros)
         })?;

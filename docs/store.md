@@ -274,7 +274,7 @@ DRISL, and a field that a version of the program does not know stays in it.
 | `known:<did>` | the newest chain that the store has seen of the DID, when somebody looked last, what was found of that chain, and the commit that the last import kept | with the account, when it is deleted |
 | `next:<did>` | a signing key and a key for spaces that are not in use yet | when the DID names them, whoever had it do so |
 | `still:<did>` | that no writes to the account are taken while a door out or `move-out` has it copied, with a place and an end for each | with what it was for |
-| `door:<did>` | a door that the owner opened for a move: its terms, its end, and its pass and code as SHA-256 | when it is closed, is over, or the account has left |
+| `door:<did>` | a door that the owner opened for a move: its terms, its end, and its pass and code as SHA-256 | when it is closed or over, or the account has left; one in also when `solarpds deactivate` ends the account here |
 | `going:<did>` | that the account was deleted and not all of it is gone yet | when it is |
 | `plc-rotation:<number>` | the store's own rotation keys from before the newest, which is `plc-rotation` | never |
 | `served` | the address of the last server on this store and the PLC directory that it asks, for `wake` and `delete-account` | never |

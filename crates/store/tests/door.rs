@@ -311,6 +311,28 @@ fn a_door_in_of_an_active_account_says_since_when() {
     assert_eq!(world.store.no_writes(&world.did, NOW).unwrap(), None);
 }
 
+/// Whoever deactivates an account by hand wants nothing done with it: a door in that is
+/// open still would let whoever has its pass bring a repo again and activate it. One out is
+/// how the account goes, and stays.
+#[test]
+fn an_account_that_is_deactivated_has_no_door_in_any_more() {
+    let world = World::new("door-deactivated");
+    let pass = world.open(&way_in());
+    world.store.deactivate(&world.did, NOW).unwrap();
+    assert_eq!(world.before().door, None);
+    let entered = world.store.enter_door(&world.did, &pass, NOW).unwrap();
+    assert!(entered.is_none());
+    // Of one that has not come yet nothing is closed: it is inactive already.
+    world.open(&way_in());
+    world.store.deactivate(&world.did, NOW).unwrap();
+    assert!(world.before().door.is_some());
+
+    let world = World::new("door-deactivated-out");
+    world.open(&way_out());
+    world.store.deactivate(&world.did, NOW).unwrap();
+    assert!(world.before().door.is_some());
+}
+
 /// What comes in is counted before it is kept, by all that come at once.
 #[test]
 fn a_door_takes_in_so_much_and_no_more() {
