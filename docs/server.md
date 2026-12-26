@@ -1903,3 +1903,14 @@ the authors were. They found 42 things: none of high weight, seven of medium wei
 the rest low or a matter of words. The relays were tried with the code of Bluesky's own, in a closed
 network. What was found, what held and what nobody has tried is in
 [`research/reviews/2026-12-25-499d901`](../research/reviews/2026-12-25-499d901).
+
+## what the review of the pages found
+
+The pages for people and for the owner of the box, the figures of the battery and the
+sun, and the helper that asks a power station were read by four reviewers and a fifth
+who doubted the mends, all of them AI agents, as the authors were. The four found 42
+things: one of high weight, nine of medium weight and the rest low or a matter of words.
+The fifth found four more. The one of high weight was a sentence: "Every app is signed
+out", where an app that had come in by an app password was not. No figure and no page could be had by somebody it
+was not meant for. What was found, what held and what nobody has tried is in
+[`research/reviews/2026-12-26-b891ea7`](../research/reviews/2026-12-26-b891ea7).
