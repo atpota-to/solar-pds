@@ -265,6 +265,14 @@ impl Store {
         Ok(begun?)
     }
 
+    /// Gives back the memory of statements and pages that SQLite keeps for the next time, for
+    /// whoever has asked much that is not asked again soon.
+    pub fn give_memory_back(&self) {
+        self.conn.flush_prepared_statement_cache();
+        // It has them all still if this fails, and nothing else is wrong.
+        let _ = self.conn.execute_batch("PRAGMA shrink_memory");
+    }
+
     /// Refuses a store that has something else in the place of one of SQLite's own files.
     /// To open a pipe is to wait for whoever writes in it, and nobody may ever do so.
     fn has_files_beside(path: &Path) -> Result<(), Error> {

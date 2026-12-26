@@ -105,7 +105,9 @@ impl Shared {
         if !hold(&self.looking).begins(Instant::now()) {
             return;
         }
-        match self.whom_to_look_at(Duration::ZERO) {
+        let whom = self.whom_to_look_at(Duration::ZERO);
+        self.app().store().give_memory_back();
+        match whom {
             None => hold(&self.looking).is_put_off(Instant::now()),
             whom => self.look_beside(whom),
         }
@@ -172,6 +174,8 @@ impl Shared {
             answers: None,
         };
         let (left, why) = settling.round(dids, &served.address);
+        // The next is in a day.
+        self.app().store().give_memory_back();
         let (now, number) = (Instant::now(), left.len());
         if hold(&self.looking).is_over(left, now)
             && let Some(why) = why

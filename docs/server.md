@@ -966,7 +966,12 @@ can name it, and nothing that is tried out should ask the public directory.
 [Tried](../crates/cli/tests/looking.rs) with the program against a directory on this
 machine: with nobody there, with one that drips, with thirty accounts at one that takes
 0.4 seconds for each answer, which `wake` was through with in some three seconds, and
-with a copy put back after the account had moved.
+with a copy put back after the account had moved. Measured with thirty accounts, after a
+look that was answered, one that dripped and one with nobody there: no thread ran in the
+30 seconds after it. The server's own memory, after a thousand requests, was 400 to 424
+KiB, and 412 to 432 in the version before that did not look. For that, what SQLite keeps
+of statements and pages is given back after each look: some 20 KiB that nobody asks for
+again until the next day.
 
 ## a store that another program is writing to
 
