@@ -1902,6 +1902,10 @@ fn send_bytes(
 /// pings and the close.
 const MAX_CLIENT_FRAME: usize = 4096;
 
+/// How long after a client's frame had it asked whether another process has
+/// written something its next one may.
+const BETWEEN_QUESTIONS: Duration = Duration::from_millis(250);
+
 /// Locks a socket that two threads write to, so that their frames do not
 /// interleave.
 fn lock(writer: &Mutex<TcpStream>) -> MutexGuard<'_, TcpStream> {
@@ -2017,13 +2021,21 @@ fn subscription(
     // readers may never. So there is no timeout on reading.
     stream.set_read_timeout(None)?;
     let mut piece = [0u8; 4096];
+    let mut asked: Option<Instant> = None;
     'reading: while !stop.load(Ordering::Relaxed) {
         loop {
             match websocket::read_frame(&buf, MAX_CLIENT_FRAME) {
                 Ok(Some((frame, used))) => {
                     buf.drain(..used.min(buf.len()));
                     held.heard();
-                    shared.news(false);
+                    // This is asked with the store in hand, which every
+                    // request needs, so not for each of a flood of frames. A
+                    // write that one of them could have found is found with
+                    // the next after that.
+                    if asked.is_none_or(|at| at.elapsed() >= BETWEEN_QUESTIONS) {
+                        shared.news(false);
+                        asked = Some(Instant::now());
+                    }
                     out.clear();
                     match frame.opcode {
                         websocket::PING => {

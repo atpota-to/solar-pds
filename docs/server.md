@@ -501,7 +501,9 @@ word for anything: it asks SQLite whether another connection has committed
 since it last asked (`PRAGMA data_version`), and only then wakes the
 subscribers. A client's frame sets off the same question, which covers a
 write whose byte was lost, as when the socket cannot be made because the
-store's path is too long for one. Asking first matters: a client pinging as
+store's path is too long for one. That is asked four times a second at most for
+each client, however much it sends, since the store has to be had for it, which
+every request needs. Asking first matters: a client pinging as
 fast as it could, with seven others connected, used to wake all eight
 senders each time, and took the median time of an HTTP request from 0.09 ms
 to 3.93 ms. It is now 0.19 ms against 0.11 ms with nobody pinging.
