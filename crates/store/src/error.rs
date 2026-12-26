@@ -109,6 +109,8 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            // By this name whichever of the two it is, since the one says "disk I/O error".
+            Error::Sqlite(_) if self.is_full() => f.write_str("database: database or disk is full"),
             Error::Sqlite(e) => write!(f, "database: {e}"),
             Error::Io(e) => write!(f, "file: {e}"),
             Error::NotAStore => f.write_str("the file is a database, but not one of ours"),

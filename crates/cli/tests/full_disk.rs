@@ -53,6 +53,11 @@ fn an_app_that_fills_the_disk_is_signed_out() {
 }
 
 #[test]
+fn and_so_is_a_second_one_that_fills_what_was_given_up_for_the_first() {
+    on_a_small_disk("two_apps");
+}
+
+#[test]
 fn a_store_that_nobody_has_open_is_opened_on_a_full_disk_to_end_something() {
     on_a_small_disk("opened_to_end");
 }
@@ -188,6 +193,14 @@ impl Server {
     }
 }
 
+/// However the test ends, the server does with it.
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 fn size(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |meta| meta.len())
 }
@@ -239,12 +252,12 @@ fn signed_out() {
             std::thread::yield_now();
         }
         let said = disk.done(&["app-password", disk.store(), DID, "revoke", "phone"]);
-        assert!(said.contains("s.db.spare are given up"), "{said}");
+        assert!(said.contains("the disk is full"), "{said}");
         // Each may have one on the way.
         std::thread::sleep(std::time::Duration::from_secs(1));
         is_out.store(true, Ordering::Relaxed);
     });
-    assert_eq!(size(&disk.spare()), 0);
+    assert_eq!(size(&disk.spare()), SPARE - (2 << 20));
 
     // With room it goes on as before, and the next start keeps as much again.
     disk.make_room();
@@ -258,7 +271,7 @@ fn signed_out() {
     disk.fill();
     let said = disk.done(&["wind-down", disk.store()]);
     assert!(said.contains("the store is checkpointed"), "{said}");
-    assert!(said.contains("s.db.spare are given up"), "{said}");
+    assert!(said.contains("the disk is full"), "{said}");
     // The log is empty, and what was in it is in the store.
     assert_eq!(size(&disk.folder.join("s.db-wal")), 0);
     let log = server.end();
@@ -266,6 +279,59 @@ fn signed_out() {
     let said = disk.done(&["wake", disk.store()]);
     assert!(said.contains("quick check found nothing wrong"), "{said}");
     assert!(log.contains("full"), "{log}");
+}
+
+#[test]
+#[ignore = "run by a test above, on a small disk"]
+fn two_apps() {
+    let disk = Disk::new();
+    let names = ["phone", "laptop"];
+    let passwords = names.map(|name| disk.app_password(name));
+    let server = disk.serve();
+    let tokens = passwords.map(|password| server.sign_in(&password));
+    disk.film(24);
+    let (is_over, tried) = (AtomicBool::new(false), AtomicU64::new(0));
+    let (server, disk) = std::thread::scope(|scope| {
+        for token in &tokens {
+            let (server, is_over, tried) = (&server, &is_over, &tried);
+            // What is too large for the room that is left leaves some for the smaller.
+            scope.spawn(move || {
+                while !is_over.load(Ordering::Relaxed) {
+                    for bytes in [900_000, 30_000, 300] {
+                        while server.write(token, bytes).0 == 200 {}
+                        tried.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            });
+        }
+        let goes_on = |more| {
+            let until = tried.load(Ordering::Relaxed) + more;
+            while tried.load(Ordering::Relaxed) < until {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        goes_on(20);
+        for name in names {
+            let ran = disk.run(&["app-password", disk.store(), DID, "revoke", name]);
+            is_over.store(!ran.status.success(), Ordering::Relaxed);
+            assert!(ran.status.success(), "{name}: {ran:?}");
+            // The other one takes what that has left.
+            while server.write(&tokens[1], 30_000).0 == 200 {}
+            goes_on(60);
+        }
+        is_over.store(true, Ordering::Relaxed);
+        (&server, &disk)
+    });
+    for token in &tokens {
+        assert_eq!(server.write(token, 10).0, 400);
+    }
+    // The disk is as full as it was, and there is some for what else is to be done.
+    disk.fill();
+    disk.done(&["sessions", disk.store(), DID, "revoke-all"]);
+    disk.done(&["deactivate", disk.store(), DID]);
+    let left = size(&disk.spare());
+    assert!((SPARE / 2..SPARE).contains(&left), "{left}");
+    disk.done(&["wind-down", disk.store()]);
 }
 
 #[test]
@@ -280,22 +346,54 @@ fn opened_to_end() {
     disk.done(&["accounts", disk.store()]);
     assert!(!disk.folder.join("s.db-shm").exists());
     disk.fill();
-    let said = disk.done(&["password", disk.store(), DID]);
-    assert!(said.contains("s.db.spare are given up"), "{said}");
+    // What only looks has no use of the room, and says what is wrong.
+    for look in [
+        &["accounts", disk.store()][..],
+        &["app-password", disk.store(), DID, "list"],
+    ] {
+        let ran = disk.run(look);
+        assert_eq!(
+            String::from_utf8(ran.stderr).unwrap(),
+            "solarpds: database: database or disk is full\n"
+        );
+    }
+    assert_eq!(size(&disk.spare()), SPARE);
+    // Whoever does not know the name by heart hears that some was used.
+    let ran = disk.run(&["app-password", disk.store(), DID, "revoke", "phome"]);
+    assert_eq!(ran.status.code(), Some(1));
+    let said = String::from_utf8(ran.stdout).unwrap();
+    let left = "Of the 16 MiB in";
+    assert!(
+        said.contains(left) && said.contains("14 are left"),
+        "{said}"
+    );
+    disk.done(&["password", disk.store(), DID]);
     // There is room for the next as well.
     disk.done(&["app-password", disk.store(), DID, "revoke", "phone"]);
     disk.done(&["sessions", disk.store(), DID, "revoke-all"]);
     disk.done(&["deactivate", disk.store(), DID]);
-    disk.make_room();
 
-    // A disk without that much room has no part of it either, and is served all the
-    // same.
+    // All of that took one part. A server that starts while there is no room for the
+    // rest leaves what there is as it is, and the next one with room fills it up.
+    let left = SPARE - (2 << 20);
+    assert_eq!(size(&disk.spare()), left);
+    let not_all = "s.db.spare has not all the room that is to be kept free";
+    let server = disk.serve();
+    assert_eq!(size(&disk.spare()), left);
+    let log = server.end();
+    assert!(log.contains(not_all), "{log}");
+    disk.make_room();
+    assert_eq!(disk.serve().end(), "");
+    assert_eq!(size(&disk.spare()), SPARE);
+
+    // On a disk that never had that much there is no part of it.
+    std::fs::remove_file(disk.spare()).unwrap();
     disk.film(56);
     let server = disk.serve();
     server.post("server.createSession", "", "{}");
     assert!(!disk.spare().exists());
     let log = server.end();
-    assert!(log.contains("nothing is kept free"), "{log}");
+    assert!(log.contains(not_all), "{log}");
 }
 
 #[test]

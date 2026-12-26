@@ -208,25 +208,37 @@ Beside the store is one more file, `<store>.spare`, 16 MiB of nothing in
 particular. It is room for a full disk. SQLite cannot take anything out of a
 store without writing first, so an app that had filled the disk could not be
 signed out: nor could anything else be ended until somebody had found something
-to delete. `serve` makes the file when it starts, if there is room and it is not
-there. Whoever runs one of the commands that end or take away something
-(`app-password revoke`, `password`, `sessions revoke`, `deactivate`,
-`wind-down`) on a full disk has it deleted by that command, which then goes on,
-and says so. The room goes to that command: the store is held meanwhile, so an
-app that goes on writing does not get it first. Nothing that an app or somebody
-at the door can ask for deletes it. It is made again at the next start of the
-server and not before. `wind-down` needs the most, since what is in the
-write-ahead log goes into the store's own file: with the log as large as it was
-after posts of between 100 bytes and 900 KB, 16 MiB were enough with at least 12
-to spare. A file by that name that does not begin as this one does is somebody's
-own, and is never written to or deleted.
+to delete. `serve` fills the file up when it starts, if there is room. Whoever
+runs one of the commands that end or take away something (`app-password revoke`,
+`password`, `sessions revoke`, `deactivate`, `wind-down`) on a full disk has it
+made shorter by 2 MiB by that command, which then goes on, and does so again if
+that was not enough. It says how much is left, also if it ends in an error.
+Nothing that an app or somebody at the door can ask for does this.
+
+No app can write in the store before the command that gave the room up, but what the
+command leaves of it is anybody's. So the next command gives up 2 MiB more, which is
+enough for eight of them, and a server that is started again before there is room
+leaves the file as it is. An upload that is on its way does not write in
+the store, and may take some of the room first. `wind-down` needs the most, since
+what is in the write-ahead log goes into the store's own file: with the log as large
+as it was after posts of between 100 bytes and 900 KB, 16 MiB were enough with at
+least 10 to spare. A file by that name that does not begin as this one does is
+somebody's own, and is never written to or deleted.
 
 What an app asks to be written on a full disk is refused with 503 and
 `NotEnoughResources`, "This server has no room left on its disk.", and the log
 says so too. The store is whole after that, and what was written before is still
 served. Signing in is refused as well, since a session is written down. All this
-was tried on disks of 40 to 80 MB in memory. How a real one behaves that is
-full, such as an SD card, was not.
+was tried on disks of 40 to 80 MB in memory, and on ones of 90 and 100 MB in a file,
+with ext4: one app signed out while it uploaded and wrote, two apps signed out one
+after the other while both wrote, and `wind-down` during four uploads, twenty times.
+How a real one behaves that is full, such as an SD card, was not.
+
+A store that nobody has open cannot be opened on a full disk, not even to be read,
+since SQLite makes two files beside it for that. Commands that end something use the
+room for it. Others say that the disk is full, and `serve` does as well. That comes
+of a command that was run while the server was stopped: a server that is stopped or
+killed leaves the two files.
 
 ## apps signed in with OAuth
 

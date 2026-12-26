@@ -284,12 +284,11 @@ impl Store {
     /// than a tenth of a second. On a full disk, the room that is kept for that is given
     /// up as [`Store::open_to_end`] says.
     pub fn checkpoint(&self) -> Result<(), Error> {
-        match self.checkpoint_once() {
-            Err(e) if self.may_spare(&e) => {
-                self.use_spare();
-                self.checkpoint_once()
+        loop {
+            match self.checkpoint_once() {
+                Err(e) if self.use_spare(&e) => {}
+                done => return done,
             }
-            done => done,
         }
     }
 

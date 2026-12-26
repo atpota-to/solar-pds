@@ -375,23 +375,37 @@ fn open(path: &str, create: bool) -> Result<Store, String> {
     })
 }
 
-/// Opens the store for a command that ends or takes something away. On a full disk it
-/// may use the room that the server has kept for that: see [`ended`].
-fn open_to_end(path: &str) -> Result<Store, String> {
-    with_cache(Store::open_to_end(Path::new(path)))
+/// A store that a command has open to end or take away something. On a full disk it may
+/// use the room that the server has kept for that, and says at its end, however that is,
+/// that it did.
+struct ToEnd(Store);
+
+/// Opens the store for such a command.
+fn open_to_end(path: &str) -> Result<ToEnd, String> {
+    with_cache(Store::open_to_end(Path::new(path))).map(ToEnd)
 }
 
-/// Says what is to be done if a command had to use the room that is kept for a full
-/// disk. There is none for the next.
-fn ended(store: &Store) {
-    if store.spare_given_up() {
-        println!(
-            "the disk is full: the {} MiB that were kept free for this in {}.spare are given up. \
-             See what fills it and make room. The server keeps as much again when it is next \
-             started",
-            solarpds_store::SPARE_BYTES >> 20,
-            store.path().display()
-        );
+impl std::ops::Deref for ToEnd {
+    type Target = Store;
+
+    fn deref(&self) -> &Store {
+        &self.0
+    }
+}
+
+impl Drop for ToEnd {
+    fn drop(&mut self) {
+        if let Some(left) = self.spare_left() {
+            println!(
+                "the disk is full. Of the {} MiB in {}.spare that are kept free for this {} are \
+                 left. See what fills it and make room. If more than one app may be at it, \
+                 `solarpds wind-down` closes writes for all of them. The server keeps as much \
+                 free again when it is next started",
+                solarpds_store::SPARE_BYTES >> 20,
+                self.path().display(),
+                left >> 20
+            );
+        }
     }
 }
 
@@ -1008,7 +1022,7 @@ fn set_active(args: &[String], active: bool) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let store = if active {
-        open(path, false)?
+        ToEnd(open(path, false)?)
     } else {
         open_to_end(path)?
     };
@@ -1050,7 +1064,6 @@ fn set_active(args: &[String], active: bool) -> Result<(), String> {
             .deactivate(did, now_micros()?)
             .map_err(|e| e.to_string())?;
         println!("{did} is deactivated: its repo stays, and takes no writes");
-        ended(&store);
     }
     Ok(())
 }
@@ -1225,7 +1238,7 @@ fn app_password(args: &[String]) -> Result<(), String> {
     };
     let store = match rest {
         ["revoke", _] => open_to_end(store)?,
-        _ => open(store, false)?,
+        _ => ToEnd(open(store, false)?),
     };
     let account = store
         .account(did)
@@ -1259,7 +1272,6 @@ fn app_password(args: &[String]) -> Result<(), String> {
                 return Err(format!("{did} has no app password named {name:?}"));
             }
             println!("revoked {name:?}; its sessions are signed out");
-            ended(&store);
         }
         _ => return Err(USAGE.into()),
     }
@@ -1299,7 +1311,6 @@ fn password(args: &[String]) -> Result<(), String> {
             } else {
                 println!("apps approved before are signed out");
             }
-            ended(&store);
         }
         [store, did, "remove"] if !keep_sessions => {
             let store = open_to_end(store)?;
@@ -1311,7 +1322,6 @@ fn password(args: &[String]) -> Result<(), String> {
                 return Err(format!("{did} has no account password"));
             }
             println!("removed; no app can be approved, and those approved before are signed out");
-            ended(&store);
         }
         _ => return Err(USAGE.into()),
     }
@@ -1362,7 +1372,6 @@ fn sessions(args: &[String]) -> Result<(), String> {
                 return Err(format!("{did} has no session {id}"));
             }
             println!("signed out {id}");
-            ended(&store);
         }
         ["revoke-all"] => {
             let store = open_to_end(store)?;
@@ -1371,7 +1380,6 @@ fn sessions(args: &[String]) -> Result<(), String> {
                 .end_oauth_sessions(&account)
                 .map_err(|e| e.to_string())?;
             println!("every app approved for {did} is signed out");
-            ended(&store);
         }
         _ => return Err(USAGE.into()),
     }
@@ -1465,8 +1473,8 @@ fn serve(args: &[String]) -> Result<(), String> {
              nothing will be kept free for signing an app out"
         )),
         Err(e) => note(format_args!(
-            "nothing is kept free in {path}.spare for signing an app out when the disk is \
-             full: {e}"
+            "{path}.spare has not all the room that is to be kept free for signing an app out \
+             when the disk is full: {e}"
         )),
     }
     renew::say_ahead(&store, path);
