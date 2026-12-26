@@ -204,7 +204,9 @@ here
 ```
 
 **3. At the new one** make app passwords, sign in to the apps with the new address,
-[ask the relay](trying-it.md#the-relay) and make a copy of the store.
+[ask the relay](trying-it.md#the-relay) and make a copy of the store. Whose box it is
+does not move along, so [name the owner](power.md#who-sees-them) there if you want its
+pages.
 
 **4. At the old one** the account is still in the store, not active, and served to
 nobody. Look at the new server first and see that all is there. Then this takes it

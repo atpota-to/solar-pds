@@ -269,12 +269,15 @@ solarpds owner store.db
 solarpds owner store.db --nobody
 ```
 
-The second says who it is. When the sun begins to shine on a panel and when it ends says
-where the panel stands, to some hundreds of kilometres, and so does a battery that is
-full on most days. That is why it is one account's, and why [the status
-endpoint](#the-status-endpoint) no longer says how full it is. It is no more of a secret
-than the address of the server: if the name leads to a line at home, that alone tells the
-town, more or less.
+The second says who it is. An account that moves away stays the owner, but its password
+ends with the move, so the two pages open for nobody until `solarpds password` gives it
+another or another account is named. If it is deleted here, the box has no owner any more.
+
+When the sun begins to shine on a panel and when it ends says where the panel stands, to
+some hundreds of kilometres, and so does a battery that is full on most days. That is why
+it is one account's, and why [the status endpoint](#the-status-endpoint) no longer says
+how full it is. It is no more of a secret than the address of the server: if the name
+leads to a line at home, that alone tells the town, more or less.
 
 ## making a copy
 

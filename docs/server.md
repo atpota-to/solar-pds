@@ -1111,8 +1111,8 @@ minutes ahead, and one with it five years ahead, which is the first case above.
   owner gave, and goes stale if the account's key or handle changes elsewhere. The
   server [looks once a day](#looking-at-the-identities) whether that has happened, and says so.
 - **Fetching blobs.** After `solarpds import`, the blobs the records need are
-  listed and not held. They are taken in from files. Only
-  [`move-in`](identity.md#moving-in-and-out) fetches them.
+  listed and not held. They are taken in from files. Only [what moves an
+  account](moving.md) brings them.
 - **Stores on a disk without Unix permissions**, such as a USB stick
   formatted FAT or exFAT, report every file as readable by everyone, so a
   key is always refused there. Not tried.

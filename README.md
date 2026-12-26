@@ -20,9 +20,10 @@ cuts out.
 > `did:plc`, moved in from another PDS, on to another Solar PDS and back out,
 > and had back with a key of the owner's after a machine has died; that has been
 > done with the reference PDS and PLC directory on one machine, not over the
-> internet. [`docs/moving.md`](docs/moving.md) has what to type. Writes can be closed before the power goes and opened once it is
-> back. It builds for 64-bit and 32-bit ARM and is tested there under
-> emulation. Nothing has run on a board. [`docs/core.md`](docs/core.md),
+> internet. [`docs/moving.md`](docs/moving.md) has what to type. Writes can be
+> closed before the power goes and opened once it is back. It builds for 64-bit
+> and 32-bit ARM and is tested there under emulation. Nothing has run on a board.
+> [`docs/core.md`](docs/core.md),
 > [`docs/store.md`](docs/store.md), [`docs/server.md`](docs/server.md),
 > [`docs/spaces.md`](docs/spaces.md) and
 > [`docs/identity.md`](docs/identity.md) say what is built, how it is checked
@@ -47,7 +48,7 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/core.md`](docs/core.md) | The core, as it was when it was built first (30 November 2026): what it does, the outside answers it is tested against, what a commit costs on real repos, what building it turned up, and what was still unknown |
 | [`docs/store.md`](docs/store.md) | Storage: how a repo is imported into one SQLite file and exported again with flat memory, what that costs on seven real repos, and what is not done |
 | [`docs/server.md`](docs/server.md) | The server: what it answers, the firehose, what it refuses and why, its limits, how it is tested, what it costs at rest and under load, and what building it turned up |
-| [`docs/power.md`](docs/power.md) | The solar part, as far as the server goes: the power states, writes closed from winding down until the wake checklist has passed, the status endpoint, and what is not built |
+| [`docs/power.md`](docs/power.md) | The solar part, as far as the server goes: the power states, writes closed from winding down until the wake checklist has passed, the readings of the battery and who sees them, copies of the store, the status endpoint, and what is not built |
 | [`docs/battery.md`](docs/battery.md) | Reading a battery: a helper that has an Anker SOLIX power station tell the server how it is, over Bluetooth, and a script for anything else. No such station and no Raspberry Pi 5 has run it yet, and the page has what to try first |
 | [`docs/oauth.md`](docs/oauth.md) | Signing in to apps with OAuth: how to use it, what the page shows, how a session works, where it differs from the reference and why, and what is not done |
 | [`docs/spaces.md`](docs/spaces.md) | Spaces, atproto's permissioned data: who can read what is written in one, how to turn them on, the two parts this server plays, where it differs from the reference, what they cost, and what is not done |
