@@ -645,8 +645,8 @@ On purpose, these are the ones an app or a person may notice:
 
 [`kept.mjs`](../tests/oracles/spaces/kept.mjs) has every difference that the
 comparison met, with the reason, and the comparison fails if one of them is
-no longer so. The bounds, the 415, what an app is told that may take nothing out
-and whose listener a refusal takes away are not in it.
+no longer so. The bounds, the 415 and whose listener a refusal takes away are not
+in it.
 
 ## how it is built
 
