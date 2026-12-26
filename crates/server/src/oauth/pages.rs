@@ -10,6 +10,7 @@
 //! - [`places`] is how someone gets in and goes about, and [`apps`] the one place
 //!   there is yet: the list of the apps they let in.
 //! - [`power`] is what is shown of the battery and the panel.
+//! - [`door`] is what anybody sees who opens the server's address.
 //! - [`html`] is what all of them are made of.
 //!
 //! What goes wrong is told on a page too. An app is sent an error only once
@@ -18,12 +19,14 @@
 
 mod apps;
 mod asking;
+mod door;
 mod html;
 mod places;
 mod power;
 
 pub(super) use apps::sessions;
 pub(super) use asking::{ask, decide};
+pub(crate) use door::{front_door, not_found};
 pub(super) use places::{Place, ask_who};
 
 use super::{Call, Fault, Office, unix_micros};
@@ -89,7 +92,9 @@ impl Stop {
         let power = (self.status < 500)
             .then(|| office.app().store().power().ok())
             .flatten();
-        anybodys(office, power.as_ref(), self.status, self.title, "", main)
+        let title = format!("Problem: {}", self.title);
+        let origin = &office.memory.origin;
+        anybodys(origin, power.as_ref(), self.status, &title, "", main)
     }
 }
 
@@ -114,8 +119,11 @@ impl From<solarpds_store::Error> for Stop {
 /// A page that anybody may see, in its frame: nothing on it is of an account, and nothing
 /// of the box but its state. `power` is that, as the store has it, if it could be read.
 /// `here` is the address of the place that the page is, if it is one.
+///
+/// It takes the server's address and not the [`Office`], since the front door is drawn
+/// with the store in hand.
 fn anybodys(
-    office: Office<'_>,
+    origin: &str,
     power: Option<&Power>,
     status: u16,
     title: &str,
@@ -123,7 +131,7 @@ fn anybodys(
     main: Html,
 ) -> Response {
     let frame = Frame {
-        origin: &office.memory.origin,
+        origin,
         title,
         here,
         power,
@@ -371,7 +379,7 @@ fn wrong_first(html: &mut Html, nothing_done: &'static str, wrong: Option<&Wrong
 
 /// Answers at the address of a place that is not there yet.
 pub(super) fn nothing_there(office: Office<'_>) -> Response {
-    Stop::new(404, "Not found", "Nothing is kept at this address.").page(office)
+    not_found(&office.app())
 }
 
 /// Answers a form that was too large to read.

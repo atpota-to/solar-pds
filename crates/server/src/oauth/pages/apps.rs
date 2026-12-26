@@ -4,7 +4,7 @@
 //! Who asks for it is shown by [`places`](super::places). It is a place like the others,
 //! and still where the account is to be.
 
-use super::html::{Frame, Html, Who, cut, page};
+use super::html::{Frame, Html, Who, cut, day, page};
 use super::places::{Age, Let, Place, enter, go};
 use super::{Stop, field, form, name_of, power};
 use crate::oauth::{Call, Office, hold, unix_micros};
@@ -181,15 +181,6 @@ fn entry(html: &mut Html, session: &OauthSession, me: &str) {
         .put("\">Sign out</button></li>");
 }
 
-/// The day of a time in microseconds, by UTC, such as `22 Dec 2026`. Its
-/// parts stay on one line.
-fn day(micros: u64) -> String {
-    let mut date = Vec::new();
-    solarpds_http::http_date(micros / 1_000_000, &mut date);
-    let day = date.get(5..16).unwrap_or_default();
-    String::from_utf8_lossy(day).replace(' ', "\u{a0}")
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::panic)]
 mod tests {
@@ -291,11 +282,5 @@ mod tests {
         assert_eq!(status, 400, "{page}");
         assert!(page.contains("It is over ten minutes"), "{page}");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_day_is_written_as_people_write_one() {
-        assert_eq!(day(1_798_000_000_000_000), "23\u{a0}Dec\u{a0}2026");
-        assert_eq!(day(0), "01\u{a0}Jan\u{a0}1970");
     }
 }

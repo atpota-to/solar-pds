@@ -18,7 +18,7 @@ use super::places::Let;
 use super::{host_of, name_of, power};
 use crate::respond::{Body, Response};
 use solarpds_oauth::include;
-use solarpds_store::Power;
+use solarpds_store::{Power, PowerState};
 use std::borrow::Cow;
 
 /// HTML being written.
@@ -324,6 +324,40 @@ pub(super) fn crumbs(html: &mut Html, origin: &str, here: &'static str) {
     );
 }
 
+/// Writes why nothing can be written to this server just now, on black at the head of a
+/// page, if that is so: the state it is in, or its clock.
+pub(super) fn closed(html: &mut Html, power: &Power, ahead: bool) {
+    // The clock is said first. It is what somebody has to put right.
+    let why = if ahead {
+        "The clock of this server is wrong.</strong> Writes are closed until it is right: another server says it is an hour and more ahead. Everything can be read"
+    } else {
+        match power.state {
+            PowerState::Awake | PowerState::Thrifty => return,
+            PowerState::WindingDown => {
+                "Winding down.</strong> Writes are closed. The store is being put in order so that the power can go. Everything can still be read"
+            }
+            PowerState::Asleep => {
+                "Asleep.</strong> Writes are closed. The store is in order, and the power can go. Until it does, everything can still be read"
+            }
+            PowerState::Waking => {
+                "Waking.</strong> Writes are closed until the clock and the store have been checked. Everything can be read"
+            }
+        }
+    };
+    html.put("<p class=\"shut\"><strong>")
+        .put(why)
+        .put(", and apps can be let in and signed out.</p>");
+}
+
+/// The day of a time in microseconds, by UTC, such as `2 Dec 2026`. Its parts stay on one
+/// line.
+pub(super) fn day(micros: u64) -> String {
+    let mut date = Vec::new();
+    solarpds_http::http_date(micros / 1_000_000, &mut date);
+    let day = String::from_utf8_lossy(date.get(5..16).unwrap_or_default());
+    day.trim_start_matches('0').replace(' ', "\u{a0}")
+}
+
 /// Writes the places one can go to from a page.
 ///
 /// For somebody who is signed in each is a button of the one form that
@@ -617,6 +651,53 @@ mod tests {
         let mut html = Html::new();
         html.say("a\u{0}b\n\u{202e}c\u{2066}\u{200b}\u{85}\u{feff}\u{e0041}d caf\u{e9} \u{65e5}");
         assert_eq!(html.0, "abcd caf\u{e9} \u{65e5}");
+    }
+
+    #[test]
+    fn a_day_is_written_as_people_write_one() {
+        assert_eq!(day(1_798_000_000_000_000), "23\u{a0}Dec\u{a0}2026");
+        assert_eq!(day(0), "1\u{a0}Jan\u{a0}1970");
+    }
+
+    #[test]
+    fn a_page_begins_with_why_nothing_can_be_written() {
+        for (state, ahead, says) in [
+            (PowerState::Awake, false, ""),
+            (PowerState::Thrifty, false, ""),
+            (
+                PowerState::Awake,
+                true,
+                "The clock of this server is wrong.",
+            ),
+            (
+                PowerState::Asleep,
+                true,
+                "The clock of this server is wrong.",
+            ),
+            (PowerState::Asleep, false, "Asleep."),
+            (PowerState::WindingDown, false, "Winding down."),
+            (PowerState::Waking, false, "Waking."),
+        ] {
+            let power = Power {
+                state,
+                battery: None,
+                retry_after: None,
+                since_micros: 0,
+                set_this_boot: false,
+            };
+            let mut html = Html::new();
+            closed(&mut html, &power, ahead);
+            if says.is_empty() {
+                assert_eq!(html.0, "", "{state:?}");
+                continue;
+            }
+            let begins = format!("<p class=\"shut\"><strong>{says}</strong> Writes are closed");
+            assert!(html.0.starts_with(&begins), "{}", html.0);
+            assert!(
+                html.0
+                    .ends_with(" read, and apps can be let in and signed out.</p>")
+            );
+        }
     }
 
     #[test]
