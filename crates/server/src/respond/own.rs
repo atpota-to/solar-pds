@@ -103,15 +103,15 @@ fn instead(nsid: &str) -> Option<&'static str> {
         "com.atproto.server.createapppassword"
         | "com.atproto.server.listapppasswords"
         | "com.atproto.server.revokeapppassword" => {
-            "App passwords are made, listed and revoked on the machine this server runs on, \
-             with `solarpds app-password`"
+            "App passwords are made, listed and revoked at /account/passwords on this server, \
+             in a browser, or with `solarpds app-password` on the machine it runs on"
         }
         "com.atproto.server.requestpasswordreset"
         | "com.atproto.server.resetpassword"
         | "com.atproto.admin.updateaccountpassword" => {
-            "Passwords are made on the machine this server runs on: an app password with \
-             `solarpds app-password`, and the account password that approves apps with \
-             `solarpds password`"
+            "An app password is made at /account/passwords on this server, in a browser, or \
+             with `solarpds app-password` on the machine it runs on. The account password that \
+             approves apps is made there only, with `solarpds password`"
         }
         "com.atproto.server.activateaccount"
         | "com.atproto.server.deactivateaccount"

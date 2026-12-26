@@ -93,10 +93,11 @@ mixes two states of the repo.
 
 ## signing in and writing
 
-An account signs in with an app password: sixteen random letters, made
-with `solarpds app-password <store> <did> create <name>`, shown once and
-kept as a hash. A privileged one, `--privileged`, will let an app read
-direct messages. The account's other password, made with `solarpds
+An account signs in with an app password: sixteen random letters, made at
+[`/account/passwords`](oauth.md#the-places) in a browser or with `solarpds
+app-password <store> <did> create <name>`, shown once and kept as a hash. A
+privileged one, which only the command makes, with `--privileged`, will let an
+app read direct messages. The account's other password, made with `solarpds
 password`, is for this server's own page, where an app that uses OAuth is
 allowed in ([oauth.md](oauth.md)); given here it is refused, with a word
 about which is meant. Everything below is for a session opened with an app
@@ -410,8 +411,8 @@ without a token, and the message says what to do instead, for an app to show:
 
 | what is asked for | what the message names |
 | --- | --- |
-| making, listing or revoking an app password | `solarpds app-password` |
-| a new password | `solarpds app-password`, `solarpds password` |
+| making, listing or revoking an app password | the page at `/account/passwords`, and `solarpds app-password` |
+| a new password | the same for an app password, and `solarpds password` for the account's |
 | activating or deactivating the account | `solarpds activate`, `solarpds deactivate` |
 | a new account | `solarpds create-account`, `solarpds move-in` |
 | moving, and signing what the directory is told | `solarpds move-in`, `solarpds move-out`, and that an account cannot yet go [from one Solar PDS to another](identity.md#not-done) |

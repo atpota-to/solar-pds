@@ -391,8 +391,8 @@ On purpose, each for the reason given:
 22. Nobody gets a token to tell another server that something has changed in a
     space (`notifyRepoUpdate` and the like). The server says that itself when it
     is so.
-23. What is done here with a command, such as making an app password, is a 501
-    [that names the command](server.md#what-is-never-passed-on). The reference
+23. What is done here with a command or on a page, such as making an app password, is
+    a 501 [that names it](server.md#what-is-never-passed-on). The reference
     says that OAuth is not supported for it, which here would send people to
     look for another way to sign in.
 24. A request's `code_challenge` is used up for the account that approved it,
