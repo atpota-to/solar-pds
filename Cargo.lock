@@ -545,6 +545,7 @@ dependencies = [
  "httparse",
  "rustls",
  "socket2",
+ "solarpds-http",
  "solarpds-syntax",
  "webpki-roots",
 ]

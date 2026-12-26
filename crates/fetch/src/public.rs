@@ -615,6 +615,52 @@ mod tests {
         (stream, String::from_utf8(head).unwrap())
     }
 
+    /// Answers one request with this among its headers, and gives what the clock is
+    /// thought to be after that.
+    fn answered(headers: &str, reach: &Reach) -> Option<crate::clock::Wrong> {
+        let (listener, url) = listener();
+        let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n{headers}\r\n\r\n");
+        let serving = std::thread::spawn(move || {
+            let (mut stream, _) = accept(&listener);
+            stream.write_all(answer.as_bytes()).unwrap();
+            stream.conn.send_close_notify();
+            stream.flush().unwrap();
+        });
+        let target = target(&url).unwrap();
+        request_to("GET", &target, &[], &[], &within(20_000), reach).unwrap();
+        serving.join().unwrap();
+        crate::clock::wrong()
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_time_is_learned_from_whoever_the_owner_named() {
+        let then = "Date: Thu, 01 Jan 2026 00:00:00 GMT";
+        let named = Reach {
+            allowed: None,
+            ..test_reach()
+        };
+        // Whoever a stranger named is not believed, nor is an answer out of a cache.
+        assert_eq!(answered(then, &test_reach()), None);
+        assert_eq!(answered(&format!("{then}\r\nAge: 9"), &named), None);
+        assert_eq!(answered("Server: nobody", &named), None);
+        let wrong = answered(then, &named).unwrap();
+        assert!(
+            wrong.ahead && wrong.says.ends_with(".example.com"),
+            "{wrong:?}"
+        );
+        assert!(wrong.by > Duration::from_secs(300 * 86_400), "{wrong:?}");
+        // The next answer counts, whatever the one before said.
+        let wrong = answered("Date: Fri, 01 Jan 2100 00:00:00 GMT", &named).unwrap();
+        assert!(!wrong.ahead, "{wrong:?}");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        let mut date = b"Date: ".to_vec();
+        solarpds_http::http_date(now.as_secs(), &mut date);
+        assert_eq!(answered(std::str::from_utf8(&date).unwrap(), &named), None);
+    }
+
     /// Whether anything has connected.
     fn reached(listener: &TcpListener) -> bool {
         listener.set_nonblocking(true).unwrap();

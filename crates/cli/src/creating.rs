@@ -402,6 +402,20 @@ fn seen(found: Result<Option<State>, String>, wanted: &State) -> Seen {
     }
 }
 
+/// The time that an account's first revision has, unless the clock is ahead by what the
+/// PLC directory has just said. No relay would take the account then, nor what is written
+/// in it, until the time of that revision has come.
+fn right_time() -> Result<u64, String> {
+    match solarpds_fetch::clock::wrong() {
+        Some(wrong) if wrong.ahead => Err(format!(
+            "this machine's clock is {} minutes ahead, by what {} says",
+            wrong.by.as_secs() / 60,
+            wrong.says
+        )),
+        _ => now_micros(),
+    }
+}
+
 /// An account that is begun, and on the disk.
 struct Going<'a> {
     store: &'a Store,
@@ -706,7 +720,7 @@ impl<'a> Going<'a> {
         // Whatever the power state: the DID is public, and nothing answers for it until
         // this is done.
         let kept = document(&begun.did, &self.state)
-            .and_then(|document| Ok((document, now_micros()?)))
+            .and_then(|document| Ok((document, right_time()?)))
             .and_then(|(document, now)| {
                 let kept = self.store.keep_published_account(
                     &begun.did,

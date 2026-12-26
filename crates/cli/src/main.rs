@@ -19,6 +19,7 @@
 //!                [--service <did#service>=<url>]... [--waking]
 //! solarpds request-crawl <relay> --hostname <name>
 //! solarpds number-past <store> <event>
+//! solarpds renew <store> <did> [--trust-clock]
 //! solarpds app-password <store> <did> create <name> [--privileged]
 //! solarpds app-password <store> <did> list
 //! solarpds app-password <store> <did> revoke <name>
@@ -251,6 +252,13 @@
 //! no way back, and it is for nobody but a relay that one has asked. It may be
 //! run while the server runs.
 //!
+//! `renew` is for an account that was written to while the clock was ahead. The
+//! revisions of its repo go on from there, and relays refuse them until that
+//! time has come. It gives the repo one by the clock, which has to be right by
+//! then, and tells the relays to read the repo as it is. It changes nothing if
+//! the revision is not ahead, and may be run while the server runs. `serve` says
+//! so at its start if an account needs it.
+//!
 //! `serve` answers HTTP requests for what is in the store until it is
 //! stopped. It speaks plain HTTP and expects something in front of it to
 //! provide HTTPS, so it listens on this machine only unless told otherwise:
@@ -276,6 +284,7 @@ mod creating;
 mod moving;
 mod number_past;
 mod power;
+mod renew;
 mod spaces;
 
 use solarpds_drisl::{Value, from_json};
@@ -310,6 +319,7 @@ const USAGE: &str = "usage:
                  [--service <did#service>=<url>]... [--waking]
   solarpds request-crawl <relay> --hostname <name>
   solarpds number-past <store> <event>
+  solarpds renew <store> <did> [--trust-clock]
   solarpds app-password <store> <did> create <name> [--privileged]
   solarpds app-password <store> <did> list
   solarpds app-password <store> <did> revoke <name>
@@ -1459,6 +1469,7 @@ fn serve(args: &[String]) -> Result<(), String> {
              full: {e}"
         )),
     }
+    renew::say_ahead(&store, path);
     // On a box with a supervisor, writes stay closed until the wake
     // checklist passes, however the server last stopped: a battery that
     // ran out leaves the store saying awake. A server started again since
@@ -1556,6 +1567,7 @@ fn run() -> ExitCode {
             "serve" => serve(rest),
             "request-crawl" => request_crawl_command(rest),
             "number-past" => number_past::number_past(rest),
+            "renew" => renew::renew(rest),
             "app-password" => app_password(rest),
             "password" => password(rest),
             "sessions" => sessions(rest),

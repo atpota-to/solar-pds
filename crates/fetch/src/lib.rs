@@ -12,8 +12,10 @@
 //! owner gave. [`request_public`] and [`request_for_spaces`] are for one a
 //! stranger gave, and go only where anyone could. No redirect is ever
 //! followed: one comes back as the answer. [`txt`] reads TXT records, which
-//! the standard library cannot.
+//! the standard library cannot. What answers say of this machine's clock is in
+//! [`clock`].
 
+pub mod clock;
 mod deadline;
 mod dns;
 mod public;
@@ -525,6 +527,15 @@ fn open_to(
     input.flush()?;
     let max = limits.max_answer;
     let (status, headers, rest) = read_head(&mut input, max)?;
+    // Where any address will do, the owner has named the host. One that a stranger
+    // named could say any time it liked, and so could whoever sits in between without
+    // TLS. An answer out of a cache is as old as its `Age`.
+    if target.tls && reach.allowed.is_none() {
+        let header = |name| headers.iter().find(|(n, _)| n == name);
+        if let (Some((_, date)), None) = (header("date"), header("age")) {
+            clock::hear(target.host, date);
+        }
+    }
     let framing = framing(status, &headers, head_only, max)?;
     Ok(Opened {
         status,

@@ -1112,7 +1112,7 @@ fn power_status(app: &App, _: &Params<'_>) -> Handled {
     let mut body = b"{".to_vec();
     field(&mut body, "state", power.state.name());
     body.extend_from_slice(b",\"writes\":");
-    body.extend_from_slice(if power.state.writes_open() {
+    body.extend_from_slice(if power.state.writes_open() && !crate::clock::is_ahead() {
         b"true"
     } else {
         b"false"
@@ -1132,10 +1132,10 @@ fn power_status(app: &App, _: &Params<'_>) -> Handled {
     Ok(with(200, JSON, body))
 }
 
-/// The refusal of a write while the power state closes writes, before
-/// anything of the request is read: 503, and when to come back. Signing
-/// in, refreshing and signing out are not writes to the repo, and are
-/// taken.
+/// The refusal of a write while the power state closes writes, or the clock is
+/// known to be ahead, before anything of the request is read: 503, and when to
+/// come back. Signing in, refreshing and signing out are not writes to the
+/// repo, and are taken.
 pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
     if matches!(
         nsid,
@@ -1152,7 +1152,11 @@ pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
         Err(_) => return None,
     };
     let (message, wait) = match power.state {
-        PowerState::Awake | PowerState::Thrifty => return None,
+        PowerState::Awake | PowerState::Thrifty if !crate::clock::is_ahead() => return None,
+        PowerState::Awake | PowerState::Thrifty => (
+            "Writes are closed until this server's clock is right: it is ahead",
+            300,
+        ),
         PowerState::WindingDown => (
             "Writes are closed while the server winds down for want of power",
             3600,

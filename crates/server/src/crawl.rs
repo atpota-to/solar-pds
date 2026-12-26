@@ -323,6 +323,8 @@ impl Crawl {
             let result = (self.request)(&relay.name);
             let over = now();
             hold(app).expected_until = over.saturating_add(COMES);
+            // Its answer has said what time it is.
+            crate::clock::is_ahead();
             if let Some(line) = relay.asked(over, newest, result, &self.hostname) {
                 log(format_args!("{line}"));
             }

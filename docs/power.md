@@ -123,7 +123,9 @@ server's part goes:
    repos in spaces and of the spaces kept here too, and revisions and event
    times must only go up; a board with no battery-backed clock that has not
    yet been told the time is behind them. This catches a clock that is behind,
-   not one that is wrong and ahead of the newest commit, so `wake` belongs
+   not one that is wrong and ahead of the newest commit, which the server finds
+   out only [once somebody has answered it](server.md#a-clock-that-is-wrong). So
+   `wake` belongs
    after the system has the time from a real-time clock or NTP, for instance
    after `systemd-time-wait-sync`. On Raspberry Pi OS, fake-hwclock restores
    at boot the time it saved at shutdown, which is already past every commit,
@@ -131,7 +133,8 @@ server's part goes:
    1970. A store whose newest time ran ahead of the true one, after a clock
    that was wrong, keeps writes closed until the clock passes it, or until
    `wake --trust-clock`, which says so and goes on: revisions then follow on
-   from the newest one.
+   from the newest one, and relays take none of them until [`solarpds
+   renew`](store.md#the-numbers-of-events) has been run for the account.
 3. SQLite's quick check of the whole file finds nothing wrong. Opening the
    store has already replayed the write-ahead log.
 4. Writes open: the state is awake. This is done from waking; from asleep,

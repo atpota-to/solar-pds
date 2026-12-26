@@ -71,7 +71,7 @@ const MAX_CLOCK_NUMBER: i64 = (1 << 53) - 1;
 pub const NUMBERS_PAST: std::ops::RangeInclusive<i64> = 1..=1 << 52;
 
 /// The clock identifier in the revisions this server makes.
-const CLOCK_ID: u16 = 0;
+pub(crate) const CLOCK_ID: u16 = 0;
 
 /// One change to a record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -307,10 +307,57 @@ pub(crate) fn key_from_bytes(bytes: &[u8]) -> Result<SigningKey, Error> {
 
 /// A commit of this repo at this revision, signed with this key: its CID and its
 /// bytes.
-fn signed(did: &str, rev: Tid, root: Cid, key: &SigningKey) -> (Cid, Vec<u8>) {
+pub(crate) fn signed(did: &str, rev: Tid, root: Cid, key: &SigningKey) -> (Cid, Vec<u8>) {
     let mut bytes = Vec::new();
     Commit::sign(did, rev, root, None, key).encode(&mut bytes);
     (Cid::of_drisl(&bytes), bytes)
+}
+
+/// The commit that an account's repo stands at, the key that the store signs its next
+/// one with, and the account's document, as far as they are here.
+pub(crate) fn head_of(
+    tx: &Transaction<'_>,
+    id: i64,
+) -> Result<(Commit, Option<SigningKey>, Option<Value>), Error> {
+    type Row = (Vec<u8>, Option<Vec<u8>>, Option<Vec<u8>>);
+    let (commit, key, doc): Row = tx
+        .prepare_cached("SELECT commit_bytes, signing_key, did_doc FROM account WHERE id = ?1")?
+        .query_row([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    let commit =
+        Commit::decode(&commit).map_err(|_| Error::Corrupt("a stored commit is malformed"))?;
+    let key = key.as_deref().map(key_from_bytes).transpose()?;
+    // A document that cannot be read names no key.
+    let doc = doc.map(|doc| Value::decode(&doc).unwrap_or(Value::Null));
+    Ok((commit, key, doc))
+}
+
+/// Tells the firehose what an account's repo stands at, whatever was told before.
+pub(crate) fn append_sync(
+    tx: &Transaction<'_>,
+    id: i64,
+    did: &str,
+    now_micros: u64,
+) -> Result<(), Error> {
+    let (commit, rev, bytes): (Vec<u8>, i64, Vec<u8>) = tx.query_row(
+        "SELECT commit_cid, rev, commit_bytes FROM account WHERE id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let commit = crate::cid_column(&commit)?;
+    let rev = crate::rev_column(rev)?;
+    // The CAR file that it carries: the signed commit alone.
+    let mut blocks = Vec::new();
+    write_header(&mut blocks, &commit);
+    if !write_block(&mut blocks, &commit, &bytes) {
+        return Err(Error::Corrupt("a stored commit is too large"));
+    }
+    let event = Event::Sync {
+        did,
+        rev,
+        blocks: &blocks,
+    };
+    append_event(tx, id, now_micros, &event)?;
+    Ok(())
 }
 
 /// Signs what an account's repo holds once more, as its next revision, if the
@@ -320,18 +367,11 @@ fn signed(did: &str, rev: Tid, root: Cid, key: &SigningKey) -> (Cid, Vec<u8>) {
 /// there, and cannot check it. Nothing is done if there is no key here, or the
 /// document names another, or no revision can follow.
 pub(crate) fn sign_head(tx: &Transaction<'_>, id: i64, now_micros: u64) -> Result<(), Error> {
-    type Row = (Vec<u8>, Option<Vec<u8>>, Option<Vec<u8>>);
-    let (commit, key, doc): Row = tx
-        .prepare_cached("SELECT commit_bytes, signing_key, did_doc FROM account WHERE id = ?1")?
-        .query_row([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
-    let Some(key) = key.as_deref().map(key_from_bytes).transpose()? else {
+    let (commit, key, doc) = head_of(tx, id)?;
+    let Some(key) = key else {
         return Ok(());
     };
-    let is_named = doc.is_none_or(|doc| {
-        Value::decode(&doc).is_ok_and(|doc| atproto_key(&doc) == Some(key.public()))
-    });
-    let commit =
-        Commit::decode(&commit).map_err(|_| Error::Corrupt("a stored commit is malformed"))?;
+    let is_named = doc.is_none_or(|doc| atproto_key(&doc) == Some(key.public()));
     if !is_named || commit.verify(&key.public()).is_ok() {
         return Ok(());
     }

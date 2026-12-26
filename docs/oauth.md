@@ -251,13 +251,14 @@ winding down or asleep, a refresh token or a code that is refused only for
 its age is told 503 and not that its session is over, because an app told
 that throws the session away.
 
-A clock far *ahead* is not noticed: an app that refreshes under it is
-signed out. If something was posted meanwhile, the time goes on from there
-once the clock is put right, and over a restart each session goes on from
-its own last refresh. The last access token of an app, and the one before it,
-are then good for 25 minutes after each start, until the clock has caught up.
-If the store was [put back from a copy](store.md), so are all that the app was
-given since the copy was made, until it refreshes.
+A clock far *ahead* is not noticed here, though [writes are
+closed](server.md#a-clock-that-is-wrong) once the server hears that it is ahead:
+an app that refreshes under it is signed out. If something was posted meanwhile,
+the time goes on from there once the clock is put right, and over a restart each
+session goes on from its own last refresh. The last access token of an app, and
+the one before it, are then good for 25 minutes after each start, until the
+clock has caught up. If the store was [put back from a copy](store.md), so are
+all that the app was given since the copy was made, until it refreshes.
 
 A session that someone signs in to while the clock is behind is dated by the
 newest post. If that was a week old, it ends a week early.

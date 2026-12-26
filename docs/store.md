@@ -368,12 +368,14 @@ network](trying-it.md#what-was-tried-and-what-was-not):
   in the log says so. What is written here meanwhile never gets to it, not even
   once it reads again, since it goes on from the number it has. The way out is
   `solarpds number-past`, below.
-- **A clock that was far ahead, and the same store since.** The numbers go on from
-  the highest, but so do the revisions of the repos, and Bluesky's relay refuses a
-  commit whose revision is more than five minutes ahead of its own clock. That is
-  each post written while the clock was further ahead than that, and each one
-  written since, until it is within five minutes of the last such revision. None
-  of them is taken later.
+- **A clock that was far ahead, and the same store since.** The numbers go on
+  from the highest, but so do the revisions of the repos, and Bluesky's relay
+  refuses a commit whose revision is more than five minutes ahead of its own
+  clock. That is each post written while the clock was further ahead than that,
+  and each one written since, until it is within five minutes of the last such
+  revision. None of them is taken later. The way out is `solarpds renew`, below,
+  and the server writes [nothing while it
+  knows](server.md#a-clock-that-is-wrong) that its clock is ahead.
 - **A clock that was a few minutes ahead**, and then a copy from before that. The
   relay reads on, but drops what an account commits, and says nothing, until the
   clock here is past the last revision it has of that account. Those posts do not
@@ -405,6 +407,27 @@ lost them. The command was tried in the same closed network with the relay's cod
 after three posts with the clock an hour ahead, for a copy and for a new store.
 The two posts that were written before the command stayed here, and the four after
 it got out, also past a lost connection and a restart of the server.
+
+`solarpds renew <store> <did>` gives a public repo a revision by the clock
+again, if the one it has is more than five minutes ahead of it. It is lower than
+the one there was, which a revision otherwise never is. That can be done because
+of what a relay remembers. Bluesky's, by its code, refuses a revision from the
+future before it writes anything down, so the last it has of the account is from
+when the clock was right, and the new one is later than that. A `#sync` event
+tells it what the repo is now. What was written meanwhile gets the new revision
+as well, so that whoever asks for what is new since an earlier one is given it.
+The server says at its start if an account needs this. The command wants
+`--trust-clock`, since a clock that is behind looks the same from here, and it
+may run beside the server.
+
+It was tried in the closed network, with the relay's code: two posts written
+with the clock five years ahead and one after it was right again were refused,
+the command was run, and the relay took the `#sync` and every post after it. The
+three from before are only told of by that `#sync`. Whoever reads the relay has
+to fetch the repo to have them, as the specification says; whether Bluesky's
+AppView does is not known here. And whoever took the revisions from the future
+all the same, which a reader without such a rule may, takes nothing from this
+account until that time has come. No reader is known here to do so.
 
 ## how an import works
 
@@ -632,9 +655,9 @@ there. And a record without a `$type` is accepted, for the reason given above.
   that does no harm, since an open file stays usable. It would on Windows.
 - **The sequence floor.** The plan asks that event numbers never go back, even
   after a restore from backup, and has a command raise them. [The clock does
-  it](#the-numbers-of-events), and the command there is, `number-past`, is only
-  for a clock that was once ahead. Revisions of the public repo go by the clock
-  as well, and those of repos in spaces have [a
+  it](#the-numbers-of-events), and the two commands there are, `number-past` and
+  `renew`, are only for a clock that was once ahead. Revisions of the public
+  repo go by the clock as well, and those of repos in spaces have [a
   command](spaces.md#after-a-copy-was-put-back). Bluesky's relay code, tried in
   [a closed network](trying-it.md#what-was-tried-and-what-was-not) with an
   account put back from a copy, takes the first commit, and writes a warning in

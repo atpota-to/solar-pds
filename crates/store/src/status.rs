@@ -6,7 +6,7 @@
 use crate::write::append_event;
 use crate::{Account, Error, Store};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
-use solarpds_repo::{Event, write_block, write_header};
+use solarpds_repo::Event;
 
 /// The status a deactivated account has, as `#account` events and
 /// `getRepoStatus` name it.
@@ -99,20 +99,10 @@ impl Store {
             return Ok(());
         }
         crate::write::sign_head(&tx, id, now_micros)?;
-        let (commit, rev, commit_bytes, handle): (Vec<u8>, i64, Vec<u8>, Option<String>) = tx
-            .query_row(
-                "SELECT commit_cid, rev, commit_bytes, handle FROM account WHERE id = ?1",
-                [id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )?;
-        let commit = crate::cid_column(&commit)?;
-        let rev = crate::rev_column(rev)?;
-        // The CAR file a #sync event carries: the signed commit alone.
-        let mut blocks = Vec::new();
-        write_header(&mut blocks, &commit);
-        if !write_block(&mut blocks, &commit, &commit_bytes) {
-            return Err(Error::Corrupt("a stored commit is too large"));
-        }
+        let handle: Option<String> =
+            tx.query_row("SELECT handle FROM account WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })?;
         tx.execute("UPDATE account SET status = NULL WHERE id = ?1", [id])?;
         crate::space::judge_from_now(&tx, id)?;
         crate::space::none_to_follow(&tx, id)?;
@@ -135,16 +125,7 @@ impl Store {
                 handle: handle.as_deref(),
             },
         )?;
-        append_event(
-            &tx,
-            id,
-            now_micros,
-            &Event::Sync {
-                did,
-                rev,
-                blocks: &blocks,
-            },
-        )?;
+        crate::write::append_sync(&tx, id, did, now_micros)?;
         tx.commit()?;
         self.say(crate::ACTIVE);
         Ok(())

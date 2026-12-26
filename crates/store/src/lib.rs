@@ -8,6 +8,7 @@
 //! Everything that handles a whole repo, import and export, works a block at
 //! a time, so its memory use does not depend on the size of the repo.
 
+mod ahead;
 mod begun;
 mod blob;
 mod elsewhere;

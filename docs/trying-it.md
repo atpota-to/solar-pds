@@ -113,9 +113,14 @@ timedatectl
 
 It has to show the right time and say `System clock synchronized: yes`. What is
 written here is dated and numbered by the clock, starting with the account
-itself, and cannot be dated again. Bluesky's relay refuses what is more than five
-minutes ahead of its own clock, so an account made while this one was far ahead
-stays unseen until that day.
+itself, and cannot be dated again. Bluesky's relay refuses what is more than
+five minutes ahead of its own clock, so an account made while this one was far
+ahead stays unseen until that day. The server writes nothing while [it
+hears](server.md#a-clock-that-is-wrong) that its clock is ahead, and there is [a
+command](store.md#the-numbers-of-events) for an account that was written to
+before that. Whoever can alter what the machine is sent can also put its clock
+wrong, unless the time is asked for with NTS, which chrony can do and systemd's
+own service cannot.
 
 A machine that does not keep the time while it is off, as most Pis do not,
 starts with an old one and gets the right one from the network a little later.

@@ -815,6 +815,54 @@ too: 37,760 bytes smaller and one crate more, at the price of a box whose
 trust depends on what its system holds. Compiled in, they change with each
 release of the program.
 
+## a clock that is wrong
+
+One post written while the clock is a year ahead keeps everything the account
+writes after it from everybody [for a year](store.md#the-numbers-of-events), and
+nothing on the machine can tell that its clock is wrong. So the server learns
+the time from answers that it gets anyway. Nearly each has a `Date`. One that
+comes over TLS from a host that the owner has named, a relay, the PLC directory
+or the AppView, is believed, and the last one counts. One from a host that a
+stranger has named is not, nor one that came out of a cache, which an `Age`
+tells. Nobody is asked for the time, and there is no timer for it. From that
+answer on, the server knows the time by how long the machine has run
+(`/proc/uptime`), so it also notices a clock that is put ahead later, and one
+that is put right.
+
+While the clock is more than five minutes ahead by that, which is what Bluesky's
+relay bears, every write is refused with 503 and `Retry-After: 300`, as it is
+while [the box winds down](power.md). The log has one line, in capitals, with
+the host that says so, and at most one in an hour. `/xrpc/_status` says
+`"writes":false`. Reading goes on, and so does signing in. A clock that is
+behind is only told of in the log, since it does no such harm. `create-account`
+does not make an account with a clock that is ahead by what the directory says:
+it stops once the directory has the DID, and the same command goes on with it
+once the clock is right.
+
+What this does not see:
+
+- **A clock that was months ahead when the server started.** Every certificate
+  looks as if it had run out, so no answer comes. All there is then is the failed
+  ask of a relay in the log, with `certificate expired` in it.
+- **The first moments after a start**, until a relay has answered.
+- **A server that asks nobody**, without `--crawl` and with an app that never asks
+  for a timeline.
+- **The other commands that write**, such as `solarpds write` and `move-in`. They
+  go by the clock of the machine, whatever it is.
+- **A machine without `/proc/uptime`**, which is any that does not run Linux.
+
+An app that signed in with an app password while the clock was ahead has an
+access token that is good until two hours after that wrong time, unless the app
+password is revoked. And a host that is believed and has the wrong time itself
+closes writes until another, or the same one, says otherwise. A date from before
+2026 is not believed.
+
+All of it was tried in the [closed
+network](trying-it.md#what-was-tried-and-what-was-not) on 26 December 2026, with
+the relay's code and the reference's directory behind Caddy: the clock put ahead
+by twenty minutes and by five years while the server ran, a start with it twenty
+minutes ahead, and one with it five years ahead, which is the first case above.
+
 ## not done
 
 - **A crawl request has not reached a relay on the internet.** It has been
