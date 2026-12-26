@@ -1475,54 +1475,62 @@ fn run() -> ExitCode {
         .skip(1)
         .map(|a| a.into_string())
         .collect();
+    // Each is called by its address. Called by name they were all made part of this one
+    // function, and every command then held as much of the stack as the hungriest needs.
     let result = match args.as_deref().map(<[String]>::split_first) {
         Err(_) => Err("arguments must be valid UTF-8".into()),
-        Ok(Some((command, rest))) => match command.as_str() {
-            "import" => import(rest),
-            "export" => export(rest),
-            "accounts" => accounts::accounts(rest),
-            "record" => record(rest),
-            "identity" => identity(rest),
-            "blobs" => blobs(rest),
-            "create-account" => create_account(rest),
-            "signing-key" => signing_key(rest),
-            "write" => write(rest),
-            "serve" => serve(rest),
-            "request-crawl" => request_crawl_command(rest),
-            "number-past" => number_past::number_past(rest),
-            "renew" => renew::renew(rest),
-            "app-password" => app_password(rest),
-            "password" => password(rest),
-            "sessions" => sessions(rest),
-            "birth-date" => birth_date::birth_date(rest),
-            "plc" => plc::plc(rest),
-            "recover" => recovering::recover(rest),
-            "spaces" => match spaces::spaces(rest) {
-                Ok(code) => return code,
-                Err(message) => Err(message),
-            },
-            "move-in" => moving::move_in(rest),
-            "move-out" => moving::move_out(rest),
-            "bring-posts" => moving::bring_posts(rest),
-            "let-in" => letting::let_in(rest),
-            "let-out" => letting::let_out(rest),
-            "activate" => activating::activate(rest),
-            "deactivate" => deactivate(rest),
-            "delete-account" => deleting::delete_account(rest),
-            "power" => power::power(rest),
-            "wind-down" => power::wind_down(rest),
-            "wake" => power::wake(rest),
-            _ => Err(USAGE.into()),
-        },
+        Ok(Some((command, rest))) => {
+            let command: fn(&[String]) -> Result<(), String> = match command.as_str() {
+                "import" => import,
+                "export" => export,
+                "accounts" => accounts::accounts,
+                "record" => record,
+                "identity" => identity,
+                "blobs" => blobs,
+                "create-account" => create_account,
+                "signing-key" => signing_key,
+                "write" => write,
+                "serve" => serve,
+                "request-crawl" => request_crawl_command,
+                "number-past" => number_past::number_past,
+                "renew" => renew::renew,
+                "app-password" => app_password,
+                "password" => password,
+                "sessions" => sessions,
+                "birth-date" => birth_date::birth_date,
+                "plc" => plc::plc,
+                "recover" => recovering::recover,
+                "spaces" => match spaces::spaces(rest) {
+                    Ok(code) => return code,
+                    Err(message) => return failed(&message),
+                },
+                "move-in" => moving::move_in,
+                "move-out" => moving::move_out,
+                "bring-posts" => moving::bring_posts,
+                "let-in" => letting::let_in,
+                "let-out" => letting::let_out,
+                "activate" => activating::activate,
+                "deactivate" => deactivate,
+                "delete-account" => deleting::delete_account,
+                "power" => power::power,
+                "wind-down" => power::wind_down,
+                "wake" => power::wake,
+                _ => return failed(USAGE),
+            };
+            command(rest)
+        }
         Ok(None) => Err(USAGE.into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("solarpds: {message}");
-            ExitCode::FAILURE
-        }
+        Err(message) => failed(&message),
     }
+}
+
+/// Says why a command came to nothing.
+fn failed(why: &str) -> ExitCode {
+    eprintln!("solarpds: {why}");
+    ExitCode::FAILURE
 }
 
 #[cfg(test)]
