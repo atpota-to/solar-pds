@@ -219,6 +219,8 @@ import_written_per_file_byte = 5.5
 # At 7e76b83, ten times, 3,860 to 3,892. With the pages alone it was 3,420 to 3,540:
 # the moves made the file larger, by 283 KB for ARM, and more of its pages are mapped
 # in. Of the 300 KiB for the layout next to nothing is left.
+# The look at identities is in none of these figures, since the script's server goes by a
+# name in `.test`. After one, some 60 to 110 KiB more of the pages are resident.
 settled_kib = 3900
 # The same moment, the server's own memory alone: RssAnon, what it
 # allocated, without the program's pages. Measured: 344 at 5799f60, 356 to 368

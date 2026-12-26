@@ -37,6 +37,12 @@ the disk. The copy is in the temporary folder. If that is a disk in memory
 Those of up to 5e56bf4 were measured without this, and are 350 to 450 KiB
 higher than they would be with it. What the server allocated is the same.
 
+The server here goes by a name in `.test`, and one that does looks at nobody's
+identity. One with a real name does so as it starts and once a day. More of the
+program's pages are in memory then, some 60 to 110 KiB where the directory was on
+this machine and spoke plain HTTP. What the server allocated is the same, and it
+wakes no oftener.
+
 With --store the repo is added to a copy of that store, to see what a server
 does that has more to look after, such as spaces and somebody to tell of them.
 
