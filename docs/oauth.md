@@ -434,7 +434,7 @@ And like the reference, looser than the specification:
   app asks for spaces as well, and uses them from its page with
   `@atproto/lex-space`. The rest of the internet is played on the same
   machine.
-- **The reference PDS itself.** The same script puts 84 requests to it and to
+- **The reference PDS itself.** The same script puts 85 requests to it and to
   this server, right ones and wrong ones, and compares the answers. Those
   that differ are in a list with the reason for each
   ([`oauth-oracle.mjs`](../tests/oracles/reference-pds/oauth-oracle.mjs)),
