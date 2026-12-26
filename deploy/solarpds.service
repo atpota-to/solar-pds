@@ -67,8 +67,9 @@ ProtectHome=yes
 UMask=0077
 LimitCORE=0
 RemoveIPC=yes
-# The copy from before an update, which docs/trying-it.md has made.
-InaccessiblePaths=-/var/lib/solarpds.before
+# The copy from before an update, and what is put aside to go back to it, which
+# docs/trying-it.md has made. All of the keys are in both.
+InaccessiblePaths=-/var/lib/solarpds.before -/var/lib/solarpds.newer
 # It runs no other program, nor a file that it wrote itself: the folders that it may
 # write in have to be named one by one. Those in the second line are the C library's.
 # If the program is kept somewhere else, that has to be named there.

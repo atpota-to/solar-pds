@@ -133,6 +133,25 @@ fn nobody_else_on_the_machine_can_stand_between_the_proxy_and_the_server() {
 }
 
 #[test]
+fn the_server_cannot_get_at_the_copies_that_the_guide_makes_of_its_folder() {
+    let service = read("deploy/solarpds.service");
+    let closed: Vec<&str> = of(&service, "InaccessiblePaths")
+        .split(' ')
+        // One that is not there is no reason not to start.
+        .map(|path| path.strip_prefix('-').unwrap())
+        .collect();
+    let guide = blocks(&read("docs/trying-it.md"), "sh").concat();
+    let copies: Vec<&str> = guide
+        .split_whitespace()
+        .filter(|word| word.starts_with("/var/lib/solarpds."))
+        .collect();
+    assert!(copies.len() >= 4, "{copies:?}");
+    for copy in copies {
+        assert!(closed.contains(&copy), "{copy} is open to the server");
+    }
+}
+
+#[test]
 fn the_line_that_puts_the_name_in_changes_the_name_and_nothing_else() {
     let service = read("deploy/solarpds.service");
     let guide = read("docs/trying-it.md");

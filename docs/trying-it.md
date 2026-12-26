@@ -370,8 +370,11 @@ opens as little as can be.
   Caddy's admin address is open to everybody on the machine. Put the service
   file there again, [as above](#the-server), and the Caddyfile, [as
   above](#the-name-the-ports-and-the-certificate), with whatever you had changed
-  in either. Then restart both, one after the other: with only one of them
-  changed, Caddy answers 502.
+  in either. If `sudo systemctl cat solarpds` shows a second `ExecStart` line, as [a
+  box with a supervisor](power.md#with-systemd) has, that one counts, so put
+  `--listen 127.0.0.1:583` in it as well, with `sudo systemctl edit solarpds`. Then
+  restart both, one after the other: with only one of them changed, Caddy answers
+  502.
 - **Other options**, such as a second `--crawl`: change the line in
   `/etc/systemd/system/solarpds.service`, then `sudo systemctl daemon-reload`
   and `sudo systemctl restart solarpds`.
