@@ -803,3 +803,68 @@ fn what_an_account_left_here_is_listed_as_that() {
     assert!(!after.contains(&bare) && !after.contains(&gone), "{after}");
     assert!(!after.contains("still to hear"), "{after}");
 }
+
+/// A pass is good for one move and for a day. Whoever comes back later is told that, and
+/// whether the account is active where it went.
+#[test]
+fn a_pass_that_is_over_is_told_of_with_the_way_to_another() {
+    let scene = Scene::going("pass-over");
+    let own = scene.own();
+    found(&scene.here(), &scene.did, &own, &[FAR], false);
+    // It moved, and its space is still to be let go of.
+    let lists = "com.atproto.space.listSpaces";
+    let mut landed = false;
+    scene.other.twist(move |req| {
+        landed |= req.nsid == "com.atproto.server.activateAccount";
+        (req.nsid == lists && landed).then(|| Reply::error(500, "InternalServerError", "no"))
+    });
+    scene.leave(&[]).stopped(&["has moved, but its spaces"]);
+    let refuse = |nsid: &'static str, answer: fn() -> Reply| {
+        scene
+            .other
+            .twist(move |req| (req.nsid == nsid).then(answer));
+    };
+    let another = format!(
+        "`solarpds let-in <store> {} --hostname 127.0.0.1 --new-pass`",
+        scene.did
+    );
+    refuse(SESSION, INVALID);
+    let said = scene
+        .leave(&[])
+        .stopped(&["Invalid password", "and is active there", &another]);
+    assert!(!said.contains("may not be active"), "{said}");
+    // One that may not look at spaces any more.
+    refuse(lists, || {
+        Reply::error(403, "Forbidden", "This session is for moving the account")
+    });
+    scene.leave(&[]).stopped(&["has moved", &another]);
+    // A server that is ill is not a matter of the pass.
+    refuse(SESSION, || Reply::error(500, "InternalServerError", "no"));
+    let said = scene.leave(&[]).stopped(&["is active there"]);
+    assert!(!said.contains("--new-pass"), "{said}");
+    scene.other.straight();
+    scene.leave(&[]).done();
+}
+
+/// The first answer of a new server that takes nobody says what is amiss, in words of its
+/// own.
+#[test]
+fn what_a_new_server_asks_for_is_said_in_words_of_the_command() {
+    let scene = Scene::going("asks-for");
+    let refuse = |name: &'static str, words: &'static str| {
+        scene.other.twist(move |req| {
+            (req.nsid == "com.atproto.server.createAccount").then(|| Reply::error(400, name, words))
+        });
+    };
+    refuse("InvalidRequest", "Email is required");
+    scene.leave(&[]).stopped(&["Give one with --email"]);
+    for (name, words) in [
+        ("JwtExpired", "jwt expired"),
+        ("BadJwt", "The token lives for longer than it may"),
+    ] {
+        refuse(name, words);
+        scene
+            .leave(&[])
+            .stopped(&["the clock of one of the two machines"]);
+    }
+}

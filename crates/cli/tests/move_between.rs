@@ -24,6 +24,7 @@ use solarpds_drisl::{Cid, Value, from_json};
 use solarpds_store::{RecordWrite, Store};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
+use std::os::unix::fs::PermissionsExt;
 use std::process::Child;
 
 const POSTS: &str = "app.bsky.feed.post";
@@ -238,6 +239,15 @@ impl Scene {
         Ran::of(&solarpds(&self.dir, &args).output().unwrap())
     }
 
+    /// The flags that a run asked for, for what is here to take the place of what is there.
+    fn replaces(&self, was: &Had, said: &str) -> Vec<String> {
+        let asked = |space: &&String| said.contains(&format!("Give --replace-space {space}"));
+        let asked = was.spaces.keys().filter(asked);
+        asked
+            .flat_map(|space| ["--replace-space".to_owned(), space.clone()])
+            .collect()
+    }
+
     /// The account goes from one machine to another with all that it has, and is there and
     /// nowhere else. `asks` is whether it was at that one before and came here by another, so
     /// that nobody knows which of the two copies is the later.
@@ -250,10 +260,7 @@ impl Scene {
             let said = said.stopped(&["Nothing was changed", "--replace-preferences"]);
             self.is_at(from);
             flags.push("--replace-preferences".to_owned());
-            let asked = |space: &&String| said.contains(&format!("Give --replace-space {space}"));
-            for space in was.spaces.keys().filter(asked) {
-                flags.extend(["--replace-space".to_owned(), space.clone()]);
-            }
+            flags.extend(self.replaces(&was, &said));
         }
         let said = self.move_out(from, to, &pass, &flags).done();
         println!("── move-out said:\n{said}");
@@ -407,4 +414,56 @@ fn it_goes_round_three_of_them_and_is_home_again() {
         scene.goes(from, to, asks);
         scene.lives_on(to, word);
     }
+}
+
+/// A copy of the first store, from while the account was away, is put back after it came home
+/// by a `move-out` of the second. The copy has it as it left, and what it wrote since is at
+/// the second alone. The way that `docs/power.md` names brings all of it.
+#[test]
+fn a_copy_from_while_it_was_away_gets_the_rest_from_where_it_was() {
+    let mut scene = Scene::new("put-back", &["one", "two"]);
+    scene.goes(0, 1, false);
+    let copy = scene.dir.file("copy.db");
+    let into = format!("VACUUM INTO '{}'", copy.display());
+    let db = rusqlite::Connection::open(scene.dir.file("one.db")).unwrap();
+    db.execute_batch(&into).unwrap();
+    drop(db);
+    scene.lives_on(1, "second");
+    scene.goes(1, 0, false);
+    let was = scene.had(0);
+
+    let first = &mut scene.machines[0];
+    first.child.kill().unwrap();
+    first.child.wait().unwrap();
+    for beside in ["one.db-wal", "one.db-shm"] {
+        let _ = std::fs::remove_file(scene.dir.file(beside));
+    }
+    let only_ours = std::fs::Permissions::from_mode(0o600);
+    std::fs::set_permissions(&copy, only_ours).unwrap();
+    std::fs::copy(copy, scene.dir.file("one.db")).unwrap();
+    scene.machines[0] = Machine::start(&scene.dir, "one", &scene.directory);
+    assert_eq!(active(&scene.store(0), &scene.did), Some(false));
+
+    let pass = scene.let_in(0, &[]);
+    // Which of two repos in a space is the later nobody can tell it but their owner.
+    let before = scene.had(0);
+    let said = scene.move_out(1, 0, &pass, &[]);
+    let said = said.stopped(&["Nothing was changed", "Give --replace-space"]);
+    assert_eq!(scene.had(0), before);
+    let flags = scene.replaces(&was, &said);
+    let said = scene.move_out(1, 0, &pass, &flags).done();
+    says(&said, "it is sent once more");
+    let mut has = scene.had(0);
+    // Its own space was let go of at both by then. What it wrote there is at the second, and
+    // the way to it is said.
+    let own = scene.own();
+    says(&said, &format!("{own} was let go of here"));
+    says(&said, "`solarpds spaces export` puts it into a file");
+    assert_eq!(records(&scene.store(1), &scene.did, &own), was.spaces[&own]);
+    let mut was = was;
+    (was.members, has.members) = (None, None);
+    assert_ne!(has.spaces.remove(&own), was.spaces.remove(&own));
+    assert_eq!(has, was);
+    assert_eq!(active(&scene.store(0), &scene.did), Some(true));
+    assert_eq!(active(&scene.store(1), &scene.did), Some(false));
 }

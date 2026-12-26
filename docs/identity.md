@@ -705,7 +705,10 @@ its own changed it since, the run says so and activates nothing.
 
 Running the command again once the DID names the new server only finishes the move.
 `--to` may then be another address than the directory names, if the server there says of
-the account what the directory does, its own address and its key.
+the account what the directory does, its own address and its key. If
+the account is not active there and what that server has is older than what was sent to
+it, as after it was [put back to a copy](power.md#after-a-copy-is-put-back), the rest is
+sent first.
 
 What the account wrote in spaces stays in this store after it has moved, as its
 public repo does. Nobody is served it. [`delete-account`](#account-status) takes it
@@ -793,7 +796,9 @@ changed, or all deleted. If both were, or it is not known, `move-out` asks for
 `--replace-preferences` or `--leave-preferences`, before it changes anything. It
 does so too if that server does not say, asked three times, what it has. An account
 that the run has just made there has none that anybody set, so it is sent those
-from here whatever that server says. `bring-posts` leaves them alone.
+from here whatever that server says. If that server does not take them the move stops
+there, and goes on without them with `--leave-preferences`. `bring-posts` leaves them
+alone.
 A server that adds how old somebody is to what it gives out has not changed them
 by that, and nor has a birthday. A birth date that was given here with `solarpds
 birth-date`, or taken out, is a change like any other, and goes along. If the

@@ -147,6 +147,8 @@ enum Says {
 enum Cut {
     /// It is not.
     No,
+    /// Before anything is there.
+    Before,
     /// Once the settings are kept, and before the repo.
     Settings,
     /// Once the repo is there, and before that is kept.
@@ -627,14 +629,18 @@ impl World {
         if here.settings == Settings::Deleted {
             return (false, there.is_live());
         }
-        if self.is_own && !there.is_live() {
-            self.row = Some(half_sent(&here, server));
+        match &mut self.row {
+            Some(row)
+                if row.server == server
+                    && row.there.is_some()
+                    && !(self.is_own && !there.is_live()) =>
+            {
+                row.here = ON_ITS_WAY;
+            }
+            row => *row = Some(half_sent(&here, server)),
         }
-        if let Some(row) = &mut self.row
-            && row.server == server
-            && row.there.is_some()
-        {
-            row.here = ON_ITS_WAY;
+        if cut == Cut::Before {
+            return (false, false);
         }
         if self.is_own {
             self.over(HERE, to, (true, false));
@@ -782,6 +788,7 @@ fn steps(plain: bool, is_own: bool) -> Vec<Step> {
         Step::InLeaving,
         Step::Out(OTHER, Says::Leave),
         Step::Out(THIRD, Says::Leave),
+        Step::OutCut(OTHER, Cut::Before),
         Step::OutCut(OTHER, Cut::Settings),
         Step::OutCut(OTHER, Cut::Repo),
         Step::OutKept(OTHER, Says::Replace),

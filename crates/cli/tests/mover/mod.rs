@@ -604,6 +604,9 @@ impl Pds {
             "com.atproto.sync.getLatestCommit" => Reply::json(
                 &json!({"cid": account.commit.to_string(), "rev": account.rev.to_string()}),
             ),
+            "com.atproto.sync.getRepoStatus" => {
+                Reply::json(&json!({"did": did, "active": active(store, did) == Some(true)}))
+            }
             "com.atproto.sync.getRepo" => {
                 let since = match req.asked("since") {
                     "" => None,

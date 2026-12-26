@@ -107,7 +107,10 @@ fn what_is_printed_can_be_pasted_with_an_awkward_path() {
     let lines = quoted(&stopped.said);
     assert!(!lines.is_empty(), "{}", stopped.said);
     for line in lines {
-        typed_in(&scene, &line).done();
+        // The lines that make a key of one's own have gaps, for a file and what is in it.
+        if !line.contains('<') {
+            typed_in(&scene, &line).done();
+        }
     }
 }
 

@@ -215,13 +215,16 @@ fn a_door_in_is_for_an_account_that_is_not_here_already() {
         .run(&["let-in", "here.db", &did, "--close"], &[])
         .done();
 
-    // Inactive, and named: there is nothing to bring.
+    // Inactive, and named: by `deactivate`, and then there is nothing to bring, or since the
+    // store was put back to a copy, and then there is.
     scene.here().deactivate(&did, micros()).unwrap();
-    scene.let_in(&did, &[]).stopped(&[
-        "nothing has to come in",
-        &format!("`solarpds activate here.db {did}`"),
-    ]);
-    assert!(scene.door(&did).is_none());
+    let said = scene.let_in(&did, &[]).done();
+    says(&said, "If nothing is to come in");
+    says(&said, &format!("`solarpds activate here.db {did}`"));
+    assert!(scene.door(&did).unwrap().active.is_none());
+    scene
+        .run(&["let-in", "here.db", &did, "--close"], &[])
+        .done();
     // By the name that it has here, and under another name of the server's it is a move.
     let other = [
         "let-in",

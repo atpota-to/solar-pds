@@ -627,6 +627,169 @@ fn preferences_go_with_whoever_changed_them_last_if_that_is_known() {
     }
 }
 
+/// Has the other server fail one method, each time or only the first, before it does what
+/// it is asked or after.
+fn failing(scene: &Scene, name: &'static str, once: bool, does: bool) {
+    let (other, mut times) = (scene.other.clone(), 0);
+    scene.other.twist(move |req| {
+        (req.nsid == name && (!once || times == 0)).then(|| {
+            times += 1;
+            if does {
+                assert_eq!(other.answer(req).status, 200);
+            }
+            Reply::error(500, "InternalServerError", "Internal Server Error")
+        })
+    });
+}
+
+/// Settings that could not be sent are nowhere but here, and this server is about to be left
+/// for good. So the account stays, unless its owner goes without them.
+#[test]
+fn preferences_that_cannot_be_sent_stop_the_move() {
+    let put = "app.bsky.actor.putPreferences";
+    let scene = Scene::going("posts-preferences-fail");
+    let list = scene.prefer(&scene.here(), "mine");
+    failing(&scene, put, false, false);
+    let said = scene.leave(&[]).stopped(&[
+        "the preferences were not sent",
+        "--leave-preferences",
+        "is active here",
+    ]);
+    assert_eq!(scene.preferences(&scene.there()), Json::Null, "{said}");
+    scene.is_still_here();
+    // Of one that fails once nothing is seen.
+    failing(&scene, put, true, false);
+    scene.leave(&[]).done();
+    assert_eq!(scene.preferences(&scene.there()), list);
+
+    let scene = Scene::going("posts-preferences-without");
+    scene.prefer(&scene.here(), "mine");
+    failing(&scene, put, false, false);
+    assert!(!scene.leave(&[]).ok);
+    let said = scene.leave(&["--leave-preferences"]).done();
+    assert!(said.contains("stay as they are"), "{said}");
+    assert_eq!(scene.preferences(&scene.there()), Json::Null);
+    // And a server that has no such method is no reason to stay.
+    let scene = Scene::going("posts-preferences-none");
+    scene.prefer(&scene.here(), "mine");
+    scene.other.twist(|req| {
+        let is_one = req.nsid.starts_with("app.bsky.actor.");
+        is_one.then(|| Reply::error(501, "MethodNotImplemented", "Method Not Implemented"))
+    });
+    let said = scene.leave(&[]).done();
+    assert!(said.contains("the preferences were not sent"), "{said}");
+}
+
+/// What came to the other server from here is known there although no answer came, and what
+/// was changed here since is no question.
+#[test]
+fn what_was_sent_and_not_answered_is_no_question_when_it_was_changed_since() {
+    let scene = Scene::going("posts-not-answered");
+    let (own, far) = (scene.own(), scene.far());
+    let here = scene.here();
+    found(&here, &scene.did, &own, &[FAR], false);
+    for uri in [&own, &far] {
+        write(&here, &scene.did, uri, "one", "before", &[]);
+    }
+    scene.prefer(&here, "first");
+    let fails = [
+        "app.bsky.actor.putPreferences",
+        "com.atproto.space.importRepo",
+    ];
+    for (n, name) in fails.iter().cycle().take(4).enumerate() {
+        failing(&scene, name, false, true);
+        assert!(!scene.leave(&[]).ok, "{n}");
+        scene.is_still_here();
+        let word = format!("after {n}");
+        scene.prefer(&here, &word);
+        for uri in [&own, &far] {
+            write(&here, &scene.did, uri, &format!("k{n}"), &word, &[]);
+        }
+    }
+    let last = scene.prefer(&here, "last");
+    scene.other.straight();
+    scene.leave(&[]).done();
+    let there = scene.there();
+    assert_eq!(scene.preferences(&there), last);
+    for uri in [&own, &far] {
+        let all = notes(&there, &scene.did, uri);
+        assert_eq!(all, ["k0", "k1", "k2", "k3", "one"]);
+    }
+}
+
+/// The new server was put back to a copy from before all had come, and the account is not
+/// active there yet. The same command sees that and sends it once more: what is here may be
+/// all that there is.
+#[test]
+fn a_new_server_that_was_put_back_gets_what_it_lacks_before_the_account_is_active_there() {
+    let scene = Scene::going("posts-put-back-there");
+    let (here, own) = (scene.here(), scene.own());
+    post(&here, &scene.did, "one", "early", &[]);
+    scene.prefer(&here, "early");
+    // The first run gets as far as to have all of it there.
+    let there = scene.other.url.clone();
+    scene.directory.twist(move |req| {
+        let names = String::from_utf8_lossy(&req.body).contains(&there);
+        (req.method == "POST" && names).then(|| Reply::error(400, "InvalidRequest", "not that"))
+    });
+    assert!(!scene.leave(&[]).ok);
+    let db = scene.other.db.clone();
+    std::fs::copy(&db, scene.dir.file("copy.db")).unwrap();
+    post(&here, &scene.did, "two", "late", &[]);
+    found(&here, &scene.did, &own, &[FAR], false);
+    write(&here, &scene.did, &own, "one", "late", &[]);
+    let last = scene.prefer(&here, "late");
+    // The second has the DID name it, and ends there.
+    scene.directory.straight();
+    failing(&scene, "com.atproto.server.activateAccount", false, false);
+    assert!(!scene.leave(&[]).ok);
+    assert_eq!(scene.directory.endpoint(&scene.did), scene.other.url);
+    for beside in ["other.db-wal", "other.db-shm"] {
+        let _ = std::fs::remove_file(scene.dir.file(beside));
+    }
+    std::fs::copy(scene.dir.file("copy.db"), &db).unwrap();
+    // Where that cannot be sent the account does not become active without it.
+    failing(&scene, "com.atproto.repo.importRepo", false, false);
+    scene.leave(&[]).stopped(&["is not active yet at"]);
+    assert_eq!(active(&scene.there(), &scene.did), Some(false));
+    scene.other.straight();
+    scene.other.asked("com.atproto.repo.importRepo");
+
+    let said = scene.leave(&[]).done();
+    assert!(
+        said.contains("does not have all that was sent there"),
+        "{said}"
+    );
+    assert_eq!(scene.other.asked("com.atproto.repo.importRepo"), 1);
+    scene.is_there_with(&[("one", "early"), ("two", "late")]);
+    assert_eq!(scene.preferences(&scene.there()), last);
+    assert_eq!(notes(&scene.there(), &scene.did, &own), ["one"]);
+}
+
+/// A move that was only cut off sends nothing twice.
+#[test]
+fn a_move_that_is_finished_later_sends_nothing_that_is_there() {
+    let scene = Scene::going("posts-finished-later");
+    let far = scene.far();
+    post(&scene.here(), &scene.did, "one", "here", &[]);
+    write(&scene.here(), &scene.did, &far, "one", "here", &[]);
+    failing(&scene, "com.atproto.server.activateAccount", false, false);
+    assert!(!scene.leave(&[]).ok);
+    let sends = [
+        "com.atproto.repo.importRepo",
+        "com.atproto.space.importRepo",
+    ];
+    for nsid in sends {
+        assert_eq!(scene.other.asked(nsid), 1, "{nsid}");
+    }
+    scene.other.straight();
+    scene.leave(&[]).done();
+    for nsid in sends {
+        assert_eq!(scene.other.asked(nsid), 0, "{nsid}");
+    }
+    scene.is_there_with(&[("one", "here")]);
+}
+
 /// A great many are brought in several commits, and a picture that cannot be had leaves
 /// out the post that has it.
 #[test]

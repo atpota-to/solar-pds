@@ -99,12 +99,16 @@ fn may_come(whose: &Whose<'_>, found: &Found<'_>, us: &str) -> Result<(), String
             whose.command("deactivate"),
             did = whose.did,
         )),
-        Here::Inactive(_) if is_here => Err(format!(
-            "{} is here already, and the PLC directory names this server and the account's key for \
-             it, so nothing has to come in. It is only not active: `{}`",
-            whose.did,
-            whose.command("activate")
-        )),
+        Here::Inactive(_) if is_here => {
+            println!(
+                "{} is here already, and the PLC directory names this server and the account's key \
+                 for it. If nothing is to come in, as after `deactivate`, this is all it takes: \
+                 `{}`",
+                whose.did,
+                whose.command("activate")
+            );
+            Ok(())
+        }
         Here::Active | Here::Inactive(_) | Here::No => Ok(()),
     }
 }

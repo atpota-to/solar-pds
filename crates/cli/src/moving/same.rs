@@ -221,6 +221,11 @@ pub(super) fn way(
             || was_there.is_some_and(|known| here.settings == known.settings),
         repo || here.repo.is_none() || was_there.is_some_and(|known| here.digest() == known.here),
     );
+    // What a move that was stopped was about to send, and what is there now: it got there.
+    let arrived = half.is_some_and(|known| {
+        let there = there.repo.map(|repo| repo.written.unwrap_or(repo.all));
+        there == Some(known.here)
+    });
     // And what has been here of what is there.
     let been_here = (
         settings
@@ -232,24 +237,25 @@ pub(super) fn way(
                     there.settings == known.settings && (going == Going::Out || !here.is_live())
                 }
             },
-        repo || match known {
-            None => there.repo.is_none(),
-            Some(known) => known.there.is_some_and(|(rev, then)| {
-                // Another server than the one it was the same at counts on from where
-                // it stands itself. Is that later than what is here, what was written
-                // here since may have been there, and been taken back.
-                let counts = known.server.is_empty() || known.server == server;
-                let rev = if counts {
-                    Some(rev)
-                } else {
-                    here.repo.map(|repo| repo.rev)
-                };
-                let later = |repo: Repo| rev.is_some_and(|rev| repo.rev > rev);
-                !there.repo.is_some_and(later)
-                    && (there.repo.map_or(nothing, |repo| repo.all) == then
-                        || there.repo.and_then(|repo| repo.written) == Some(known.here))
-            }),
-        },
+        repo || arrived
+            || match known {
+                None => there.repo.is_none(),
+                Some(known) => known.there.is_some_and(|(rev, then)| {
+                    // Another server than the one it was the same at counts on from where
+                    // it stands itself. Is that later than what is here, what was written
+                    // here since may have been there, and been taken back.
+                    let counts = known.server.is_empty() || known.server == server;
+                    let rev = if counts {
+                        Some(rev)
+                    } else {
+                        here.repo.map(|repo| repo.rev)
+                    };
+                    let later = |repo: Repo| rev.is_some_and(|rev| repo.rev > rev);
+                    !there.repo.is_some_and(later)
+                        && (there.repo.map_or(nothing, |repo| repo.all) == then
+                            || there.repo.and_then(|repo| repo.written) == Some(known.here))
+                }),
+            },
     );
     // One that is there and was let go of here is still to be brought, or to be
     // left there, however well it is known.
@@ -318,8 +324,8 @@ pub(super) fn never_came(known: &SameAt) -> bool {
     !known.went && known.there.is_none() && known.here == ON_ITS_WAY
 }
 
-/// What is known of a space of the account's own from before its settings are sent
-/// to a server that has no such space, until the repo is there as well.
+/// What is known of a space from before it is sent to a server at which nothing of it is
+/// known, until the repo is there as well.
 pub(super) fn half_sent(here: &Side, server: &str) -> SameAt {
     SameAt {
         there: None,

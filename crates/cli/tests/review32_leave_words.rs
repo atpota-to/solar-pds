@@ -110,12 +110,16 @@ fn what_is_let_go_of_by_name_and_is_nowhere_else_is_said_to_be_so() {
     let own = scene.own();
     found(&scene.here(), &scene.did, &own, &[FAR], false);
     write(&scene.here(), &scene.did, &own, "one", "at both", &[]);
-    // It has left, and the new server does not have it active yet. While the operation is
-    // on its way the store takes no write at all.
+    // It has left, and is active at the new server, which this one does not know. While the
+    // operation is on its way the store takes no write at all.
     let activate = "com.atproto.server.activateAccount";
-    scene
-        .other
-        .twist(move |req| (req.nsid == activate).then(ill));
+    let other = scene.other.clone();
+    scene.other.twist(move |req| {
+        (req.nsid == activate).then(|| {
+            other.answer(req);
+            ill()
+        })
+    });
     assert!(!scene.leave(&[]).ok);
     straight(&scene);
     while_active(&scene.here(), &scene.did, || {

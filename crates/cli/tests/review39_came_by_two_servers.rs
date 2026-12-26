@@ -44,7 +44,7 @@ fn whoever_gives_the_address_of_the_first_has_all_of_it_or_is_told_of_the_second
     found(&first.store(), &scene.did, &own, &[&scene.stays], false);
     write(&first.store(), &scene.did, &own, "one", "at the first", &[]);
     let out = format!(
-        "solarpds move-out earlier.db {} --to {} --password <password> --plc {}",
+        "solarpds move-out earlier.db {} --to {} --password <password> --yes --plc {}",
         scene.did, scene.other.url, scene.directory.url
     );
     pasted(&scene.dir, &out).done();
@@ -71,7 +71,7 @@ fn whoever_gives_the_address_of_the_first_has_all_of_it_or_is_told_of_the_second
 
     let line = line
         .replace(&scene.other.url, &first.url)
-        .replace(" --token <code>", "");
+        .replace(" --token '<code>'", "");
     let mut said = pasted(&scene.dir, &line).said;
     if !said.contains(&scene.other.url) {
         let line = printed(&said, "solarpds move-in");

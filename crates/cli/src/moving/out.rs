@@ -19,7 +19,7 @@ use super::{
 use crate::letting::{MOST_KEYS, host_of, is_below, shown};
 use crate::recovering::asking::{UNCHANGED, agrees};
 use crate::settling::{halted, settling, taken_back};
-use crate::{USAGE, now_micros, open, open_to_end};
+use crate::{USAGE, account_of, now_micros, open, open_to_end};
 use solarpds_drisl::{Cid, Value, json_string};
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{self, PDS_SERVICE, State};
@@ -179,10 +179,7 @@ pub fn move_out(args: &[String]) -> Result<(), String> {
         given => given.to_owned(),
     };
     let store = open(path, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let account = account_of(&store, did)?;
     let going = Going {
         store: &store,
         path,
@@ -314,6 +311,30 @@ struct Going<'a> {
     said: RefCell<Option<State>>,
 }
 
+/// What is said where the new server found the token wrong that shows whose an account is.
+const CLOCKS: &str = ". That is mostly the clock of one of the two machines, which is wrong: look at \
+                      both";
+
+/// How to have another pass, if a server refused somebody for who they are: the one of a
+/// door may be over by now.
+fn another_pass(why: &str, did: &str, named: &str) -> String {
+    if !why.contains(" 401 ") && !why.contains(" 403 ") {
+        return String::new();
+    }
+    format!(
+        ". If the password is the pass of a door, it is good for one move and not for long: at the \
+         new machine `solarpds let-in <store> {did} --hostname {} --new-pass` prints another to \
+         give here",
+        host_of(named)
+    )
+}
+
+/// Whether a server says to anybody that it has an account, and that it is active.
+fn is_active_at(server: &Remote, did: &str) -> bool {
+    let status = server.get("com.atproto.sync.getRepoStatus", &[("did", did)]);
+    status.is_ok_and(|status| status.get("active") == Some(&Value::Bool(true)))
+}
+
 /// Where an account's identity says that it is, with the address that server is
 /// asked at if that is another.
 fn place(state: &State, server: &Remote) -> String {
@@ -413,17 +434,35 @@ impl Going<'_> {
         let named = state.pds().ok_or_else(|| {
             format!("{did} names no server, and another key for its repo than is here")
         })?;
-        let new = self.sign_in_where_named(&state, named).map_err(|why| {
-            format!(
-                "{}. {did} has left this server, and may not be active at the one it went to until \
-                 this command has finished",
-                unended(&why)
-            )
-        })?;
-        println!(
-            "{did} names {} already: finishing the move",
-            place(&state, &new)
-        );
+        let mut new = Remote::new(&self.given.to);
+        let is_idle = self
+            .sign_in_where_named(&state, named, &mut new)
+            .map_err(|why| {
+                format!(
+                    "{}. {}{}",
+                    unended(&why),
+                    if is_active_at(&new, did) {
+                        format!("{did} has moved to {named} and is active there")
+                    } else {
+                        format!(
+                            "{did} has left this server, and may not be active at the one it went \
+                             to until this command has finished"
+                        )
+                    },
+                    another_pass(&why, did, named)
+                )
+            })?;
+        let place = place(&state, &new);
+        println!("{did} names {place} already: finishing the move");
+        if is_idle {
+            self.send_what_lacks(&state, &new).map_err(|why| {
+                format!(
+                    "{}. {did} has left this server, and is not active yet at {place}: this same \
+                     command goes on with that",
+                    unended(&why)
+                )
+            })?;
+        }
         // Nobody can write here since that is known. Until then somebody could.
         let known = self
             .store
@@ -442,17 +481,75 @@ impl Going<'_> {
         self.finish(&*left.map_err(|why| halted(did, why))?, &new, None)
     }
 
+    /// Has the server that the account has moved to, and where it is not active yet, get what
+    /// it does not have by now of what was sent there: it may have been put back to an older
+    /// copy of itself since, and what is here may be all that there is.
+    fn send_what_lacks(&self, state: &State, new: &Remote) -> Result<(), String> {
+        let leaving = Leaving {
+            its: OnceCell::from(state.clone()),
+            hold: None,
+            ..self.leaving(new)
+        };
+        // First of all, as it may ask something, and says then that nothing was changed.
+        let spaces = match self.given.without_spaces {
+            true => None,
+            false => Some(leaving.look(true)?),
+        };
+        let posts = self.posts(&leaving)?;
+        let known = self.store.elsewhere(self.account, &posts.server);
+        let known = known.map_err(|e| e.to_string())?.there;
+        let stands = posts.stand()?;
+        if known.is_some_and(|known| stands.is_none_or(|now| now.rev < known.rev)) {
+            println!(
+                "{} does not have all that was sent there, as after it was put back to a copy from \
+                 before: it is sent once more",
+                new.base
+            );
+            let (stands, lost) = self.look_at_posts(&posts, true)?;
+            if let Some(lost) = lost {
+                return Err(lost);
+            }
+            let commit = None;
+            self.send_posts(&posts, Sent { commit, stands })?;
+            posts.send_preferences(Preferences::Replace)?;
+        }
+        let Some(what) = spaces else {
+            return Ok(());
+        };
+        if what.gone.all != 0 {
+            println!(
+                "{} was let go of here once {} had moved, and {} does not have it: who is in it is \
+                 not known any more. What {} wrote there is still here, and `solarpds spaces \
+                 export` puts it into a file",
+                what.gone, self.account.did, new.base, self.account.did
+            );
+        }
+        if what.lacks {
+            let went = leaving.send(&what)?;
+            println!(
+                "what {} has in {} spaces is sent there once more",
+                self.account.did, went.spaces
+            );
+        }
+        Ok(())
+    }
+
     /// Signs in to the server that an account's identity names, where it has moved
     /// to, which may be asked at another address than it goes by. Refused if the one
-    /// at this address is not that server.
-    fn sign_in_where_named(&self, state: &State, named: &str) -> Result<Remote, String> {
+    /// at this address is not that server. Says whether that server says that the account
+    /// is not active there.
+    fn sign_in_where_named(
+        &self,
+        state: &State,
+        named: &str,
+        new: &mut Remote,
+    ) -> Result<bool, String> {
         let (did, to) = (self.account.did.as_str(), self.given.to.as_str());
-        let mut new = Remote::new(to);
+        let is_idle = |session: Value| session.get("active") == Some(&Value::Bool(false));
         // Whoever gives both addresses says that they are the same server's.
         let in_did = self.given.in_did.as_deref();
         if names(state, to) || in_did.is_some_and(|in_did| names(state, in_did)) {
-            new.sign_in(did, &self.given.password)?;
-            return Ok(new);
+            return Ok(is_idle(new.sign_in(did, &self.given.password)?));
         }
         let give = "give the address of the one it moved to with --to";
         let unknown = |why: String| {
@@ -461,10 +558,10 @@ impl Going<'_> {
                 unended(&why)
             )
         };
-        new.sign_in(did, &self.given.password)
-            .map_err(|e| unknown(e.words))?;
-        if is_named(state, &new).map_err(|e| unknown(e.words))? {
-            Ok(new)
+        let session = new.sign_in(did, &self.given.password);
+        let session = session.map_err(|e| unknown(e.words))?;
+        if is_named(state, new).map_err(|e| unknown(e.words))? {
+            Ok(is_idle(session))
         } else {
             Err(format!(
                 "{did} names {named}, and {to} is not that server: {give}"
@@ -603,13 +700,7 @@ impl Going<'_> {
         let asked = ready()?;
         // And what it has from a time the account was there before: its public posts and
         // preferences first, and what it has in spaces.
-        let posts = Posts {
-            store: self.store,
-            path: self.path,
-            account: self.account,
-            at: &new,
-            server: leaving.server().map_err(String::from)?,
-        };
+        let posts = self.posts(&leaving)?;
         if !there {
             posts.forget()?;
         }
@@ -654,12 +745,11 @@ impl Going<'_> {
             };
             sent = self.send_posts(&posts, sent)?;
             // An account that was only made there now has none that anybody set.
-            posts.send_preferences(if there {
+            let preferences = posts.send_preferences(if there {
                 self.given.preferences
             } else {
                 Preferences::Replace
             })?;
-            let preferences = posts.preferences_here()?;
             // An app may have made the first of them just before.
             if asked || ready()? {
                 let went = leaving.send(&what)?;
@@ -926,6 +1016,17 @@ impl Going<'_> {
         Ok((stood, Some(lost.join(". "))))
     }
 
+    /// Its public posts and preferences, to be sent to the new server.
+    fn posts<'b>(&'b self, leaving: &Leaving<'b>) -> Result<Posts<'b>, String> {
+        Ok(Posts {
+            store: self.store,
+            path: self.path,
+            account: self.account,
+            at: leaving.new,
+            server: leaving.server()?,
+        })
+    }
+
     /// What the account has in spaces, to be sent to the new server.
     fn leaving<'b>(&'b self, new: &'b Remote) -> Leaving<'b> {
         Leaving {
@@ -1006,17 +1107,21 @@ impl Going<'_> {
         let made = new
             .post_with("com.atproto.server.createAccount", &made, &token)
             .map_err(|why| {
-                let let_in = if why.no_such_method() {
+                let hint = if why.no_such_method() {
                     format!(
                         ". If that is a Solar PDS, it takes an account only while a door is open for \
                          it: run `solarpds let-in <store> {did} --hostname <name>` at that machine, \
                          and give the pass that it prints as the password here"
                     )
+                } else if why.is("JwtExpired") || why.is("BadJwt") {
+                    CLOCKS.to_owned()
+                } else if self.given.email.is_none() && why.words.contains("Email") {
+                    ". Give one with --email".to_owned()
                 } else {
                     String::new()
                 };
                 format!(
-                    "{}; and signing in there as {did} failed too: {}{let_in}",
+                    "{}; and signing in there as {did} failed too: {}{hint}",
                     why.words,
                     unended(&signing_in.words)
                 )
@@ -1128,6 +1233,7 @@ impl Going<'_> {
         let state = said_by(now);
         let (did, to) = (self.account.did.as_str(), self.given.to.as_str());
         let place = place(&state, new);
+        let named = state.pds().unwrap_or(to).to_owned();
         let again = "run this same command again to finish the move";
         // The new server first: once the DID names it, the account is to be active there
         // whatever else happens. It may be a little behind with what the directory has.
@@ -1174,8 +1280,9 @@ impl Going<'_> {
             format!(
                 "{did} has moved, but its spaces have not been let go of here: {}. What others on \
                  this server had written in them by then is not told to {to} until that is done: \
-                 {again}",
-                unended(&e)
+                 {again}{}",
+                unended(&e),
+                another_pass(&e, did, &named)
             )
         })?;
         if kept.all != 0 {

@@ -339,6 +339,10 @@ Then:
    the new server since, the command says that it is not let go of here, and with
    which `--let-go` it is. What is at the new server stays as it is.
 
+   Where the new server is a Solar PDS, the pass from then is spent. `solarpds let-in
+   <store> <did> --hostname <its name>` at that one gives another, which is only good
+   for this.
+
    An account that has moved away since and has come home again as well is in use
    here already, as it was on the day of the copy, and there is nothing to do for
    it in this step. What it wrote while it was away is at the other server, and not
@@ -358,6 +362,16 @@ Then:
    what to do if the two are one server, and what if not. If it came here more
    than once, the `move-in` that counts is the last one. With the address of an
    earlier server the first run names the last by the directory's log.
+
+   If it came home by the `move-out` of another Solar PDS, and also if such a
+   `move-out` to here was not done when the copy was made, that command brings the
+   rest: `solarpds let-in` here gives another pass, and with it the same `move-out` runs
+   once more at the other machine. It says that it finishes the move, sends what is
+   newer than the copy, asks where it cannot tell, and makes the account active here.
+   Do that before anything is deleted there, and not `solarpds activate`, which makes
+   it active as it is in the copy. A space of its own that was let go of at both by
+   then does not come back. The run names it, with the way to what the account wrote
+   in it.
 
    What either of these two posted in public while it was away is still at the
    other server, and `solarpds bring-posts` [fetches

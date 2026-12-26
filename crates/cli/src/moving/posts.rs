@@ -9,7 +9,7 @@
 use super::remote::{Failed, Remote, object, text_of};
 use super::{address_given, from_there, password_from_stdin, recommended, typed, writes_open};
 use crate::letting::shown;
-use crate::{USAGE, now_micros, open};
+use crate::{USAGE, account_of, now_micros, open};
 use solarpds_drisl::{Cid, Value};
 use solarpds_fetch::Opened;
 use solarpds_repo::blob_refs;
@@ -64,8 +64,8 @@ pub(super) enum Preferences {
 
 /// What is to become of the preferences.
 enum Way {
-    /// Those here are sent.
-    Send(Vec<Value>),
+    /// Those here are sent, in the place of those there with this digest.
+    Send(Vec<Value>, Option<Cid>),
     /// They are the same at both already, or there are none here.
     Same,
     /// Those there stay, and this is why.
@@ -421,11 +421,11 @@ impl<'a> Posts<'a> {
             },
             // A server that has no AppView may not keep any. That is seen when they are
             // sent.
-            Err(why) if why.no_such_method() => return Ok(Way::Send(here)),
+            Err(why) if why.no_such_method() => return Ok(Way::Send(here, None)),
             Err(why) => {
                 return Ok(match told {
                     Preferences::Ask => Way::Unseen(why.words),
-                    Preferences::Replace => Way::Send(here),
+                    Preferences::Replace => Way::Send(here, None),
                     Preferences::Leave => Way::Stay(ASKED.into()),
                 });
             }
@@ -440,10 +440,10 @@ impl<'a> Posts<'a> {
                 self.same_preferences(ours)?;
             }
             Way::Same
-        } else if !is_none && told == Preferences::Leave {
+        } else if told == Preferences::Leave {
             Way::Stay(ASKED.into())
         } else if is_none || is_known || told == Preferences::Replace {
-            Way::Send(here)
+            Way::Send(here, there)
         } else if ours == last && given.is_none() {
             Way::Stay("they were changed there since, and not here".into())
         } else {
@@ -465,7 +465,7 @@ impl<'a> Posts<'a> {
                     unended(&why)
                 )));
             }
-            Way::Send(_) | Way::Same | Way::Stay(_) => return Ok(None),
+            Way::Send(..) | Way::Same | Way::Stay(_) => return Ok(None),
         }
         let why = match self.last_preferences()? {
             (Some(_), None) => "both have been changed since they were last the same",
@@ -478,22 +478,25 @@ impl<'a> Posts<'a> {
         )))
     }
 
-    /// Sends the preferences, unless those there are to stay. That they could not be
-    /// sent is said, and stops nothing.
-    pub(super) fn send_preferences(&self, told: Preferences) -> Result<(), String> {
+    /// Sends the preferences, unless those there are to stay, and gives the digest of those
+    /// that are here. If they cannot be sent that is an error, but for a server that has no
+    /// such method: nobody else has them, and an account that has left is soon deleted here.
+    pub(super) fn send_preferences(&self, told: Preferences) -> Result<Option<Cid>, String> {
         let to = &self.at.base;
-        let list = match self.way(told)? {
-            Way::Same => return Ok(()),
+        // Before it is seen what is to be done: what is changed after this has not been sent.
+        let here = self.preferences_here()?;
+        let (list, there) = match self.way(told)? {
+            Way::Same => return Ok(here),
             Way::Stay(why) => {
                 println!("the preferences at {to} stay as they are: {why}");
-                return Ok(());
+                return Ok(here);
             }
             Way::Ask => {
                 println!(
                     "the preferences at {to} stay as they are: they were changed there while this \
                      was under way"
                 );
-                return Ok(());
+                return Ok(here);
             }
             Way::Unseen(why) => {
                 return Err(format!(
@@ -501,16 +504,29 @@ impl<'a> Posts<'a> {
                      under way: {why}"
                 ));
             }
-            Way::Send(list) => list,
+            Way::Send(list, there) => (list, there),
         };
-        let sent = object(vec![("preferences", Value::Array(list.clone()))]);
-        match self.at.post("app.bsky.actor.putPreferences", &sent) {
-            Ok(_) => self.same_preferences(preferences_digest(&list)),
-            Err(e) => {
+        let digest = preferences_digest(&list);
+        // The answer may not come, and those that are there then are from here.
+        self.store
+            .sending_preferences_elsewhere(self.account, &self.server, there, digest)
+            .map_err(|e| e.to_string())?;
+        let sent = object(vec![("preferences", Value::Array(list))]);
+        let send = &mut || self.at.post("app.bsky.actor.putPreferences", &sent);
+        match Remote::with_patience(send) {
+            Ok(_) => self.same_preferences(digest)?,
+            Err(e) if e.no_such_method() => {
                 println!("the preferences were not sent: {}", e.words);
-                Ok(())
+            }
+            Err(e) => {
+                return Err(format!(
+                    "the preferences were not sent, such as the feeds pinned and the words muted: \
+                     {}. Run this same command again, or with --leave-preferences to go without them",
+                    unended(&e.words)
+                ));
             }
         }
+        Ok(here)
     }
 
     /// Brings here what is there and not here, in commits of some records each, and
@@ -719,10 +735,7 @@ pub fn bring_posts(args: &[String]) -> Result<(), String> {
         given => given,
     };
     let store = open(path, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let account = account_of(&store, did)?;
     writes_open(&store, path)?;
     let status = store.account_status(&account).map_err(|e| e.to_string())?;
     if status.is_some() {

@@ -467,6 +467,11 @@ neither server after `move-out`, and at both after `move-in`.
   store.db <did>` removes.
 - An account whose DID names this server and that is not active here: `solarpds
   activate store.db <did>`, which asks the directory first.
+- **The pass of a Solar PDS is refused**: it is good for one move, and for a day. At that
+  server `solarpds let-in <store there> <did> --hostname <its name> --new-pass` prints
+  another. That also helps where the move is made and only its end is missing.
+- **The settings cannot be sent** by `move-out`: it stops, and the account goes on here.
+  `--leave-preferences` has it go without them.
 - `this account is being copied to another server`, in an app: a move is under way.
   It passes with the move, or an hour after one that was cut off, or with `--close`.
 - While [writes are closed](power.md), or the machine's clock is ahead, none of

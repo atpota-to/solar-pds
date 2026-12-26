@@ -33,7 +33,8 @@ use std::io::Read;
 /// The one of [`ANY`] is for the repo that was last taken in here, with its commit, that
 /// one's revision and its marks where the others have what was sent. Its `there_commit` is
 /// the same commit once it is known which server that repo came from. Its preferences are
-/// those that were brought here from another server, until it is known which that is.
+/// those that were brought here from another server, until it is known which that is, or
+/// were sent to one that has not answered.
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS elsewhere (
     account      INTEGER NOT NULL,
     server       TEXT NOT NULL,
@@ -109,7 +110,8 @@ pub struct Elsewhere {
     /// The preferences that both had, by [`preferences_digest`].
     pub preferences: Option<Cid>,
     /// Those that came here since from a server that did not say which it is, when the
-    /// account was brought home. This server had them if it was that one.
+    /// account was brought home. This server had them if it was that one. Or those that were
+    /// about to be sent to one, and may have got there.
     pub given: Option<Cid>,
 }
 
@@ -489,6 +491,23 @@ impl Store {
             row(tx, account.id, server)?;
             keep_preferences(tx, account.id, server, digest)?;
             keep_preferences(tx, account.id, ANY, None)
+        })
+    }
+
+    /// Keeps the digest of preferences before they are sent to a server that has those of
+    /// `there` until then, which may go. Whichever of the two it has afterwards is known.
+    pub fn sending_preferences_elsewhere(
+        &self,
+        account: &Account,
+        server: &str,
+        there: Option<Cid>,
+        digest: Option<Cid>,
+    ) -> Result<(), Error> {
+        self.noting(server, |tx| {
+            row(tx, account.id, server)?;
+            row(tx, account.id, ANY)?;
+            keep_preferences(tx, account.id, server, there)?;
+            keep_preferences(tx, account.id, ANY, digest)
         })
     }
 

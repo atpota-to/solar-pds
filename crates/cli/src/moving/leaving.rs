@@ -75,6 +75,10 @@ pub(super) struct Looked {
     pub(super) delete: BTreeSet<String>,
     /// Those of the account's own that are there.
     live: BTreeSet<String>,
+    /// Whether what is here of any is not there.
+    pub(super) lacks: bool,
+    /// Those of the account's own that were let go of here and are not there either.
+    pub(super) gone: Few,
 }
 
 /// How many spaces are told of at length when it is not clear what is to be done
@@ -330,6 +334,9 @@ impl Leaving<'_> {
         let (here, known) = Side::here(self.store, self.account, space)?;
         // What is left here of a space that is not is not sent.
         if here.settings == Settings::Not && (self.is_own(space) || here.repo.is_none()) {
+            if here.is_written() && !self.may_have(space) {
+                looked.gone.add(space.as_str());
+            }
             return Ok(false);
         }
         let name = space.as_str().to_owned();
@@ -358,6 +365,7 @@ impl Leaving<'_> {
                 }
             }
             Way::Same | Way::Ours => {
+                looked.lacks |= way == Way::Ours;
                 if here.repo.is_none() && found.map_or(true, |(there, _)| there.is_written()) {
                     looked.empty.insert(name);
                 }
@@ -520,13 +528,6 @@ impl Leaving<'_> {
             // there.
             let (here, known) = Side::here(self.store, self.account, space)?;
             let server = self.server().map_err(|e| failed(e.words))?;
-            // Should this stop part way, and what was changed here for it be taken back,
-            // what is here would look as if it were there still.
-            if known.is_some_and(|known| known.server == server && known.there.is_some()) {
-                self.store
-                    .space_same_going(self.account, space)
-                    .map_err(|e| failed(e.to_string()))?;
-            }
             let keep = |same: &SameAt| {
                 self.store
                     .space_same_keep(self.account, space, same)
@@ -536,14 +537,23 @@ impl Leaving<'_> {
                     })
                     .map_err(failed)
             };
+            // The answer may not come, or this stop part way. Until the repo has gone too, a
+            // space of the account's own that was not there looks as if it had been emptied.
+            let is_new = self.is_own(space) && !looked.live.contains(space.as_str());
+            let is_known =
+                known.is_some_and(|known| known.server == server && known.there.is_some());
+            if is_known && !is_new {
+                // Were what was changed here for it taken back then, what is here would look
+                // as if it were there still.
+                self.store
+                    .space_same_going(self.account, space)
+                    .map_err(|e| failed(e.to_string()))?;
+            } else {
+                keep(&half_sent(&here, &server))?;
+            }
             // The space first: the new server writes some of the authority's
             // own repo in it from the policy and the members.
             if self.is_own(space) {
-                // Until the repo has gone too it looks as if it had been emptied
-                // there.
-                if !looked.live.contains(space.as_str()) {
-                    keep(&half_sent(&here, &server))?;
-                }
                 let rev = self.send_meta(space).map_err(failed)?;
                 sent.own.insert(space.as_str().to_owned(), rev);
             }
