@@ -2173,7 +2173,7 @@ fn run_procedure(
                 }
                 Err(solarpds_store::BlobError::Input(e)) => return Err(e),
                 // The disk's fault, as where it is full.
-                Err(e) => return Ok((upload_failed(e), false)),
+                Err(e) => return Ok((upload_failed("taking an upload in", &e), false)),
             }
             if gives_way && !place.busy() {
                 return Err(body_error("the place was taken"));

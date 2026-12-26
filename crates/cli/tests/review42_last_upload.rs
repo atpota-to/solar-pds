@@ -100,7 +100,8 @@ fn the_disk_is_told_from_the_client_and_nothing_is_left() {
             sent += piece.len();
         }
         let answer = all(s);
-        assert!(answer.starts_with("HTTP/1.1 500"), "{answer:?}");
+        assert!(answer.starts_with("HTTP/1.1 503"), "{answer:?}");
+        assert!(answer.contains("NotEnoughResources"), "{answer:?}");
         assert!(
             answer.to_ascii_lowercase().contains("connection: close"),
             "{answer}"

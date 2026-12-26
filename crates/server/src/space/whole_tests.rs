@@ -61,13 +61,13 @@ fn a_disk_with_no_room_left_is_a_refusal_and_leaves_nothing_behind() {
     // A file on a disk that is always full.
     let mut full = OpenOptions::new().write(true).open("/dev/full").unwrap();
     let refused = write_out(&own, whose, space, &mut full).unwrap_err();
-    assert_eq!(refused.status, 500);
+    assert_eq!((refused.status, refused.error), (503, "NotEnoughResources"));
     assert!(!refused.message.contains("com.example"), "{refused:?}");
 
     // One that has room for the first records and not for the rest.
     let mut room = Room(1_000_000);
     let refused = write_out(&own, whose, space, &mut room).unwrap_err();
-    assert_eq!(refused.status, 500);
+    assert_eq!((refused.status, refused.error), (503, "NotEnoughResources"));
 
     // The same connection is good for the next one, and so is the store.
     let mut file = own.scratch().unwrap();

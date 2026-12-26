@@ -1068,7 +1068,7 @@ fn write_failure(e: WriteError) -> Failure {
 
 /// Begins an upload, once its token has been checked.
 pub(crate) fn begin_upload(app: &App, auth: &Auth) -> Result<Intake, Box<Response>> {
-    let failed = |e: BlobError| Box::new(upload_failed(e));
+    let failed = |what: &str, e: BlobError| Box::new(upload_failed(what, &e));
     // Uploads no record took up are kept an hour and then cleared away,
     // checked for at most once an hour while the server runs.
     if app.cleared.get().elapsed() >= CLEAR_EVERY {
@@ -1079,13 +1079,13 @@ pub(crate) fn begin_upload(app: &App, auth: &Auth) -> Result<Intake, Box<Respons
             .unwrap_or(0);
         app.store
             .clear_unused_blobs(now)
-            .map_err(|e| failed(e.into()))?;
+            .map_err(|e| failed("clearing unused uploads", e.into()))?;
     }
     // However fast an app uploads, no more than this waits to be used.
     let unused = app
         .store
         .unused_blob_bytes(&auth.account)
-        .map_err(|e| failed(e.into()))?;
+        .map_err(|e| failed("counting unused uploads", e.into()))?;
     if unused >= MAX_UNUSED_BYTES {
         return Err(Box::new(super::refusal(
             429,
@@ -1093,7 +1093,9 @@ pub(crate) fn begin_upload(app: &App, auth: &Auth) -> Result<Intake, Box<Respons
             "1 GiB of uploads here is not yet used by any record: each is cleared an hour after it came",
         )));
     }
-    app.store.begin_blob(&auth.account).map_err(failed)
+    app.store
+        .begin_blob(&auth.account)
+        .map_err(|e| failed("beginning an upload", e))
 }
 
 /// How often uploads no record took up are looked for while the server runs.
@@ -1132,7 +1134,7 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
             return super::writes_closed(app, &call.nsid)
                 .unwrap_or_else(|| super::refusal(503, "ServiceUnavailable", "Writes are closed"));
         }
-        Err(e) => return upload_failed(e),
+        Err(e) => return upload_failed("finishing an upload", &e),
     };
     let mut out = b"{\"blob\":{\"$type\":\"blob\",\"ref\":{\"$link\":".to_vec();
     json_string(&info.cid.to_string(), &mut out);
@@ -1142,12 +1144,14 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
     with(200, JSON, out)
 }
 
-/// The answer when an upload fails for a reason that is here and not in what was sent.
-pub(crate) fn upload_failed(e: BlobError) -> Response {
-    super::failed(&match e {
-        BlobError::Store(e) => e.into(),
-        e => internal(format_args!("an upload: {e}")),
-    })
+/// The answer when an upload fails for a reason that is here and not in what was sent. The
+/// log has the reason, and what was being done.
+pub(crate) fn upload_failed(what: &str, e: &BlobError) -> Response {
+    super::log(format_args!("{what}: {e}"));
+    if matches!(e, BlobError::Store(e) if e.is_full()) {
+        return super::failed(&super::no_room());
+    }
+    super::refusal(500, "InternalServerError", "Internal Server Error")
 }
 
 /// A request without a body that a procedure needs, or with one too large.

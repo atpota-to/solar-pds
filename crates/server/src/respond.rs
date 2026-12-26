@@ -458,20 +458,24 @@ impl From<solarpds_store::Error> for Failure {
                 message: e.to_string().into(),
                 wait: None,
             },
-            // Not that something is wrong with the server or what it was sent: there is
-            // no room, and the owner can make some. A client of the reference knows this
-            // status by this name.
             e if e.is_full() => {
                 log(format_args!("{e}"));
-                Failure {
-                    status: 503,
-                    error: "NotEnoughResources",
-                    message: "This server has no room left on its disk.".into(),
-                    wait: None,
-                }
+                no_room()
             }
             e => internal(e),
         }
+    }
+}
+
+/// The answer when the disk is full. Not that something is wrong with the server or what
+/// it was sent: there is no room, and the owner can make some. A client of the reference
+/// knows this status by this name.
+fn no_room() -> Failure {
+    Failure {
+        status: 503,
+        error: "NotEnoughResources",
+        message: "This server has no room left on its disk.".into(),
+        wait: None,
     }
 }
 
