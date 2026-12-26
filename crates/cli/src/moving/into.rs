@@ -297,7 +297,7 @@ impl MoveIn<'_> {
 
     /// The DID as it is, once what an earlier run has sent is settled or sent again, and what
     /// became of that.
-    fn settled(&self, store: &Store, did: &str) -> Result<(Present, Earlier), String> {
+    fn settled(&self, store: &Store, did: &str) -> Result<(Box<Present>, Earlier), String> {
         writes_open(store, self.store)?;
         let settling = settling(store, Some(self.directory));
         let halted = |why| halted(did, why);
@@ -1298,7 +1298,7 @@ impl MoveIn<'_> {
         old: &Remote,
         store: &mut Store,
         account: Account,
-        now: Present,
+        now: Box<Present>,
     ) -> Result<(), String> {
         let did = &account.did.clone();
         let state = said_by(&now);

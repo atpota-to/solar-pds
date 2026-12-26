@@ -98,7 +98,7 @@ fn close(server: &Server, person: &Person) {
     store.close_door(&before, false).unwrap();
 }
 
-fn door(server: &Server, person: &Person) -> Option<Door> {
+fn door(server: &Server, person: &Person) -> Option<Box<Door>> {
     server.store().door(&person.did, micros()).unwrap()
 }
 

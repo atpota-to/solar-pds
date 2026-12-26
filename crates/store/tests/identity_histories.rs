@@ -98,7 +98,7 @@ impl History {
         } else {
             &ours
         };
-        let kept: Result<Operation, Error> = match kind {
+        let kept: Result<Box<Operation>, Error> = match kind {
             0 => {
                 let run = [1; 16];
                 let held = world.store.hold_writes(&world.did, &run, false, NOW);

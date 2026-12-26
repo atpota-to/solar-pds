@@ -177,7 +177,7 @@ impl Settling<'_> {
             if kept.is_none() {
                 known = self.place.store().known(did)?;
             }
-            let found = finding(now, &known, kept.as_ref(), address);
+            let found = finding(now, &known, kept.as_deref(), address);
             let time = (self.now)();
             let store = self.place.store();
             store.looked(&now.before, &now.seen, found.as_deref(), time)?;

@@ -57,7 +57,7 @@ fn note(door: &Door, did: &str, what: Arguments<'_>) {
 }
 
 /// The session that a request is from, and its door as it is now.
-fn at_the_door<'a>(app: &App, auth: Option<&'a Auth>) -> Result<(&'a Auth, Door), Failure> {
+fn at_the_door<'a>(app: &App, auth: Option<&'a Auth>) -> Result<(&'a Auth, Box<Door>), Failure> {
     let auth = auth.ok_or_else(not_for_a_move)?;
     let door = door(app, auth)?.ok_or_else(not_for_a_move)?;
     Ok((auth, door))

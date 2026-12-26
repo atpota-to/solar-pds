@@ -215,7 +215,7 @@ impl Home {
         from_json(reply.json()["operation"].to_string().as_bytes()).unwrap()
     }
 
-    fn before(&self) -> Before {
+    fn before(&self) -> Box<Before> {
         self.world.before()
     }
 

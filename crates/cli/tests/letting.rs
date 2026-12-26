@@ -78,7 +78,7 @@ impl Scene {
         Store::open_existing(&self.dir.file("here.db")).unwrap()
     }
 
-    fn door(&self, did: &str) -> Option<Door> {
+    fn door(&self, did: &str) -> Option<Box<Door>> {
         self.here().door(did, micros()).unwrap()
     }
 

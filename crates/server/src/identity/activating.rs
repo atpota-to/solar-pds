@@ -72,7 +72,7 @@ impl Settling<'_> {
         &self,
         did: &str,
         may: &dyn Fn(&Store, &Present) -> Result<(), Halt>,
-    ) -> Result<(Present, Done), Halt> {
+    ) -> Result<(Box<Present>, Done), Halt> {
         let mut done = Done::default();
         let now = self.acting(did, &mut |now| {
             let time = (self.now)();
@@ -87,7 +87,7 @@ impl Settling<'_> {
     /// Has an account active here whose DID says that it is ([`is_at`]). The DID is asked
     /// itself, whatever was heard of it a moment ago. What is on its way is settled before,
     /// and if it stays so this is refused. That its repo has come is for the caller.
-    pub fn activate(&self, did: &str, address: &str) -> Result<Present, Halt> {
+    pub fn activate(&self, did: &str, address: &str) -> Result<Box<Present>, Halt> {
         self.ask_anew();
         self.ready(did)?;
         let may = |store: &Store, now: &Present| is_at(store, now, address)?.map_err(Halt::Unfit);

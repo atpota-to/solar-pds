@@ -99,11 +99,12 @@ pub struct Settling<'a> {
     pub answers: Option<&'a Answers>,
 }
 
-/// A DID as it is now: what there was of it here, and what was read of it after that.
+/// A DID as it is now: what there was of it here, and what was read of it after that. It is
+/// handed about as a pointer, as [`Before`] is.
 #[derive(Debug)]
 pub struct Present {
     /// What there was here.
-    pub before: Before,
+    pub before: Box<Before>,
     /// What was read.
     pub seen: Seen,
     /// Its operations, checked. None for a `did:web`.
@@ -180,13 +181,13 @@ pub enum End {
 #[derive(Debug)]
 pub struct Ending {
     /// The operation.
-    pub operation: Operation,
+    pub operation: Box<Operation>,
     /// What became of it: it landed, was overtaken, or is dead. [`Settled::Nothing`] if
     /// somebody else has settled it or let go of it meanwhile, and it is not among the DID's
     /// operations.
     pub settled: Settled,
     /// The DID as it was read last, for that or since. The operation is not in there.
-    pub now: Present,
+    pub now: Box<Present>,
 }
 
 /// Whether an operation is still on its way after it was settled.
@@ -234,7 +235,7 @@ pub fn told(did: &str, kept: &Operation, settled: &Settled, seen: &Seen) -> Stri
 }
 
 /// What is given for an operation that was settled so.
-fn ended_so(did: &str, operation: Operation, settled: Settled, mut now: Present) -> End {
+fn ended_so(did: &str, operation: Box<Operation>, settled: Settled, mut now: Box<Present>) -> End {
     if stays(&settled) {
         return End::Stays(told(did, &operation, &settled, &now.seen));
     }
@@ -260,20 +261,20 @@ pub fn key_of_ours(store: &Store, rotation_keys: &[String]) -> Result<Option<Sig
 impl Settling<'_> {
     /// Reads what there is of a DID here, and then the DID, which is checked. The store is not
     /// held while that is asked.
-    pub fn seen(&self, did: &str) -> Result<Present, Halt> {
+    pub fn seen(&self, did: &str) -> Result<Box<Present>, Halt> {
         let now = (self.now)();
         let (before, time) = {
             let store = self.place.store();
             (store.before(did)?, store.latest_time(now)?)
         };
         if did.starts_with("did:web:") {
-            return Ok(Present {
+            return Ok(Box::new(Present {
                 seen: own_host(did, self.read).map_err(Halt::Unread)?,
                 before,
                 log: Vec::new(),
                 state: None,
                 directory: String::new(),
-            });
+            }));
         }
         let directory = match (&before.operation, &before.door) {
             (Some(kept), _) => &kept.directory,
@@ -288,13 +289,13 @@ impl Settling<'_> {
         let log = log.map_err(Halt::Unread)?;
         let (seen, state) =
             Seen::checked(did, &log).map_err(|e| Halt::Unread(format!("{did}: {e}")))?;
-        Ok(Present {
+        Ok(Box::new(Present {
             before,
             seen,
             log,
             state,
             directory,
-        })
+        }))
     }
 
     /// Has the directory itself asked next, for whoever has sent something to it or heard
@@ -316,7 +317,7 @@ impl Settling<'_> {
         &self,
         did: &str,
         act: &mut dyn FnMut(&Present) -> Result<(), Halt>,
-    ) -> Result<Present, Halt> {
+    ) -> Result<Box<Present>, Halt> {
         let mut tries = 0;
         loop {
             let now = self.seen(did)?;
@@ -364,7 +365,7 @@ impl Settling<'_> {
     /// With what was read for that: the operation that was settled is in its `before`.
     ///
     /// Refused while writes are closed.
-    pub fn settle(&self, did: &str) -> Result<(Settled, Present), Halt> {
+    pub fn settle(&self, did: &str) -> Result<(Settled, Box<Present>), Halt> {
         let mut settled = Settled::Nothing;
         let now = self.acting(did, &mut |now| {
             settled = self.settle_by(now)?;
@@ -379,13 +380,13 @@ impl Settling<'_> {
     /// read here is known from then on.
     ///
     /// Refused if something is on its way still ([`Error::OnItsWay`]).
-    pub fn ready(&self, did: &str) -> Result<Present, Halt> {
+    pub fn ready(&self, did: &str) -> Result<Box<Present>, Halt> {
         let (known, kept) = {
             let store = self.place.store();
             (store.known(did)?, store.before(did)?.operation)
         };
-        let by_others = |now: Present| {
-            if let Some(found) = changed_by_others(&now, &known, kept.as_ref()) {
+        let by_others = |now: Box<Present>| {
+            if let Some(found) = changed_by_others(&now, &known, kept.as_deref()) {
                 let time = (self.now)();
                 let store = self.place.store();
                 store.looked(&now.before, &now.seen, Some(&found), time)?;
@@ -416,7 +417,12 @@ impl Settling<'_> {
     ///
     /// For one that is not sent from here this is all. What is sent goes by
     /// [`Settling::carry_out`].
-    pub fn keep(&self, now: &Present, operation: &Value, by: By<'_>) -> Result<Operation, Halt> {
+    pub fn keep(
+        &self,
+        now: &Present,
+        operation: &Value,
+        by: By<'_>,
+    ) -> Result<Box<Operation>, Halt> {
         let signed = Signed::checked(&now.log, operation)
             .map_err(|e| Halt::Unfit(format!("the operation for {}: {e}", now.before.did)))?;
         let time = (self.now)();
@@ -502,12 +508,12 @@ impl Settling<'_> {
     }
 
     /// Sends what is kept, and reads back.
-    fn send(&self, did: &str, kept: Operation, is_first: bool) -> Result<End, Halt> {
+    fn send(&self, did: &str, kept: Box<Operation>, is_first: bool) -> Result<End, Halt> {
         let is_kept = is_first || {
             let store = self.place.store();
             let before = store.before(did)?;
             let is_it = |there: &Operation| there.signed.cid() == kept.signed.cid();
-            before.operation.as_ref().is_some_and(is_it) && store.send_again(&before)?
+            before.operation.as_deref().is_some_and(is_it) && store.send_again(&before)?
         };
         // What is not kept any more is not sent. What became of it is read all the same.
         let refused = match is_kept.then(|| self.submit(did, &kept, kept.signed.bytes())) {
@@ -555,7 +561,7 @@ impl Settling<'_> {
 
     /// Settles until it is known what became of an operation that is kept, or was a moment
     /// ago, or the last of the pauses is over.
-    fn read_back(&self, did: &str, kept: &Operation) -> Result<(Settled, Present), Halt> {
+    fn read_back(&self, did: &str, kept: &Operation) -> Result<(Settled, Box<Present>), Halt> {
         let cid = kept.signed.cid();
         self.ask_anew();
         let mut found = self.settle(did);

@@ -24,7 +24,7 @@ fn open(
     terms: &Terms,
     hours: Option<u32>,
     now: u64,
-) -> Result<(Door, Option<String>), Error> {
+) -> Result<(Box<Door>, Option<String>), Error> {
     let (before, seen) = (world.before(), world.seen());
     world
         .store

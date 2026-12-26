@@ -107,7 +107,7 @@ impl World {
         Store::open_existing(&self.path()).unwrap()
     }
 
-    pub fn before(&self) -> Before {
+    pub fn before(&self) -> Box<Before> {
         self.store.before(&self.did).unwrap()
     }
 
@@ -147,7 +147,7 @@ impl World {
     }
 
     /// Keeps an operation as things stand.
-    pub fn keep(&self, new: &Signed, by: By<'_>) -> Result<Operation, Error> {
+    pub fn keep(&self, new: &Signed, by: By<'_>) -> Result<Box<Operation>, Error> {
         self.store
             .keep(&self.before(), &self.seen(), new, by, PLC, NOW)
     }

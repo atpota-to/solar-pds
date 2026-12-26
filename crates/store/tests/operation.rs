@@ -140,7 +140,7 @@ fn a_leave_and_an_arrival_make_the_account_inactive_and_say_so() {
 }
 
 /// Undoes with the owner's key whatever came after the first operation.
-fn recover(world: &World) -> Result<solarpds_store::Operation, Error> {
+fn recover(world: &World) -> Result<Box<solarpds_store::Operation>, Error> {
     let keys = world.store.next_keys_or_new(&world.did).unwrap();
     let log = world.ledger.log(&world.did);
     let mut state = world.state();
@@ -664,7 +664,7 @@ fn of_two_connections_only_one_keeps_an_operation() {
     let new: Vec<Signed> = (0..2)
         .map(|n| renamed(&world, &format!("n{n}.example")))
         .collect();
-    let befores: Vec<Before> = others
+    let befores: Vec<Box<Before>> = others
         .iter()
         .map(|store| store.before(&did).unwrap())
         .collect();

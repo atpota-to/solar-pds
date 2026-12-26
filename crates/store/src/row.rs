@@ -37,6 +37,10 @@ pub(crate) fn number(number: u64) -> Value {
     Value::Int(i64::try_from(number).unwrap_or(i64::MAX))
 }
 
+/// All rows of a kind, in order of DID: each with its DID, and what it was read as, or
+/// nothing for a broken one.
+pub(crate) type All<T> = Vec<(String, Option<Box<T>>)>;
+
 /// What a row holds, by name. `Null` is the same as nothing.
 ///
 /// What is read of it by a name where there is something of another kind is nothing, and

@@ -374,7 +374,7 @@ impl Going<'_> {
 
     /// Settles what is on its way, and sends once more what an earlier run has sent. Gives the
     /// DID as it is then.
-    fn goes_on(&self) -> Result<Present, String> {
+    fn goes_on(&self) -> Result<Box<Present>, String> {
         let did = self.account.did.as_str();
         let halted = |why| halted(did, why);
         let before = self.store.before(did).map_err(|e| halted(e.into()))?;
@@ -432,7 +432,7 @@ impl Going<'_> {
             self.store.left(&now.before, &now.seen, time)?;
             Ok(())
         });
-        self.finish(&left.map_err(|why| halted(did, why))?, &new, None)
+        self.finish(&*left.map_err(|why| halted(did, why))?, &new, None)
     }
 
     /// Signs in to the server that an account's identity names, where it has moved

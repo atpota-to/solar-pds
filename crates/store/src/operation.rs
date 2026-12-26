@@ -16,7 +16,7 @@
 
 use crate::chain::{Chain, Seen, Signed};
 use crate::door::{self, Door, DoorId, Terms};
-use crate::row::{self, BROKEN, Row};
+use crate::row::{self, All, BROKEN, Row};
 use crate::{Error, Known, Store, keys, still};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::{Cid, Value};
@@ -129,10 +129,10 @@ impl Operation {
     }
 
     /// The one in a row.
-    fn of(row: &Row) -> Option<Operation> {
+    fn of(row: &Row) -> Option<Box<Operation>> {
         let maker = row.text("maker")?;
         let place = u8::try_from(row.number("place")?).ok()?;
-        row.whole(Operation {
+        row.whole(Box::new(Operation {
             signed: Signed::kept(row.bytes("operation")?, place)?,
             directory: row.text("directory")?,
             maker: Maker::ALL.into_iter().find(|known| known.name() == maker)?,
@@ -141,11 +141,11 @@ impl Operation {
             followed: Chain::of(row)?,
             new_key: row.text("new-key"),
             sends: row.number("sends")?,
-        })
+        }))
     }
 
     /// The one for a DID, if there is one.
-    pub(crate) fn read(conn: &Connection, did: &str) -> Result<Option<Operation>, Error> {
+    pub(crate) fn read(conn: &Connection, did: &str) -> Result<Option<Box<Operation>>, Error> {
         Row::read_as(conn, OPERATION, did, Operation::of)
     }
 
@@ -181,15 +181,16 @@ pub enum Here {
     Inactive(String),
 }
 
-/// What there was of a DID in the store at the moment before the directory was asked.
+/// What there was of a DID in the store at the moment before the directory was asked. It is
+/// large, and handed about as a pointer so that nobody who gives it on has to copy it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Before {
     /// The DID.
     pub did: String,
     /// The operation that is on its way.
-    pub operation: Option<Operation>,
+    pub operation: Option<Box<Operation>>,
     /// Its door, over or not: see [`Store::latest_time`].
-    pub door: Option<Door>,
+    pub door: Option<Box<Door>>,
     /// The key that the account's repo is signed with here.
     pub signing: Option<PublicKey>,
     /// Whether there is an account.
@@ -203,7 +204,7 @@ pub struct Before {
 
 impl Before {
     /// What there is at this moment.
-    pub(crate) fn read(conn: &Connection, did: &str) -> Result<Before, Error> {
+    pub(crate) fn read(conn: &Connection, did: &str) -> Result<Box<Before>, Error> {
         type Found = (i64, Option<Vec<u8>>, Option<String>);
         let found: Option<Found> = conn
             .prepare_cached(
@@ -220,7 +221,7 @@ impl Before {
         let key = key.as_deref().map(crate::write::key_from_bytes);
         let known = crate::chain::known(conn, did)?;
         let is_a_document = |chain: &Chain| chain.links().is_empty();
-        Ok(Before {
+        Ok(Box::new(Before {
             did: did.to_owned(),
             operation: Operation::read(conn, did)?,
             door: door::read(conn, did)?,
@@ -228,7 +229,7 @@ impl Before {
             account,
             id,
             known: Some(known).filter(|known| known.chain.as_ref().is_some_and(is_a_document)),
-        })
+        }))
     }
 
     /// The signing key as a `did:key`.
@@ -254,7 +255,7 @@ impl Before {
         tx: &Transaction<'_>,
         seen: &Seen,
         now_micros: u64,
-    ) -> Result<Before, Error> {
+    ) -> Result<Box<Before>, Error> {
         let mut now = self.is_as_it_was(tx)?;
         crate::chain::heard(tx, &self.did, &seen.chain)?;
         now.door = match (&now.operation, now.door) {
@@ -273,7 +274,7 @@ impl Before {
     }
 
     /// Refuses unless all that matters is as it was, and gives what there is.
-    pub(crate) fn is_as_it_was(&self, tx: &Transaction<'_>) -> Result<Before, Error> {
+    pub(crate) fn is_as_it_was(&self, tx: &Transaction<'_>) -> Result<Box<Before>, Error> {
         let now = Before::read(tx, &self.did)?;
         let operation = |of: &Before| of.operation.as_ref().map(|kept| *kept.signed.cid());
         if operation(&now) != operation(self)
@@ -392,7 +393,7 @@ impl Store {
 
     /// What there is of a DID here at this moment, account or not. Taken before the
     /// directory is asked, and given to whatever is done on its answer.
-    pub fn before(&self, did: &str) -> Result<Before, Error> {
+    pub fn before(&self, did: &str) -> Result<Box<Before>, Error> {
         let tx = self.conn.unchecked_transaction()?;
         let before = Before::read(&tx, did)?;
         tx.commit()?;
@@ -408,7 +409,7 @@ impl Store {
 
     /// All operations that are on their way, in order of DID. `None` for one that does not
     /// read.
-    pub fn operations(&self) -> Result<Vec<(String, Option<Operation>)>, Error> {
+    pub fn operations(&self) -> Result<All<Operation>, Error> {
         Row::all_as(&self.conn, OPERATION, Operation::of)
     }
 
@@ -450,7 +451,7 @@ impl Store {
         by: By<'_>,
         directory: &str,
         now_micros: u64,
-    ) -> Result<Operation, Error> {
+    ) -> Result<Box<Operation>, Error> {
         let did = before.did.as_str();
         let maker = by.maker();
         let tx = self.changing()?;
@@ -492,7 +493,9 @@ impl Store {
                 new_key = named;
             }
             match by {
-                By::LetIn if at.as_ref().is_none_or(Door::is_out) => return Err(Error::NoDoor),
+                By::LetIn if at.as_ref().is_none_or(|door| door.is_out()) => {
+                    return Err(Error::NoDoor);
+                }
                 By::MoveOut(copied) => {
                     if at.is_some() {
                         return Err(Error::DoorOpen);

@@ -72,7 +72,11 @@ pub fn activate(args: &[String]) -> Result<(), String> {
 
 /// Has an account active whose DID says that it is here, with the handle and the document
 /// that the DID has. For one that is active those are taken over.
-pub(crate) fn take_up(path: &str, settling: &Settling<'_>, did: &str) -> Result<Present, Halt> {
+pub(crate) fn take_up(
+    path: &str,
+    settling: &Settling<'_>,
+    did: &str,
+) -> Result<Box<Present>, Halt> {
     let may = |store: &Store, now: &Present| may_be(store, path, now).map_err(Halt::Unfit);
     Ok(settling.take_up(did, &may)?.0)
 }

@@ -12,7 +12,7 @@ pub fn standing(store: &Store, did: &str, now_micros: u64) -> Result<Vec<String>
     let time = store.latest_time(now_micros)?;
     let mut lines = Vec::new();
     lines.extend(before.door.as_ref().map(|door| of_door(door, time)));
-    lines.extend(before.operation.as_ref().map(of_operation));
+    lines.extend(before.operation.as_deref().map(of_operation));
     if let Some(no) = store.no_writes(did, now_micros)? {
         let until = no.until.map(|until| format!(" until {}", datetime(until)));
         lines.push(format!(

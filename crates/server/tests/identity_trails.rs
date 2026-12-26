@@ -983,7 +983,7 @@ impl Trail {
     }
 
     /// What there is here.
-    fn before(&self) -> Before {
+    fn before(&self) -> Box<Before> {
         self.store.before(&self.desk.did).unwrap()
     }
 

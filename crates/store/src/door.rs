@@ -7,7 +7,7 @@
 
 use crate::chain::Seen;
 use crate::operation::{self, Before, Here, Maker, Operation, Then};
-use crate::row::{self, Row};
+use crate::row::{self, All, Row};
 use crate::session::{base32_groups, password_hash, random};
 use crate::still;
 use crate::{Error, PasswordShape, Store, password_shape};
@@ -109,7 +109,7 @@ impl Door {
     }
 
     /// The one in a row.
-    fn of(row: &Row) -> Option<Door> {
+    fn of(row: &Row) -> Option<Box<Door>> {
         let to = match (row.text("to"), row.text("in-did"), row.text("server")) {
             (Some(address), Some(in_did), Some(server)) => Some(Destination {
                 address,
@@ -120,7 +120,7 @@ impl Door {
             // Taking it for a door in would open what was never meant to be.
             _ => return None,
         };
-        row.whole(Door {
+        row.whole(Box::new(Door {
             id: row.exactly("id")?,
             terms: Terms {
                 to,
@@ -139,7 +139,7 @@ impl Door {
             code_used: row.says("code-used"),
             pass: row.exactly("pass")?,
             code: row.exactly("code"),
-        })
+        }))
     }
 
     /// Keeps it, with whatever else is in its row.
@@ -187,12 +187,16 @@ pub(crate) fn is_active(tx: &Transaction<'_>, did: &str, now_micros: u64) -> Res
 }
 
 /// The one of a DID, over or not.
-pub(crate) fn read(conn: &Connection, did: &str) -> Result<Option<Door>, Error> {
+pub(crate) fn read(conn: &Connection, did: &str) -> Result<Option<Box<Door>>, Error> {
     Row::read_as(conn, DOOR, did, Door::of)
 }
 
 /// The one of a DID that is open.
-pub(crate) fn open(conn: &Connection, did: &str, now_micros: u64) -> Result<Option<Door>, Error> {
+pub(crate) fn open(
+    conn: &Connection,
+    did: &str,
+    now_micros: u64,
+) -> Result<Option<Box<Door>>, Error> {
     let time = still::latest(conn, Some(now_micros))?;
     Ok(read(conn, did)?.filter(|door| door.is_open(time)))
 }
@@ -250,13 +254,13 @@ impl Store {
     }
 
     /// The door that is open for a DID, if one is.
-    pub fn door(&self, did: &str, now_micros: u64) -> Result<Option<Door>, Error> {
+    pub fn door(&self, did: &str, now_micros: u64) -> Result<Option<Box<Door>>, Error> {
         open(&self.conn, did, now_micros)
     }
 
     /// All doors, those that are over among them, in order of DID. `None` for one that
     /// does not read.
-    pub fn doors(&self) -> Result<Vec<(String, Option<Door>)>, Error> {
+    pub fn doors(&self) -> Result<All<Door>, Error> {
         Row::all_as(&self.conn, DOOR, Door::of)
     }
 
@@ -283,7 +287,7 @@ impl Store {
         hours: Option<u32>,
         new_pass: bool,
         now_micros: u64,
-    ) -> Result<(Door, Option<String>), Error> {
+    ) -> Result<(Box<Door>, Option<String>), Error> {
         let did = before.did.as_str();
         // What is left of an account that was deleted here is not to be cleared while
         // somebody waits at the door.
@@ -306,7 +310,7 @@ impl Store {
             None => {
                 let (letters, hash) = made(did, 6)?;
                 pass = Some(letters);
-                Door {
+                Box::new(Door {
                     id: random()?,
                     terms: terms.clone(),
                     end: time.saturating_add(u64::from(DOOR_HOURS) * HOUR),
@@ -316,7 +320,7 @@ impl Store {
                     code_used: false,
                     pass: hash,
                     code: None,
-                }
+                })
             }
         };
         if new_pass && pass.is_none() {
@@ -396,20 +400,22 @@ impl Store {
         did: &str,
         pass: &str,
         now_micros: u64,
-    ) -> Result<Option<(Door, bool)>, Error> {
+    ) -> Result<Option<(Box<Door>, bool)>, Error> {
         if password_shape(pass) != Some(PasswordShape::MovePass) {
             return Ok(None);
         }
         let hash = password_hash(did, &pass.trim().to_ascii_lowercase());
-        let with_pass = |door: &Door| door.pass == hash;
+        let with_pass = |conn: &Connection| -> Result<Option<Box<Door>>, Error> {
+            Ok(open(conn, did, now_micros)?.filter(|door| door.pass == hash))
+        };
         // Without a transaction that writes, for every time but the first.
-        match open(&self.conn, did, now_micros)?.filter(with_pass) {
+        match with_pass(&self.conn)? {
             None => return Ok(None),
             Some(door) if door.signed_in.is_some() => return Ok(Some((door, false))),
             Some(_) => {}
         }
         let tx = self.changing()?;
-        let Some(mut door) = open(&tx, did, now_micros)?.filter(with_pass) else {
+        let Some(mut door) = with_pass(&tx)? else {
             return Ok(None);
         };
         let is_first = door.signed_in.is_none();

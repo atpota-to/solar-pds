@@ -38,7 +38,7 @@ pub(crate) fn plc(args: &[String]) -> Result<(), String> {
 
 /// Says how an operation ended that a command had for a DID, and gives the DID as it was read
 /// last if it landed. An error if it did not come to what it was for.
-pub(crate) fn ended(path: &str, did: &str, end: End) -> Result<Option<Present>, String> {
+pub(crate) fn ended(path: &str, did: &str, end: End) -> Result<Option<Box<Present>>, String> {
     match end {
         End::Nothing | End::LetGo(_) => Ok(None),
         End::Settled(ending) => {

@@ -90,7 +90,7 @@ fn at_one(store: &Store, path: &str, did: &str, directory: Option<&str>) -> Resu
     }
 
     let mut to_see_to = Vec::new();
-    let is_out = now.before.operation.as_ref();
+    let is_out = now.before.operation.as_deref();
     to_see_to.extend(is_out.map(|kept| Error::OnItsWay(kept.maker).to_string()));
     // By which address the server goes is not in the store.
     let address = now.seen.chain.server().unwrap_or_default();

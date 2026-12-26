@@ -211,7 +211,7 @@ impl<'a> Found<'a> {
         let state = now.state.as_ref().or(is_web.then_some(document));
         Ok(Found {
             now,
-            door: now.before.door.as_ref().filter(|door| door.is_open(time)),
+            door: now.before.door.as_deref().filter(|door| door.is_open(time)),
             state: state.ok_or_else(|| format!("{} has been tombstoned", now.before.did))?,
             pass: None,
         })

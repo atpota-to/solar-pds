@@ -36,7 +36,7 @@ pub(super) fn settling<T>(office: Office<'_>, act: impl FnOnce(&Settling<'_>) ->
 }
 
 /// What a DID says, for whoever only wants to know.
-pub(super) fn seen(office: Office<'_>, did: &str) -> Result<Present, Halt> {
+pub(super) fn seen(office: Office<'_>, did: &str) -> Result<Box<Present>, Halt> {
     settling(office, |s| s.seen(did))
 }
 

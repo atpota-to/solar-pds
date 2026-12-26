@@ -81,7 +81,7 @@ fn delete(
     }
     let is_used =
         |door: &Door| !door.is_out() && (door.signed_in.is_some() || door.active.is_some());
-    let mut came_in = before.door.as_ref().is_some_and(is_used);
+    let mut came_in = before.door.as_deref().is_some_and(is_used);
     if still_named_here {
         came_in |= store.known(did).map_err(words)?.import.is_some();
     } else {
@@ -136,7 +136,7 @@ fn not_named_here(
     did: &str,
     directory: &str,
     forget: bool,
-) -> Result<Present, String> {
+) -> Result<Box<Present>, String> {
     let settling = settling(store, Some(directory));
     let now = match forget {
         true => settling.seen(did),

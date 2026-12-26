@@ -421,7 +421,7 @@ pub(crate) fn stands(
     account: &Account,
     (way, id): (Way, &DoorId),
     line: &Line,
-) -> Result<Door, Failure> {
+) -> Result<Box<Door>, Failure> {
     let door = app.store().door(&account.did, unix_micros())?;
     let door = door.filter(|door| door.id == *id && Way::of(door) == way);
     let door = door.ok_or_else(|| {
@@ -442,7 +442,7 @@ pub(crate) fn stands(
 /// or there is no door.
 ///
 /// From the first time at a door out on, nothing is written to the account.
-pub(crate) fn sign_in(app: &App, did: &str, pass: &str) -> Result<Option<Door>, Failure> {
+pub(crate) fn sign_in(app: &App, did: &str, pass: &str) -> Result<Option<Box<Door>>, Failure> {
     let Some((door, first)) = app.store().enter_door(did, pass, unix_micros())? else {
         return Ok(None);
     };
@@ -486,7 +486,7 @@ pub(crate) fn tokens(app: &App, did: &str, door: &Door) -> Result<(String, Strin
 
 /// The door that a session came through, for a handler that has the store, or has it
 /// again. It is refused as at the head of the request, if that is so by now.
-pub(crate) fn door(app: &App, auth: &Auth) -> Result<Option<Door>, Failure> {
+pub(crate) fn door(app: &App, auth: &Auth) -> Result<Option<Box<Door>>, Failure> {
     match &auth.grant {
         Grant::Moving {
             way, door, line, ..

@@ -270,7 +270,7 @@ impl<'a> Wish<'a> {
                 continue;
             };
             match self.is_ours(store, &now) {
-                Ok(()) => all.push(now),
+                Ok(()) => all.push(*now),
                 Err(why) if given.is_some() => return Err(why),
                 // One that has left is as it should be.
                 Err(_) if matches!(now.before.account, Here::Inactive(_)) => {}
@@ -700,7 +700,7 @@ impl<'a> Wish<'a> {
                     |kept: &solarpds_store::Operation| kept.maker.then() == Then::Change;
                 let ours = all
                     .into_iter()
-                    .filter(|(_, kept)| kept.as_ref().is_none_or(is_change));
+                    .filter(|(_, kept)| kept.as_deref().is_none_or(is_change));
                 ours.map(|(did, _)| did).collect()
             }
         };
@@ -769,7 +769,7 @@ pub(crate) fn present(
     settling: &Settling<'_>,
     did: &str,
     goes_on: fn(Maker) -> bool,
-) -> Result<Present, String> {
+) -> Result<Box<Present>, String> {
     let now = match settling.ready(did) {
         Err(Halt::Store(Error::OnItsWay(maker))) if goes_on(maker) => settling.seen(did),
         now => now,

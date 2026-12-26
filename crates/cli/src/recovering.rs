@@ -256,7 +256,7 @@ impl<'a> Wish<'a> {
     fn plan(&self, store: &Store, now: &Present, known: &Known) -> Result<Option<Plan>, String> {
         let is_here = now.before.is_named_by(&now.seen) && !now.is_ended();
         let listed = now.seen.chain.rotation_keys();
-        let kept = now.before.operation.as_ref();
+        let kept = now.before.operation.as_deref();
         let ours = our_keys(store)?;
         let mut before = None;
         if is_here {

@@ -325,7 +325,7 @@ impl Arriving<'_> {
     fn is_still(
         &mut self,
         space: SpaceRef<'_>,
-        seen: Seen,
+        seen: Box<Seen>,
         without: &dyn Fn(String) -> String,
     ) -> Result<(), String> {
         let (did, from) = (&self.account.did, &self.old.base);
@@ -492,7 +492,7 @@ impl Arriving<'_> {
     /// name: a list may leave something out, which is not that the account has
     /// deleted it. `None` if there is nothing of it here that could go. `moved` is as in
     /// [`Arriving::copy`].
-    fn left_out(&self, space: SpaceRef<'_>, moved: bool) -> Result<Option<Seen>, Trouble> {
+    fn left_out(&self, space: SpaceRef<'_>, moved: bool) -> Result<Option<Box<Seen>>, Trouble> {
         let (here, known) = Side::here(self.store, self.account, space)?;
         let was = known.is_some_and(|known| known.here != nothing_written());
         if !here.is_live() && !here.is_written() && !was && !self.is_to_go(space) {
@@ -526,7 +526,7 @@ impl Arriving<'_> {
         space: SpaceRef<'_>,
         head: Option<Option<Head>>,
         moved: bool,
-    ) -> Result<Seen, Trouble> {
+    ) -> Result<Box<Seen>, Trouble> {
         // Before that server is asked: what it hears after that is not in what it gives.
         let since = if self.is_own(space) {
             let since = self.store.space_copy_since(space, now_micros()?);
@@ -549,7 +549,7 @@ impl Arriving<'_> {
         if last && way == Way::Theirs && !self.is_deleted(space)? {
             way = Way::Ours;
         }
-        Ok(Seen {
+        Ok(Box::new(Seen {
             here,
             there,
             known,
@@ -558,7 +558,7 @@ impl Arriving<'_> {
             settings,
             since,
             listed,
-        })
+        }))
     }
 
     /// Whom the old server has on its list of those who write in one of the account's own
@@ -669,7 +669,12 @@ impl Arriving<'_> {
 
     /// Does with a space what is to be done with it; says whether anything was
     /// copied. `moved` is as in [`Arriving::copy`].
-    fn take(&mut self, space: SpaceRef<'_>, mut seen: Seen, moved: bool) -> Result<bool, Trouble> {
+    fn take(
+        &mut self,
+        space: SpaceRef<'_>,
+        mut seen: Box<Seen>,
+        moved: bool,
+    ) -> Result<bool, Trouble> {
         let (did, from) = (&self.account.did, &self.old.base);
         match seen.way {
             Way::Ask if moved => Err(Trouble::This(format!(
@@ -721,7 +726,12 @@ impl Arriving<'_> {
 
     /// Has a space here as the old server has it; says whether anything of it was
     /// copied. `moved` is as in [`Arriving::copy`].
-    fn have(&mut self, space: SpaceRef<'_>, mut seen: Seen, moved: bool) -> Result<bool, Trouble> {
+    fn have(
+        &mut self,
+        space: SpaceRef<'_>,
+        mut seen: Box<Seen>,
+        moved: bool,
+    ) -> Result<bool, Trouble> {
         if moved && seen.is_cleared() && seen.here.is_written() {
             return self.stays(space, seen);
         }
@@ -778,7 +788,7 @@ impl Arriving<'_> {
     /// server has nothing of it any more. If the policy or the members were changed
     /// there too, those stay as they are here as well: who has been let in since would
     /// read what was deleted there first. As [`Arriving::have`].
-    fn stays(&self, space: SpaceRef<'_>, mut seen: Seen) -> Result<bool, Trouble> {
+    fn stays(&self, space: SpaceRef<'_>, mut seen: Box<Seen>) -> Result<bool, Trouble> {
         let new = seen.there.is_live() && !seen.here.is_live();
         let same = self.settings_too(space, &mut seen)?;
         self.say_it_stays(space, !same);
