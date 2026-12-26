@@ -261,7 +261,7 @@ impl History {
             let of_store = self.w.store.space_listening(space, self.now).unwrap();
             let of_store: BTreeMap<&str, u64> = of_store
                 .iter()
-                .map(|(at, _, until)| (&**at, *until))
+                .map(|one| (&*one.endpoint, one.expires_micros))
                 .collect();
             let live = room.live(self.now);
             if room.deleted {
@@ -339,8 +339,12 @@ fn history(seed: u64, steps: usize) -> BTreeMap<&'static str, usize> {
                 let at = format!("https://n{}.test/", rng.below(services));
                 if !h.closed && !deleted {
                     let hosted = h.w.hosted(&space);
-                    h.w.store.space_unlisten(&hosted, &at, "secret").unwrap();
-                    h.rooms.get_mut(&space).unwrap().seats.remove(&at);
+                    let seats = &mut h.rooms.get_mut(&space).unwrap().seats;
+                    let who = seats.remove(&at).map(|seat| seat.who);
+                    let who = who.as_deref().unwrap_or(CAROL);
+                    h.w.store
+                        .space_unlisten(&hosted, &at, "secret", who)
+                        .unwrap();
                 }
             }
             91 | 92 if !h.closed && !deleted => {

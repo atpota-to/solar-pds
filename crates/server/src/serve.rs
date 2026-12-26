@@ -28,6 +28,7 @@ use solarpds_store::PowerState;
 use std::cell::RefCell;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
+use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -1798,12 +1799,20 @@ fn send_answer(
         }
         Body::Blob(path, size) => {
             let file = std::fs::File::open(path);
+            let file = file.as_ref();
             send_stored(stream, out, place, (&response, file, *size), how)
         }
         Body::File(file, size) => {
-            let file = file.try_clone();
-            send_stored(stream, out, place, (&response, file, *size), how)
+            send_stored(stream, out, place, (&response, Ok(file), *size), how)
         }
+        Body::Length(size) if how.head_only => {
+            head(out, &response, Length::Known(*size), keep_alive)?;
+            answer_with(stream, out, place)?;
+            Ok(keep_alive)
+        }
+        Body::Length(_) => Err(io::Error::other(
+            "there is only a head, and all was asked for",
+        )),
         Body::Subscribe { .. } => Err(io::Error::other("a subscription is not sent like this")),
     }
 }
@@ -1834,7 +1843,7 @@ fn send_stored(
     stream: &mut TcpStream,
     out: &mut Vec<u8>,
     place: &Place,
-    (response, file, size): (&Response, io::Result<std::fs::File>, u64),
+    (response, file, size): (&Response, Result<&std::fs::File, &io::Error>, u64),
     how: How,
 ) -> io::Result<bool> {
     let How {
@@ -2878,22 +2887,23 @@ fn too_many() -> Response {
     )
 }
 
-/// Sends `size` bytes of a file, a slice at a time.
+/// Sends the first `size` bytes of a file, a slice at a time. Others may be
+/// sent the same file meanwhile, so it is read by place.
 fn send_file(
     stream: &mut TcpStream,
     out: &mut Vec<u8>,
-    mut file: std::fs::File,
+    file: &std::fs::File,
     size: u64,
     place: &Place,
 ) -> io::Result<()> {
-    let mut left = size;
-    while left > 0 {
-        let n = usize::try_from(left.min(SLICE as u64)).unwrap_or(SLICE);
+    let mut at = 0;
+    while at < size {
+        let n = usize::try_from((size - at).min(SLICE as u64)).unwrap_or(SLICE);
         out.clear();
         out.resize(n, 0);
-        file.read_exact(out.get_mut(..n).unwrap_or_default())?;
+        file.read_exact_at(out.get_mut(..n).unwrap_or_default(), at)?;
         answer_with(stream, out, place)?;
-        left -= n as u64;
+        at += n as u64;
     }
     Ok(())
 }

@@ -449,6 +449,22 @@ pub struct Listener<'a> {
     pub expires_micros: u64,
 }
 
+/// A service that is told of what happens in a space just now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveListener {
+    /// See [`Listener::endpoint`].
+    pub endpoint: String,
+    /// See [`Listener::token`].
+    pub token: String,
+    /// When its registration ends, in microseconds. That changes with every
+    /// renewal, so it tells whether the service has been heard from since.
+    pub expires_micros: u64,
+    /// Whether whoever it was registered for is known in the space, or somebody
+    /// else is for whom its registration was renewed and is good still: see
+    /// [`Store::space_knows`](crate::Store::space_knows).
+    pub is_known: bool,
+}
+
 /// An operation in a repo's log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpaceOp {

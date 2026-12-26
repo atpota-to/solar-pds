@@ -150,7 +150,7 @@ pub(super) fn authorize_space_sync(
             Next::Refuse(failure) => {
                 // Others wait for the turn, and this may wait for the disk.
                 drop(errand);
-                reader.withdraw(office, &hosted);
+                reader.withdraw(office, call, &hosted);
                 return Err(failure);
             }
             Next::Give => {
@@ -485,7 +485,7 @@ impl<'r> Reader<'r> {
             Next::Give => {}
             Next::Refuse(failure) => {
                 drop(app);
-                self.withdraw(office, &hosted);
+                self.withdraw(office, call, &hosted);
                 return Err(failure);
             }
             Next::AskApp(..) | Next::AskReader(_) => return Err(changed_meanwhile()),
@@ -567,10 +567,12 @@ impl<'r> Reader<'r> {
     }
 
     /// Takes a reader that has been refused off the list of those who are told
-    /// of changes, if it is on it: it has asked for a credential again, and may
-    /// not read the space any more. A refusal is not kept back because this
-    /// could not be written down, since the registration ends by itself.
-    fn withdraw(&self, office: Office<'_>, hosted: &Hosted) {
+    /// of changes, if it is on it for the same person: it has asked for a
+    /// credential again, and may not read the space any more. What an app was
+    /// given for somebody else is not this one's to lose: see
+    /// [`Store::space_unlisten`]. A refusal is not kept back because this could
+    /// not be written down, since the registration ends by itself.
+    fn withdraw(&self, office: Office<'_>, call: &Call, hosted: &Hosted) {
         let Some(Notify {
             origin: Some(origin),
             token,
@@ -578,7 +580,10 @@ impl<'r> Reader<'r> {
         else {
             return;
         };
-        let done = office.app().store().space_unlisten(hosted, origin, token);
+        let who = self.answers_for(call, origin);
+        let app = office.app();
+        let done = app.store().space_unlisten(hosted, origin, token, &who);
+        drop(app);
         if let Err(why) = done {
             log(format_args!(
                 "taking a service off the list of those told of a space: {why}"

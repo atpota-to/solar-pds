@@ -16,10 +16,14 @@
 //! There is one time for all of them, and none once nobody is missed. The desk
 //! has one of them asked at a time. This is only the list.
 //!
-//! After those who are known to write come some who are on the list of a space
-//! and may, and of whom nothing has been heard. Someone who wrote for the first
-//! time during the sleep is known by nothing else. There can be ten thousand of
-//! them who never will, so they are few each time, and others the next.
+//! Those of them who are on the list of the space come first. Then come some who
+//! are on the list of a space and may write, and of whom nothing has been heard.
+//! Someone who wrote for the first time during the sleep is known by nothing
+//! else. There can be ten thousand of them who never will, so they are few each
+//! time, and others the next.
+//!
+//! Last come those who write and are on no list. Where anybody may write there
+//! can be thousands of them, whose servers may never have been there.
 
 use super::desk::End;
 use super::hosts::{HOUR_MS, MINUTE_MS, given, growing};
@@ -39,19 +43,24 @@ const GIVEN_UP_MS: u64 = 24 * HOUR_MS;
 /// What is to be taken from the store next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum More<T> {
-    /// Those who write elsewhere, from after this one on.
-    Writers(Option<T>),
-    /// Some of those who may, and have not been heard of.
+    /// Those who write elsewhere and are on the list of the space, from after
+    /// this one on.
+    Members(Option<T>),
+    /// Some of those who are on a list and may write, and have not been heard of.
     Unheard,
+    /// Those who write elsewhere and are not on the list, from after this one on.
+    Writers(Option<T>),
 }
 
 /// How much of that there still is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Left {
-    /// Writers, and what comes after them.
-    Writers,
-    /// Only those who have not been heard of.
+    /// Writers who are on a list, and what comes after them.
+    Members,
+    /// Those who have not been heard of, and what comes after them.
     Unheard,
+    /// Only the other writers.
+    Writers,
     /// Nothing.
     Nothing,
 }
@@ -113,7 +122,7 @@ impl Asking {
             began_micros: now_micros,
             page: VecDeque::new(),
             last: None,
-            store: Left::Writers,
+            store: Left::Members,
             missed: VecDeque::new(),
             left: 0,
             row: 0,
@@ -130,20 +139,24 @@ impl Asking {
             return None;
         }
         match self.store {
-            Left::Writers => Some(More::Writers(self.last.as_ref())),
+            Left::Members => Some(More::Members(self.last.as_ref())),
             Left::Unheard => Some(More::Unheard),
+            Left::Writers => Some(More::Writers(self.last.as_ref())),
             Left::Nothing => None,
         }
     }
 
     /// Takes what the store gave for that, or nothing if there are no more.
     pub(super) fn more(&mut self, page: Vec<FarWriter>) {
-        self.store = match self.store {
-            Left::Writers if page.is_empty() => Left::Unheard,
-            Left::Writers => Left::Writers,
-            Left::Unheard | Left::Nothing => Left::Nothing,
+        let next = match self.store {
+            Left::Members if page.is_empty() => Left::Unheard,
+            Left::Unheard => Left::Writers,
+            Left::Writers if page.is_empty() => Left::Nothing,
+            same => same,
         };
-        self.last = page.last().cloned();
+        // What comes next begins with its first.
+        self.last = page.last().filter(|_| next == self.store).cloned();
+        self.store = next;
         self.page = page.into();
     }
 

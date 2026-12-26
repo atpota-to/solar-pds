@@ -487,10 +487,15 @@ impl Store {
     /// may have been given up on, if whatever stands before it said that it was
     /// not there.
     ///
+    /// They are those who are on the list of the space, or those who are not, by
+    /// `listed`. Whoever is put on it between one question and the other is given
+    /// by neither.
+    ///
     /// Nothing while the power state lets nothing be written, since the news
     /// could not be kept.
     pub fn space_writers_elsewhere(
         &self,
+        listed: bool,
         after: Option<&FarWriter>,
         now_micros: u64,
         most: usize,
@@ -510,7 +515,7 @@ impl Store {
         let mut stmt = self.conn.prepare_cached(FAR_WRITERS)?;
         let (at, did) = after.map_or((0, ""), |last| (last.at, last.did.as_str()));
         let most = i64::try_from(most).unwrap_or(i64::MAX);
-        let mut found = stmt.query((at, did, since, most))?;
+        let mut found = stmt.query((at, did, since, most, listed))?;
         let mut writers = Vec::new();
         while let Some(row) = found.next()? {
             writers.push(FarWriter {
@@ -615,6 +620,7 @@ const FAR_WRITERS: &str = "SELECT w.space, s.uri, w.did, w.repo_rev
      WHERE (w.space, w.did) > (?1, ?2) AND w.removed IS NULL AND w.repo_rev >= ?3
        AND s.id = w.space AND h.id = s.host AND h.status IS NULL
        AND NOT EXISTS (SELECT 1 FROM account a WHERE a.did = w.did AND a.status IS NULL)
+       AND ?5 = EXISTS (SELECT 1 FROM space_member m WHERE m.space = w.space AND m.did = w.did)
      ORDER BY w.space, w.did LIMIT ?4";
 
 /// What the repo of somebody elsewhere has to be past to be news in a space that
@@ -719,7 +725,7 @@ mod tests {
         let plan: Vec<String> = tx
             .prepare(&format!("EXPLAIN QUERY PLAN {FAR_WRITERS}"))
             .unwrap()
-            .query_map((1, "did", 1, 10), |row| row.get(3))
+            .query_map((1, "did", 1, 10, true), |row| row.get(3))
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();

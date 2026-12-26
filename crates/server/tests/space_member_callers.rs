@@ -432,6 +432,8 @@ fn an_app_is_told_to_the_word_which_scope_it_lacks() {
             ("createRecord", _) => writes("create"),
             // There is one there, and so it would be changed.
             ("putRecord", _) => writes("update"),
+            // It is not told which collections there is something in.
+            ("clearRecords", _) => of("collection=*&action=delete"),
             (_, Ask::Write) => writes("delete"),
             ("listSpaces", _) => "space:com.example.room?authority=*&action=read_self".into(),
             ("getDelegationToken", _) => of("action=read"),
@@ -484,11 +486,6 @@ fn whoever_may_not_ask_cannot_tell_who_wrote_in_which_space() {
     for (what, by, said) in callers(&scene) {
         for (method, ask) in METHODS {
             if said_of(said, method, ask).0 == 200 {
-                continue;
-            }
-            // Where there is nothing to clear there is nothing to be let do, as
-            // the reference has it too.
-            if method == "clearRecords" && said_of(said, method, ask) == LACKS {
                 continue;
             }
             let answers = [&scene.space, &never].map(|space| {

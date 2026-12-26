@@ -250,11 +250,16 @@ pub enum Body {
     Repo(Export),
     /// A blob: its file, to be read and sent as it comes, and its size.
     Blob(std::path::PathBuf, u64),
-    /// A file that is open already, to be read from where it stands and sent
-    /// as it comes, and how much of it there is. An archive that was made for
-    /// one answer is such a file: it has no name by then, so nothing is left
-    /// of it once it has been sent, or if the server stops.
-    File(std::fs::File, u64),
+    /// A file that is open already, to be sent from its beginning as it is
+    /// read, and how much of it there is. An archive that was made for an
+    /// answer is such a file: it has no name by then, so nothing is left of it
+    /// once it has been sent, or if the server stops. Several answers can have
+    /// one between them, and so it is read by place and not from where it
+    /// stands.
+    File(Arc<std::fs::File>, u64),
+    /// How long the body would be, where only the head of the answer is wanted
+    /// and making the rest of it would cost something.
+    Length(u64),
     /// The answer to a firehose subscription's handshake. The connection
     /// becomes a WebSocket that is sent events after `cursor`, or from now
     /// on if there is none.

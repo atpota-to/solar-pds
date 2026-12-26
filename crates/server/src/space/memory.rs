@@ -9,12 +9,14 @@
 //! something up, and never while another is taken, the store is waited for
 //! or another server is asked. Whoever has the store may take one: that a
 //! token is used up is put down with the store in hand, so that nobody else
-//! uses it meanwhile. Times in milliseconds are by the clock of
-//! [`crate::oauth::Memory::now_ms`], which nobody sets. Times in seconds are
-//! the time of day, which is what a token has.
+//! uses it meanwhile. The archives that are being given out are the one
+//! exception, and [`Archives`] says what it is. Times in milliseconds are by
+//! the clock of [`crate::oauth::Memory::now_ms`], which nobody sets. Times in
+//! seconds are the time of day, which is what a token has.
 
 use super::identities::Identities;
 use super::moving::Intakes;
+use super::whole::Archives;
 use crate::oauth::hold;
 use solarpds_drisl::sha256;
 use solarpds_space::{CLOCK_SKEW_SECS, MAX_DELEGATION_SECS};
@@ -42,6 +44,8 @@ pub(crate) struct SpaceMemory {
     pub(super) revocations: Mutex<Counts>,
     /// The archives that are being taken in.
     pub(super) intakes: Intakes,
+    /// The large archives that are being given out.
+    pub(super) archives: Archives,
     /// The tokens that are good once, and were used.
     once: Mutex<Once>,
     /// The credentials taken back that could not be written down.
@@ -77,6 +81,7 @@ impl SpaceMemory {
             writes: Mutex::new(Counts::new()),
             revocations: Mutex::new(Counts::new()),
             intakes: Intakes::new(),
+            archives: Archives::new(),
             once: Mutex::new(Once::new()),
             revoked: Mutex::new(Revoked::new()),
             ahead: Mutex::new(Vec::new()),
@@ -336,13 +341,18 @@ impl Window {
 
     /// Counts one more, from the beginning if the last count is over.
     fn count(&mut self, lasts_ms: u64, now_ms: u64) {
+        self.add(1, lasts_ms, now_ms);
+    }
+
+    /// Counts `n` more.
+    fn add(&mut self, n: u32, lasts_ms: u64, now_ms: u64) {
         if self.n == 0 || now_ms.saturating_sub(self.began_ms) >= lasts_ms {
             *self = Window {
                 began_ms: now_ms,
                 n: 0,
             };
         }
-        self.n = self.n.saturating_add(1);
+        self.n = self.n.saturating_add(n);
     }
 }
 
@@ -500,6 +510,45 @@ impl Counts {
             space.unlisted.count(HOUR_MS, now_ms);
         }
         None
+    }
+}
+
+/// How many MiB of large archives are written in an hour for one network. Those
+/// that are being made when that is reached are still finished, however large they
+/// are, since how large is known only then. There are no more of them at once than
+/// places for long answers.
+const ARCHIVES_HOUR: u32 = 1024;
+
+/// What a network is called in a table of counts. All those are one of which it
+/// is not known which they are.
+pub(super) fn network(from: Option<IpAddr>) -> u64 {
+    short(&[&from.map_or_else(String::new, |from| from.to_string())])
+}
+
+/// How much was written to the disk for each network, in archives that are too
+/// large to be put together in memory. Whoever asks for one has a credential,
+/// which says nothing of who they are, and so this is by network alone.
+pub(super) struct Written(Vec<Count>);
+
+impl Written {
+    /// Nothing.
+    pub(super) const fn new() -> Written {
+        Written(Vec::new())
+    }
+
+    /// In how many seconds a network that has had as much written as it may is
+    /// to come back. `None` if there may be more now.
+    pub(super) fn wait(&self, network: u64, now_ms: u64) -> Option<u64> {
+        let count = there(&self.0, network)?;
+        all_over(&[count.hour.wait(ARCHIVES_HOUR, HOUR_MS, now_ms)])
+    }
+
+    /// Counts what was written for a network.
+    pub(super) fn count(&mut self, network: u64, bytes: u64, now_ms: u64) {
+        let mib = u32::try_from(bytes.div_ceil(1024 * 1024)).unwrap_or(u32::MAX);
+        if let Some(network) = entry(&mut self.0, network, now_ms) {
+            network.hour.add(mib, HOUR_MS, now_ms);
+        }
     }
 }
 

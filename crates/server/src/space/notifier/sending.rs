@@ -554,13 +554,13 @@ fn live(office: Office<'_>, listener: &Listener, update: &Update) -> End {
     let there = {
         let app = office.app();
         let now = office.memory.spaces.now_micros();
-        app.store().space_listening(&listener.space, now)
+        app.store().space_listeners(&listener.space, now)
     };
     let there = match there {
         Ok(there) => there,
         Err(why) => return ours(office, "looking up a listener", why),
     };
-    let same = |(endpoint, token, _): &(String, String, u64)| {
+    let same = |(endpoint, token): &(String, String)| {
         *endpoint == listener.endpoint && *token == listener.token
     };
     let (true, Some(at)) = (there.iter().any(same), origin(&listener.endpoint)) else {

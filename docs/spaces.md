@@ -39,7 +39,11 @@ of who has written, but not what they wrote.
 So an app that shows a space asks the host to be let in, gets the list of
 those who wrote, and fetches from each of their servers what they wrote.
 If the authority deletes the space, its own records in it go with it, and
-what the others wrote stays with each of them.
+what the others wrote stays with each of them. It is still there if a space of
+the same type and key is made again, since the name is all that tells one space
+from another. Whoever is let in to the new one can then have from their servers
+what they wrote in the old one, here and elsewhere, if they know whom to ask
+about. So take another key for a space that is for other people.
 
 ## who can read what
 
@@ -60,7 +64,17 @@ likes. For a space kept here, being let in is good for ten minutes at a time.
 Somebody who is taken off the list is refused the next time, and until then
 what they have still opens the space. What they read before stays with them.
 
-Deleting a record takes it out of everything the server answers. The file
+Deleting a record takes what it said out of everything the server answers. The
+log of changes, from which an app catches up, still says that it was there: its
+collection, its key, when it was deleted and the digest of what it said, by
+which somebody who guesses that can tell that they are right. Whoever may read
+the space can have that log, those who came later as well. Where the list of
+members is published it says in the same way who was taken off. A change goes from
+the log after thirty days, or sooner if 4,096 others come after it. But it goes
+only when something is written in the same repo again, and with each write go 64
+old ones and as many more as are written. So of hundreds that were deleted at once
+the last go some writes later than the first, and while nothing is written none
+do. The file
 on the disk may have its bytes, or some of them, until something else is written
 over them: [the store](store.md#what-is-there) says which.
 
@@ -89,7 +103,13 @@ What others learn without being let in:
 
 A picture that only records in spaces name is given only to those who may
 read such a record. If a public record of yours names the same picture, it is
-public.
+public. An app that may post for you can also learn whether you have a certain
+picture here, though you let it into no space: a post that names one that you
+have not is refused. For that it has to know the picture's CID, which is made
+from the picture, so mostly it has a copy. And an app that you have done no more
+than sign in to can learn whether you have a record in a space, if it knows the
+space's name, the collection and the record's key: see
+[13 below](#where-it-differs-from-the-reference).
 
 What you write in a space is not signed as a public post is. Whoever reads
 it from your server can tell that it is yours, and has nothing with which to
@@ -264,7 +284,9 @@ sleeping box can keep an app that reads that way from showing the space.
 
 After it starts or wakes, the server says what it still had to say, and asks
 each writer elsewhere that wrote in its spaces in the last thirty days what
-they have now, one after another. After a second nap within an hour it waits
+they have now, one after another. Those on the list of the space come first, so
+that they do not wait for strangers, of whom there can be thousands where anybody
+may write. After a second nap within an hour it waits
 until that hour is over. A box is often there before the network is, so those
 who could not be reached, up to 128 of them, are asked again after a minute, and
 then after waits that grow to an hour, for a day. A server that did not answer
@@ -273,12 +295,12 @@ only if it fails again are the rest of them taken not to be reached.
 
 Somebody on a space's list who has not written yet may have written for the
 first time meanwhile. Of those with a repo elsewhere up to 64 are asked as well,
-others each time. Their servers, and the directory their DIDs are looked up in,
-learn by it that this server wants to know of them, and their servers also in
-which space. What anybody else on the list wrote first during a sleep is heard
-of with the next thing they write. Whoever was taken off the list of those who
-write, and may still write, is asked with them. Only what they wrote after that
-counts.
+before any strangers, and others each time. Their servers, and the directory
+their DIDs are looked up in, learn by it that this server wants to know of them,
+and their servers also in which space. What anybody else on the list wrote first
+during a sleep is heard of with the next thing they write. Whoever was taken off
+the list of those who write, and may still write, is asked with them. Only what
+they wrote after that counts.
 
 The same is asked when an account becomes active here, as at the end of a move
 or after `solarpds activate`: a server that told of a write meanwhile was turned
@@ -475,6 +497,7 @@ says otherwise. The times in which things are told are
 | listeners of a space; those who did not say who they are; those of one account or network | 64; 48; 4 | `MAX_LISTENERS`, `MAX_LISTENERS_UNNAMED`, `MAX_LISTENERS_EACH`, [`store/src/space/listeners.rs`](../crates/store/src/space/listeners.rs) |
 | changes to a repo that a reader can catch up on without reading all of it | 4,096, or 30 days | `KEEP_OPS`, `KEEP_OPS_MICROS`, [`store/src/space/oplog.rs`](../crates/store/src/space/oplog.rs) |
 | a page of a list, which then says where the next begins | about 256 KiB, or one record if that is longer | `PAGE_BYTES`, [`server/src/space/page.rs`](../crates/server/src/space/page.rs) |
+| repos of more than 1 MiB asked for whole with a credential, together, in an hour, from one network | 1 GiB, and those that are being made when that is reached | `ARCHIVES_HOUR`, [`server/src/space/memory.rs`](../crates/server/src/space/memory.rs) |
 | an archive of a repo taken in; of a space's rule and people | 128 MiB; 4 MiB | `MAX_REPO`, `MAX_META`, [`server/src/space.rs`](../crates/server/src/space.rs) |
 | archives taken in at once; for one account | 4; 2 | `MOST`, `MOST_EACH`, [`server/src/space/moving.rs`](../crates/server/src/space/moving.rs) |
 | a token that asks to be let in: how long it may last | 10 minutes | `MAX_DELEGATION_SECS`, [`space/src/tokens.rs`](../crates/space/src/tokens.rs) |
@@ -533,7 +556,20 @@ happens when there is too much of something:
   stranger it may have to make way though members use the app too. The app has a
   listener again when it next asks for a member, ten minutes later at the most
   while a member uses it. One that has lapsed passes to the next person the app
-  asks for, if whoever it was made for has four others.
+  asks for, if whoever it was made for has four others. Somebody who is not let in
+  takes away only the listener that was made for them. If that was made for
+  another of the app's people it stays, and ends when the app stops asking for
+  them. Listeners made for those who did not say who they are cannot be told
+  apart, and any of them who is refused takes away the one they ask with.
+
+  Those made for strangers are told one at a time, after the others and beside
+  them, however quick they were the last time. So a crowd of them that takes its
+  time does not hold up the app of a member. For all spaces together 128 of them
+  can have something waiting for them, of the 256 listeners who can. Whoever there
+  is no room for sees that they have missed something. An app whose listener was
+  made for a stranger is told with those of members all the same once it has asked
+  for a member, for the ten minutes that this is good for. When this server
+  starts anew it does not know that until the app next asks for one.
 - **Credentials taken back** for spaces nobody here has a repo in. When 1,000 are
   remembered and another authority takes one back, the oldest is forgotten of
   whichever authority has the most.
@@ -541,6 +577,18 @@ happens when there is too much of something:
   and not when they are refused. When more are used than are remembered, the
   oldest of strangers' are forgotten first, and one of those could be used again
   until it ends.
+
+- **Large repos.** One of more than 1 MiB of records that is asked for whole is
+  put in a file beside the store before it is sent, and shares the few places for
+  long answers. In a space that anybody may read, anybody may ask. So all who ask
+  for the same repo while somebody is being sent it get the same file, which is
+  gone with the last of them, and a `HEAD` makes none. The bound in the table is
+  on what is written for one network, since a credential does not say who has it.
+  Whoever is over it is told 429 and when to come back. Until then they can have
+  what is new from `listRepoOps`, or every record page by page. Somebody with
+  many networks has as much for each. All those of whom this server cannot tell
+  where they ask from, because a proxy in front does not say or they are in its
+  own network, are one network. An account's own apps are not counted.
 
 How much an account's own apps write is bounded [by the hour and the
 day](server.md#how-much-may-be-written), as for public posts. A record in a space
@@ -589,11 +637,20 @@ On purpose, these are the ones an app or a person may notice:
 12. An app that signs in without a key is known by one in its document's
     `jwks`, and not by one at its `jwks_uri`, which is asked for an app that
     signs in with `private_key_jwt` alone.
-13. Most of the bounds above are this server's own.
+13. An app that may take nothing out of a space is told so by `clearRecords`
+    whether or not there is anything. The reference says 200 where there is
+    nothing, and so tells the app where the person has written. `putRecord`
+    still tells it a little, as the reference does: the refusal names the leave
+    that is lacking, which is to change a record where there is one with that
+    key and to make one where there is none. An app reads there what to ask for.
+14. Somebody who is not let in takes away the listener their app asked with only
+    if it was made for them. The reference takes it away whoever it is for.
+15. Most of the bounds above are this server's own.
 
 [`kept.mjs`](../tests/oracles/spaces/kept.mjs) has every difference that the
 comparison met, with the reason, and the comparison fails if one of them is
-no longer so. The bounds and the 415 are not in it.
+no longer so. The bounds, the 415 and whose listener a refusal takes away are not
+in it.
 
 ## how it is built
 

@@ -20,15 +20,20 @@
 //! to answer for how many others use. Once it has lapsed, and whoever made it
 //! has as many others as they may, it passes to the next it is renewed for who
 //! has not. That is written at once.
+//!
+//! Who it counts as does not say who the service is there for. If it was made for
+//! a stranger and is renewed for somebody who is known in the space, it is
+//! remembered that it is there for them too, and it is told with those of others
+//! who are known: see [`LiveListener::is_known`].
 
 use super::host::policy_now;
 use super::told::GIVE_UP_TRIES;
-use super::{Bound, Hosted, Listener, Outcome, Owed, SpaceError, schema};
+use super::{Bound, Hosted, Listener, LiveListener, Outcome, Owed, SpaceError, schema};
 use crate::session::micros;
 use crate::{Error, Store, rev_column};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_space::Policy;
-use solarpds_syntax::{Did, Tid};
+use solarpds_syntax::{Did, SpaceRef, Tid};
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -95,6 +100,10 @@ pub(crate) struct Listening {
     /// written down, it is at least not said again for as long as the server
     /// runs.
     heard: RefCell<BTreeMap<i64, (i64, i64)>>,
+    /// Those that were made for one person and renewed for another who is known in
+    /// the space, each with until when. This is never written down: after a
+    /// restart it is known again with the next renewal, some minutes later.
+    for_known: RefCell<Vec<(i64, i64)>>,
 }
 
 /// A renewal.
@@ -124,6 +133,31 @@ impl Listening {
     fn forget(&self, id: i64) {
         self.renewed.borrow_mut().remove(&id);
         self.heard.borrow_mut().remove(&id);
+        self.for_known.borrow_mut().retain(|(one, _)| *one != id);
+    }
+
+    /// Remembers that a registration has been renewed for somebody known in the
+    /// space, and forgets of which that is over. With too many of them all are
+    /// forgotten, and each is known again with its next renewal.
+    fn is_now_for_known(&self, id: i64, until: i64, now: i64) {
+        let mut for_known = self.for_known.borrow_mut();
+        for_known.retain(|(_, until)| *until > now);
+        if for_known.len() >= MAX_REMEMBERED {
+            for_known.clear();
+        }
+        match for_known.iter_mut().find(|(one, _)| *one == id) {
+            Some((_, there)) => *there = until.max(*there),
+            None => for_known.push((id, until)),
+        }
+    }
+
+    /// Whether a registration has been renewed for somebody known in the space,
+    /// and that has not ended.
+    fn is_for_known(&self, id: i64, now: i64) -> bool {
+        let for_known = self.for_known.borrow();
+        for_known
+            .iter()
+            .any(|(one, until)| *one == id && *until > now)
     }
 }
 
@@ -407,7 +441,7 @@ impl Store {
         if let Some((id, expires, NOTHING)) = known(&self.conn, space.id, endpoint, token)? {
             let rows = self.registrations(&self.conn, space.id)?;
             if !passes_on(&rows, id, who, now) {
-                return self.renew(space, id, (until, expires), &rows, now);
+                return self.renew(space, id, who, (until, expires), &rows, now);
             }
         }
         self.check_private()?;
@@ -423,7 +457,7 @@ impl Store {
         if closed {
             drop(tx);
             return match row {
-                Some((id, expires, _)) => self.renew(space, id, (until, expires), &rows, now),
+                Some((id, expires, _)) => self.renew(space, id, who, (until, expires), &rows, now),
                 None => Err(SpaceError::Store(Error::WritesClosed)),
             };
         }
@@ -464,21 +498,26 @@ impl Store {
                 goes
             }
         };
+        let is_for_known = row.is_some() && is_known(&tx, space, who)?;
         // Read once the registration stands, so that nothing falls between.
         let rev = space_rev(&tx, space.id)?;
         tx.commit()?;
         if let Some(id) = written {
             self.listening.forget(id);
+            if is_for_known {
+                self.listening.is_now_for_known(id, until, now);
+            }
         }
         Ok(rev)
     }
 
-    /// Remembers that a registration has been renewed until later than it was,
-    /// over what its row says. `rows` are all of its space's.
+    /// Remembers that a registration has been renewed for `who` until later than
+    /// it was, over what its row says. `rows` are all of its space's.
     fn renew(
         &self,
         space: &Hosted,
         id: i64,
+        who: &str,
         (until, over): (i64, i64),
         rows: &[Row],
         now: i64,
@@ -498,6 +537,9 @@ impl Store {
                 if full {
                     self.write_renewed()?;
                 }
+            }
+            if row.who != who && is_known(&self.conn, space, who)? {
+                self.listening.is_now_for_known(id, until, now);
             }
         }
         Ok(space_rev(&self.conn, space.id)?)
@@ -547,13 +589,30 @@ impl Store {
     }
 
     /// Drops a registration, as when its service asks for a credential again
-    /// and is refused one. Nothing happens if there is none.
+    /// for `who`, by the name [`Listener::who`] has, and is refused one. Nothing
+    /// happens if there is none.
+    ///
+    /// An app has one for all of its people, and so whoever is refused may ask
+    /// with one that is somebody else's. That stays: they answer for it, and it
+    /// lapses if the app does not ask for them again. Those who did not say who
+    /// they are cannot be told apart, since a network is not a person.
     ///
     /// While writes are closed it is only no longer renewed, and so lapses.
-    pub fn space_unlisten(&self, space: &Hosted, endpoint: &str, token: &str) -> Result<(), Error> {
+    pub fn space_unlisten(
+        &self,
+        space: &Hosted,
+        endpoint: &str,
+        token: &str,
+        who: &str,
+    ) -> Result<(), Error> {
         let Some((id, _, _)) = known(&self.conn, space.id, endpoint, token)? else {
             return Ok(());
         };
+        let rows = self.registrations(&self.conn, space.id)?;
+        let is_theirs = |row: &Row| row.who == who || row.is_unnamed() && is_unnamed(who);
+        if !rows.iter().any(|row| row.id == id && is_theirs(row)) {
+            return Ok(());
+        }
         self.listening.forget(id);
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         match crate::power::open_for_writes(&tx) {
@@ -589,39 +648,66 @@ impl Store {
         space: &str,
         now_micros: u64,
     ) -> Result<Vec<(String, String)>, Error> {
-        let listening = self.space_listening(space, now_micros)?;
-        let listeners = listening.into_iter();
-        Ok(listeners
-            .map(|(endpoint, token, _)| (endpoint, token))
+        let listening = self.listening_now(space, now_micros)?.into_iter();
+        Ok(listening
+            .map(|(_, listener)| (listener.endpoint, listener.token))
             .collect())
     }
 
-    /// The same, each with when its registration ends, in microseconds. That
-    /// changes with every renewal, so it tells whether the service has been
-    /// heard from since.
+    /// The same, each with when its registration ends and whether it is there for
+    /// somebody known in the space.
     pub fn space_listening(
         &self,
         space: &str,
         now_micros: u64,
-    ) -> Result<Vec<(String, String, u64)>, Error> {
+    ) -> Result<Vec<LiveListener>, Error> {
+        let hosted = match SpaceRef::new(space) {
+            Ok(space) => self.hosted_space(space)?,
+            Err(_) => None,
+        };
+        let Some(hosted) = hosted else {
+            return Ok(Vec::new());
+        };
+        let listening = self.listening_now(space, now_micros)?.into_iter();
+        listening
+            .map(|(who, mut listener)| {
+                listener.is_known = listener.is_known || is_known(&self.conn, &hosted, &who)?;
+                Ok(listener)
+            })
+            .collect()
+    }
+
+    /// The registrations of a space that have not ended, each with who made it.
+    /// Whether that is somebody known is not looked at here, and only whether it
+    /// has been renewed for somebody else who is.
+    fn listening_now(
+        &self,
+        space: &str,
+        now_micros: u64,
+    ) -> Result<Vec<(String, LiveListener)>, Error> {
         let mut listeners = Vec::new();
         if !schema::present(&self.conn)? {
             return Ok(listeners);
         }
         let now = micros(now_micros)?;
         let mut stmt = self.conn.prepare_cached(
-            "SELECT l.id, l.expires, l.owed, l.endpoint, l.token
+            "SELECT l.id, l.expires, l.owed, l.who, l.endpoint, l.token
              FROM space s JOIN account a ON a.id = s.host JOIN space_listener l ON l.space = s.id
              WHERE s.uri = ?1 AND s.policy IS NOT NULL AND a.status IS NULL",
         )?;
         let mut found = stmt.query([space])?;
         while let Some(row) = found.next()? {
-            let (expires, owed) = (row.get(1)?, row.get(2)?);
-            let renewal = self.listening.renewal(row.get(0)?, expires, owed);
+            let (id, expires, owed) = (row.get(0)?, row.get(1)?, row.get(2)?);
+            let renewal = self.listening.renewal(id, expires, owed);
             let (expires, owed) = renewal.map_or((expires, owed), |until| (until, NOTHING));
             if owed == NOTHING && expires > now {
-                let expires = u64::try_from(expires).unwrap_or(0);
-                listeners.push((row.get(3)?, row.get(4)?, expires));
+                let listener = LiveListener {
+                    endpoint: row.get(4)?,
+                    token: row.get(5)?,
+                    expires_micros: u64::try_from(expires).unwrap_or(0),
+                    is_known: self.listening.is_for_known(id, now),
+                };
+                listeners.push((row.get(3)?, listener));
             }
         }
         Ok(listeners)

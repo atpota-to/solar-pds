@@ -538,7 +538,6 @@ fn an_app_writes_no_more_than_it_was_let() {
         assert_eq!(told(&own.post("deleteRecord", at("one"))), lacks("delete"));
         // Also if there is nothing to take out.
         assert_eq!(told(&own.post("deleteRecord", at("none"))), lacks("delete"));
-        assert_eq!(told(&own.post("clearRecords", json!({}))), lacks("delete"));
     }
     assert_eq!(told(&removes.post("putRecord", at("one"))), lacks("update"));
 
@@ -665,6 +664,48 @@ fn a_repo_is_cleared_of_what_an_app_may_take_out_or_not_at_all() {
 }
 
 #[test]
+fn an_app_that_may_take_nothing_out_hears_the_same_whether_or_not_there_is_anything() {
+    let (server, ann, space) = ann();
+    let own = ann.space("own");
+    server.keep_space(&ann, &own, &by_members(false, false), &[]);
+    for space in [&space, &own] {
+        server.write(&ann, space, &format!("{NOTE}/one"), &note("secret"));
+    }
+    // She has written in neither of these, and there is no such space of hers.
+    let (never, none) = (space.replace("/main", "/nain"), ann.space("none"));
+    let rooms = "space:com.example.room?authority=*";
+    for (n, scope) in [
+        "atproto",
+        &format!("atproto {rooms}&action=read"),
+        &format!("atproto {rooms}&collection={NOTE}&action=read&action=create&action=update"),
+        // For spaces of another type, and in a space of somebody else's alone.
+        "atproto space:com.example.hall?authority=*&collection=*",
+        "atproto space:com.example.room?authority=did:web:other.test&collection=*",
+        // A scope that names no collection lets an app write to none.
+        &format!("atproto {rooms}&action=delete"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let app = Client::public(n as u8 + 1);
+        let mut little = Own::with(&server, &ann, &app, &space, scope);
+        for space in [&space, &never, &own, &none] {
+            little.space.clone_from(space);
+            assert_eq!(
+                told(&little.post("clearRecords", json!({}))),
+                lacks(space, "*", "delete"),
+                "{scope}"
+            );
+        }
+    }
+    let app = Client::public(9);
+    let mut all = Own::of(&server, &ann, &app, &space);
+    assert_eq!(all.records().len(), 1);
+    all.space = own;
+    assert_eq!(all.records().len(), 1);
+}
+
+#[test]
 fn a_space_of_ones_own_has_to_be_there_to_be_written_in() {
     let (server, ann, _) = ann();
     let app = Client::public(1);
@@ -722,7 +763,8 @@ fn what_a_space_publishes_of_itself_stays_when_its_authority_clears_the_rest() {
         .unwrap();
     let published = own.records();
     assert_eq!(published.len(), 1);
-    // An app that may take nothing out has nothing to be let do.
+    // An app that may take nothing out is told so, though nothing here is for
+    // it to take out.
     let few = Client::public(2);
     let reads = Own::with(
         &server,
@@ -731,7 +773,10 @@ fn what_a_space_publishes_of_itself_stays_when_its_authority_clears_the_rest() {
         &own.space,
         "atproto space:*?authority=*&action=read",
     );
-    assert_eq!(reads.post("clearRecords", json!({})).status, 200);
+    assert_eq!(
+        told(&reads.post("clearRecords", json!({}))),
+        lacks(&own.space, "*", "delete")
+    );
     own.put("one", "one");
     assert_eq!(own.post("clearRecords", json!({})).status, 200);
     assert_eq!(own.records(), published);

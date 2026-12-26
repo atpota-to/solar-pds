@@ -265,7 +265,10 @@ impl Program {
                     _ => {
                         let endpoint = ["https://a.test", "https://b.test"][rng.below(2) as usize];
                         if rng.chance(1, 5) {
-                            said(self.store.space_unlisten(&hosted, endpoint, "secret"))
+                            said(
+                                self.store
+                                    .space_unlisten(&hosted, endpoint, "secret", someone),
+                            )
                         } else {
                             let expires_micros = now + rng.below(20 * 60 * 1_000_000);
                             let listener = Listener {

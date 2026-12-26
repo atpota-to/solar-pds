@@ -554,8 +554,9 @@ fn those_who_wrote_lately_elsewhere_are_the_ones_to_ask_after_a_sleep() {
         w.write(&w.bob, uri, now - 1);
     }
     let ask = |w: &World, after: Option<&FarWriter>, most: usize| -> Vec<(String, String)> {
-        let found = w.store.space_writers_elsewhere(after, now, most).unwrap();
-        found.into_iter().map(|one| (one.space, one.did)).collect()
+        let found = w.store.space_writers_elsewhere(false, after, now, most);
+        let found = found.unwrap().into_iter();
+        found.map(|one| (one.space, one.did)).collect()
     };
     let all = [
         (one.clone(), CAROL.to_owned()),
@@ -569,7 +570,7 @@ fn those_who_wrote_lately_elsewhere_are_the_ones_to_ask_after_a_sleep() {
     let mut found = Vec::new();
     while let Some(next) = w
         .store
-        .space_writers_elsewhere(after.as_ref(), now, 1)
+        .space_writers_elsewhere(false, after.as_ref(), now, 1)
         .unwrap()
         .pop()
     {
@@ -579,6 +580,20 @@ fn those_who_wrote_lately_elsewhere_are_the_ones_to_ask_after_a_sleep() {
         after = Some(next);
     }
     assert_eq!(found, all);
+    // Who is on the list of a space is asked for by themselves, and only
+    // there.
+    let listed = |w: &World| -> Vec<(String, String)> {
+        let found = w.store.space_writers_elsewhere(true, None, now, 9).unwrap();
+        found.into_iter().map(|one| (one.space, one.did)).collect()
+    };
+    assert_eq!(listed(&w), []);
+    w.put_members(&two, &[(BOB, WRITES), (CAROL, WRITES)], START);
+    assert_eq!(listed(&w), all[2..3]);
+    assert_eq!(
+        ask(&w, None, 9),
+        [all[0].clone(), all[1].clone(), all[3].clone()]
+    );
+    w.conn.execute("DELETE FROM space_member", []).unwrap();
 
     // Not one who has not written for longer, nor one who was taken out.
     let old = "did:web:old.test";

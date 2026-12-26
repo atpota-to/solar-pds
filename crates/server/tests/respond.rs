@@ -84,6 +84,7 @@ fn bytes(response: &Response) -> &[u8] {
         Body::File(..) => panic!("an open file where bytes were expected"),
         Body::Repo(_) => panic!("a repo export where bytes were expected"),
         Body::Blob(..) => panic!("a blob where bytes were expected"),
+        Body::Length(_) => panic!("a length where bytes were expected"),
         Body::Subscribe { .. } => panic!("a subscription where bytes were expected"),
     }
 }

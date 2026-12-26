@@ -127,8 +127,13 @@ impl Town {
         for _ in 0..3 {
             stores.iter().for_each(|at| tells(at, &host, None));
         }
-        let mut asked = host.space_writers_elsewhere(None, now(), 1000).unwrap();
-        asked.extend(host.space_members_unheard(7, 64).unwrap());
+        let mut asked = host.space_members_unheard(7, 64).unwrap();
+        for listed in [true, false] {
+            asked.extend(
+                host.space_writers_elsewhere(listed, None, now(), 1000)
+                    .unwrap(),
+            );
+        }
         for one in asked {
             let lives = |at: &&Store| active(at, &one.did) == Some(true);
             let Some(at) = stores.iter().find(lives) else {

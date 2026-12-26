@@ -34,6 +34,11 @@ const MOST_AT_PLACE: usize = 16;
 /// room for has missed it, and sees that.
 const MOST_LISTENERS: usize = 256;
 
+/// How many of those may be there for somebody who is not known in the space.
+/// Anybody can have as many as there are places in a space that anybody may
+/// read, and who is known is not to miss anything for them.
+const MOST_STRANGERS: usize = 128;
+
 /// How many repos and listeners are remembered that have to wait by
 /// themselves, whatever their server does for the others. If there are more,
 /// it is their server that waits, or they would be tried again and again for
@@ -56,7 +61,7 @@ const SLOW_MS: u64 = 1000;
 const MOST_SLOW: usize = 256;
 
 /// How many kinds of things to do there are: see [`Desk::kind`].
-const KINDS: usize = 8;
+const KINDS: usize = 10;
 
 /// How long it is at least from one asking of all the writers elsewhere to the
 /// next, in microseconds: an hour. A server that naps does not ask everybody
@@ -137,16 +142,23 @@ pub(super) enum What {
 
 impl What {
     /// What goes first of the kinds of things to do, if there are several whose
-    /// turn it is: what people here wrote, then what listeners hear, then
-    /// asking. Last come the ends that listeners are owed. Those keep for days,
-    /// and are often for somebody who is gone.
+    /// turn it is: what people here wrote, then what the listeners of those who
+    /// are known hear, then asking, then what the listeners of strangers hear.
+    /// Last come the ends that listeners are owed. Those keep for days, and are
+    /// often for somebody who is gone.
     fn rank(&self) -> usize {
         match self {
             What::Owed(Owed::Repo { .. } | Owed::Judge { .. }) => 0,
-            What::Live(..) => 1,
+            What::Live(listener, _) if listener.is_known => 1,
             What::Far(_) => 2,
-            What::Owed(Owed::Listener { .. }) => 3,
+            What::Live(..) => 3,
+            What::Owed(Owed::Listener { .. }) => 4,
         }
+    }
+
+    /// Whether it is something to tell the listener of a stranger.
+    fn is_strangers(&self) -> bool {
+        matches!(self, What::Live(listener, _) if !listener.is_known)
     }
 }
 
@@ -511,12 +523,13 @@ impl Desk {
                 _ => None,
             });
             if let Some((other, queue)) = there {
-                other.expires = listener.expires;
+                other.clone_from(listener);
                 queue.add_all(&steps);
                 continue;
             }
-            let live = |job: &&Job| matches!(job.what, What::Live(..));
-            if self.jobs.iter().filter(live).count() < MOST_LISTENERS {
+            let count = |is: fn(&What) -> bool| self.jobs.iter().filter(|j| is(&j.what)).count();
+            let has_room = listener.is_known || count(What::is_strangers) < MOST_STRANGERS;
+            if has_room && count(|what| matches!(what, What::Live(..))) < MOST_LISTENERS {
                 self.put(What::Live(listener.clone(), steps.clone()), place);
             }
         }
@@ -656,12 +669,14 @@ impl Desk {
     /// of a kind of which there can be very many for servers that are gone,
     /// which is known of each only once it has not answered. The store says of
     /// what has failed before that its server may be gone still, when nothing is
-    /// known yet of who was slow.
+    /// known yet of who was slow. And whoever is not known in a space may listen
+    /// to it with many servers that are quick once and slow the next time, so
+    /// their quickness counts for nothing.
     fn is_long(&self, job: &Job) -> bool {
         let is_kind = match &job.what {
             What::Far(_) | What::Owed(Owed::Listener { .. }) => true,
             What::Owed(owed) => tries(owed) > 0,
-            What::Live(..) => false,
+            What::Live(..) => job.what.is_strangers(),
         };
         is_kind || self.slow.contains_key(&job.place)
     }

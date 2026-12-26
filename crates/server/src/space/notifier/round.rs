@@ -244,11 +244,12 @@ fn listeners(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), 
         let there = store.space_listening(&space, now_micros)?;
         let there: Vec<Listener> = there
             .into_iter()
-            .map(|(endpoint, token, expires)| Listener {
+            .map(|there| Listener {
                 space: space.clone(),
-                endpoint,
-                token,
-                expires,
+                endpoint: there.endpoint,
+                token: there.token,
+                expires: there.expires_micros,
+                is_known: there.is_known,
             })
             .collect();
         notifier.state().desk.spread(&space, &there, now_ms);
@@ -265,12 +266,15 @@ fn writers(notifier: &Notifier, store: &Store, now: (u64, u64)) -> Result<(), Er
     state.desk.begin_asking(now_micros, now_ms);
     while let Some(more) = state.desk.wants_writers() {
         let after = match more {
-            More::Writers(after) => Some(after.cloned()),
+            More::Members(after) => Some((true, after.cloned())),
+            More::Writers(after) => Some((false, after.cloned())),
             More::Unheard => None,
         };
         drop(state);
         let page = match after {
-            Some(after) => store.space_writers_elsewhere(after.as_ref(), now_micros, PAGE)?,
+            Some((listed, after)) => {
+                store.space_writers_elsewhere(listed, after.as_ref(), now_micros, PAGE)?
+            }
             None => {
                 let luck = random::<8>().map_or(now_micros, u64::from_be_bytes);
                 store.space_members_unheard(luck, UNHEARD)?

@@ -532,7 +532,9 @@ impl World {
     /// an account has become active.
     fn asks(&mut self) {
         let store = &self.stores[self.host];
-        let mut asked = store.space_writers_elsewhere(None, self.now, 100).unwrap();
+        let writers = |listed| store.space_writers_elsewhere(listed, None, self.now, 100);
+        let mut asked = writers(true).unwrap();
+        asked.extend(writers(false).unwrap());
         asked.extend(store.space_members_unheard(self.now, 64).unwrap());
         let mut asks = Vec::new();
         for one in asked {

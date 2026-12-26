@@ -1378,6 +1378,44 @@ fn a_reader_that_is_refused_is_told_of_nothing_more() {
     assert_eq!(cast.told(&space), []);
 }
 
+/// An app has one address and one secret for a space, whomever it asks for. So
+/// somebody whom it opens the space for and who is not let in asks with the
+/// registration of whoever is.
+#[test]
+fn whoever_is_refused_leaves_alone_what_somebody_else_was_given() {
+    let cast = cast();
+    let space = cast.space("closed", &by_members(false, false));
+    cast.willing("reader.test");
+    let ask = |space: &str, person: Option<&Person>| {
+        let mut more = json!({"notify": notify("one")});
+        if let Some(person) = person {
+            more["delegationToken"] = sent(person, space, json!({})).into();
+        }
+        authorize(&cast.home, space, more)
+    };
+    let there = [(READER.to_owned(), "one".to_owned())];
+    given(&ask(&space, Some(&cast.ben)));
+    // Somebody who is nobody there, and somebody who does not say who they are.
+    for nobody in [Some(&cast.cat), None] {
+        refused(&ask(&space, nobody), 400, "SpaceNotFound");
+        assert_eq!(cast.told(&space), there);
+    }
+    // One made for whoever did not say who they are is not taken away by who
+    // does, and is by the next who does not: they are not to be told apart.
+    let open = cast.space("open", &by_members(true, false));
+    given(&ask(&open, None));
+    let closed = by_members(false, false).to_string();
+    let closed = Policy::read(&from_json(closed.as_bytes()).unwrap()).unwrap();
+    let store = cast.home.server.store();
+    store
+        .space_update(&cast.hosted(&open), &closed, now() * 1_000_000)
+        .unwrap();
+    refused(&ask(&open, Some(&cast.cat)), 400, "SpaceNotFound");
+    assert_eq!(cast.told(&open), there);
+    refused(&ask(&open, None), 400, "SpaceNotFound");
+    assert_eq!(cast.told(&open), []);
+}
+
 /// Registers services straight in the store, by what `who` says of each.
 fn fill(cast: &Cast, space: &str, how_many: usize, who: impl Fn(usize) -> String) {
     let (store, hosted) = (cast.home.server.store(), cast.hosted(space));

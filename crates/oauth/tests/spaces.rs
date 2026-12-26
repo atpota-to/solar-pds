@@ -515,3 +515,31 @@ fn a_real_apps_scopes_for_spaces_are_read_and_let_it_do_what_it_does() {
     let listed = SpaceTarget::listed(Some("net.simcluster.rooms"), Some(group));
     assert!(!may.space(ME, listed, SpaceNeed::ReadSelf));
 }
+
+#[test]
+fn whether_an_app_may_do_something_to_any_record_at_all_is_a_question_of_its_own() {
+    let space = SpaceTarget {
+        kind: "net.example.rooms",
+        authority: KEEPER,
+        skey: "main",
+    };
+    let rooms = format!("space:net.example.rooms?authority={KEEPER}");
+    for (more, want) in [
+        ("&collection=net.example.a", true),
+        ("&collection=*&action=delete", true),
+        ("&collection=net.example.a&action=create", false),
+        ("&skey=other&collection=*", false),
+        // It lets an app write, and to nothing.
+        ("", false),
+        ("&action=delete", false),
+        ("&action=read", false),
+    ] {
+        let may = Permissions::new(format!("atproto {rooms}{more}"));
+        let need = SpaceNeed::SomeRecords(Action::Delete);
+        assert_eq!(may.space(ME, space, need), want, "{more}");
+    }
+    assert_eq!(
+        needed_space(space, SpaceNeed::SomeRecords(Action::Delete)),
+        format!("{rooms}&skey=main&collection=*&action=delete")
+    );
+}

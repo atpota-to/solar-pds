@@ -427,6 +427,8 @@ pub(crate) struct Call {
     pub name: &'static str,
     /// The method.
     pub method: &'static Method,
+    /// Whether only the head of the answer is wanted.
+    pub head_only: bool,
     /// What follows the `?`, as sent.
     pub query: Option<String>,
     /// Who it says it is from. An `Authorization` header sent more than once
@@ -601,6 +603,7 @@ pub(crate) fn call(
     Some(Call {
         name,
         method,
+        head_only: request.method == "HEAD",
         query: request.query.map(str::to_owned),
         credentials,
         headers: SpaceHeaders {

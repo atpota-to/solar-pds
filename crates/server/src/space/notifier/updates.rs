@@ -214,6 +214,9 @@ pub(super) struct Listener {
     /// When their registration ends, which changes whenever they register
     /// again.
     pub expires: u64,
+    /// Whether whoever they are there for is known in the space. They cost
+    /// nothing to be if not, so what is told them is taken to be slow.
+    pub is_known: bool,
 }
 
 impl Listener {

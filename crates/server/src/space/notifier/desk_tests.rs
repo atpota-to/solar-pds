@@ -56,6 +56,7 @@ fn listener(space: &str, name: &str) -> Listener {
         endpoint: format!("https://{name}.test"),
         token: "secret".into(),
         expires: 9,
+        is_known: true,
     }
 }
 
@@ -93,7 +94,8 @@ pub(in crate::space::notifier) fn far(names: &[&str]) -> Vec<FarWriter> {
         )
         .unwrap();
     }
-    let found = store.space_writers_elsewhere(None, now, 1000).unwrap();
+    let found = store.space_writers_elsewhere(false, None, now, 1000);
+    let found = found.unwrap();
     assert_eq!(found.len(), names.len());
     found
 }
@@ -951,6 +953,87 @@ fn what_listeners_hear_goes_by_turns_and_the_slow_come_last() {
     assert_eq!(hear(&mut desk, &took), told(&[("quick", 3), ("slow", 3)]));
 }
 
+/// Whoever may read a space can have it told to as many servers as there are
+/// places, each of which takes as long as it may, whatever it did before.
+#[test]
+fn nobody_who_is_known_waits_for_what_strangers_hear() {
+    let stranger = |n: usize| Listener {
+        is_known: false,
+        ..listener("a", &format!("stranger{n}"))
+    };
+    let mut all: Vec<Listener> = (0..50).map(stranger).collect();
+    all.push(listener("a", "quick"));
+    all.push(listener("a", "slow"));
+    let hears = |desk: &mut Desk| {
+        let id = desk.next()?;
+        match desk.take(id) {
+            Some(Task::Live(listener, _)) => {
+                let name = listener.endpoint.trim_start_matches("https://");
+                Some((id, name.trim_end_matches(".test").to_owned()))
+            }
+            Some(Task::Far(_)) => Some((id, "far".into())),
+            _ => panic!("there is something else"),
+        }
+    };
+    let is_strangers = |name: &str| name.starts_with("stranger");
+    let mut desk = Desk::default();
+    desk.begin_look(3);
+    desk.note_slow("https://slow.test", 4000);
+    for n in 1..=20 {
+        let now = NOW + n * 10_000;
+        happens(&mut desk, "a", n, now);
+        desk.spread("a", &all, now);
+        // One of those is told at a time, though all were quick until now, and
+        // the one who is known and quick beside it.
+        let (mut first, mut second) = (hears(&mut desk).unwrap(), hears(&mut desk).unwrap());
+        assert_eq!(hears(&mut desk), None);
+        if n > 1 {
+            // Whoever was told last time is still at it.
+            assert_eq!(first.1, "quick", "{n}");
+        }
+        if second.1 == "quick" {
+            std::mem::swap(&mut first, &mut second);
+        }
+        desk.done(first.0, End::Answered, 3, now, 0);
+        // The one who is known and slow has a turn after one of them at most.
+        let mut before = 0;
+        while second.1 != "slow" {
+            assert!(is_strangers(&second.1), "{}", second.1);
+            before += 1;
+            desk.done(second.0, End::Answered, 3, now, 0);
+            second = hears(&mut desk).unwrap();
+            assert_eq!(hears(&mut desk), None, "one of them at a time");
+        }
+        assert!(before <= 1, "{before}");
+        desk.done(second.0, End::Answered, 4000, now, 0);
+    }
+
+    // With one at a time altogether they come after everybody who is known, and
+    // after the writers elsewhere, whom it is asked where their repos are.
+    let mut desk = Desk::default();
+    desk.begin_look(1);
+    happens(&mut desk, "a", 1, NOW);
+    desk.spread("a", &all[48..], NOW);
+    desk.ask = true;
+    desk.begin_asking(5, NOW);
+    desk.writers(far(&["w"]), NOW);
+    let mut told = Vec::new();
+    while let Some((id, name)) = hears(&mut desk) {
+        desk.done(id, End::Answered, 0, NOW, 0);
+        told.push(name);
+    }
+    assert_eq!(told, ["quick", "slow", "far", "stranger48", "stranger49"]);
+
+    // One whose registration has passed to somebody who is known hears what
+    // waits for it as they do.
+    happens(&mut desk, "a", 2, NOW + 10_000);
+    desk.spread("a", &all[..2], NOW + 10_000);
+    all[1].is_known = true;
+    happens(&mut desk, "a", 3, NOW + 20_000);
+    desk.spread("a", &all[..2], NOW + 20_000);
+    assert_eq!(hears(&mut desk).unwrap().1, "stranger1");
+}
+
 #[test]
 fn a_listener_that_does_not_answer_misses_what_happens_and_others_do_not() {
     let mut desk = Desk::default();
@@ -1049,6 +1132,22 @@ fn a_crowd_of_listeners_takes_no_more_room_than_there_is() {
         desk.spread("a", &all[..10], NOW + n * 2000);
     }
     assert_eq!(desk.jobs.len(), MOST_LISTENERS);
+    // Those who are there for strangers leave room for the others.
+    let mut desk = Desk::default();
+    desk.begin_look(3);
+    let crowd = |is_known: bool| -> Vec<Listener> {
+        let crowd = all.iter().cloned();
+        crowd.map(|one| Listener { is_known, ..one }).collect()
+    };
+    happens(&mut desk, "a", 1, NOW);
+    desk.spread("a", &crowd(false), NOW);
+    assert_eq!(desk.jobs.len(), MOST_STRANGERS);
+    happens(&mut desk, "a", 2, NOW + 2000);
+    desk.spread("a", &crowd(true)[MOST_STRANGERS..], NOW + 2000);
+    assert_eq!(desk.jobs.len(), MOST_LISTENERS);
+    // None of whom there is no room for has taken the place of another.
+    let strangers = desk.jobs.iter().filter(|job| job.what.is_strangers());
+    assert_eq!(strangers.count(), MOST_STRANGERS);
 }
 
 #[test]
@@ -1060,6 +1159,11 @@ fn writers_elsewhere_are_asked_one_at_a_time_page_by_page() {
     assert!(desk.wants_writers().is_none());
     desk.ask = true;
     desk.begin_asking(5, NOW);
+    // First whoever is on a list, of whom there is nobody.
+    for first in [More::Members(None), More::Unheard] {
+        assert_eq!(desk.wants_writers(), Some(first));
+        desk.writers(Vec::new(), NOW);
+    }
     assert_eq!(desk.wants_writers(), Some(More::Writers(None)));
     let all = far(&["a", "b", "c", "d"]);
     // One of them is on a server that is down.

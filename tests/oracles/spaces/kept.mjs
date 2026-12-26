@@ -60,6 +60,12 @@ export const KEPT = [
     answer: refusal(400, 'InvalidToken'),
     why: 'an app password is told by every method of spaces that it has no part in them, by these too, which take no session of any kind. On a 401 an app signed in with one takes its session to have ended, gets a new one, and asks the same again',
   },
+  {
+    chapter: 'who may ask',
+    step: 'space.clearRecords by an app let in without a word of spaces',
+    answer: (expected) => ({ ...expected, message: expected.message.replace('collection=test.solar.note', 'collection=*') }),
+    why: 'one that may take nothing out is told so before anybody looks whether there is anything. The reference names the first collection there is something in, and says 200 where there is nothing, so that an app without a word of spaces learns in which of them somebody has written',
+  },
 
   // ── Tokens for others ──
   {

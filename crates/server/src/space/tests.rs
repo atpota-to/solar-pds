@@ -10,8 +10,9 @@ use crate::serve::Limits;
 use serde_json::{Value, json};
 use solarpds_store::PowerState;
 use std::fs::File;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::Write;
 use std::net::TcpStream;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -156,8 +157,8 @@ fn byte(at: usize) -> u8 {
     (at % 251) as u8
 }
 
-/// Answers with a file of `size` bytes, of which the first 100 are not to be
-/// sent. With `long` it says first that this will be a long one, and with
+/// Answers with a file of `size` bytes and 100 more, which are not to be sent.
+/// It stands at its end, and is sent from its beginning all the same. With `long` it says first that this will be a long one, and with
 /// `slowly` it takes that many milliseconds over it.
 fn file(office: Office<'_>, call: &Call, _: &Caller, _: Given<'_>) -> Result<Response, Failure> {
     let params = call.params();
@@ -186,12 +187,11 @@ fn file(office: Office<'_>, call: &Call, _: &Caller, _: Given<'_>) -> Result<Res
         .open(&path)
         .unwrap();
     std::fs::remove_file(&path).unwrap();
-    file.write_all(&[0xff; 100]).unwrap();
     let bytes: Vec<u8> = (0..size as usize).map(byte).collect();
     file.write_all(&bytes).unwrap();
-    file.seek(SeekFrom::Start(100)).unwrap();
+    file.write_all(&[0xff; 100]).unwrap();
     let mut response = with(200, "application/vnd.dasl.star", Vec::new());
-    response.body = Body::File(file, size);
+    response.body = Body::File(Arc::new(file), size);
     Ok(response)
 }
 

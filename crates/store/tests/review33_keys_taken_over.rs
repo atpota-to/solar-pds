@@ -309,7 +309,8 @@ impl History {
     /// Who is told at this moment, and until when.
     fn live(&self) -> BTreeMap<String, u64> {
         let found = self.w.store.space_listening(&self.own, self.now).unwrap();
-        found.into_iter().map(|(at, _, ends)| (at, ends)).collect()
+        let live = found.into_iter();
+        live.map(|one| (one.endpoint, one.expires_micros)).collect()
     }
 
     fn known(&self, who: &str) -> bool {
@@ -564,9 +565,12 @@ fn history(seed: u64, steps: usize) -> BTreeMap<&'static str, usize> {
             }
             88..=90 if !crowded || rng.below(8) == 0 => {
                 let rows = h.rows();
-                if let Some(at) = rows.keys().nth(rng.below(64) as usize) {
+                if let Some((at, seen)) = rows.iter().nth(rng.below(64) as usize) {
                     let hosted = h.w.hosted(&h.own);
-                    h.w.store.space_unlisten(&hosted, at, "secret").unwrap();
+                    let store = &h.w.store;
+                    store
+                        .space_unlisten(&hosted, at, "secret", &seen.who)
+                        .unwrap();
                     h.promised.remove(at);
                     h.note("dropped");
                 }
