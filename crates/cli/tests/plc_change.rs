@@ -1,0 +1,538 @@
+//! `plc change`, against a directory that judges as the reference does: who may change a DID,
+//! what stays of it, and what is said where nothing was sent.
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+
+#[path = "../../store/tests/common/mod.rs"]
+mod common;
+mod machine;
+
+use machine::{Asked, How, Scene, did_key, key, now, says, stolen};
+use solarpds_repo::Commit;
+use solarpds_testkit::plc::Answer;
+
+const HOST: &str = "here.test";
+
+/// A scene with one account that has these keys above the store's.
+fn one(name: &str, keys: &[u8]) -> (Scene, String) {
+    let scene = Scene::new(name);
+    let did = scene.account("here.db", "ann.here.test", HOST, keys);
+    (scene, did)
+}
+
+fn change<'a>(did: &'a str, more: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec!["plc", "change", "here.db"];
+    if !did.is_empty() {
+        args.push(did);
+    }
+    args.extend(more);
+    args
+}
+
+#[test]
+fn a_recovery_key_goes_above_the_servers_and_below_those_that_are_there() {
+    let (scene, did) = one("above", &[1]);
+    let ours = scene.store_key("here.db").public().to_did_key();
+    let run = |more: &[&str]| scene.run(&change(&did, more));
+    let said = run(&["--recovery-key", &did_key(2)]).done();
+    assert_eq!(scene.keys(&did), [did_key(1), did_key(2), ours.clone()]);
+    says(&said, &format!("key 2   {}: new", did_key(2)));
+    says(&said, "has landed");
+    // The same again is nothing to send, and nor is a key that is gone already.
+    let said = run(&["--recovery-key", &did_key(2), "--drop-key", &did_key(9)]).done();
+    says(&said, "says all of that already, and nothing was sent");
+    says(&said, "has no rotation key");
+    assert_eq!(scene.operations(&did), 2);
+    let said = run(&["--drop-key", &did_key(1)]).done();
+    says(&said, &format!("{}: it goes", did_key(1)));
+    assert_eq!(scene.keys(&did), [did_key(2), ours.clone()]);
+
+    // The last one that is above goes only for whoever says that they know.
+    let drop = ["--drop-key", &did_key(2)];
+    run(&drop).stopped(&["if this machine or its disk is lost", "lost for good"]);
+    assert_eq!(scene.operations(&did), 3);
+    run(&["--drop-key", &did_key(2), "--without-recovery-key"]).done();
+    assert_eq!(scene.keys(&did), std::slice::from_ref(&ours));
+    run(&["--drop-key", &ours]).stopped(&["this server's own key"]);
+    run(&["--recovery-key", &ours, "--drop-key", &ours]).stopped(&["and to --drop-key"]);
+
+    let keys: Vec<String> = (1..=5).map(did_key).collect();
+    let all: Vec<&str> = keys.iter().flat_map(|k| ["--recovery-key", k]).collect();
+    run(&all).stopped(&["would have 6 rotation keys", "takes 5"]);
+    run(&all[..8]).done();
+    assert_eq!(scene.keys(&did).len(), 5);
+    assert_eq!(scene.operations(&did), 5);
+}
+
+/// A key below the server's comes above it if it is given: nobody could use it otherwise
+/// once somebody else has the server's.
+#[test]
+fn a_key_that_stood_below_the_servers_is_raised() {
+    let (scene, did) = one("raised", &[1]);
+    let ours = scene.store_key("here.db").public().to_did_key();
+    let below = |state: &mut solarpds_repo::plc::State| {
+        state.rotation_keys.push(did_key(3));
+    };
+    scene.change(&did, &key(1), None, below).unwrap();
+    let run = |more: &[&str]| scene.run(&change(&did, more));
+    run(&["--recovery-key", &did_key(3)]).done();
+    assert_eq!(scene.keys(&did), [did_key(1), did_key(3), ours]);
+}
+
+#[test]
+fn a_new_handle_takes_the_place_of_the_old_one_and_all_else_stays() {
+    let (scene, did) = one("handle", &[1]);
+    scene
+        .change(&did, &key(1), None, |state| {
+            state.also_known_as = ["https://ann.example", "at://ann.here.test", "at://b.test"]
+                .map(str::to_owned)
+                .to_vec();
+        })
+        .unwrap();
+    let before = scene.directory.state(&did);
+    let said = scene
+        .run(&change(&did, &["--handle", "Ann.Example.com"]))
+        .done();
+    says(&said, &format!("_atproto.ann.example.com \"did={did}\""));
+    let after = scene.directory.state(&did);
+    assert_eq!(
+        after.also_known_as,
+        ["https://ann.example", "at://ann.example.com", "at://b.test"]
+    );
+    assert_eq!(after.rotation_keys, before.rotation_keys);
+    assert_eq!(after.verification_methods, before.verification_methods);
+    assert_eq!(after.services, before.services);
+    let (account, is_active) = scene.has("here.db", &did);
+    assert_eq!(account.handle.as_deref(), Some("ann.example.com"));
+    assert!(is_active);
+}
+
+#[test]
+fn a_handle_that_another_account_here_has_is_not_taken_from_it() {
+    let (scene, ann) = one("two", &[1]);
+    let bob = scene.account("here.db", "bob.here.test", HOST, &[1]);
+    let run = |more: &[&str]| scene.run(&change(&ann, more));
+    run(&["--handle", "bob.here.test"]).stopped(&["another account here", &bob]);
+    assert_eq!(scene.operations(&ann), 1);
+    scene
+        .run(&change("", &["--handle", "c.here.test"]))
+        .stopped(&["--handle is for one account, and there are 2 here"]);
+
+    // Whoever changed the DID elsewhere can have given it the other's all the same. Then it
+    // is said by whatever is done next, sent or not.
+    scene
+        .change(&ann, &key(1), None, |state| {
+            state.also_known_as = vec!["at://bob.here.test".to_owned()];
+        })
+        .unwrap();
+    for _ in 0..2 {
+        let said = run(&["--recovery-key", &did_key(1)]).done();
+        says(&said, "nothing was sent");
+        says(&said, "THE HANDLE IS MISSING HERE");
+        says(&said, &bob);
+        assert_eq!(scene.has("here.db", &ann).0.handle, None);
+    }
+    let said = run(&["--recovery-key", &did_key(2)]).done();
+    says(&said, "THE HANDLE IS MISSING HERE");
+    let said = run(&["--handle", "ann.here.test"]).done();
+    assert!(!said.contains("MISSING"), "{said}");
+    let (account, _) = scene.has("here.db", &ann);
+    assert_eq!(account.handle.as_deref(), Some("ann.here.test"));
+}
+
+#[test]
+fn the_owners_key_signs_only_where_nobody_below_it_could_undo_that() {
+    let (scene, did) = one("signs", &[1]);
+    let (first, second, third) = (scene.key_file(1), scene.key_file(2), scene.key_file(3));
+    scene
+        .change(&did, &key(1), None, |state| {
+            state.rotation_keys.push(did_key(3));
+        })
+        .unwrap();
+    let run = |more: &[&str]| scene.run(&change(&did, more));
+    let handle = ["--handle", "ann.example.com", "--key"];
+    run(&[&handle[..], &[&second]].concat()).stopped(&[
+        "the key in 2.key",
+        &did_key(2),
+        "is not among the rotation keys",
+        &did_key(1),
+    ]);
+    run(&[&handle[..], &[&third]].concat()).stopped(&["ranks below this server's", "--key out"]);
+    assert_eq!(scene.operations(&did), 2);
+    run(&[&handle[..], &[&first]].concat()).done();
+    // The first key signed, so the server's, which the thief may have, cannot undo it.
+    let ours = scene.store_key("here.db");
+    let refused = scene.change(&did, &ours, Some(1), stolen).unwrap_err();
+    says(&refused, "Invalid signature");
+    scene
+        .run(&change(&did, &["--handle", "b.test", "--key", "no.key"]))
+        .stopped(&["no.key: "]);
+}
+
+/// Where a DID lists none of this server's keys, one of its owner's signs, and this server
+/// gets its own back.
+#[test]
+fn a_did_that_lists_no_key_of_the_servers_gets_one_by_a_key_of_its_owners() {
+    let (scene, did) = one("none", &[1]);
+    scene
+        .change(&did, &key(1), None, |state| {
+            state.rotation_keys = vec![did_key(1)];
+        })
+        .unwrap();
+    let handle = ["--handle", "ann.example.com"];
+    scene.run(&change(&did, &handle)).stopped(&[
+        "lists no rotation key of this server's",
+        "--key",
+        &did_key(1),
+    ]);
+    let mine = scene.key_file(1);
+    let said = scene
+        .run(&change(&did, &[&handle[..], &["--key", &mine]].concat()))
+        .done();
+    let ours = scene.store_key("here.db").public().to_did_key();
+    says(&said, &format!("key 2   {ours}: this server's, new"));
+    assert_eq!(scene.keys(&did), [did_key(1), ours]);
+}
+
+#[test]
+fn a_did_that_names_another_key_or_is_ended_is_for_recover() {
+    let (scene, did) = one("elsewhere", &[1]);
+    let bob = scene.account("here.db", "bob.here.test", HOST, &[1]);
+    scene.change(&did, &key(1), None, stolen).unwrap();
+    let handle = ["--handle", "ann.example.com"];
+    scene.run(&change(&did, &handle)).stopped(&[
+        "names another signing key than the account has here, at https://thief.test",
+        "solarpds recover",
+    ]);
+    // For all, it is left as it is, and that is said.
+    let said = scene
+        .run(&change("", &["--recovery-key", &did_key(2)]))
+        .done();
+    says(&said, "It is left as it is");
+    assert!(scene.keys(&bob).contains(&did_key(2)));
+    scene.end(&bob, &key(1));
+    scene
+        .run(&change(&bob, &handle))
+        .stopped(&["has been ended", "solarpds recover"]);
+    scene
+        .run(&change("", &["--recovery-key", &did_key(3)]))
+        .stopped(&["can change the DID of no account here"]);
+}
+
+/// The directory takes the operation and its answer is lost: what is said is what the
+/// directory's operations say, and the same command again sends nothing.
+#[test]
+fn an_answer_that_is_lost_is_read_back() {
+    let (scene, did) = one("lost", &[1]);
+    let lost = Answer::json(502, "{}");
+    scene.twist(move |_, asked: &Asked| {
+        if asked.is_post() {
+            How::DoesAndSays(lost.clone())
+        } else {
+            How::Usual
+        }
+    });
+    let args = ["--handle", "ann.example.com"];
+    says(&scene.run(&change(&did, &args)).done(), "has landed");
+    let said = scene.run(&change(&did, &args)).done();
+    says(&said, "nothing was sent");
+    assert_eq!(scene.operations(&did), 2);
+}
+
+#[test]
+fn a_change_that_the_directory_refuses_leaves_nothing_behind() {
+    let (scene, did) = one("refused", &[1]);
+    let no = Answer::json(400, r#"{"message":"not today"}"#);
+    scene.twist(move |_, asked: &Asked| {
+        if asked.is_post() {
+            How::Says(no.clone())
+        } else {
+            How::Usual
+        }
+    });
+    let args = ["--handle", "ann.example.com"];
+    scene
+        .run(&change(&did, &args))
+        .stopped(&["not today", "Nothing was changed, and nothing is kept"]);
+    assert!(scene.store("here.db").operations().unwrap().is_empty());
+    let (account, is_active) = scene.has("here.db", &did);
+    assert_eq!(account.handle.as_deref(), Some("ann.here.test"));
+    assert!(is_active);
+    scene.straight();
+    scene.run(&change(&did, &args)).done();
+}
+
+/// Whoever cannot reach the directory after the operation was kept goes on with it, changes
+/// their mind, or takes it back.
+#[test]
+fn a_change_that_is_on_its_way_goes_on_is_changed_or_taken_back() {
+    let (scene, did) = one("way", &[1]);
+    let on_its_way = |scene: &Scene, handle: &str| {
+        // It takes what comes, says nothing, and shows nothing of it.
+        scene.twist(|_, asked: &Asked| {
+            if asked.is_post() {
+                How::HangsUp
+            } else {
+                How::Usual
+            }
+        });
+        let ran = scene.run(&change(&did, &["--handle", handle]));
+        let said = ran.stopped(&["The same command goes on with it", "`solarpds plc change`"]);
+        scene.straight();
+        assert_eq!(scene.store("here.db").operations().unwrap().len(), 1);
+        said
+    };
+    on_its_way(&scene, "a.example.com");
+    let look = scene.run(&["plc", "look", "here.db", &did]).done();
+    says(&look, "an operation of `solarpds plc change` is kept here");
+    scene
+        .run(&change(&did, &["--handle", "a.example.com"]))
+        .done();
+    assert_eq!(scene.directory.state(&did).handle(), Some("a.example.com"));
+
+    on_its_way(&scene, "b.example.com");
+    scene
+        .run(&change(&did, &["--handle", "c.example.com"]))
+        .done();
+    assert_eq!(scene.directory.state(&did).handle(), Some("c.example.com"));
+
+    on_its_way(&scene, "d.example.com");
+    let said = scene.run(&change("", &["--close"])).done();
+    says(&said, "can never land");
+    assert_eq!(scene.directory.state(&did).handle(), Some("c.example.com"));
+    assert!(scene.store("here.db").operations().unwrap().is_empty());
+    let said = scene.run(&change(&did, &["--close"])).done();
+    says(&said, "No change of");
+    says(&scene.run(&change("", &["--close"])).done(), "No change");
+}
+
+/// The commit that an account's repo stands at.
+fn head(scene: &Scene, did: &str) -> Commit {
+    let store = scene.store("here.db");
+    let account = store.account(did).unwrap().unwrap();
+    Commit::decode(&store.commit_bytes(&account).unwrap()).unwrap()
+}
+
+#[test]
+fn new_keys_are_made_in_one_run_and_sent_in_another() {
+    let (scene, ann) = one("new", &[1]);
+    let bob = scene.account("here.db", "bob.here.test", HOST, &[1]);
+    let old = scene.store_key("here.db");
+    let (ann_signed, bob_signed) = (
+        scene.signs_with("here.db", &ann),
+        scene.signs_with("here.db", &bob),
+    );
+    let session = scene.store("here.db").secret("session").unwrap();
+
+    scene
+        .run(&change("", &["--new-keys", "--send"]))
+        .stopped(&["no new keys are made for", "--new-keys` makes them"]);
+    let said = scene.run(&change("", &["--new-keys"])).done();
+    says(
+        &said,
+        "Nothing was sent, and the server goes on with the old keys",
+    );
+    says(&said, "solarpds plc change here.db --new-keys --send");
+    let new = scene.store_key("here.db");
+    assert_ne!(new.public(), old.public());
+    // The account is written to as before, and once more makes no other keys.
+    assert_eq!(scene.signs_with("here.db", &ann), ann_signed);
+    std::fs::write(scene.dir.file("a.json"), "{\"$type\":\"com.example.note\"}").unwrap();
+    let note = [
+        "write",
+        "here.db",
+        &ann,
+        "create",
+        "com.example.note",
+        "a.json",
+    ];
+    scene.plain(&note, "").done();
+    scene.run(&change("", &["--new-keys"])).done();
+    assert_eq!(scene.store_key("here.db").public(), new.public());
+    let next = scene.store("here.db").next_keys(&ann).unwrap().unwrap();
+    let next = next.signing.public();
+    assert_eq!((scene.operations(&ann), scene.operations(&bob)), (1, 1));
+    // A thing of another kind goes by the key that is in the DID, of which there is a copy.
+    scene
+        .run(&change(&bob, &["--handle", "b.example.com"]))
+        .done();
+    assert_eq!(scene.keys(&bob)[1], old.public().to_did_key());
+    scene.copy("here.db", "copy.db");
+
+    let said = scene.run(&change("", &["--new-keys", "--send"])).done();
+    says(&said, "1. Restart the server");
+    says(&said, "delete them");
+    for (did, before) in [(&ann, &ann_signed), (&bob, &bob_signed)] {
+        assert_eq!(scene.keys(did), [did_key(1), new.public().to_did_key()]);
+        let signs = scene.signs_with("here.db", did);
+        assert_ne!(signs, **before);
+        assert_eq!(
+            scene.directory.state(did).signing_key(),
+            Some(signs.as_str())
+        );
+        let store = scene.store("here.db");
+        let account = store.account(did).unwrap().unwrap();
+        assert!(store.spaces_on(&account).unwrap());
+        let key = store.signing_key_public(&account).unwrap().unwrap();
+        head(&scene, did).verify(&key).unwrap();
+        assert!(store.next_keys(did).unwrap().is_none());
+    }
+    assert_eq!(scene.signs_with("here.db", &ann), next.to_did_key());
+    assert_ne!(scene.store("here.db").secret("session").unwrap(), session);
+    // Whoever has the old key can do nothing any more, not even undo what it signed.
+    for after in [None, Some(0)] {
+        let refused = scene.change(&ann, &old, after, stolen).unwrap_err();
+        says(&refused, "Invalid signature");
+    }
+    let said = scene.run(&change("", &["--new-keys", "--send"])).done();
+    says(&said, "nothing was sent");
+    scene.plain(&note, "").done();
+
+    // The machine dies. The copy from between the two runs has all that counts now.
+    let args = ["plc", "change", "copy.db", "--new-keys", "--send"];
+    scene.run(&args).done();
+    assert_eq!(scene.signs_with("copy.db", &ann), next.to_did_key());
+    assert_eq!((scene.operations(&ann), scene.operations(&bob)), (2, 3));
+}
+
+/// New keys in one run, which is cut off between two accounts, and then goes on with the
+/// other and makes no further ones.
+#[test]
+fn new_keys_that_reached_one_account_reach_the_other_by_the_same_command() {
+    let (scene, first) = one("halfway", &[1]);
+    let second = scene.account("here.db", "bob.here.test", HOST, &[1]);
+    let mut both = [first, second];
+    both.sort();
+    let [first, second] = both;
+    let shut = second.clone();
+    scene.twist(move |_, asked: &Asked| {
+        if asked.is_post() && asked.did() == shut {
+            How::HangsUp
+        } else {
+            How::Usual
+        }
+    });
+    let args = change("", &["--new-keys", "--no-copy"]);
+    scene.run(&args).stopped(&[&second, "goes on with it"]);
+    let new = scene.store_key("here.db").public();
+    let signs = scene.signs_with("here.db", &first);
+    assert_eq!(scene.keys(&first)[1], new.to_did_key());
+    // Nothing is written to the other until it is known what became of it.
+    std::fs::write(scene.dir.file("a.json"), "{\"$type\":\"com.example.note\"}").unwrap();
+    let note = [
+        "write",
+        "here.db",
+        &second,
+        "create",
+        "com.example.note",
+        "a.json",
+    ];
+    scene
+        .plain(&note, "")
+        .stopped(&["being given new keys, and nothing can be written"]);
+    scene.straight();
+    let said = scene.run(&args).done();
+    says(&said, "has the newest key of this server already");
+    assert_eq!(scene.keys(&second)[1], new.to_did_key());
+    assert_eq!(scene.store_key("here.db").public(), new);
+    assert_eq!(scene.signs_with("here.db", &first), signs);
+    assert_eq!(
+        (scene.operations(&first), scene.operations(&second)),
+        (2, 2)
+    );
+    scene.plain(&note, "").done();
+}
+
+#[test]
+fn new_keys_are_refused_for_a_did_that_only_this_machine_could_change() {
+    let (scene, did) = one("alone", &[]);
+    let words = [
+        "if this machine or its disk is lost",
+        "--without-recovery-key",
+    ];
+    scene.run(&change(&did, &["--new-keys"])).stopped(&words);
+    let both = ["--new-keys", "--no-copy"];
+    scene.run(&change(&did, &both)).stopped(&words);
+    let old = scene.store_key("here.db").public();
+    assert!(scene.store("here.db").next_keys(&did).unwrap().is_none());
+    assert_eq!(scene.store("here.db").plc_rotation_keys().unwrap().len(), 1);
+    // With a key of the owner's in the same go it is as good.
+    let with = ["--new-keys", "--no-copy", "--recovery-key", &did_key(1)];
+    scene.run(&change(&did, &with)).done();
+    let new = scene.store_key("here.db").public();
+    assert_ne!(new, old);
+    assert_eq!(scene.keys(&did), [did_key(1), new.to_did_key()]);
+}
+
+/// A thief who had the store's key was faster. Then it is no change any more but a recovery,
+/// and nothing of the new keys is sent.
+#[test]
+fn new_keys_that_come_too_late_say_that_recover_is_the_way() {
+    let (scene, did) = one("late", &[1]);
+    let old = scene.store_key("here.db");
+    scene.run(&change(&did, &["--new-keys"])).done();
+    scene.change(&did, &old, None, stolen).unwrap();
+    scene
+        .run(&change(&did, &["--new-keys", "--send"]))
+        .stopped(&["names another signing key", "solarpds recover"]);
+    assert_eq!(scene.operations(&did), 2);
+}
+
+/// While an account is begun or a door is open, the store's old key may be about to go into
+/// a DID.
+#[test]
+fn no_new_key_for_the_store_while_the_old_one_is_being_given_out() {
+    let (scene, did) = one("door", &[1]);
+    let other = scene.account("other.db", "eve.example.org", "other.test", &[1]);
+    let let_in = ["let-in", "here.db", &other, "--hostname", HOST];
+    scene.run(&let_in).done();
+    scene
+        .run(&change(&did, &["--new-keys"]))
+        .stopped(&["a door is open", "--close"]);
+    assert_eq!(scene.store("here.db").plc_rotation_keys().unwrap().len(), 1);
+    scene.run(&["let-in", "here.db", &other, "--close"]).done();
+    scene.run(&change(&did, &["--new-keys"])).done();
+}
+
+#[test]
+fn what_makes_no_sense_is_refused_before_anything_is_done() {
+    let (scene, did) = one("sense", &[1]);
+    for more in [
+        &[][..],
+        &["--send"],
+        &["--new-keys", "--send", "--no-copy"],
+        &["--close", "--handle", "a.test"],
+        &["--forget"],
+        &["--without-recovery-key"],
+        &["--surprise"],
+        &["another", "--close"],
+    ] {
+        scene.run(&change(&did, more)).stopped(&["usage:"]);
+    }
+    scene
+        .run(&change(&did, &["--handle", "nothing"]))
+        .stopped(&["is not a handle"]);
+    scene
+        .run(&change(&did, &["--drop-key", "nothing"]))
+        .stopped(&["is not a did:key"]);
+    scene
+        .run(&change("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", &["--new-keys"]))
+        .stopped(&["no account did:plc:aaaaaaaaaaaaaaaaaaaaaaaa"]);
+    let store = scene.store("here.db");
+    store
+        .create_account("did:web:ann.example", &key(4), now())
+        .unwrap();
+    drop(store);
+    scene
+        .run(&change("did:web:ann.example", &["--handle", "a.test"]))
+        .stopped(&["has no operations", "publishing another document"]);
+    let said = scene
+        .run(&change("", &["--recovery-key", &did_key(1)]))
+        .done();
+    says(&said, "did:web:ann.example has no operations");
+}

@@ -1,0 +1,222 @@
+//! `plc look`: what the PLC directory has of the accounts here, and what of that is not as
+//! it should be. And how the other commands show a DID that they are about to change.
+//!
+//! It is for whoever is afraid that an account is being taken. So it says of every key whose
+//! it is, as far as that is known here, and of what was done in the last three days until when
+//! it can be undone. Nothing is written down of what it finds: that is for the look that the
+//! server has, which would else take it for seen.
+
+use crate::letting::{show, shown};
+use crate::moving::typed;
+use crate::settling::settling;
+use crate::{USAGE, open};
+use solarpds_repo::plc::{self, State};
+use solarpds_server::identity::{Present, finding};
+use solarpds_server::plc_directory;
+use solarpds_store::Store;
+use std::time::Duration;
+
+/// For how long an operation can be undone by a higher key.
+const WINDOW: Duration = Duration::from_secs(72 * 60 * 60);
+
+/// The command.
+pub(super) fn look(args: &[String]) -> Result<(), String> {
+    let (mut plain, mut directory) = (Vec::new(), None);
+    let mut rest = args.iter().map(String::as_str);
+    while let Some(arg) = rest.next() {
+        match arg {
+            "--plc" => directory = Some(rest.next().ok_or("--plc needs a URL")?),
+            flag if flag.starts_with("--") => return Err(USAGE.into()),
+            _ => plain.push(arg),
+        }
+    }
+    let (path, dids) = match plain.as_slice() {
+        [path] => (*path, None),
+        [path, did] => (*path, Some(vec![(*did).to_owned()])),
+        _ => return Err(USAGE.into()),
+    };
+    let store = open(path, false)?;
+    let dids = match dids {
+        Some(dids) => dids,
+        None => store.account_dids().map_err(|e| e.to_string())?,
+    };
+    let mut failed = Vec::new();
+    for did in &dids {
+        if let Err(why) = at_one(&store, path, did, directory) {
+            failed.push(why);
+        }
+        println!();
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("\n"))
+    }
+}
+
+/// Looks at one DID.
+fn at_one(store: &Store, path: &str, did: &str, directory: Option<&str>) -> Result<(), String> {
+    let known = store.known(did).map_err(|e| e.to_string())?;
+    let now = settling(store, directory).seen(did)?;
+    let ours = store.plc_rotation_keys().map_err(|e| e.to_string())?;
+    let ours: Vec<String> = ours.iter().map(|key| key.public().to_did_key()).collect();
+    let (typed, keys) = (typed(path), now.seen.chain.rotation_keys());
+    let place = keys.iter().position(|key| ours.contains(key));
+    match &now.state {
+        Some(state) => {
+            let mut at = 0..;
+            show(did, state, &mut |key| match (at.next(), place) {
+                (Some(at), Some(place)) if at < place => {
+                    "above this server's, and can take the account back. Is it yours?"
+                }
+                _ if ours.first() == Some(key) => "this server's",
+                _ if ours.contains(key) => "this server's, one from before",
+                (_, Some(_)) => "below this server's. Is it yours?",
+                _ => "it can change all of this. Is it yours?",
+            });
+        }
+        None if now.is_ended() => println!("The PLC directory says that {did} has been ended."),
+        None => {
+            println!(
+                "The document of {did} is its owner's to change, and names the server {} and the \
+                 handle {}.",
+                shown(now.seen.chain.server(), "none"),
+                shown(now.seen.handle.as_deref(), "none")
+            );
+        }
+    }
+    if !now.log.is_empty() {
+        lately(&now, &ours);
+    }
+
+    let mut to_see_to = Vec::new();
+    let is_out = now.before.operation.as_ref();
+    if let Some(kept) = is_out {
+        to_see_to.push(format!(
+            "an operation of `solarpds {}` is kept here, and it is not known yet what became of \
+             it: the same command goes on with it",
+            kept.maker.name()
+        ));
+    }
+    // By which address the server goes is not in the store.
+    let address = now.seen.chain.server().unwrap_or_default();
+    to_see_to.extend(finding(&now, &known, is_out, address));
+    let account = store.account(did).map_err(|e| e.to_string())?;
+    match &account {
+        None => to_see_to.push(format!("{did} has no account in this store")),
+        Some(account) if now.before.is_named_by(&now.seen) => {
+            if account.handle != now.seen.handle {
+                to_see_to.push(format!(
+                    "here its handle is {}: `solarpds plc change {typed} {did} --handle <handle>` \
+                     gives both the same",
+                    account.handle.as_deref().unwrap_or("none")
+                ));
+            }
+            match place {
+                _ if now.state.is_none() => {}
+                None => to_see_to.push(format!(
+                    "this server has none of the rotation keys, so it can change nothing: \
+                     `solarpds plc change {typed} {did} --key <key-file>` puts one of its own there"
+                )),
+                Some(0) => to_see_to.push(format!(
+                    "no key ranks above this server's. If this machine or its disk is lost, so is \
+                     the account, for good: `solarpds plc key <key-file>` makes a key, and `solarpds \
+                     plc change {typed} {did} --recovery-key <did:key>` puts it there"
+                )),
+                Some(_) => {}
+            }
+        }
+        Some(_) => {}
+    }
+    if to_see_to.is_empty() {
+        println!("That is as it is here.");
+    }
+    for one in to_see_to {
+        println!("To see to: {one}.");
+    }
+    Ok(())
+}
+
+/// Says which operations came so lately that they can still be undone, by whom, and until
+/// when.
+fn lately(now: &Present, ours: &[String]) {
+    let ages = match plc_directory::ages(&now.directory, &now.before.did, None) {
+        Ok(ages) => ages,
+        Err(why) => return println!("When its operations came is not known: {why}."),
+    };
+    let links = now.seen.chain.links();
+    for (n, link) in links.iter().enumerate().skip(1) {
+        let Some((_, age)) = ages
+            .iter()
+            .find(|(cid, age)| *cid == link.cid && *age < WINDOW)
+        else {
+            continue;
+        };
+        let before = n.checked_sub(1).and_then(|before| now.log.get(before));
+        let keys = before.map(plc::rotation_keys).unwrap_or_default();
+        let place = usize::from(link.place);
+        let signer = keys.get(place);
+        let whose = if signer.is_some_and(|key| ours.contains(key)) {
+            ", this server's own: if it was not sent from here, somebody has a copy of this store"
+        } else {
+            ""
+        };
+        print!(
+            "Its operation {} came {} ago, signed with key {} of those before it, {}{whose}. ",
+            n + 1,
+            span(*age),
+            place + 1,
+            shown(signer.map(String::as_str), "none")
+        );
+        if place == 0 {
+            println!("Nobody can undo that.");
+        } else {
+            println!(
+                "A key above that one can undo it for {} more: `solarpds recover`.",
+                span(WINDOW.saturating_sub(*age))
+            );
+        }
+    }
+}
+
+/// How long something is, as one says it.
+pub(crate) fn span(time: Duration) -> String {
+    let minutes = time.as_secs() / 60;
+    let (n, what) = match minutes {
+        0..120 => (minutes, "minutes"),
+        120..7200 => (minutes / 60, "hours"),
+        _ => (minutes / (24 * 60), "days"),
+    };
+    format!("{n} {what}")
+}
+
+/// Shows what a DID is now and what is to become of it, for the owner to see before anything
+/// is sent. `ours` are this store's own keys.
+pub(crate) fn show_change(did: &str, was: &State, wanted: &State, ours: &[String]) {
+    let place = |keys: &[String]| keys.iter().position(|key| ours.contains(key));
+    let will_be = place(&wanted.rotation_keys);
+    show(did, was, &mut |key| {
+        let at = wanted.rotation_keys.iter().position(|one| one == key);
+        match (at, ours.contains(key)) {
+            (None, true) => "this server's from before, and goes",
+            (None, false) => "it goes",
+            (Some(_), true) => "this server's, and stays",
+            (Some(at), false) if will_be.is_some_and(|ours| at > ours) => {
+                "it stays, below this server's. Is it yours?"
+            }
+            (Some(_), false) => "it stays, and can take the account back. Is it yours?",
+        }
+    });
+    println!("It is to have this:");
+    println!("  handle  {}", shown(wanted.handle(), "nothing"));
+    println!("  server  {}", shown(wanted.pds(), "nothing"));
+    for (key, n) in wanted.rotation_keys.iter().zip(1..) {
+        let whose = match (ours.contains(key), was.rotation_keys.contains(key)) {
+            (true, true) => ": this server's",
+            (true, false) => ": this server's, new",
+            (false, true) => "",
+            (false, false) => ": new",
+        };
+        println!("  key {n}   {}{whose}", shown(Some(key), ""));
+    }
+}

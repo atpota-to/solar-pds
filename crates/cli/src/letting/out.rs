@@ -86,7 +86,7 @@ fn server_given(flag: &str, url: &str) -> Result<String, String> {
 
 /// The host in a server's address, without a port and without the brackets of an IPv6
 /// address.
-fn host_of(address: &str) -> &str {
+pub(crate) fn host_of(address: &str) -> &str {
     let host = address.split_once("://").map_or(address, |(_, host)| host);
     let host = host.split_once('/').map_or(host, |(host, _)| host);
     match host.strip_prefix('[').and_then(|v6| v6.split_once(']')) {
@@ -96,7 +96,7 @@ fn host_of(address: &str) -> &str {
 }
 
 /// Whether a handle is the name of a server or one below it.
-fn is_below(handle: &str, host: &str) -> bool {
+pub(crate) fn is_below(handle: &str, host: &str) -> bool {
     let (handle, host) = (handle.to_ascii_lowercase(), host.to_ascii_lowercase());
     handle
         .strip_suffix(host.as_str())
