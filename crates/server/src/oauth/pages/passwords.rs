@@ -84,6 +84,9 @@ fn make(office: Office<'_>, store: &Store, form: &str, name: &str) -> Result<Res
             return list(office, store, &who, (400, top), ("", None));
         }
         Err(problem) => {
+            // The same goes for a button that was pressed twice. The browser shows the second
+            // answer, and the first had the password.
+            let is_second = matches!(problem, Error::NameTaken(_));
             let says = match problem {
                 Error::NameTaken(name) => {
                     format!("There is one called {name} already. Give this one another name.")
@@ -93,7 +96,12 @@ fn make(office: Office<'_>, store: &Store, form: &str, name: &str) -> Result<Res
             };
             let wrong = Wrong::new(Field::New, says);
             let mut top = Html::new();
-            wrong_first(&mut top, Some(NONE_MADE), Some(&wrong));
+            if is_second {
+                wrong_first(&mut top, Some("No second one was made."), Some(&wrong));
+                top.put("<p>If you have just made it and did not see its password, revoke it and make it again.</p>");
+            } else {
+                wrong_first(&mut top, Some(NONE_MADE), Some(&wrong));
+            }
             return list(office, store, &who, (400, top), (&name, Some(&wrong)));
         }
     };

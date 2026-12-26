@@ -354,8 +354,11 @@ fn an_app_password_is_made_shown_once_used_and_revoked() {
     assert_eq!(again.status, 400);
     let text = body(&again);
     let says = "There is one called my watch already. Give this one another name.";
+    // The same is answered to a button that was pressed twice, and then the first answer,
+    // which had the password, was never seen.
     assert!(text.contains(&format!(
-        "<strong>No app password was made.</strong> {says}"
+        "<strong>No second one was made.</strong> {says} <a href=\"#new\">Go to the name</a></p>\
+         <p>If you have just made it and did not see its password, revoke it and make it again.</p>"
     )));
     assert!(text.contains(&format!("<p class=\"bad\" id=\"wrong\">{says}</p>")));
     assert!(!text.contains(password));
