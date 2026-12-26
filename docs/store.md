@@ -230,6 +230,11 @@ as it was after posts of between 100 bytes and 900 KB, 16 MiB were enough with a
 least 10 to spare. A file by that name that does not begin as this one does is
 somebody's own, and is never written to or deleted.
 
+`move-in` and `bring-posts` take in what another server sends, which can be more than
+the disk has. Each has a file of the same size without a name while it does
+that, and does not begin if there is no room for it. So when the disk is full it is they
+that stop, and the others who live here have that room again.
+
 What an app asks to be written on a full disk is refused with 503 and
 `NotEnoughResources`, "This server has no room left on its disk.", and the log
 says so too. The store is whole after that, and what was written before is still

@@ -14,9 +14,9 @@ mod common;
 
 use common::TempDir;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_store::{Error, Store, WriteError};
+use solarpds_store::{Error, SPARE_BYTES, Store, WriteError};
 use std::fs::{self, Permissions};
-use std::os::unix::fs::{PermissionsExt, chown, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -53,6 +53,19 @@ fn a_file_that_only_begins_like_a_scratch_file_stays() {
         "opening the store deleted some"
     );
     assert_eq!(there(&ours), 0, "what a crash left is still here");
+}
+
+/// Whoever takes in what may be larger than the disk has so much of it to give back.
+#[test]
+fn some_room_is_taken_on_the_disk_and_has_no_name() {
+    let dir = TempDir::new("beside-some-room");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let names = || fs::read_dir(&dir.0).unwrap().count();
+    let before = names();
+    let room = store.some_room().unwrap();
+    let is = room.metadata().unwrap();
+    assert!(is.len() == SPARE_BYTES && is.blocks() * 512 >= SPARE_BYTES);
+    assert_eq!((is.nlink(), names()), (0, before));
 }
 
 #[test]
