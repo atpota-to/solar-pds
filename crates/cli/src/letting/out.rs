@@ -208,14 +208,16 @@ fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), String
             "it stays, below the new server's"
         }
     });
-    let handle = terms.handle.as_deref().or(found.state.handle());
-    let handle = handle.filter(|handle| Handle::new(handle).is_ok());
+    let present = found.state.handle();
+    let present = present.filter(|handle| Handle::new(handle).is_ok());
+    let handle = terms.handle.as_deref().or(present);
     if let Some(to) = &terms.to {
         println!(
-            "\nThe door leads to {}, which says that it is {}, and to no other server. The handle \
-             will be {}.",
+            "\nThe door leads to {}, which says that it is {}, and to no other server. The DID will \
+             name {}, and the handle will be {}.",
             to.address,
             to.server,
+            to.in_did,
             handle.unwrap_or("the one that the tool gives")
         );
     }
@@ -238,15 +240,17 @@ fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms) -> Result<(), String
         );
     }
     let to = terms.to.as_ref().map_or("", |to| to.address.as_str());
-    how(whose, found, to, handle);
+    how(whose, found, to, [present, handle]);
     println!("To close it: {} --close", whose.command("let-out"));
     Ok(())
 }
 
 /// Gives whole lines to copy for each of the tools that can take an account away.
-fn how(whose: &Whose<'_>, found: &Found<'_>, to: &str, handle: Option<&str>) {
+fn how(whose: &Whose<'_>, found: &Found<'_>, to: &str, handles: [Option<&str>; 2]) {
     let did = &whose.did;
     let again = whose.command("let-out");
+    let [present, handle] = handles;
+    let present = present.unwrap_or(did);
     let handle = handle.unwrap_or("'<handle>'");
     let pass = found.pass.as_deref().unwrap_or("'<the pass from before>'");
     let is_web = is_web(did);
@@ -260,8 +264,8 @@ fn how(whose: &Whose<'_>, found: &Found<'_>, to: &str, handle: Option<&str>) {
          goat account migrate --pds-host {to} --new-handle {handle} --new-password '<another \
          password>' --new-email '<your mail>' --plc-token {code}\n\
          A new server that asks for an invite code gets it with --invite-code.\n\
-         With PDS MOOver: the handle is {handle}, the password {pass}, and the new server {to}. The \
-         other fields are for the new server.\n\
+         With PDS MOOver: the handle is {present}, the password {pass}, the new server {to} and the \
+         new handle {handle}. The other fields are for the new server.\n\
          To another Solar PDS: `solarpds move-out` goes without this door, which is closed first."
     );
     if is_web {

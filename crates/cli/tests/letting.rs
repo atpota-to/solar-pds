@@ -288,7 +288,7 @@ fn a_door_out_is_opened_and_gives_a_code_and_is_closed() {
     );
     says(
         &said,
-        &format!("the password {pass}, and the new server {there}"),
+        &format!("the password {pass}, the new server {there} and"),
     );
     says(&said, "none comes");
     says(&said, "Each code ends the one before it");
@@ -395,7 +395,10 @@ fn a_door_out_is_not_opened_where_the_account_would_come_to_harm() {
     let said = scene
         .let_out(&below, &["--handle", "bob.example.org"])
         .done();
-    says(&said, "The handle will be bob.example.org");
+    says(&said, "the handle will be bob.example.org");
+    // A tool that asks for both gets both.
+    says(&said, "the handle is bob.here.test, the password");
+    says(&said, "the new handle bob.example.org");
 
     // Not to itself, however it is named, nor to what is no server.
     for to in [
