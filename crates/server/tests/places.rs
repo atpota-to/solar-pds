@@ -299,11 +299,36 @@ fn an_account_is_shown_with_its_records_and_the_lines_to_type() {
     let text = body(&enter(&server, "/account"));
     assert!(!text.contains("solarpds owner"), "{text}");
 
+    // It is active while it is copied to another server, and yet nothing can be written.
+    let run = [7; 16];
+    store
+        .hold_writes(DID, &run, false, now() * 1_000_000)
+        .unwrap();
+    let text = body(&enter(&server, "/account"));
+    let copied = "<span>Active, but this account is being copied to another server, and nothing";
+    assert!(text.contains(copied), "{text}");
+    store.let_writes(DID, &run).unwrap();
+
     store.deactivate(DID, now() * 1_000_000).unwrap();
     let text = body(&enter(&server, "/account"));
     assert!(text.contains("<span>Switched off. Relays have been told"));
     assert!(text.contains(&format!("<pre>solarpds activate &lt;store&gt; {DID}</pre>")));
     assert!(!text.contains("getRepo"), "{text}");
+}
+
+#[test]
+fn what_only_shows_something_waits_for_no_other_program_that_writes() {
+    let server = start("places-only-looks");
+    let store = server.store();
+    let account = store.account(DID).unwrap().unwrap();
+    store.set_owner(Some(&account)).unwrap();
+    let other = rusqlite::Connection::open(&server.path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    for path in ["/account", "/power", "/box"] {
+        let page = enter(&server, path);
+        assert_eq!(page.status, 200, "{path}: {}", page.text());
+    }
+    other.execute_batch("ROLLBACK").unwrap();
 }
 
 #[test]

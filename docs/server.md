@@ -999,7 +999,8 @@ seconds, and here with the lock in hand that every answer needs.
 So before a request that writes is answered, the server tries whether a write could
 begin (`BEGIN IMMEDIATE`, and back). If not, it lets go of the lock and tries again
 after a few milliseconds, then after a tenth of a second each time, for five seconds. Whoever
-only reads is answered meanwhile. After that the answer is 503 with `Retry-After: 5`,
+only reads is answered meanwhile, and so are those of this server's [own
+pages](oauth.md#the-places) on which nothing can be changed. After that the answer is 503 with `Retry-After: 5`,
 and with OAuth `temporarily_unavailable`. What the server writes by itself waits for a
 minute.
 

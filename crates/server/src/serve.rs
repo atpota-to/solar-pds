@@ -2394,11 +2394,12 @@ fn run_oauth(
     if !place.busy() {
         return Err(body_error("the place was taken"));
     }
+    let writes = !call.only_looks();
     Ok(match read {
         // The store is let go of again before the answer, which takes it by itself.
-        Ok(body) => match to_write(&shared.app, busy::REQUEST).err() {
-            Some(why) => (oauth::no_store(office, call, why), true),
-            None => (oauth::answer(office, call, &body), true),
+        Ok(body) => match writes.then(|| to_write(&shared.app, busy::REQUEST).err()) {
+            Some(Some(why)) => (oauth::no_store(office, call, why), true),
+            _ => (oauth::answer(office, call, &body), true),
         },
         Err(_) => (oauth::too_large(office, call), false),
     })

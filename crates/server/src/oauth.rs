@@ -289,6 +289,11 @@ impl Call {
         self.method == Method::Post
             && !matches!(self.route, Route::Resource | Route::Server | Route::Keys)
     }
+
+    /// Whether it only has something shown: a page on which nothing can be changed.
+    pub(crate) fn only_looks(&self) -> bool {
+        matches!(self.route, Route::Account | Route::Power | Route::TheBox)
+    }
 }
 
 /// The `DPoP` headers of a request.

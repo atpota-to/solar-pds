@@ -10,7 +10,7 @@
 use super::html::{Html, crumbs, typed};
 use super::places::{Age, Let, Place, go, named_by, visit};
 use super::{Stop, host_of, name_of, only_account, theirs};
-use crate::oauth::{Call, Office};
+use crate::oauth::{Call, Office, unix_micros};
 use crate::respond::Response;
 use solarpds_store::Store;
 
@@ -28,6 +28,11 @@ fn shown(office: Office<'_>, store: &Store, who: &Let) -> Result<Response, Stop>
     let account = &who.account;
     let (did, me) = (&*account.did, name_of(account));
     let is_off = store.account_status(account)?.is_some();
+    // As while a tool copies it to another server, or once it lives there.
+    let held = match store.no_writes(did, unix_micros())? {
+        Some(why) if !is_off => format!("Active, but {why}."),
+        _ => String::new(),
+    };
     let mut html = Html::new();
     crumbs(&mut html, origin, "account");
     html.fill(
@@ -38,8 +43,10 @@ fn shown(office: Office<'_>, store: &Store, who: &Let) -> Result<Response, Stop>
             host_of(origin),
             if is_off {
                 "Switched off. Relays have been told, and no record can be written."
-            } else {
+            } else if held.is_empty() {
                 "Active"
+            } else {
+                &held
             },
         ],
     );
@@ -72,7 +79,7 @@ fn shown(office: Office<'_>, store: &Store, who: &Let) -> Result<Response, Stop>
     )
     .fill(" \u{1}</pre><p>", &[did])
     .put(if is_off {
-        "Relays are told, and records can be written again."
+        "Relays are told, and records can be written again. An account that lives on another server by now stays off."
     } else {
         "Relays are told, and apps stop showing what you wrote. Nothing is deleted. No record can be written until the account is switched on again."
     })
