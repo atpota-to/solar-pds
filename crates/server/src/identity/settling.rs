@@ -255,7 +255,11 @@ impl Settling<'_> {
     /// Reads what there is of a DID here, and then the DID, which is checked. The store is not
     /// held while that is asked.
     pub fn seen(&self, did: &str) -> Result<Present, Halt> {
-        let before = self.place.store().before(did)?;
+        let now = (self.now)();
+        let (before, time) = {
+            let store = self.place.store();
+            (store.before(did)?, store.latest_time(now)?)
+        };
         if did.starts_with("did:web:") {
             return Ok(Present {
                 seen: own_host(did, self.read).map_err(Halt::Unread)?,
@@ -267,12 +271,12 @@ impl Settling<'_> {
         }
         let directory = match (&before.operation, &before.door) {
             (Some(kept), _) => &kept.directory,
-            (None, Some(door)) if (self.now)() < door.end => &door.terms.directory,
+            (None, Some(door)) if door.is_open(time) => &door.terms.directory,
             _ => self.directory,
         };
         let directory = directory.to_owned();
         let log = match self.answers {
-            Some(answers) => answers.log(&directory, did, self.until, (self.now)()),
+            Some(answers) => answers.log(&directory, did, self.until, now),
             None => plc_directory::log_by(&directory, did, self.until),
         };
         let log = log.map_err(Halt::Unread)?;

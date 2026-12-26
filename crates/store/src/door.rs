@@ -28,6 +28,9 @@ pub const DOOR_HOURS: u32 = 24;
 /// The most hours that a door is open: seven days.
 pub const MAX_DOOR_HOURS: u32 = 7 * 24;
 
+/// The same in microseconds.
+pub(crate) const MOST: u64 = 7 * 24 * HOUR;
+
 /// The most bytes that a door takes in unless it is said: 20 GB.
 pub const DOOR_BYTES: u64 = 20_000_000_000;
 
@@ -93,6 +96,11 @@ impl Door {
     /// Whether it leads out.
     pub fn is_out(&self) -> bool {
         self.terms.to.is_some()
+    }
+
+    /// Whether it is not over at this time, which is [`Store::latest_time`]'s.
+    pub fn is_open(&self, time: u64) -> bool {
+        still::lasts(self.end, MOST, time)
     }
 
     /// Whether a code was made for it. The code itself is not kept.
@@ -186,7 +194,7 @@ pub(crate) fn read(conn: &Connection, did: &str) -> Result<Option<Door>, Error> 
 /// The one of a DID that is open.
 pub(crate) fn open(conn: &Connection, did: &str, now_micros: u64) -> Result<Option<Door>, Error> {
     let time = still::latest(conn, Some(now_micros))?;
-    Ok(read(conn, did)?.filter(|door| time < door.end))
+    Ok(read(conn, did)?.filter(|door| door.is_open(time)))
 }
 
 /// Refuses while there is one open for a DID.
@@ -218,7 +226,7 @@ fn clear(tx: &Transaction<'_>, now_micros: u64) -> Result<Vec<String>, Error> {
     for (did, row) in Row::all(tx, DOOR)? {
         // One that does not say when it ends is not this program's to judge.
         let end = row.and_then(|row| row.number("end"));
-        if end.is_some_and(|end| end <= time) {
+        if end.is_some_and(|end| !still::lasts(end, MOST, time)) {
             remove(tx, &did)?;
             over.push(did);
         }

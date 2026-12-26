@@ -285,6 +285,13 @@ the write itself every change that an account which is not active may not make
 either: to its repo, its preferences, its repos in spaces and the spaces it
 keeps. It is read as ever, and relays are told nothing.
 
+A door has an end, and so has what `move-out` keeps back. Both go by the latest time
+that the store knows: the clock's, or that of the newest revision here if it is later. So
+while an account here has a revision from the future, time stands still for them, and they
+last until `--close`, or until `renew` has been run for that account. After `renew` an
+end that was made by that time lies further away than any is made for, and counts as
+over.
+
 A program from before these rows does not look at them, and takes writes all the
 same. It cannot open a store that has them, since the schema has version 14 at
 least by then, but one that still has the store open goes on. So here too the

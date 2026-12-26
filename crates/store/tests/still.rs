@@ -256,6 +256,32 @@ fn a_run_holds_writes_back_for_an_hour_at_a_time() {
     assert!(matches!(hold(3, false, NOW), Err(Error::WritesClosed)));
 }
 
+/// Nor for a year, if the clock was a year ahead when it began, and has been put right.
+#[test]
+fn what_was_held_back_while_the_clock_was_ahead_is_not_held_back_for_as_long() {
+    let ahead = NOW + 365 * 24 * HOUR;
+    let world = World::new("still-ahead-run");
+    world
+        .store
+        .hold_writes(&world.did, &[1; 16], false, ahead)
+        .unwrap();
+    assert!(why(&world, ahead).is_some());
+    assert_eq!(why(&world, NOW), None);
+    world.post().unwrap();
+
+    let world = World::new("still-ahead-door");
+    let (before, seen) = (world.before(), world.seen());
+    let (_, pass) = world
+        .store
+        .open_door(&before, &seen, &way_out(), None, false, ahead)
+        .unwrap();
+    let entered = world.store.enter_door(&world.did, &pass.unwrap(), ahead);
+    assert!(entered.unwrap().is_some());
+    assert!(why(&world, ahead).is_some());
+    assert_eq!(why(&world, NOW), None);
+    world.post().unwrap();
+}
+
 /// An account whose identity is elsewhere takes writes again once it is activated here, or
 /// is told to be inactive and has nothing to refuse.
 #[test]

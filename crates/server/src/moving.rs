@@ -619,7 +619,7 @@ fn is_any_open(app: &App) -> Result<bool, Failure> {
     Ok(doors
         .iter()
         .filter_map(|(_, door)| door.as_ref())
-        .any(|door| !door.is_out() && time < door.end))
+        .any(|door| !door.is_out() && door.is_open(time)))
 }
 
 /// Answers a request that [`admit`] let in.

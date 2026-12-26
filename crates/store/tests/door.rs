@@ -111,6 +111,37 @@ fn a_door_is_over_by_the_latest_time_that_the_store_knows() {
     assert_eq!(world.store.door(&world.did, NOW).unwrap(), None);
 }
 
+/// The latest time that is known goes back once a revision from the future is brought back.
+/// Without a look at how far away its end is, the door would then be open for a year.
+#[test]
+fn a_door_from_when_the_clock_was_ahead_is_over_once_that_is_put_right() {
+    let world = World::new("door-ahead");
+    let ahead = NOW + 365 * 24 * HOUR;
+    let record = common::record_bytes("from next year");
+    let write = solarpds_store::RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey: "a",
+        record: &record,
+    };
+    world.store.write(&world.did, &[write], ahead).unwrap();
+    let (door, pass) = open(&world, &way_in(), Some(MAX_DOOR_HOURS), ahead).unwrap();
+    let pass = pass.unwrap();
+    let enter = |now| world.store.enter_door(&world.did, &pass, now).unwrap();
+    assert!(enter(ahead).is_some());
+    // The store still knows that time, whatever the clock says.
+    assert!(enter(NOW).is_some());
+    world.store.bring_back(&world.did, NOW).unwrap().unwrap();
+    assert!(world.store.latest_time(NOW).unwrap() < NOW + HOUR);
+    assert!(!door.is_open(NOW));
+    assert!(enter(NOW).is_none());
+    assert_eq!(world.store.door(&world.did, NOW).unwrap(), None);
+    // Another can be opened, and the one before is cleared.
+    let over = world.store.clear_doors(NOW).unwrap();
+    assert_eq!(over, std::slice::from_ref(&world.did));
+    let (door, _) = open(&world, &way_out(), Some(MAX_DOOR_HOURS), NOW).unwrap();
+    assert!(door.is_open(NOW) && door.is_open(door.end - 1) && !door.is_open(door.end));
+}
+
 /// The same command on an open door changes what it says and leaves the rest.
 #[test]
 fn a_door_that_is_open_goes_on_with_other_terms() {

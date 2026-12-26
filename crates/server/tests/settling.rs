@@ -13,7 +13,7 @@
 mod identity_support;
 
 use identity_support::did::{
-    HERE, THERE, World, a_key, away, come_here, did_key, name_key, see, way_in, way_out,
+    HERE, NOW, THERE, World, a_key, away, come_here, did_key, name_key, see, way_in, way_out,
 };
 use identity_support::{Home, Plc, call, next};
 use solarpds_drisl::Value;
@@ -22,7 +22,7 @@ use solarpds_repo::plc::{self, State};
 use solarpds_server::identity::{Answers, End, Halt, PAUSES, Place, Settling, key_of_ours, told};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_server::{App, Config};
-use solarpds_store::{By, Copied, Error, Maker, PowerState, Seen, Settled};
+use solarpds_store::{By, Copied, Error, Maker, PowerState, RecordWrite, Seen, Settled};
 use solarpds_testkit::plc::{Answer, How, json};
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -953,6 +953,40 @@ fn a_door_and_what_is_on_its_way_go_by_the_directory_they_were_made_with() {
     });
     has_landed(settled);
     assert_eq!(other.asked(), ["GET /log"]);
+}
+
+/// Whether a door is open is for the store to say. Its time stands still while a repo here
+/// has a revision from the future.
+#[test]
+fn a_door_made_while_time_stands_still_goes_by_its_own_directory_too() {
+    let home = Home::new("settling-door-ahead");
+    let other = Plc::start();
+    let mut record = Vec::new();
+    let post = solarpds_drisl::from_json(br#"{"$type":"app.bsky.feed.post"}"#).unwrap();
+    assert!(post.encode(&mut record));
+    let write = RecordWrite::Create {
+        collection: "app.bsky.feed.post",
+        rkey: "from-next-year",
+        record: &record,
+    };
+    let next_year = NOW + 365 * 24 * 3600 * 1_000_000;
+    home.store.write(&home.did, &[write], next_year).unwrap();
+    let has_it = || {
+        let by_other = |s: &Settling<'_>| {
+            let directory = &other.directory.url;
+            Settling { directory, ..*s }.seen(&home.did).is_ok()
+        };
+        home.with(by_other)
+    };
+    assert!(!has_it());
+    let there = home.with(|s| s.seen(&home.did)).unwrap();
+    let mut terms = way_out();
+    terms.directory.clone_from(&home.plc.directory.url);
+    let (before, seen) = (&there.before, &there.seen);
+    let opened = home.store.open_door(before, seen, &terms, None, true, NOW);
+    let (door, _) = opened.unwrap();
+    assert_eq!(home.store.door(&home.did, NOW).unwrap(), Some(door));
+    assert!(has_it());
 }
 
 #[test]

@@ -11,7 +11,7 @@
 //! Two reasons are in no place here, since they are plain from what else is kept: that an
 //! operation is on its way, and that the DID names another key than the account has.
 
-use crate::door::DoorId;
+use crate::door::{self, DoorId};
 use crate::operation::{Operation, Then};
 use crate::row::{self, Row};
 use crate::{Error, Store};
@@ -29,8 +29,10 @@ pub(crate) const DOOR: &str = "door";
 /// The place of a run of `move-out`.
 pub(crate) const RUN: &str = "run";
 
+const HOUR: u64 = 60 * 60 * 1_000_000;
+
 /// How long a run has no writes taken at a time, in microseconds: an hour.
-pub const RUN_MICROS: u64 = 60 * 60 * 1_000_000;
+pub const RUN_MICROS: u64 = HOUR;
 
 /// Why no writes to an account are taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +87,16 @@ pub(crate) fn latest(conn: &Connection, now_micros: Option<u64>) -> Result<u64, 
     Ok(crate::oauth::newest_written(conn)?.max(now))
 }
 
+/// Whether what has this end, and was to last for `most` at the longest, is not over yet.
+///
+/// The latest time that is known goes back once, when a repo that was written to while the
+/// clock was ahead [is brought back](Store::bring_back). An end that was made by that time
+/// is further away then than any is made, and is over: or a door would be open for a year,
+/// or an account take no writes for one. An hour more than the longest is borne.
+pub(crate) fn lasts(end: u64, most: u64, time: u64) -> bool {
+    time < end && end.saturating_sub(time) <= most.saturating_add(HOUR)
+}
+
 /// The name of the end of a place.
 fn end_of(place: &str) -> &'static str {
     if place == DOOR { "door-end" } else { "run-end" }
@@ -120,8 +132,13 @@ fn holds(
 ) -> Result<Option<u64>, Error> {
     let end = row.number(end_of(place));
     row.check()?;
+    let most = if place == DOOR {
+        door::MOST
+    } else {
+        RUN_MICROS
+    };
     match end {
-        Some(end) if latest(conn, now_micros)? < end => Ok(Some(end)),
+        Some(end) if lasts(end, most, latest(conn, now_micros)?) => Ok(Some(end)),
         _ => Ok(None),
     }
 }
