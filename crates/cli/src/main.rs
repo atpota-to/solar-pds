@@ -31,7 +31,9 @@
 //! solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
 //! solarpds activate <store> <did>
 //! solarpds deactivate <store> <did>
-//! solarpds power <store> [awake|thrifty] [--battery <percent>]
+//! solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
+//!                [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
+//! solarpds power <store> -
 //! solarpds wind-down <store> [--retry-after <seconds>]
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
@@ -231,6 +233,15 @@
 //! are told only whether they are 13, 16 and 18 or older, which the server works
 //! out each time.
 //!
+//! `power` keeps what is read of a battery and a panel, for something that runs it
+//! every few minutes. The watts are the mean since the reading before, or over `--for`
+//! seconds. What a reading leaves out is not known, but for what the battery holds and
+//! how far the clock on the wall is from UTC, which stay as they were last given. With `-`
+//! it takes the same flags from standard input, no state, nothing else, and no more than
+//! one reading a minute, and says nothing if all is well: for something that may tell how
+//! the battery is and no more. With nothing to keep or set it shows how things are.
+//! Nothing acts on a reading. See docs/power.md.
+//!
 //! `request-crawl` asks a relay, by its host name, to read this server's
 //! firehose: one HTTPS request, after which the relay keeps coming back of
 //! its own accord. `--hostname` is this server's name, as with `serve`.
@@ -331,7 +342,9 @@ const USAGE: &str = "usage:
   solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
   solarpds activate <store> <did>
   solarpds deactivate <store> <did>
-  solarpds power <store> [awake|thrifty] [--battery <percent>]
+  solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
+                 [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
+  solarpds power <store> -
   solarpds wind-down <store> [--retry-after <seconds>]
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->

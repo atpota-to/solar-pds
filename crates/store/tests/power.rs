@@ -12,10 +12,20 @@ mod common;
 
 use common::TempDir;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_store::{Power, PowerState, Store};
+use solarpds_store::readings::Reading;
+use solarpds_store::{BlobAdded, Power, PowerState, Store};
 
 const DID: &str = "did:plc:pppppppppppppppppppppppp";
 const NOW: u64 = 1_800_000_000_000_000;
+
+/// Keeps a charge as it is read.
+fn read(store: &Store, percent: u8) {
+    let reading = Reading {
+        battery: Some(percent),
+        ..Reading::default()
+    };
+    store.keep_reading(&reading, NOW).unwrap();
+}
 
 #[test]
 fn a_store_never_told_is_awake() {
@@ -39,14 +49,14 @@ fn the_state_and_the_battery_are_kept_apart() {
     let dir = TempDir::new("power-kept");
     let store = Store::open(&dir.file("s.db")).unwrap();
     // A reading before any state: awake, with the charge.
-    store.set_battery(64).unwrap();
+    read(&store, 64);
     let power = store.power().unwrap();
     assert_eq!((power.state, power.battery), (PowerState::Awake, Some(64)));
     // A state keeps the charge; a charge keeps the state.
     store
         .set_power(PowerState::WindingDown, Some(7200), NOW)
         .unwrap();
-    store.set_battery(14).unwrap();
+    read(&store, 14);
     let power = store.power().unwrap();
     assert_eq!(
         power,
@@ -70,7 +80,7 @@ fn the_state_and_the_battery_are_kept_apart() {
     again.set_power(PowerState::Thrifty, None, NOW + 2).unwrap();
     assert!(again.power().unwrap().state.writes_open());
     // A charge past full is kept as full.
-    again.set_battery(250).unwrap();
+    read(&again, 250);
     assert_eq!(again.power().unwrap().battery, Some(100));
 }
 
@@ -83,7 +93,7 @@ fn a_state_that_is_set_again_has_been_so_since_the_first_time() {
         store.power().unwrap().since_micros
     };
     // A reading makes the row, and says nothing of since when.
-    store.set_battery(50).unwrap();
+    read(&store, 50);
     assert_eq!(store.power().unwrap().since_micros, 0);
     assert_eq!(set(PowerState::Awake, 1), NOW + 1);
     assert_eq!(set(PowerState::Awake, 2), NOW + 1);
@@ -109,6 +119,55 @@ fn a_state_that_is_set_again_has_been_so_since_the_first_time() {
         .unwrap();
     let power = store.power().unwrap();
     assert_eq!((power.retry_after, power.since_micros), (Some(60), NOW + 8));
+}
+
+/// What runs every few minutes does not look through all the files that there are.
+#[test]
+fn a_store_that_is_opened_untidied_keeps_what_the_next_one_clears() {
+    let dir = TempDir::new("power-untidied");
+    let path = dir.file("s.db");
+    let store = Store::open(&path).unwrap();
+    let key = SigningKey::from_bytes(Curve::K256, &[9; 32]).unwrap();
+    store.create_account(DID, &key, NOW).unwrap();
+    let account = store.account(DID).unwrap().unwrap();
+    // Taken in at the beginning of 1970, and no record refers to it.
+    let added = store
+        .upload_blob(&account, &mut [7u8; 64].as_slice(), "image/png", 1)
+        .unwrap();
+    let (BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) = added;
+    drop(store);
+    let blobs = dir.file("s.db.blobs").join(DID);
+    let left = [
+        blobs.join(info.cid.to_string()),
+        blobs.join(".incoming-4294967295-1"),
+        dir.file("s.db.import-4294967295-1"),
+    ];
+    for scratch in &left[1..] {
+        std::fs::write(scratch, b"cut short").unwrap();
+    }
+    let there = || left.each_ref().map(|file| file.exists());
+
+    let store = Store::open_untidied(&path).unwrap();
+    assert_eq!(there(), [true; 3]);
+    read(&store, 64);
+    assert_eq!(store.power().unwrap().battery, Some(64));
+    assert!(store.account(DID).unwrap().is_some());
+    drop(store);
+    assert_eq!(there(), [true; 3]);
+    // Uploads are kept in a store that `wake` has not opened since the machine was
+    // started, as the row says that the reading made. One that was never told has none.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute("DELETE FROM power", []).unwrap();
+    drop(conn);
+    drop(Store::open_existing(&path).unwrap());
+    assert_eq!(there(), [false; 3]);
+
+    // It is a store, or it is not opened, and none is made.
+    let none = dir.file("none.db");
+    assert!(Store::open_untidied(&none).is_err());
+    assert!(!none.exists());
+    std::fs::write(&none, b"a letter to somebody").unwrap();
+    assert!(Store::open_untidied(&none).is_err());
 }
 
 #[test]

@@ -96,7 +96,8 @@ impl PowerState {
 pub struct Power {
     /// The state.
     pub state: PowerState,
-    /// The battery's charge in percent, as last given, if it was.
+    /// The battery's charge in percent, as last read, if it was. When that was,
+    /// [`Store::last_reading`] says.
     pub battery: Option<u8>,
     /// How long a client refused a write should wait, in seconds, as the
     /// supervisor last said, if it did.
@@ -163,7 +164,7 @@ impl Store {
     }
 
     /// Sets the power state, and how long a refused client should wait. The
-    /// battery's charge is kept as it was, and so is the boot writes were
+    /// newest reading is kept as it was, and so is the boot writes were
     /// opened in when the state only moves between awake and thrifty. Awake or
     /// thrifty set once more is no change: it has been so since it was first
     /// set, unless that is later than now. Each of the others says when it was
@@ -249,19 +250,6 @@ impl Store {
                                    WHERE h.account = blob.account AND h.cid = blob.cid)",
             )?
             .execute([now])?;
-        Ok(())
-    }
-
-    /// Keeps the battery's charge, in percent, as the supervisor read it.
-    /// The state is kept as it was.
-    pub fn set_battery(&self, percent: u8) -> Result<(), Error> {
-        let percent = percent.min(100);
-        self.conn
-            .prepare_cached(
-                "INSERT INTO power (id, state, battery, since) VALUES (1, 'awake', ?1, 0)
-                 ON CONFLICT (id) DO UPDATE SET battery = ?1",
-            )?
-            .execute([percent])?;
         Ok(())
     }
 

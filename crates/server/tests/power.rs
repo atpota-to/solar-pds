@@ -18,6 +18,7 @@ use common::TempDir;
 use serde_json::{Value, json};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::{App, Config, Limits, serve};
+use solarpds_store::readings::Reading;
 use solarpds_store::{PowerState, Store};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -167,7 +168,11 @@ fn writes_close_while_winding_down_and_waking() {
         .owner
         .set_power(PowerState::WindingDown, Some(7200), NOW)
         .unwrap();
-    server.owner.set_battery(14).unwrap();
+    let reading = Reading {
+        battery: Some(14),
+        ..Reading::default()
+    };
+    server.owner.keep_reading(&reading, NOW).unwrap();
     let refused = server.create("winding down");
     assert_eq!(
         (refused.status, refused.json["error"].as_str()),
