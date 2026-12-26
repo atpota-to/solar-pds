@@ -21,7 +21,7 @@ use crate::moving::{handle_free, typed, writes_open};
 use crate::settling::{halted, settling, taken_back};
 use crate::{ToEnd, USAGE, creating, not_made, now_micros, open, open_to_end};
 use solarpds_repo::PublicKey;
-use solarpds_repo::plc::State;
+use solarpds_repo::plc::{PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_server::identity::{Halt, Present, same_address};
 use solarpds_store::{DOOR_BYTES, Door, Error, MAX_DOOR_HOURS, Maker, Store, Terms};
 use solarpds_syntax::{Did, Handle};
@@ -106,8 +106,17 @@ impl<'a> Told<'a> {
         terms
     }
 
-    /// The store, and the DID that is meant.
+    /// The same for a door that is only made for a `did:plc`.
     fn whose(&self) -> Result<Whose<'a>, String> {
+        let whose = self.whoever()?;
+        if !self.close && !whose.did.starts_with("did:plc:") {
+            return Err(not_made("a door for a DID that is not a did:plc"));
+        }
+        Ok(whose)
+    }
+
+    /// The store, and the DID that is meant.
+    fn whoever(&self) -> Result<Whose<'a>, String> {
         let [path, who] = self.plain.as_slice() else {
             return Err(USAGE.into());
         };
@@ -126,9 +135,6 @@ impl<'a> Told<'a> {
                 None => creating::did_of(who)?,
             }
         };
-        if !self.close && !did.starts_with("did:plc:") {
-            return Err(not_made("a door for a DID that is not a did:plc"));
-        }
         Ok(Whose { path, store, did })
     }
 }
@@ -174,20 +180,48 @@ struct Found<'a> {
     now: &'a Present,
     /// The door that is open, if one is.
     door: Option<&'a Door>,
-    /// What the last operation makes of the DID.
+    /// What the last operation makes of the DID, or its document.
     state: &'a State,
+    /// The pass, once a door is open that has a new one.
+    pass: Option<String>,
+}
+
+/// What the document of a `did:web` says, put as operations put it.
+fn by_document(now: &Present) -> State {
+    let (chain, handle) = (&now.seen.chain, now.seen.handle.as_ref());
+    let key = chain
+        .signing_key()
+        .map(|key| ("atproto".into(), key.into()));
+    let server = chain.server().map(|server| Service {
+        kind: PDS_KIND.into(),
+        endpoint: server.into(),
+    });
+    State {
+        rotation_keys: Vec::new(),
+        verification_methods: key.into_iter().collect(),
+        also_known_as: handle
+            .iter()
+            .map(|handle| format!("at://{handle}"))
+            .collect(),
+        services: server
+            .map(|it| (PDS_SERVICE.into(), it))
+            .into_iter()
+            .collect(),
+    }
 }
 
 impl<'a> Found<'a> {
-    /// That of a DID that has not been ended.
-    fn of(now: &'a Present, store: &Store) -> Result<Found<'a>, String> {
+    /// That of a DID that has not been ended. `document` is what [`by_document`] makes of it.
+    fn of(now: &'a Present, document: &'a State, store: &Store) -> Result<Found<'a>, String> {
         let time = store.latest_time(now_micros()?);
         let time = time.map_err(|e| e.to_string())?;
-        let state = now.state.as_ref();
+        let is_web = now.state.is_none() && !now.is_ended();
+        let state = now.state.as_ref().or(is_web.then_some(document));
         Ok(Found {
             now,
             door: now.before.door.as_ref().filter(|door| door.is_open(time)),
             state: state.ok_or_else(|| format!("{} has been tombstoned", now.before.did))?,
+            pass: None,
         })
     }
 }
@@ -225,9 +259,11 @@ impl Whose<'_> {
         }
         let mut opened = None;
         let now = settling.acting(&self.did, &mut |now| {
-            let found = Found::of(now, &self.store).map_err(Halt::Unfit)?;
+            let document = by_document(now);
+            let found = Found::of(now, &document, &self.store).map_err(Halt::Unfit)?;
             let asked = &now.directory;
-            if told.directory.is_some_and(|it| !same_address(it, asked)) {
+            let is_other = |it| now.state.is_some() && !same_address(it, asked);
+            if told.directory.is_some_and(is_other) {
                 return Err(Halt::Unfit(format!(
                     "the door of {} goes by the PLC directory at {asked}: close it first",
                     self.did
@@ -244,7 +280,8 @@ impl Whose<'_> {
             Ok(())
         });
         let now = now.map_err(halted)?;
-        let found = Found::of(&now, &self.store)?;
+        let document = by_document(&now);
+        let mut found = Found::of(&now, &document, &self.store)?;
         let Some((door, pass)) = opened else {
             return Ok(());
         };
@@ -255,7 +292,7 @@ impl Whose<'_> {
             self.did,
             solarpds_repo::datetime(door.end)
         );
-        match pass {
+        match &pass {
             Some(pass) => {
                 println!("Its pass, which is shown this once: {pass}");
                 if found.door.is_some() {
@@ -269,6 +306,7 @@ impl Whose<'_> {
                 "Its pass is the one from before, which is kept nowhere: --new-pass makes another."
             ),
         }
+        found.pass = pass;
         more(&found, &door.terms)
     }
 
@@ -310,7 +348,11 @@ fn name(door: &Door) -> String {
 /// most powerful first, each with what `becomes` of it.
 fn show(did: &str, state: &State, becomes: &mut dyn FnMut(&String) -> &'static str) {
     let shown = |text| shown(text, "nothing");
-    println!("The PLC directory has this of {did}:");
+    let who = match did.starts_with("did:web:") {
+        true => "Its own document",
+        false => "The PLC directory",
+    };
+    println!("{who} has this of {did}:");
     println!("  handle  {}", shown(state.handle()));
     println!("  server  {}", shown(state.pds()));
     for (key, n) in state.rotation_keys.iter().zip(1..) {
