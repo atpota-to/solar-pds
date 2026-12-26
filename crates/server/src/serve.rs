@@ -1042,7 +1042,7 @@ enum Next {
     /// request said about itself.
     Respond {
         response: Response,
-        /// The turn of a session that moves an account, until the response is sent.
+        /// The turn of a session that moves an account, until a long response is sent.
         turn: Option<Turn>,
         used: usize,
         head_only: bool,
@@ -1461,7 +1461,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
         if buf.is_empty() && buf.capacity() > KEEP {
             buf = Vec::new();
         }
-        // Until the answer has been sent: the end of this turn of the loop.
+        // Until a long answer has been sent: the end of this turn of the loop.
         let _turn;
         let (response, used, head_only, keep_alive, http11, dpop) =
             match next(&mut stream, &mut buf, place, first)? {
@@ -1474,7 +1474,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     http11,
                     dpop,
                 } => {
-                    _turn = turn;
+                    _turn = moving::while_sent(turn, &response);
                     (
                         shared.marked(response, dpop),
                         used,
@@ -2384,7 +2384,7 @@ fn run_moving(
 }
 
 /// What is kept until a request about a space has been answered: the place the answer has
-/// if it is a long one, and the turn of a session that moves an account.
+/// and the turn of a session that moves an account, each if it is a long one.
 type HeldForSpace<'a> = (Option<StreamPlace<'a>>, Option<Turn>);
 
 /// What a request about a space comes to: the answer, whether the body was
@@ -2509,7 +2509,8 @@ fn run_space<'a>(
     {
         response = space::dressed(call, too_many());
     }
-    Ok((response, whole_body, (long.into_inner(), caller.turn())))
+    let turn = moving::while_sent(caller.turn(), &response);
+    Ok((response, whole_body, (long.into_inner(), turn)))
 }
 
 /// What has become of a body that a handler reads as it comes.

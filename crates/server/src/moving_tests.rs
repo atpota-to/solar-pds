@@ -16,11 +16,11 @@ use serde_json::{Value as Json, json};
 use solarpds_drisl::Cid;
 use solarpds_drisl::Value;
 use solarpds_repo::token;
-use solarpds_store::{By, DOOR_BYTES, Destination, Door, Seen, Store, Terms};
+use solarpds_store::{By, DOOR_BYTES, Destination, Door, PowerState, Seen, Store, Terms};
 use solarpds_testkit::plc::{Directory, How};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -169,33 +169,28 @@ fn methods() -> Vec<(&'static str, bool)> {
 /// Asks with nothing but the head, and says that there is a body. The answer is the last
 /// one: a server that asks for the body gets two bytes. Gives whether it did ask.
 fn ask(server: &Server, reads: bool, name: &str, headers: &str) -> (bool, Reply) {
-    loop {
-        let mut stream = TcpStream::connect(server.address).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
-        let (method, body) = if reads {
-            ("GET", "")
-        } else {
-            (
-                "POST",
-                "Content-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n",
-            )
-        };
-        write!(
-            stream,
-            "{method} /xrpc/{name} HTTP/1.1\r\nHost: {HOST}\r\n{headers}{body}Connection: close\r\n\r\n"
+    let mut stream = TcpStream::connect(server.address).unwrap();
+    stream.set_read_timeout(Some(LONG)).unwrap();
+    let (method, body) = if reads {
+        ("GET", "")
+    } else {
+        (
+            "POST",
+            "Content-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n",
         )
-        .unwrap();
-        let mut reply = read_reply(&mut stream, false);
-        let is_asked = reply.status == 100;
-        if is_asked {
-            stream.write_all(b"{}").unwrap();
-            reply = read_reply(&mut stream, false);
-        }
-        // The turn of the one before may be there for another moment.
-        if reply.status != 503 || !reply.text().contains("Two requests of this move") {
-            return (is_asked, reply);
-        }
+    };
+    write!(
+        stream,
+        "{method} /xrpc/{name} HTTP/1.1\r\nHost: {HOST}\r\n{headers}{body}Connection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut reply = read_reply(&mut stream, false);
+    let is_asked = reply.status == 100;
+    if is_asked {
+        stream.write_all(b"{}").unwrap();
+        reply = read_reply(&mut stream, false);
     }
+    (is_asked, reply)
 }
 
 /// What an answer comes to, as one letter.
@@ -703,10 +698,18 @@ fn two_requests_of_a_door_are_answered_at_once_and_a_third_is_asked_to_wait() {
     assert_eq!(get(&server, name, &other.access).status, 200);
     assert_eq!(finish(one, b"one").status, 200);
     // One that has gone in the middle leaves its turn too.
+    let _three = begin(&server, UPLOAD, &tokens.access, 6, b"three");
     drop(two);
-    let free =
-        |_| (ask(&server, true, name, &bearer(&tokens.access)).1.status == 200).then_some(());
-    assert!((0..3).filter_map(free).count() == 3);
+    assert!(gets_a_turn(&server, &tokens));
+}
+
+/// Whether a session gets a turn within some seconds.
+fn gets_a_turn(server: &Server, tokens: &Pair) -> bool {
+    (0..200).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        let session = get(server, "com.atproto.server.getSession", &tokens.access);
+        session.status == 200
+    })
 }
 
 #[test]
@@ -822,6 +825,10 @@ fn an_active_account_takes_only_the_blobs_that_its_records_name() {
     let create = "com.atproto.repo.createRecord";
     let made = server.ask("POST", create, &format!("{JSON}{app}"), &body.to_string());
     assert_eq!(made.status, 200, "{}", made.text());
+    let store = server.store();
+    let account = store.account(&bob.did).unwrap().unwrap();
+    let there = store.blob(&account, &cid).unwrap().unwrap();
+    std::fs::remove_file(there.path).unwrap();
 
     let tokens = enter(&server, &bob, &inwards());
     is_error(
@@ -848,10 +855,147 @@ fn an_active_account_takes_only_the_blobs_that_its_records_name() {
     );
     assert_eq!(upload(&server, &tokens.access, b"1234").status, 200);
     assert_eq!(door(&server, &ann).unwrap().taken, 10);
+    // What is here already takes no more room, and a tool that is run again brings it again.
+    assert_eq!(upload(&server, &tokens.access, b"123456").status, 200);
+    assert_eq!(door(&server, &ann).unwrap().taken, 10);
     // An archive of a space counts as well.
     let archive = mover::kept(&ann.space("den"), &by_members(false, false), &[], &[]);
     let stream = begin(&server, META, &tokens.access, archive.len(), &archive);
     is_error(&finish(stream, b""), 413, "PayloadTooLarge");
+}
+
+/// A tool brings a file and asks one thing after another meanwhile, each on a connection of
+/// its own, as soon as it has the answer to the one before.
+#[test]
+fn whoever_asks_one_thing_after_another_is_never_asked_to_wait() {
+    let (server, ann, _) = with_two();
+    let tokens = enter(&server, &ann, &inwards());
+    let _file = begin(&server, UPLOAD, &tokens.access, 6, b"one");
+    for _ in 0..200 {
+        let session = get(&server, "com.atproto.server.getSession", &tokens.access);
+        assert_eq!(session.status, 200, "{}", session.text());
+        let spaces = get(&server, "com.atproto.space.listSpaces", &tokens.access);
+        assert_eq!(spaces.status, 200, "{}", spaces.text());
+    }
+}
+
+/// The same two, and so many connections at once.
+fn with_places(places: usize) -> (Server, Person, Person) {
+    let (ann, bob) = (Person::new("ann", HOST), Person::new("bob", HOST));
+    let limits = Limits {
+        max_connections: places,
+        ..Limits::default()
+    };
+    let server = start_with(&World::new(), HOST, &[&ann, &bob], limits, &[]);
+    server.deactivate(&ann);
+    (server, ann, bob)
+}
+
+/// Whether a connection has been ended from the other side.
+fn is_ended(stream: &mut TcpStream) -> bool {
+    stream
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    match stream.read(&mut [0; 64]) {
+        Ok(n) => n == 0,
+        Err(e) => e.kind() == std::io::ErrorKind::ConnectionReset,
+    }
+}
+
+/// Whoever knows that a door is open can send words without a pass, and take their time.
+#[test]
+fn strangers_at_an_open_door_do_not_take_every_place() {
+    let places = 4;
+    let (server, ann, bob) = with_places(places);
+    open(&server, &ann, &inwards());
+    let phone = server.app_password(&bob);
+    let mut strangers = Vec::new();
+    for _ in 0..3 * places {
+        let mut stream = TcpStream::connect(server.address).unwrap();
+        write!(
+            stream,
+            "POST /xrpc/{CREATE} HTTP/1.1\r\nHost: {HOST}\r\n{JSON}Content-Length: 1000\r\n\r\n{{"
+        )
+        .unwrap();
+        strangers.push(stream);
+        let session = server.ask("GET", "com.atproto.server.getSession", &phone, "");
+        assert_eq!(session.status, 200, "{}", session.text());
+    }
+    let gone = strangers
+        .iter_mut()
+        .filter_map(|it| is_ended(it).then_some(()));
+    assert!(gone.count() >= 2 * places);
+}
+
+/// The file that a tool sends gives its place to a newcomer, as an app's does. The tool sends
+/// it again.
+#[test]
+fn an_upload_through_a_door_gives_way_when_every_place_is_taken() {
+    let (server, ann, _) = with_places(2);
+    let tokens = enter(&server, &ann, &inwards());
+    let mut both = [b"one", b"two"].map(|it| begin(&server, UPLOAD, &tokens.access, 6, it));
+    let about = server.ask("GET", "com.atproto.server.describeServer", "", "");
+    assert_eq!(about.status, 200, "{}", about.text());
+    let ended = both.iter_mut().filter_map(|it| is_ended(it).then_some(()));
+    assert_eq!(ended.count(), 1);
+    assert_eq!(upload(&server, &tokens.access, b"three").status, 200);
+}
+
+/// A long answer takes as long as whoever asked for it reads, and so long it has its turn.
+#[test]
+fn an_answer_that_is_not_read_keeps_its_turn_until_it_is_given_up() {
+    let (server, _, bob) = with_two();
+    let blob = "x".repeat(8 * 1024 * 1024);
+    let phone = server.app_password(&bob);
+    let headers = format!("{phone}Content-Type: image/png\r\n");
+    let kept = server.ask("POST", UPLOAD, &headers, &blob);
+    assert_eq!(kept.status, 200, "{}", kept.text());
+    let record = json!({"$type": "com.example.note", "picture": kept.json()["blob"]});
+    let body = json!({"repo": bob.did, "collection": "com.example.note", "record": record});
+    let create = "com.atproto.repo.createRecord";
+    let made = server.ask("POST", create, &format!("{JSON}{phone}"), &body.to_string());
+    assert_eq!(made.status, 200, "{}", made.text());
+
+    let tokens = enter(&server, &bob, &outwards());
+    let cid = Cid::of_raw(blob.as_bytes());
+    let unread = || {
+        let mut stream = TcpStream::connect(server.address).unwrap();
+        stream.set_read_timeout(Some(LONG)).unwrap();
+        write!(
+            stream,
+            "GET /xrpc/com.atproto.sync.getBlob?did={}&cid={cid} HTTP/1.1\r\nHost: {HOST}\r\n{}\r\n",
+            bob.did,
+            bearer(&tokens.access)
+        )
+        .unwrap();
+        assert_eq!(read_reply(&mut stream, true).status, 200);
+        stream
+    };
+    let both = [unread(), unread()];
+    let name = "com.atproto.server.getSession";
+    is_error(
+        &get(&server, name, &tokens.access),
+        503,
+        "ServiceUnavailable",
+    );
+    drop(both);
+    assert!(gets_a_turn(&server, &tokens));
+}
+
+/// The battery is low while a door is open: whoever has the pass hears that they are to come
+/// back, before anything of theirs is read.
+#[test]
+fn an_account_is_not_made_while_writes_are_closed() {
+    let (server, ann, _) = with_two();
+    open(&server, &ann, &inwards());
+    server
+        .store()
+        .set_power(PowerState::Asleep, None, micros())
+        .unwrap();
+    let (is_asked, reply) = ask(&server, false, CREATE, "");
+    assert!(!is_asked);
+    is_error(&reply, 503, "ServiceUnavailable");
+    assert!(reply.header("retry-after").is_some());
 }
 
 #[test]
@@ -869,7 +1013,6 @@ fn a_space_comes_in_through_a_door_and_can_be_looked_at_for_an_hour_after() {
     assert!(all.text().contains(&space), "{}", all.text());
 
     server.store().activate(&ann.did, micros()).unwrap();
-    set_time(&server, &ann, "active", micros());
     assert_eq!(get(&server, list, &tokens.access).status, 200);
     set_time(&server, &ann, "active", micros() - HOUR - HOUR / 60);
     is_error(&get(&server, list, &tokens.access), 403, "Forbidden");

@@ -13,7 +13,9 @@ use solarpds_drisl::Value;
 use solarpds_store::Door;
 
 /// The refusal of whoever brings an account without the pass, whatever else is wrong and
-/// whether or not there is a door for that account: nobody learns more without it.
+/// whether or not there is a door for that account. Its words say nothing more. How long it
+/// takes may, since a pass is only looked at where there is one: that somebody is about to
+/// come here is no secret worth more work for every request, and the pass is 120 random bits.
 fn needs_the_pass() -> Failure {
     named(
         "InvalidPassword",

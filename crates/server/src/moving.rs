@@ -23,8 +23,8 @@ use crate::oauth::{hold, unix_micros, unix_secs};
 use crate::respond::auth::bearer;
 use crate::respond::procedure::{deactivated, json_body, text};
 use crate::respond::{
-    App, Auth, Credentials, Failure, Grant, Needs, Params, Response, auth_failure, failed, field,
-    internal, invalid, log, not_here, procedure, writes_closed,
+    App, Auth, Body, Credentials, Failure, Grant, Needs, Params, Response, auth_failure, failed,
+    field, internal, invalid, log, not_here, procedure, writes_closed,
 };
 use crate::space::{Given, Office};
 use solarpds_drisl::{Value, from_json};
@@ -307,6 +307,13 @@ impl Doors {
     }
 }
 
+/// The turn of a door for as long as an answer is sent. For one that is ready whole there is
+/// none: nothing is read for it any more, and a tool that has it asks for the next thing
+/// before it is known here that the last byte has come.
+pub(crate) fn while_sent(turn: Option<Turn>, response: &Response) -> Option<Turn> {
+    turn.filter(|_| !matches!(response.body, Body::Bytes(_)))
+}
+
 /// One of the turns of a door, until the last copy of it is dropped.
 #[derive(Debug, Clone)]
 pub(crate) struct Turn(#[expect(dead_code, reason = "it is there to be dropped")] Arc<Held>);
@@ -497,7 +504,8 @@ pub(crate) fn takes(app: &App, auth: &Auth, bytes: u64) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Checks a blob that has come through a door, before it is kept, and counts it. An
+/// Checks a blob that has come through a door, before it is kept, and counts it, but for one
+/// that is here already: a move that is run again brings all of them once more. An
 /// account that is active here has what its owner writes: it gets what a record names, and
 /// nothing else.
 pub(crate) fn takes_blob(app: &App, auth: &Auth, intake: &Intake) -> Result<(), Failure> {
@@ -510,6 +518,9 @@ pub(crate) fn takes_blob(app: &App, auth: &Auth, intake: &Intake) -> Result<(), 
         if !store.blob_needed(&auth.account, cid)? {
             return Err(not_for_a_move());
         }
+    }
+    if intake.is_here() {
+        return Ok(());
     }
     takes(app, auth, intake.size())
 }

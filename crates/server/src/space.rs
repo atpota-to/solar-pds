@@ -161,7 +161,7 @@ impl Caller {
         matches!(self, Caller::Account(_))
     }
 
-    /// The turn that a request through a door has, to be held until the answer has been
+    /// The turn that a request through a door has, to be held until a long answer has been
     /// sent.
     pub(crate) fn turn(&self) -> Option<Turn> {
         match self {
