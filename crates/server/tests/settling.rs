@@ -383,6 +383,36 @@ fn what_has_landed_is_not_taken_back() {
     assert!(matches!(close(&home, true), Ok(End::Nothing)));
 }
 
+/// The command was cut off as its operation landed, and a server finds that out. Nobody who
+/// runs the command again hears more than that there is nothing to do.
+#[test]
+fn a_look_says_what_a_command_would_have_said_of_what_is_left() {
+    let looks_after = |name: &str, act: fn(&Home) -> Result<End, Halt>| {
+        let home = Home::new(name);
+        let log = home.log();
+        home.plc.twist(move |_, asked| match asked.is_post() {
+            true => is_lost(),
+            false => as_before(&log),
+        });
+        stays(act(&home));
+        home.plc.usual();
+        let look = home.with(|s| s.look(&home.did, HERE)).unwrap();
+        let (_, settled, told) = look.settled.unwrap();
+        assert!(matches!(settled, Settled::Landed(_)), "{settled:?}");
+        told
+    };
+    let left = looks_after("settling-left-keys", change_keys);
+    assert!(left.contains("restart the server"), "{left}");
+    assert!(left.contains("make a copy of the store"), "{left}");
+    let left = looks_after("settling-left-out", move_out);
+    assert!(left.contains("run it again"), "{left}");
+    let left = looks_after("settling-left-none", |home| change(home, NAME));
+    assert!(
+        left.ends_with("names https://pds.example.com now"),
+        "{left}"
+    );
+}
+
 #[test]
 fn one_that_is_taken_back_needs_the_key_that_signed_it() {
     let home = Home::new("settling-back-key");

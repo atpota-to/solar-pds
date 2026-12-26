@@ -13,7 +13,7 @@
 use super::asking::{halted, seen, settling};
 use super::{Call, door, json, missing_blobs, name, not_for_a_move, sign_in, tokens};
 use crate::identity::{
-    End, Halt, KEYS_BEFORE, Part, Present, is_at, keys_before, left_to_do, told,
+    End, Halt, KEYS_BEFORE, LEFT_THERE, Part, Present, is_at, keys_before, left_to_do, told,
 };
 use crate::oauth::{hold, unix_micros};
 use crate::respond::auth::auth_failure;
@@ -48,8 +48,15 @@ fn needs_the_pass() -> Failure {
     )
 }
 
-/// Writes down what came through a door.
-fn note(door: &Door, did: &str, what: Arguments<'_>) {
+/// Writes down what came through a door, but for something of the same `sort` as a moment ago.
+fn note(office: Office<'_>, door: &Door, did: &str, sort: &'static str, what: Arguments<'_>) {
+    if office.app().doors.is_news(&door.id, sort) {
+        write_down(door, did, what);
+    }
+}
+
+/// Writes down something of a door.
+fn write_down(door: &Door, did: &str, what: Arguments<'_>) {
     log(format_args!(
         "door {} (in) of {did}: {what}",
         name(&door.id)
@@ -172,11 +179,8 @@ fn make(
         (Some(Err(why)), _) => Err(why),
         (_, Err(why)) => Err(halted(why)),
         (made, Ok(_)) => {
-            note(
-                door,
-                did,
-                format_args!("the account is here, and not active"),
-            );
+            let what = format_args!("the account is here, and not active");
+            note(office, door, did, "here", what);
             made.unwrap_or_else(|| Err(internal("no account was made")))
         }
     }
@@ -193,7 +197,8 @@ fn may_come(
     let exists = |words: &'static str| named("AlreadyExists", words.into());
     let before = &now.before;
     if before.account == Here::Active {
-        return Err(exists("This account is active here already"));
+        let words = format!("This account is active here already. {LEFT_THERE}");
+        return Err(named("AlreadyExists", words));
     }
     if before.account != Here::No && before.is_named_by(&now.seen) {
         return Err(exists(
@@ -301,8 +306,10 @@ pub(super) fn import_repo(
     let commit = Commit::decode(&store.commit_bytes(account)?);
     let is_newest = commit.is_ok_and(|commit| commit.verify(&key).is_ok());
     note(
+        office,
         &door,
         did,
+        "repo",
         format_args!(
             "its repo is here: {} records at revision {} of {}, signed with the key that its DID \
              {}",
@@ -529,11 +536,8 @@ pub(super) fn submit_plc_operation(
         End::Settled(ending) => ending,
         End::Nothing if is_over => return has_landed(office, did, &operation),
         End::Stays(why) => {
-            note(
-                &door,
-                did,
-                format_args!("its operation is on its way: {why}"),
-            );
+            let what = format_args!("its operation is on its way: {why}");
+            note(office, &door, did, "way", what);
             return Err(Failure::new(503, "ServiceUnavailable", why).after(30));
         }
         End::Refused(why) => {
@@ -652,8 +656,12 @@ fn say_it_is_here(
     door: &Door,
     state: Option<&State>,
 ) -> Result<(), Failure> {
-    note(door, did, format_args!("the account is active here"));
     let app = office.app();
+    if !app.doors.is_news(&door.id, "active") {
+        return Ok(());
+    }
+    let what = format_args!("the account is active here. {LEFT_THERE}");
+    write_down(door, did, what);
     for line in left_to_do(
         app.store(),
         "<store>",
@@ -661,7 +669,7 @@ fn say_it_is_here(
         state,
         &door.terms.recovery_keys,
     )? {
-        note(door, did, format_args!("SEE TO THIS: {line}"));
+        write_down(door, did, format_args!("SEE TO THIS: {line}"));
     }
     Ok(())
 }

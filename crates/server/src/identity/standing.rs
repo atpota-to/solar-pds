@@ -5,6 +5,12 @@
 use solarpds_repo::datetime;
 use solarpds_store::{Door, Error, Operation, Store, Then};
 
+/// What is said of an account that a tool brought and that is active here: the last thing that
+/// the tool does is at the other server, and nobody here knows whether it did.
+pub(crate) const LEFT_THERE: &str = "If the tool was stopped before it was done, the account is \
+                                     active at the old server too: sign in there, and `goat \
+                                     account deactivate`";
+
 /// What there is to say of the door, the operation that is on its way and the writes of a
 /// DID, each in a line. Nothing for an account that simply lives here.
 pub fn standing(store: &Store, did: &str, now_micros: u64) -> Result<Vec<String>, Error> {
@@ -37,6 +43,10 @@ fn of_door(door: &Door, time: u64) -> String {
         (None, None) => "nobody has signed in at it".to_owned(),
         (None, Some(at)) => format!("somebody signed in at it on {}", datetime(at)),
     };
+    let there = match door.active {
+        Some(_) => [". ", LEFT_THERE].concat(),
+        None => String::new(),
+    };
     let taken = match door.is_out() {
         true => String::new(),
         false => format!(", {} MB have come through it", door.taken / 1_000_000),
@@ -47,7 +57,7 @@ fn of_door(door: &Door, time: u64) -> String {
         (false, false) => "",
     };
     format!(
-        "{which} is open until {}: {done}{taken}{code}",
+        "{which} is open until {}: {done}{taken}{code}{there}",
         datetime(door.end)
     )
 }

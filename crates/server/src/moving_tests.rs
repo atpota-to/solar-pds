@@ -1398,6 +1398,16 @@ fn the_directory_is_asked_once_a_minute_for_a_did_and_at_once_after_something_wa
 }
 
 #[test]
+fn what_is_asked_again_and_again_is_not_written_down_each_time() {
+    let doors = super::Doors::new([0; 32]);
+    let (one, two) = ([1; 16], [2; 16]);
+    assert!(doors.is_news(&one, "code"));
+    assert!(!doors.is_news(&one, "code"));
+    // What is said of another door, or something else of this one, is not held back.
+    assert!(doors.is_news(&two, "code") && doors.is_news(&one, "token"));
+}
+
+#[test]
 fn nothing_is_released_that_answers_a_door_as_if_it_were_not_made() {
     for (file, text) in [
         ("coming.rs", include_str!("moving/coming.rs")),

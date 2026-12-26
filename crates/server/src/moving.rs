@@ -34,6 +34,7 @@ use solarpds_repo::token;
 use solarpds_store::{Account, Door, DoorId, Error, Intake};
 use std::io::ErrorKind;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 pub(crate) use going::may_have_token;
 
@@ -270,7 +271,13 @@ pub(crate) struct Doors {
     turns: Mutex<Vec<DoorId>>,
     /// What the PLC directory said last.
     asked: Answers,
+    /// What was written to the log a moment ago, of which door, and when.
+    said: Mutex<Vec<(DoorId, &'static str, Instant)>>,
 }
+
+/// How long something that a tool can ask for as often as it likes is not written to the log
+/// again. That is on the SD card.
+const SAID: Duration = Duration::from_secs(10);
 
 /// How many requests of one door are answered at once. One tool needs no more, and
 /// whoever got hold of a pass is not to have every place.
@@ -286,7 +293,20 @@ impl Doors {
             secret,
             turns: Mutex::new(Vec::new()),
             asked: Answers::new(),
+            said: Mutex::new(Vec::new()),
         }
+    }
+
+    /// Whether something of this sort is to be written to the log of a door: not if it was
+    /// a moment ago.
+    fn is_news(&self, door: &DoorId, what: &'static str) -> bool {
+        let mut said = hold(&self.said);
+        said.retain(|(.., at)| at.elapsed() < SAID);
+        let is_news = !said.iter().any(|(id, sort, _)| (id, *sort) == (door, what));
+        if is_news {
+            said.push((*door, what, Instant::now()));
+        }
+        is_news
     }
 
     /// One of the turns of a door, or word that it has to be waited for.

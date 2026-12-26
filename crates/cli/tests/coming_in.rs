@@ -17,7 +17,7 @@ use coming::{
     ACTIVATE, Answer, CAR, CREATE, HANDLE, HERE, IMPORT, JSON, PREFERENCES, PUT_PREFERENCES,
     SESSION, SIGN_IN, STATUS, SUBMIT, Scene, Serving, UPLOAD, WANTED, access, did_key,
 };
-use mover::{Reply, says};
+use mover::{Ran, Reply, says};
 use serde_json::json;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -185,7 +185,12 @@ fn a_tool_begins_again_after_a_stop_at_every_step() {
     scene.is_here(&server);
     // From here on there is nothing to begin again.
     let again = scene.create(&server, &pass);
-    again.refused(400, "AlreadyExists", "active here already");
+    let again = again.refused(400, "AlreadyExists", "active here already");
+    // But the old server may not know, if the tool was stopped right before the end.
+    let last_step = "goat account deactivate";
+    says(&again.text(), last_step);
+    let accounts = mover::solarpds(&scene.dir, &["accounts", "new.db"]).output();
+    says(&Ran::of(&accounts.unwrap()).done(), last_step);
     let session = scene.sign_in(&server, &pass);
     server.post_nothing(ACTIVATE, &session).done();
     let import = scene.import(&server, &session);
@@ -362,6 +367,11 @@ fn the_same_call_twice_is_the_same_as_once() {
     server.post_nothing(ACTIVATE, &session).done();
     server.post_nothing(ACTIVATE, &session).done();
     scene.is_here(&server);
+    // Whoever has the pass can ask that as often as they like.
+    let log = server.log();
+    let times = log.matches("the account is active here").count();
+    assert!(times < 3, "{log}");
+    says(&log, "goat account deactivate");
 }
 
 /// The old server asks the directory itself, and signs on what that says by then: this one may

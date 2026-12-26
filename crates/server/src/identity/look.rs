@@ -187,6 +187,23 @@ pub fn changed_by_others(now: &Present, known: &Known, kept: Option<&Operation>)
     is_by_others(now, known, kept).then(|| by_others(did, has_other_keys))
 }
 
+/// What the command that made an operation would have said is left to do, had it not been cut
+/// off before it knew that this landed. Run again, it finds nothing to do by itself.
+fn left_by(kept: &Operation) -> &'static str {
+    match kept.maker {
+        Maker::MoveOut | Maker::MoveIn => {
+            ". If that command did not come to its end, run it again: there is a step left at the \
+             other server"
+        }
+        _ if kept.new_key.is_some() => {
+            ". The account has new keys: restart the server, which goes by the old secrets for its \
+             sessions until then, and make a copy of the store, since none from before can bring \
+             the account back"
+        }
+        _ => "",
+    }
+}
+
 impl Settling<'_> {
     /// Looks at the DID of an account: settles what is on its way, unless writes are closed,
     /// holds what the DID says against what there is here, and writes down what somebody has
@@ -210,7 +227,10 @@ impl Settling<'_> {
                 Err(why) => return Err(why),
                 Ok((settled, now)) => {
                     look.settled = now.before.operation.as_ref().map(|kept| {
-                        let told = told(did, kept, &settled, &now.seen);
+                        let mut told = told(did, kept, &settled, &now.seen);
+                        if matches!(settled, Settled::Landed(_)) {
+                            told.push_str(left_by(kept));
+                        }
                         (kept.maker, settled, told)
                     });
                 }

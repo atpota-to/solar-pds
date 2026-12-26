@@ -24,7 +24,7 @@ use crate::space::{Given, Office};
 use solarpds_drisl::{Value, json_string, to_json};
 use solarpds_repo::plc::{self, PDS_KIND, State};
 use solarpds_space::KemKey;
-use solarpds_store::{Account, By, Error, Maker, Settled, Store};
+use solarpds_store::{Account, By, DoorId, Error, Maker, Settled, Signed, Store};
 use wish::Leaving;
 
 /// What a service token of a move is for, and nothing else.
@@ -59,19 +59,21 @@ pub(crate) fn may_have_token(
             "a token for a move lasts for five minutes at most".into(),
         ));
     }
-    log(format_args!(
-        "door {} (out) of {}: a token was given to make the account at {aud}",
-        name(&door.id),
-        auth.account.did
-    ));
+    if app.doors.is_news(&door.id, "token") {
+        log(format_args!(
+            "door {} (out) of {}: a token was given to make the account at {aud}",
+            name(&door.id),
+            auth.account.did
+        ));
+    }
     Ok(())
 }
 
-/// The account of a session at a door, and the door's name for the log.
-fn who(auth: Option<&Auth>) -> Result<(&Account, String), Failure> {
+/// The account of a session at a door, and the door.
+fn who(auth: Option<&Auth>) -> Result<(&Account, &DoorId), Failure> {
     let auth = auth.ok_or_else(not_for_a_move)?;
     let (_, door) = auth.moving().ok_or_else(not_for_a_move)?;
-    Ok((&auth.account, name(door)))
+    Ok((&auth.account, door))
 }
 
 /// This server's address, as it puts it into a DID.
@@ -138,17 +140,20 @@ fn separate(body: &mut Vec<u8>) {
 /// signature is made. No letter is sent: there is no address to send one to, and whoever is
 /// to have the code is at the machine.
 pub(super) fn request_plc_operation_signature(
-    _: Office<'_>,
+    office: Office<'_>,
     _: &Call,
     auth: Option<&Auth>,
     _: Given<'_>,
 ) -> Result<Response, Failure> {
     let (account, door) = who(auth)?;
-    log(format_args!(
-        "door {door} (out) of {0}: a tool asks for the code. If that is you: `solarpds let-out \
-         <store> {0} --code` prints one",
-        account.did
-    ));
+    if office.app().doors.is_news(door, "code") {
+        log(format_args!(
+            "door {1} (out) of {0}: a tool asks for the code. If that is you: `solarpds let-out \
+             <store> {0} --code` prints one",
+            account.did,
+            name(door)
+        ));
+    }
     Ok(nothing())
 }
 
@@ -164,12 +169,16 @@ pub(super) fn sign_plc_operation(
     given: Given<'_>,
 ) -> Result<Response, Failure> {
     let (account, door) = who(auth)?;
+    let id = name(door);
     // Whoever is at the tool sees why, and is not always who is at the machine.
     let failed = |failure: &Failure| {
+        if !office.app().doors.is_news(door, "refused") {
+            return;
+        }
         let did = &account.did;
         let why = solarpds_fetch::printable(failure.message.as_bytes(), 600);
         log(format_args!(
-            "door {door} (out) of {did}: nothing was signed: {why}"
+            "door {id} (out) of {did}: nothing was signed: {why}"
         ));
     };
     let (code, wish) = asked(given).inspect_err(failed)?;
@@ -196,26 +205,36 @@ pub(super) fn sign_plc_operation(
     let (now, signed) = signed.inspect_err(failed)?;
     let signed = signed.ok_or_else(not_for_a_move)?.signed;
     office.app().events().poke();
+    if now
+        .before
+        .operation
+        .is_none_or(|kept| kept.signed != signed)
+    {
+        say_what_was_signed(&account.did, &id, &signed, now.seen.chain.rotation_keys());
+    }
 
+    let mut body = b"{\"operation\":".to_vec();
+    to_json(signed.bytes(), &mut body).map_err(internal)?;
+    body.push(b'}');
+    Ok(with(200, JSON, body))
+}
+
+/// Writes down what an operation that was signed makes of a DID that had these rotation keys
+/// `before`.
+fn say_what_was_signed(did: &str, door: &str, signed: &Signed, before: &[String]) {
     let state = signed.state();
-    let before = now.seen.chain.rotation_keys();
     let new = state
         .rotation_keys
         .iter()
         .filter(|key| !before.contains(key));
     log(format_args!(
-        "door {door} (out) of {}: signed. Once the PLC directory has it the DID names {}, as {}, \
-         with these new rotation keys: {}. The operation is {}",
-        account.did,
+        "door {door} (out) of {did}: signed. Once the PLC directory has it the DID names {}, as \
+         {}, with these new rotation keys: {}. The operation is {}",
         state.pds().unwrap_or("no server"),
         state.handle().unwrap_or("nobody"),
         Vec::from_iter(new.map(String::as_str)).join(", "),
         signed.cid()
     ));
-    let mut body = b"{\"operation\":".to_vec();
-    to_json(signed.bytes(), &mut body).map_err(internal)?;
-    body.push(b'}');
-    Ok(with(200, JSON, body))
 }
 
 /// The refusal of a code, by the name that the reference gives it.
@@ -340,7 +359,13 @@ pub(super) fn deactivate_account(
         }
         _ => "the account has left, and everybody is signed out here",
     };
-    log(format_args!("door {door} (out) of {}: {what}", account.did));
+    if office.app().doors.is_news(door, "left") {
+        log(format_args!(
+            "door {} (out) of {}: {what}",
+            name(door),
+            account.did
+        ));
+    }
     Ok(nothing())
 }
 
