@@ -679,3 +679,24 @@ fn what_makes_no_sense_is_refused_before_anything_is_done() {
         "for another one it has to move to another server, and back",
     );
 }
+
+/// Whether it was this command that saw the new keys land, or the server, which says less:
+/// what is to be done then is said to whoever runs it again.
+#[test]
+fn what_is_to_be_done_after_new_keys_is_said_wherever_they_were_seen_to_land() {
+    let (scene, did) = one("told-later", &[1]);
+    scene.run(&change("", &["--new-keys"])).done();
+    scene.twist(|there, asked: &Asked| match asked.is_post() {
+        true => How::DoesAndSays(Answer::json(502, "{}")),
+        false if there.ledger().all().len() > 1 => How::Says(Answer::json(502, "{}")),
+        false => How::Usual,
+    });
+    assert!(!scene.run(&change("", &["--new-keys", "--send"])).ok);
+    scene.straight();
+    scene.looks(&did);
+    assert_eq!(scene.operations(&did), 2);
+    let said = scene.run(&change("", &["--new-keys", "--send"])).done();
+    says(&said, "nothing was sent");
+    says(&said, "1. Restart the server");
+    says(&said, "delete them");
+}

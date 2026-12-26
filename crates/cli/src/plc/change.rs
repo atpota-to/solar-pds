@@ -234,7 +234,8 @@ impl<'a> Wish<'a> {
                 Err(why) => failed.push(why),
             }
         }
-        if has_landed && self.keys.is_some() {
+        // Also where the server or a `wake` has seen them land, which say none of this.
+        if self.keys.is_some() && (has_landed || failed.is_empty()) {
             self.say_new_keys();
         }
         if !failed.is_empty() {
@@ -712,7 +713,7 @@ impl<'a> Wish<'a> {
         let path = typed(self.plain.first().copied().unwrap_or_default());
         println!(
             "The old keys can do nothing any more.\n\
-             Do now:\n  \
+             Do now what is not done yet:\n  \
              1. Restart the server. It has new secrets for its sessions, and goes by the old ones \
              until then. Every app has to be signed in anew.\n  \
              2. Make a copy of the store. The copies you have from before can no longer bring this \
