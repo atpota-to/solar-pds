@@ -16,7 +16,7 @@
 
 use crate::power::boot_id;
 use crate::{Account, Error, Store, account_row};
-use rusqlite::{OptionalExtension, Row, ToSql, Transaction, TransactionBehavior};
+use rusqlite::{ToSql, Transaction, TransactionBehavior};
 
 /// How long an hour is, in seconds.
 pub const HOUR: i64 = 3_600;
@@ -104,7 +104,7 @@ pub struct LastReading {
 }
 
 /// What the readings of an hour or a day come to.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PowerSum {
     /// When it began, by the clock on the wall.
     pub at: i64,
@@ -218,18 +218,28 @@ pub fn last_fall(hours: &[PowerSum]) -> Option<Fall> {
     None
 }
 
-/// A number with up to three places after the point, in thousandths. No sign, no
-/// exponent, no `inf` and no `nan`, which Rust's own reader of numbers would take.
+/// A whole number of digits and nothing else. Rust's own reader takes a sign as well.
+fn whole(text: &str) -> Option<u32> {
+    let digits = text.bytes().all(|b| b.is_ascii_digit());
+    text.parse().ok().filter(|_| digits)
+}
+
+/// A number with a point in it or without, in thousandths. No sign, no exponent, no `inf`
+/// and no `nan`. Digits after the third behind the point are left out.
 fn thousandths(text: &str, most: u32) -> Option<u32> {
-    let (whole, part) = text.split_once('.').unwrap_or((text, "0"));
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if !digits(whole) || !digits(part) {
+    let (before, after) = text.split_once('.').unwrap_or((text, "0"));
+    let (kept, rest) = after.split_at_checked(after.len().min(3))?;
+    if !rest.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let mut value = whole.parse::<u32>().ok()?.checked_mul(1_000)?;
-    for (digit, worth) in part.bytes().zip([100, 10, 1]) {
-        value = value.checked_add(u32::from(digit - b'0') * worth)?;
-    }
+    let worth = match kept.len() {
+        1 => 100,
+        2 => 10,
+        _ => 1,
+    };
+    let value = whole(before)?
+        .checked_mul(1_000)?
+        .checked_add(whole(kept)? * worth)?;
     (value <= most.checked_mul(1_000)?).then_some(value)
 }
 
@@ -241,12 +251,10 @@ fn zone(text: &str) -> Option<i32> {
         ("-", rest) => (-1, rest),
         _ => return None,
     };
-    if rest.len() != 4 || !rest.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let both: i32 = rest.parse().ok()?;
+    let both = whole(rest).filter(|_| rest.len() == 4)?;
     let (hours, minutes) = (both / 100, both % 100);
-    (hours <= 14 && minutes < 60).then_some(sign * (hours * 3_600 + minutes * 60))
+    let secs = i32::try_from(hours * 3_600 + minutes * 60).ok()?;
+    (hours <= 14 && minutes < 60).then_some(sign * secs)
 }
 
 /// Thousandths as people read them, with one place after the point: `7.7`.
@@ -315,15 +323,44 @@ const ADD: &str = "INSERT INTO power_sum AS p
 const DROP_OLD: &str = "DELETE FROM power_sum WHERE day = ?1 AND at <=
     (SELECT at FROM power_sum WHERE day = ?1 AND at < ?3 ORDER BY at DESC LIMIT 1 OFFSET ?2)";
 
-/// What came in or went out, from the column with this number and the one after it.
-fn flow(row: &Row<'_>, column: usize) -> rusqlite::Result<Flow> {
-    Ok(Flow {
-        energy: row.get::<_, i64>(column)?.try_into().unwrap_or(0),
-        secs: row.get(column + 1)?,
-    })
+/// A number that the store has, if it is there and is one of these.
+fn fit<T: TryFrom<i64>>(number: Option<i64>) -> Option<T> {
+    number.and_then(|number| number.try_into().ok())
+}
+
+/// What came in or went out, from its two columns.
+fn flow(energy: Option<i64>, secs: Option<i64>) -> Flow {
+    Flow {
+        energy: fit(energy).unwrap_or(0),
+        secs: fit(secs).unwrap_or(0),
+    }
 }
 
 impl Store {
+    /// What a query gives whose columns are numbers and nothing else: `columns` of them for
+    /// each row, one row after the other. All that is read here is read by this.
+    fn numbers(
+        &self,
+        sql: &str,
+        params: &[&dyn ToSql],
+        columns: usize,
+    ) -> Result<Vec<Option<i64>>, Error> {
+        let mut stmt = self.conn.prepare_cached(sql)?;
+        let mut rows = stmt.query(params)?;
+        let mut all = Vec::new();
+        while let Some(row) = rows.next()? {
+            for column in 0..columns {
+                all.push(row.get(column)?);
+            }
+        }
+        Ok(all)
+    }
+
+    /// Runs one that writes, and says how many rows it wrote or took away.
+    fn run(&self, sql: &str, params: &[&dyn ToSql]) -> Result<usize, Error> {
+        Ok(self.conn.prepare_cached(sql)?.execute(params)?)
+    }
+
     /// Whether a reading was kept less than a minute ago. To be looked at before
     /// anything is written, by whoever takes readings from something it does not trust:
     /// each writes to the disk. One that is later than now, since the clock went back,
@@ -348,11 +385,10 @@ impl Store {
         let now = now_micros / 1_000_000;
         // Not by `ending`: a reading is not worth the room that is kept for a full disk.
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        let run = |sql: &str, params: &[&dyn ToSql]| tx.prepare_cached(sql)?.execute(params);
         let boot = boot_id();
         // First, so that there is a row. What it says of the reading is still of the one
         // before.
-        run(
+        self.run(
             "INSERT INTO power (id, state, since, capacity, zone)
              VALUES (1, 'awake', 0, nullif(?1, 0), ?2)
              ON CONFLICT DO UPDATE SET capacity = nullif(ifnull(?1, capacity), 0),
@@ -362,19 +398,22 @@ impl Store {
         if !reading.says_anything() {
             return Ok(tx.commit()?);
         }
-        let (was, same_boot, zone): (Option<i64>, bool, i64) = tx
-            .prepare_cached(
-                "SELECT read / 1000000, ifnull(read_boot = ?1, 0), ifnull(zone, 0) FROM power",
-            )?
-            .query_row([&boot], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        let stands = self.numbers(
+            "SELECT read / 1000000, read_boot = ?1, zone FROM power",
+            &[&boot],
+            3,
+        )?;
+        let &[was, same_boot, zone] = stands.as_slice() else {
+            return Err(Error::Corrupt("the row of the power state is gone"));
+        };
         let battery = reading.battery.map(|percent| percent.min(100));
-        if let Some(secs) = speaks_for(reading.measured_secs, was, same_boot, now) {
-            let local = now + zone;
+        if let Some(secs) = speaks_for(reading.measured_secs, was, same_boot == Some(1), now) {
+            let local = now + zone.unwrap_or(0);
             for (day, size, kept) in [(0, HOUR, HOURS_KEPT), (1, DAY, DAYS_KEPT)] {
                 for (at, part) in shares(local - secs, local, size) {
                     // What the battery has now belongs to the hour that it is now.
                     let battery = battery.filter(|_| at + size > local);
-                    run(
+                    self.run(
                         ADD,
                         &[
                             &day,
@@ -389,10 +428,10 @@ impl Store {
                 }
                 // By number and not by time, and none for what is later than tomorrow: a
                 // clock that was years ahead, or years behind, takes nothing away.
-                run(DROP_OLD, &[&day, &kept, &(local + DAY)])?;
+                self.run(DROP_OLD, &[&day, &kept, &(local + DAY)])?;
             }
         }
-        run(
+        self.run(
             "UPDATE power SET battery = ?1, read = ?2, read_boot = ?3, sun = ?4, draw = ?5",
             &[&battery, &now_micros, &boot, &reading.sun, &reading.draw],
         )?;
@@ -401,48 +440,50 @@ impl Store {
 
     /// The newest reading, if there was one.
     pub fn last_reading(&self) -> Result<Option<LastReading>, Error> {
-        Ok(self
-            .conn
-            .prepare_cached(
-                "SELECT read, battery, sun, draw, capacity, zone FROM power
-                 WHERE id = 1 AND read IS NOT NULL",
-            )?
-            .query_row([], |row| {
-                Ok(LastReading {
-                    at_micros: row.get::<_, i64>(0)?.try_into().unwrap_or(0),
-                    reading: Reading {
-                        battery: row.get(1)?,
-                        sun: row.get(2)?,
-                        draw: row.get(3)?,
-                        capacity: row.get(4)?,
-                        zone: row.get(5)?,
-                        measured_secs: None,
-                    },
-                })
-            })
-            .optional()?)
+        let kept = self.numbers(
+            "SELECT read, battery, sun, draw, capacity, zone FROM power",
+            &[],
+            6,
+        )?;
+        let &[Some(read), battery, sun, draw, capacity, zone] = kept.as_slice() else {
+            return Ok(None);
+        };
+        Ok(Some(LastReading {
+            at_micros: read.try_into().unwrap_or(0),
+            reading: Reading {
+                battery: fit(battery),
+                sun: fit(sun),
+                draw: fit(draw),
+                capacity: fit(capacity),
+                zone: fit(zone),
+                measured_secs: None,
+            },
+        }))
     }
 
     /// What the readings come to by the hour, or by the day if `days`, for those that
     /// began at `from` or later and before `to`, by the clock on the wall. The newest is
     /// first, and one without a reading is not there.
     pub fn power_sums(&self, days: bool, from: i64, to: i64) -> Result<Vec<PowerSum>, Error> {
-        let mut stmt = self.conn.prepare_cached(
+        let kept = self.numbers(
             "SELECT at, battery, low, high, sun, sun_secs, draw, draw_secs FROM power_sum
              WHERE day = ?1 AND at >= ?2 AND at < ?3 ORDER BY at DESC",
+            &[&days, &from, &to],
+            8,
         )?;
-        let sums = stmt
-            .query_map((days, from, to), |row| {
-                Ok(PowerSum {
-                    at: row.get(0)?,
-                    battery: row.get(1)?,
-                    low: row.get(2)?,
-                    high: row.get(3)?,
-                    sun: flow(row, 4)?,
-                    draw: flow(row, 6)?,
-                })
-            })?
-            .collect::<Result<_, _>>()?;
+        let mut sums = Vec::new();
+        for row in kept.chunks_exact(8) {
+            if let &[Some(at), battery, low, high, sun, sun_secs, draw, draw_secs] = row {
+                sums.push(PowerSum {
+                    at,
+                    battery: fit(battery),
+                    low: fit(low),
+                    high: fit(high),
+                    sun: flow(sun, sun_secs),
+                    draw: flow(draw, draw_secs),
+                });
+            }
+        }
         Ok(sums)
     }
 
@@ -459,14 +500,14 @@ impl Store {
     /// Names it in the place of whoever was, or nobody.
     pub fn set_owner(&self, account: Option<&Account>) -> Result<(), Error> {
         let Some(account) = account else {
-            self.conn.execute("DELETE FROM box_owner", [])?;
+            self.run("DELETE FROM box_owner", &[])?;
             return Ok(());
         };
         // By its row: the number of an account that is gone may be given to another.
-        let named = self.conn.execute(
+        let named = self.run(
             "INSERT OR REPLACE INTO box_owner (id, account)
              SELECT 1, id FROM account WHERE id = ?1 AND did = ?2",
-            (account.id, &account.did),
+            &[&account.id, &account.did],
         )?;
         if named == 0 {
             return Err(Error::NoSuchAccount);

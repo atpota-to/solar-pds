@@ -8,7 +8,7 @@
 //! on this server's own page is the account password, in `oauth.rs`.
 
 use crate::{Account, Error, Store, account_row};
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use solarpds_drisl::sha256;
 use solarpds_repo::{Curve, SigningKey};
 
@@ -128,17 +128,6 @@ pub(crate) fn micros(value: u64) -> Result<i64, Error> {
 /// ones among them once their grace is over. Signing out with a token that
 /// has been cleared still ends its session: its id names it.
 const CLEAR_SPENT_TOKENS: &str = "DELETE FROM refresh_token WHERE account = ?1 AND expires <= ?2";
-
-/// Takes the app password by this name away, and every session opened with it. Returns
-/// whether there was one.
-fn take_app_password(tx: &Transaction<'_>, account: i64, name: &str) -> Result<bool, Error> {
-    let gone = tx
-        .prepare_cached("DELETE FROM app_password WHERE account = ?1 AND name = ?2")?
-        .execute((account, name))?;
-    tx.prepare_cached("DELETE FROM refresh_token WHERE account = ?1 AND app_password = ?2")?
-        .execute((account, name))?;
-    Ok(gone > 0)
-}
 
 /// The session a refresh token belongs to, from its id: the part before
 /// the dot, or the whole id for a session's first token. Token ids are
@@ -294,7 +283,16 @@ impl Store {
     /// Takes an app password away, and every session opened with it.
     /// Returns whether there was one.
     pub fn revoke_app_password(&self, account: &Account, name: &str) -> Result<bool, Error> {
-        self.ending(|tx| take_app_password(tx, account.id, name))
+        self.ending(|tx| {
+            let gone = tx
+                .prepare_cached("DELETE FROM app_password WHERE account = ?1 AND name = ?2")?
+                .execute((account.id, name))?;
+            tx.prepare_cached(
+                "DELETE FROM refresh_token WHERE account = ?1 AND app_password = ?2",
+            )?
+            .execute((account.id, name))?;
+            Ok(gone > 0)
+        })
     }
 
     /// The same for the one that was made at this time, in microseconds since 1970: a name
@@ -305,24 +303,14 @@ impl Store {
         account: &Account,
         created: u64,
     ) -> Result<Option<String>, Error> {
-        // Whoever asks may have made the number up.
-        let Ok(created) = i64::try_from(created) else {
+        // One, if a clock that stood still ever gave two the same time.
+        let mut all = self.app_passwords(account)?.into_iter();
+        let Some(one) = all.find(|one| one.created == created) else {
             return Ok(None);
         };
-        self.ending(|tx| {
-            // One, if a clock that stood still ever gave two the same time.
-            let name: Option<String> = tx
-                .prepare_cached(
-                    "SELECT name FROM app_password WHERE account = ?1 AND created = ?2
-                     ORDER BY name LIMIT 1",
-                )?
-                .query_row((account.id, created), |row| row.get(0))
-                .optional()?;
-            if let Some(name) = &name {
-                take_app_password(tx, account.id, name)?;
-            }
-            Ok(name)
-        })
+        // If somebody else has taken it away by now, there is none.
+        let was_there = self.revoke_app_password(account, &one.name)?;
+        Ok(was_there.then_some(one.name))
     }
 
     /// The sessions that are open with each of the account's app passwords, by name. One
@@ -339,15 +327,15 @@ impl Store {
              WHERE account = ?1 AND next_id IS NULL AND expires > ?2
              GROUP BY app_password",
         )?;
-        let sessions = stmt
-            .query_map((account.id, micros(now_micros)?), |row| {
-                Ok(PasswordSessions {
-                    name: row.get(0)?,
-                    sessions: row.get(1)?,
-                    expires: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
-                })
-            })?
-            .collect::<Result<_, _>>()?;
+        let mut rows = stmt.query((account.id, micros(now_micros)?))?;
+        let mut sessions = Vec::new();
+        while let Some(row) = rows.next()? {
+            sessions.push(PasswordSessions {
+                name: row.get(0)?,
+                sessions: row.get(1)?,
+                expires: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+            });
+        }
         Ok(sessions)
     }
 
