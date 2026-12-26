@@ -47,6 +47,7 @@
 //!                   [--allow-http]
 //! solarpds move-out <store> <did> --close [--forget]
 //! solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
+//!                      [--allow-http]
 //! solarpds let-in <store> <did or handle> --hostname <name> [--handle <handle>]
 //!                 [--recovery-key <did:key>]... [--hours <n>] [--most <GB>]
 //!                 [--leave-missing-blobs] [--replace-posts] [--plc <url>] [--new-pass]
@@ -155,15 +156,28 @@
 //! and the code, checks nothing has been written there since, has the other
 //! server sign the PLC operation that names this server at
 //! `https://<hostname>`, this store's rotation key after any
-//! `--recovery-key`s, and the new signing key; checks it; sends it to the
-//! PLC directory; activates the account here and deactivates it there.
+//! `--recovery-key`s, and the new signing key; checks it; keeps it and sends it to the
+//! PLC directory; and once that has it the account is active here, and is deactivated there.
 //! `move-out` moves an account from here to another PDS: it makes the
 //! account there with a token signed by the account's key (or signs in, if
-//! the account is there already, as when moving back), sends the repo, the
-//! blobs it asks for and the preferences, signs the PLC operation it
-//! recommends with this store's rotation key, keeping any other rotation
-//! keys ahead of its own, activates the account there and deactivates it
-//! here. Only `did:plc` accounts move.
+//! the account is there already, as when moving back), sends the repo and the
+//! blobs it asks for while the account is in use here, then has nothing written to
+//! it for as long as it sends what has come since, the preferences and what the account has
+//! in spaces. It names what the other server would have the DID say that it does not say
+//! now, and signs that with this store's rotation key, whose place the other server's take:
+//! the keys above it stay. From then on the account is inactive here, and it is activated
+//! there once the directory has the operation.
+//!
+//! Whatever stops either of them, the same command goes on from there. An operation is in
+//! the store before it is sent, and the same one is sent until it is known what became of
+//! it. `move-out` with `--close` takes it back, with `--forget` also where the directory
+//! takes nothing. An account whose DID is a `did:web` moves when its owner publishes the
+//! document that the command prints, and the same command finishes then.
+//!
+//! A server is asked with TLS, but on this machine or a home network; `--allow-http` is for
+//! one that is elsewhere and has none. `move-out` checks that the other server names the
+//! address that it was given with `--to`, or the one of `--address-in-did` if it goes by
+//! another, and stops if blobs are missing here, unless `--leave-missing-blobs` is given.
 //!
 //! The repo that is sent takes the place of the one the account may have at the
 //! other server from before. If posts or other public records were written there
@@ -396,6 +410,7 @@ const USAGE: &str = "usage:
                     [--allow-http]
   solarpds move-out <store> <did> --close [--forget]
   solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
+                       [--allow-http]
   solarpds let-in <store> <did or handle> --hostname <name> [--handle <handle>]
                   [--recovery-key <did:key>]... [--hours <n>] [--most <GB>]
                   [--leave-missing-blobs] [--replace-posts] [--plc <url>] [--new-pass]
@@ -565,6 +580,10 @@ fn import(args: &[String]) -> Result<(), String> {
     if key.is_none() {
         println!("the commit's signature was not checked (no --key)");
     }
+    println!(
+        "the account is active here from now on: a server that runs with this store serves it, \
+         whatever its DID names"
+    );
     Ok(())
 }
 
