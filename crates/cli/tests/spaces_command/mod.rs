@@ -116,7 +116,7 @@ pub struct Inside {
     pub gets: usize,
     /// What it shows in the place of what it has.
     pub shows: Option<Vec<Value>>,
-    /// Those who ask for the operations wait for each other here.
+    /// The next two who ask for the operations wait for each other here.
     pub meet: Option<Arc<Barrier>>,
 }
 
@@ -171,7 +171,17 @@ impl Directory {
         let answer = if asked.is_post() {
             self.sent(&asked)
         } else {
-            let meet = self.inside().meet.clone();
+            let meet = {
+                let mut inside = self.inside();
+                let meet = inside.meet.clone();
+                if meet
+                    .as_ref()
+                    .is_some_and(|meet| Arc::strong_count(meet) > 2)
+                {
+                    inside.meet = None;
+                }
+                meet
+            };
             if let Some(meet) = meet {
                 meet.wait();
             }

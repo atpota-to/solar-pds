@@ -242,14 +242,9 @@ fn an_operation_is_sent_once_whatever_is_answered() {
         directory.inside().post = Post::Only(status);
         let (worked, said) = run(&account.did);
         assert!(!worked, "{said}");
-        assert_eq!(said.contains("Nothing was published"), sure, "{said}");
+        assert_eq!(said.contains("Nothing was changed"), sure, "{said}");
         assert_eq!(
-            said.contains("the next run publishes that one"),
-            sure,
-            "{said}"
-        );
-        assert_eq!(
-            said.contains("Whether it was taken is not known"),
+            said.contains("The same command goes on with it"),
             !sure,
             "{said}"
         );
@@ -289,7 +284,7 @@ fn an_operation_is_sent_once_whatever_is_answered() {
     }));
     let (worked, said) = run(&account.did);
     assert!(
-        !worked && said.contains("could not be asked for it since"),
+        !worked && said.contains("The same command goes on with it"),
         "{said}"
     );
     directory.inside().get = Get::Usual;
@@ -313,7 +308,7 @@ fn what_somebody_else_changed_meanwhile_is_not_undone() {
     directory.inside().post = Post::SomebodyElseFirst(theirs.clone());
     let on = ["spaces", "on", "s.db", &alice.did, "--plc", &directory.url];
     let said = refused(&dir, &on);
-    assert!(said.contains("changed by somebody else"), "{said}");
+    assert!(said.contains("what somebody else did meanwhile"), "{said}");
     assert_eq!(directory.log(&alice.did)[1..], [theirs]);
     assert!(!is_on(&dir, &alice.did));
 
@@ -343,7 +338,8 @@ fn what_somebody_else_changed_meanwhile_is_not_undone() {
     }));
     let on = ["spaces", "on", "s.db", &bob.did, "--plc", &directory.url];
     let said = refused(&dir, &on);
-    assert!(said.contains("moved to another server"), "{said}");
+    assert!(said.contains("has landed, and something else"), "{said}");
+    assert!(refused(&dir, &on).contains("moved to another server"));
     assert_eq!(directory.log(&bob.did).len(), 3);
     assert!(!is_on(&dir, &bob.did));
     assert_eq!(stands(&dir, &bob.did).0, stood);
@@ -561,7 +557,7 @@ fn what_was_published_and_could_not_be_kept_is_kept_later() {
     full("UPDATE OF did_doc ON account");
     let said = refused(&dir, &on);
     assert!(
-        said.contains("the disk is full") && said.contains("Run this again"),
+        said.contains("the disk is full") && said.contains("The same command goes on"),
         "{said}"
     );
     assert_eq!(directory.log(&alice.did).len(), 2);
@@ -582,7 +578,7 @@ fn what_was_published_and_could_not_be_kept_is_kept_later() {
     }));
     let on = ["spaces", "on", "s.db", &bob.did, "--plc", &directory.url];
     let said = refused(&dir, &on);
-    assert!(said.contains("Run this again"), "{said}");
+    assert!(said.contains("The same command goes on"), "{said}");
     assert!(!is_on(&dir, &bob.did));
     power(PowerState::Awake);
     let posts = directory.inside().posts;
@@ -672,10 +668,10 @@ fn two_at_the_same_moment_make_one_key_and_one_operation() {
     }
 }
 
-/// Another account here has the handle that the DID has now. It is said before
-/// anything is published, not after.
+/// Another account here has the handle that the DID has now. That stays there, this account
+/// has none here, and both are said: also by a run that sends nothing.
 #[test]
-fn a_handle_that_another_account_has_stops_it_before_anything_is_published() {
+fn a_handle_that_another_account_has_stays_there_and_is_told() {
     let dir = TempDir::new("spaces-on-handle");
     let directory = directory();
     let alice = old(&dir, &directory, 3, true, None);
@@ -685,43 +681,19 @@ fn a_handle_that_another_account_has_stops_it_before_anything_is_published() {
     let last = plc::cid(&directory.log(&alice.did)[0]).unwrap();
     let op = plc::sign(&state.operation(Some(&last)), &alice.recovery).unwrap();
     directory.inside().take(&alice.did, op);
-    let stood = stands(&dir, &alice.did);
     let on = ["spaces", "on", "s.db", &alice.did, "--plc", &directory.url];
-    let said = refused(&dir, &on);
-    assert!(said.contains("another account here"), "{said}");
-    assert_eq!(directory.inside().posts, 0);
-    assert_eq!(stands(&dir, &alice.did), stood);
-
-    // Published by the owner all the same, it waits until the handle is free.
-    let secret = SigningKey::from_bytes(Curve::P256, &[5; 32]).unwrap();
-    {
-        let store = store(&dir);
-        let account = the(&store, &alice.did);
-        store.set_kem_key(&account, &secret.to_bytes()).unwrap();
-    }
-    let state = state.with_method("atproto_kem", &secret.public());
-    let last = plc::cid(directory.log(&alice.did).last().unwrap()).unwrap();
-    let op = plc::sign(&state.operation(Some(&last)), &alice.recovery).unwrap();
-    directory.inside().take(&alice.did, op);
-    let said = refused(&dir, &on);
-    assert!(said.contains("once that is settled"), "{said}");
-    assert!(!is_on(&dir, &alice.did));
-    {
-        let store = store(&dir);
-        let document = store.did_doc(&the(&store, &bob.did)).unwrap().unwrap();
-        store
-            .set_identity(&bob.did, Some("free.example.com"), &document, now_micros())
-            .unwrap();
-    }
-    fine(&dir, &on);
+    let said = fine(&dir, &on);
+    assert!(said.contains("another account here has it"), "{said}");
+    assert!(said.contains(&bob.did), "{said}");
     assert!(is_on(&dir, &alice.did));
-    assert_eq!(directory.inside().posts, 0);
+    assert_eq!(stands(&dir, &alice.did).1, None);
+    assert_eq!(stands(&dir, &bob.did).1.as_deref(), Some("a4.example.com"));
 }
 
-/// A handle that the owner chose here among several the DID has stays, and so
-/// does one that the DID does not give at all if it gives none.
+/// The account has the handle that everybody else finds it by, which is the first that
+/// the DID gives. If that gives none, the one that it has here stays.
 #[test]
-fn the_handle_chosen_here_stays_if_the_did_has_it() {
+fn the_first_handle_of_the_did_is_the_accounts() {
     let dir = TempDir::new("spaces-on-names");
     let directory = directory();
     for (seed, names, had, keeps) in [
@@ -729,7 +701,7 @@ fn the_handle_chosen_here_stays_if_the_did_has_it() {
             3,
             &["at://one.example.com", "at://two.example.com"][..],
             "two.example.com",
-            "two.example.com",
+            "one.example.com",
         ),
         (
             4,
