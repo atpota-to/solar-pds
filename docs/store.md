@@ -324,11 +324,16 @@ now and then. A single `solarpds write` makes 5, since it sets up and folds
 the log for one commit; a server writing all day pays that once. A command
 that only reads makes none.
 
-The signing key is kept in the store as it is, 33 bytes in the account's
-row. Whoever can read the store file can sign as the account, which on the
-box is its owner and root. The plan's default is that the box holds the
-signing key and not the rotation key, which is what makes this tolerable: a
-stolen box can be cut off by the owner.
+The signing key is kept in the store as it is, 33 bytes in the account's row.
+Whoever can read the store file can sign as the account, which on the box is its
+owner and root. The rotation key is in the store as well, in `secret`, made the
+first time that an account here needs one, though the plan was to keep it off
+the box. With it goes the say over the identity of every `did:plc` account that
+was made here or has moved in. Only commands use it, but the server has the file
+open that it is in. A recovery key, which is kept elsewhere and stands before it
+in the list, can take back what is done with it for 72 hours. So a stolen box,
+or a copy of its store, is not cut off by itself, and there is [something to
+do](power.md#if-a-copy-or-the-card-is-lost).
 
 How it is checked: 300 batches of random creates, updates, deletes and
 updates to what is already there, against a plain map, every event decoded

@@ -224,8 +224,9 @@ packed up:
 ```
 
 It has every key in it, and nothing in it is encrypted. Take it off the machine,
-to where nobody else can read it. Once the server runs, a copy takes [a little
-more](power.md#making-a-copy).
+to where nobody else can read it. If it is ever lost, there is [something to
+do](power.md#if-a-copy-or-the-card-is-lost). Once the server runs, a copy takes
+[a little more](power.md#making-a-copy).
 
 ## the server
 
