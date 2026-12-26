@@ -225,12 +225,25 @@ impl Before {
 
     /// Refuses unless all that matters is as it was, and what was read since is not older
     /// than what was read before. Every transaction on what the directory said begins with
-    /// this. Gives what there is, and notes what was read.
+    /// this. Notes what was read, and has the keys that wait come into use if the DID names
+    /// them, but while an operation is on its way: one that can still land may name the key
+    /// that would be gone then. Gives what there is after that.
     pub(crate) fn stands(
         &self,
         tx: &Transaction<'_>,
-        seen: Option<&Seen>,
+        seen: &Seen,
+        now_micros: u64,
     ) -> Result<Before, Error> {
+        let mut now = self.is_as_it_was(tx)?;
+        crate::chain::heard(tx, &self.did, &seen.chain)?;
+        if now.operation.is_none() && crate::power::open_for_writes(tx).is_ok() {
+            crate::settle::use_what_waits(tx, &mut now, seen, now_micros)?;
+        }
+        Ok(now)
+    }
+
+    /// Refuses unless all that matters is as it was, and gives what there is.
+    pub(crate) fn is_as_it_was(&self, tx: &Transaction<'_>) -> Result<Before, Error> {
         let now = Before::read(tx, &self.did)?;
         let operation = |of: &Before| of.operation.as_ref().map(|kept| *kept.signed.cid());
         let door = |of: &Before| of.door.as_ref().map(|door| door.id);
@@ -241,9 +254,6 @@ impl Before {
             || now.id != self.id
         {
             return Err(Error::Moved);
-        }
-        if let Some(seen) = seen {
-            crate::chain::heard(tx, &self.did, &seen.chain)?;
         }
         Ok(now)
     }
@@ -385,7 +395,8 @@ impl Store {
     ///   their own, naming the new signing key that it named; and `recover` that of any
     ///   that it undoes;
     /// - an arrival or a change with a signing key that is neither the account's nor the
-    ///   one of [`Store::next_keys`] ([`Error::OtherKey`]);
+    ///   one of [`Store::next_keys`] ([`Error::OtherKey`]), and one to leave by that names
+    ///   the account's key ([`Error::StillNamed`]);
     /// - at a door that is not open ([`Error::NoDoor`]), or without the code that was made
     ///   for it last, not used for another operation ([`Error::WrongCode`]);
     /// - `move-out`, and a change to a new signing key, while a door is open
@@ -406,7 +417,7 @@ impl Store {
         let did = before.did.as_str();
         let maker = by.maker();
         let tx = self.changing()?;
-        let now = before.stands(&tx, Some(seen))?;
+        let now = before.stands(&tx, seen, now_micros)?;
         let id = now.id.ok_or(Error::NoSuchAccount)?;
         let after = seen.chain.position(new.prev());
         let last = seen.chain.links().len().checked_sub(1);
@@ -431,15 +442,17 @@ impl Store {
                 return Err(Error::OnItsWay(there.maker));
             }
             let mut new_key = None;
-            if maker.then() != Then::Leave {
-                let named = new.state().signing_key().ok_or(Error::OtherKey)?;
-                if now.signing_key().as_deref() != Some(named) {
-                    let next = keys::next(&tx, did)?;
-                    if next.is_none_or(|next| next.signing.public().to_did_key() != named) {
-                        return Err(Error::OtherKey);
-                    }
-                    new_key = Some(named);
+            let named = new.state().signing_key();
+            let is_ours = now.signing_key().as_deref() == named;
+            if maker.then() == Then::Leave {
+                if is_ours {
+                    return Err(Error::StillNamed);
                 }
+            } else if !is_ours || named.is_none() {
+                if named.is_none() || named != keys::next_named(&tx, did)?.as_deref() {
+                    return Err(Error::OtherKey);
+                }
+                new_key = named;
             }
             match by {
                 By::LetIn if at.as_ref().is_none_or(Door::is_out) => return Err(Error::NoDoor),

@@ -7,7 +7,8 @@ use crate::operation::{Before, Here};
 use crate::write::append_event;
 use crate::{Account, Error, Store};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
-use solarpds_repo::{Event, write_block, write_header};
+use solarpds_drisl::Value;
+use solarpds_repo::{Event, atproto_key, write_block, write_header};
 
 /// The status a deactivated account has, as `#account` events and
 /// `getRepoStatus` name it.
@@ -51,8 +52,9 @@ impl Store {
     /// judged here from then on. Nothing happens to one already active.
     ///
     /// The DID is taken to name this server, since nobody was asked. Refused if this store
-    /// knows better: an operation is on its way ([`Error::OnItsWay`]), or the newest chain
-    /// that it saw names another signing key ([`Error::OtherKey`]).
+    /// knows better: an operation is on its way ([`Error::OnItsWay`]), or the newest that it
+    /// read of the DID names another signing key ([`Error::OtherKey`]), which is said of one
+    /// that is active too.
     pub fn activate(&self, did: &str, now_micros: u64) -> Result<(), Error> {
         self.activate_with(did, None, now_micros)
     }
@@ -81,26 +83,28 @@ impl Store {
         crate::power::open_for_writes(&tx)?;
         if let Some((handle, did_doc)) = identity {
             crate::identity_in(&tx, did, handle, did_doc, now_micros)?;
+            // Whoever gives the document has just read it.
+            let key = Value::decode(did_doc).ok();
+            let key = key.as_ref().and_then(atproto_key);
+            crate::chain::names(&tx, did, key.as_ref())?;
         }
         let now = Before::read(&tx, did)?;
         let id = now.id.ok_or(Error::NoSuchAccount)?;
-        let is_elsewhere = identity.is_none()
-            && now.signing.is_some()
-            && crate::chain::known(&tx, did)?
-                .chain
-                .is_some_and(|chain| chain.signing_key() != now.signing_key().as_deref());
-        if now.account == Here::Active {
-            if !is_elsewhere {
-                crate::still::elsewhere(&tx, did, false)?;
-            }
-            tx.commit()?;
-            return Ok(());
-        }
-        if let Some(operation) = &now.operation {
+        let is_active = now.account == Here::Active;
+        if let Some(operation) = &now.operation
+            && !is_active
+        {
             return Err(Error::OnItsWay(operation.maker));
         }
-        if is_elsewhere {
+        if let Some(key) = &now.signing
+            && identity.is_none()
+            && crate::chain::names_another(&tx, did, key)?
+        {
             return Err(Error::OtherKey);
+        }
+        if is_active {
+            tx.commit()?;
+            return Ok(());
         }
         activate_in(&tx, id, did, now_micros)?;
         tx.commit()?;
@@ -127,8 +131,6 @@ pub(crate) fn deactivate_in(
         "UPDATE account SET status = ?2 WHERE id = ?1",
         (id, DEACTIVATED),
     )?;
-    // Where its identity is matters to one that takes writes.
-    crate::still::elsewhere(tx, did, false)?;
     let event = Event::Account {
         did,
         active: false,
@@ -148,7 +150,6 @@ pub(crate) fn activate_in(
 ) -> Result<(), Error> {
     crate::write::sign_head(tx, id, now_micros)?;
     tx.execute("UPDATE account SET status = NULL WHERE id = ?1", [id])?;
-    crate::still::elsewhere(tx, did, false)?;
     crate::space::judge_from_now(tx, id)?;
     crate::space::none_to_follow(tx, id)?;
     let handle: Option<String> =

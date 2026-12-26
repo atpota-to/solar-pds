@@ -188,8 +188,8 @@ DRISL, and a field that a version of the program does not know stays in it.
 | --- | --- | --- |
 | `operation:<did>` | an operation, kept before it is sent, with what made it, whether the account was active and the chain that it followed | once the directory shows that it landed or never can |
 | `known:<did>` | the newest chain that the store has seen of the DID, when somebody looked last and what they found, and the commit that the last import kept | never |
-| `next:<did>` | a signing key and a key for spaces that are not in use yet | when they come into use |
-| `still:<did>` | why no writes to the account are taken for a while, with a place for each reason | with what it was for |
+| `next:<did>` | a signing key and a key for spaces that are not in use yet | when the DID names them, whoever had it do so |
+| `still:<did>` | that no writes to the account are taken while a door out or `move-out` has it copied, with a place and an end for each | with what it was for |
 | `door:<did>` | a door that the owner opened for a move: its terms, its end, and its pass and code as SHA-256 | when it is closed, is over, or the account has left |
 | `plc-rotation:<number>` | the store's own rotation keys from before the newest, which is `plc-rotation` | never |
 
@@ -204,6 +204,12 @@ Of two answers for a DID the later one is told without a clock. If one is the
 beginning of the other, it is the older. Where they part, the one whose
 operation there was signed by the key that ranks higher is the newer, since only
 such a key can undo.
+
+A DID names this server if it names the signing key that the account has here,
+or the one in `next:`. The address is not asked: a server may get another name,
+and only who has the key can write. So an account that is active takes no writes
+as long as the newest chain in `known:` names another key, and takes them again
+as soon as a newer one names its own.
 
 While no writes to an account are taken, the store refuses in the transaction of
 the write itself every change that an account which is not active may not make

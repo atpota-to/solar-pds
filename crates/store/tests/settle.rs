@@ -252,17 +252,49 @@ fn an_account_that_is_elsewhere_is_not_made_active_when_its_operation_dies() {
     assert!(!world.is_active());
 }
 
-/// Nor one whose DID names its key at another address: another server has the same key.
+/// One whose DID names its key is here, whatever the address: this server has got another
+/// name while the operation was on its way.
 #[test]
-fn an_account_whose_key_is_named_at_another_address_is_not_made_active() {
+fn an_account_whose_key_is_named_at_another_address_is_active_again() {
     let mut world = leaving("settle-other-address");
     let other = world.next(&world.owner, |state| {
         state.services[0].1.endpoint = "https://third.example.net".into();
     });
     world.take(&other);
-    assert!(world.before().is_named_by(&world.seen()));
-    assert!(!is_back(&world.settle()));
-    assert!(!world.is_active());
+    assert!(is_back(&world.settle()));
+    world.post().unwrap();
+
+    // The same for a change and an arrival: the key says that they were what was wanted.
+    let mut world = World::new("settle-other-address-change");
+    let new = world.signed(&world.ours, |state| {
+        state.also_known_as = vec!["at://b.example".into()];
+    });
+    world.keep(&new, By::PlcChange).unwrap();
+    world.send();
+    let moved = world.next(&world.owner, |state| {
+        state.services[0].1.endpoint = "https://third.example.net".into();
+    });
+    world.take(&moved);
+    assert!(matches!(world.settle(), Settled::Landed(_)));
+    assert_eq!(world.account().handle.as_deref(), Some("b.example"));
+    assert_eq!(
+        world.store.did_doc(&world.account()).unwrap(),
+        Some(world.seen().document)
+    );
+}
+
+/// An operation to leave by that names the key which the account has here leaves nothing.
+#[test]
+fn nothing_leaves_by_an_operation_that_names_the_key_here() {
+    let world = World::new("settle-leave-here");
+    world.open(&way_out());
+    let code = world.store.new_door_code(&world.did, NOW).unwrap();
+    let out = world.signed(&world.ours, |state| {
+        state.services[0].1.endpoint = did::THERE.into();
+    });
+    let kept = world.keep(&out, By::LetOut(&code));
+    assert!(matches!(kept, Err(Error::StillNamed)));
+    assert!(world.is_active());
 }
 
 /// What a lower key signed after the same one can be undone by it for 72 hours, and after
@@ -393,7 +425,8 @@ fn whichever_operation_leads_here_has_the_account_arrive() {
 }
 
 /// An account that is inactive while its DID names it here, and an operation that only takes
-/// a key of others out: that the DID leads here is no sign that this one has come.
+/// a key of others out: that the DID leads here is no sign that this one has come, nor that
+/// something else follows and leads here as well.
 #[test]
 fn an_operation_has_not_landed_because_its_did_led_here_before() {
     let mut world = World::new("settle-led-here");
@@ -404,6 +437,12 @@ fn an_operation_has_not_landed_because_its_did_led_here_before() {
     world.keep(&new, By::Recover).unwrap();
     assert_eq!(world.settle(), Settled::Waits);
     assert!(!world.is_active());
+    let theirs = world.next(&world.ours, |state| {
+        state.also_known_as = vec!["at://thief.example".into()];
+    });
+    world.take(&theirs);
+    let rival = plc::cid(&theirs).unwrap();
+    assert_eq!(world.settle(), Settled::InTheWay(rival));
     world.send();
     assert_eq!(world.settle(), Settled::Landed(Done::default()));
     assert!(world.is_active());
@@ -442,6 +481,13 @@ fn an_arrival_that_was_let_go_is_finished_by_hand() {
     let now = world.before();
     assert!(now.operation.is_none() && now.door.is_none());
     assert!(now.signing.is_some());
+    // So is one of `recover`, which nobody but the owner has.
+    let recovered = World::new("settle-let-go-recover");
+    let new = recovered.signed(&recovered.owner, |_| {});
+    recovered.keep(&new, By::Recover).unwrap();
+    let on_its_way = recovered.before();
+    recovered.store.close_door(&on_its_way, false).unwrap();
+    assert_eq!(recovered.before().operation, None);
     // It names the old server still.
     let refused = world.store.take_up(&now, &world.seen(), NOW);
     assert!(matches!(refused, Err(Error::OtherKey)));
@@ -652,8 +698,86 @@ fn an_account_whose_new_keys_were_undone_is_brought_back_with_them() {
     world.post().unwrap();
 }
 
-/// A refusal in plain words is believed once, from the first run, for an operation that
-/// nobody else has and that no key hangs on.
+/// The owner names the keys that wait here with a program of their own, or an operation that
+/// this store has let go of lands after all. Whoever looks next has them come into use, and
+/// what the DID says besides, with nothing on its way.
+#[test]
+fn keys_that_wait_come_into_use_whoever_names_them() {
+    let mut world = World::new("settle-keys-by-others");
+    world.post().unwrap();
+    let old = world.account();
+    let next = world.store.next_keys_or_new(&world.did).unwrap();
+    let theirs = world.next(&world.owner, |state| {
+        name_key(state, &next.signing.public());
+        state.also_known_as = vec!["at://b.example".into()];
+    });
+    world.take(&theirs);
+    let events = world.events();
+    let before = world.before();
+    // Writes are closed: the look is written down, the keys are not touched.
+    let asleep = solarpds_store::PowerState::Asleep;
+    world.store.set_power(asleep, None, NOW).unwrap();
+    world
+        .store
+        .looked(&before, &world.seen(), None, NOW)
+        .unwrap();
+    assert_eq!(world.before(), before);
+    let awake = solarpds_store::PowerState::Awake;
+    world.store.set_power(awake, None, NOW).unwrap();
+    assert!(world.post().is_err());
+
+    world
+        .store
+        .looked(&before, &world.seen(), None, NOW)
+        .unwrap();
+    assert_eq!(told(&world, events), ["#identity", "#sync"]);
+    assert_eq!(world.before().signing_key(), Some(did_key(&next.signing)));
+    assert!(world.store.next_keys(&world.did).unwrap().is_none());
+    assert_eq!(world.account().handle.as_deref(), Some("b.example"));
+    assert!(world.account().rev > old.rev);
+    world.post().unwrap();
+    // Whoever asked before the keys changed has to ask again.
+    let late = world.store.looked(&before, &world.seen(), None, NOW);
+    assert!(matches!(late, Err(Error::Moved)));
+
+    // An account that is not active stays so, and can be activated at once.
+    let mut world = World::new("settle-keys-by-others-inactive");
+    world.store.deactivate(&world.did, NOW).unwrap();
+    let next = world.store.next_keys_or_new(&world.did).unwrap();
+    let theirs = world.next(&world.owner, |state| {
+        name_key(state, &next.signing.public())
+    });
+    world.take(&theirs);
+    let before = world.before();
+    world.store.take_up(&before, &world.seen(), NOW).unwrap();
+    assert_eq!(world.before().signing_key(), Some(did_key(&next.signing)));
+    world.post().unwrap();
+}
+
+/// While an operation can still land that names the key in use, that one is not given up for
+/// the one that waits. It is once the operation is gone.
+#[test]
+fn keys_that_wait_do_not_come_into_use_while_the_old_ones_may_be_named_again() {
+    let mut world = World::new("settle-keys-rival");
+    let next = world.store.next_keys_or_new(&world.did).unwrap();
+    let wish = world.signed(&world.owner, |state| {
+        state.also_known_as = vec!["at://b.example".into()];
+    });
+    let theirs = world.next(&world.ours, |state| name_key(state, &next.signing.public()));
+    world.keep(&wish, By::PlcChange).unwrap();
+    world.take(&theirs);
+    let had = world.before().signing_key();
+    assert!(matches!(world.settle(), Settled::InTheWay(_)));
+    assert_eq!(world.before().signing_key(), had);
+    let settled = world.settle_by(&world.seen(), true).unwrap();
+    assert!(matches!(settled, Settled::Dead { .. }));
+    assert_eq!(world.before().signing_key(), Some(did_key(&next.signing)));
+    world.post().unwrap();
+}
+
+/// A refusal in plain words is believed once, from the first run, for a change that no key
+/// hangs on. An account whose leave is refused is not active again on that word alone: the
+/// leave may have come all the same.
 #[test]
 fn an_operation_that_was_refused_goes_only_where_that_is_sure() {
     let refused = |world: &World| {
@@ -661,11 +785,8 @@ fn an_operation_that_was_refused_goes_only_where_that_is_sure() {
         world.store.not_taken(&before, &world.seen(), NOW).unwrap()
     };
     let world = leaving("settle-refused");
-    assert!(refused(&world));
-    assert!(world.is_active());
-    assert_eq!(world.before().operation, None);
-    assert_eq!(world.store.no_writes(&world.did, NOW).unwrap(), None);
-    assert!(!refused(&world), "there is none any more");
+    assert!(!refused(&world));
+    assert!(!world.is_active());
 
     let mut world = World::new("settle-refused-change");
     let new = world.signed(&world.ours, |state| {
@@ -673,6 +794,8 @@ fn an_operation_that_was_refused_goes_only_where_that_is_sure() {
     });
     world.keep(&new, By::PlcChange).unwrap();
     assert!(refused(&world));
+    assert_eq!(world.before().operation, None);
+    assert!(!refused(&world), "there is none any more");
     // It was sent again: the first may have come and its answer been lost.
     world.keep(&new, By::PlcChange).unwrap();
     assert!(world.store.send_again(&world.before()).unwrap());

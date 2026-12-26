@@ -78,6 +78,11 @@ pub(crate) fn next(conn: &Connection, did: &str) -> Result<Option<Keys>, Error> 
     })
 }
 
+/// The signing key among them, as a `did:key`.
+pub(crate) fn next_named(conn: &Connection, did: &str) -> Result<Option<String>, Error> {
+    Ok(next(conn, did)?.map(|keys| keys.signing.public().to_did_key()))
+}
+
 /// Gives an account these two keys in the caller's transaction: they are waiting no longer.
 pub(crate) fn use_keys(
     tx: &Transaction<'_>,

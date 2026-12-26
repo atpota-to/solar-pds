@@ -641,7 +641,7 @@ impl Store {
     ) -> Result<(Account, Vec<crate::SessionId>), WriteError> {
         let did = before.did.as_str();
         let tx = self.changing()?;
-        let now = before.stands(&tx, Some(seen))?;
+        let now = before.stands(&tx, seen, now_micros)?;
         crate::operation::refuse(&tx, did)?;
         crate::begun::refuse(&tx, did)?;
         let keys = match crate::keys::next(&tx, did)? {
@@ -819,7 +819,9 @@ impl Store {
         if status.is_some() {
             return Err(WriteError::Deactivated);
         }
-        crate::still::takes_writes(&tx, did, Some(now_micros))?;
+        let key = key.as_deref().map(key_from_bytes).transpose()?;
+        let public = key.as_ref().map(SigningKey::public);
+        crate::still::takes_writes_by(&tx, did, public.as_ref(), Some(now_micros))?;
         if let Some(commit) = &expect.commit
             && *commit != account.commit
         {
@@ -841,14 +843,14 @@ impl Store {
                 }));
             }
         }
-        let key = key_from_bytes(&key.ok_or(WriteError::NoSigningKey)?)?;
+        let key = key.ok_or(WriteError::NoSigningKey)?;
         // With the account's document here, it must name this key: a
         // document that names another, or none that can be read, means no
         // relay can check what is signed.
         if let Some(doc) = doc {
             let doc = Value::decode(&doc)
                 .map_err(|_| Error::Corrupt("a stored DID document is malformed"))?;
-            if atproto_key(&doc) != Some(key.public()) {
+            if atproto_key(&doc) != public {
                 return Err(WriteError::KeyNotInDocument);
             }
         }

@@ -93,18 +93,19 @@ fn no_field_of_another_kind_is_taken_for_nothing() {
     }
 }
 
-/// An identity that is elsewhere takes no writes, and one of which that cannot be read
-/// takes none either.
+/// An account that is held back, or whose identity is elsewhere, takes no writes, and one of
+/// which that cannot be read takes none either.
 #[test]
 fn a_write_is_refused_if_it_cannot_be_read_whether_it_may_be() {
     let world = World::new("rows-still");
     let beside = Connection::open(world.path()).unwrap();
-    let name = format!("still:{}", world.did);
-    for value in [
-        &b"\xa1\x69elsewhere\x01"[..],
-        b"\xa1\x67run-end\x60",
-        b"\x01",
+    for (kind, value) in [
+        ("still:", &b"\xa1\x67run-end\x60"[..]),
+        ("still:", b"\x01"),
+        ("known:", b"\xa2\x65chain\x40\x67signing\x01"),
+        ("known:", b"\x01"),
     ] {
+        let name = format!("{kind}{}", world.did);
         beside
             .execute(
                 "INSERT OR REPLACE INTO secret (name, value) VALUES (?1, ?2)",
@@ -112,11 +113,11 @@ fn a_write_is_refused_if_it_cannot_be_read_whether_it_may_be() {
             )
             .unwrap();
         assert!(world.post().is_err(), "{value:x?}");
+        beside
+            .execute("DELETE FROM secret WHERE name = ?1", [&name])
+            .unwrap();
+        world.post().unwrap();
     }
-    beside
-        .execute("DELETE FROM secret WHERE name = ?1", [&name])
-        .unwrap();
-    world.post().unwrap();
 }
 
 /// The same for an account that is begun: it is told of, and stands in nobody's way.

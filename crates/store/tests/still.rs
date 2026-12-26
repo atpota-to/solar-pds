@@ -282,10 +282,11 @@ fn where_the_identity_is_matters_only_while_the_account_is_active() {
     assert!(!world.is_active());
 }
 
-/// The owner of a `did:web` wrote another document by mistake, and says at the machine that
-/// it is right again. Nothing newer than that is known, and it takes writes.
+/// The owner of a `did:web` wrote another document by mistake, and then the right one. Of
+/// two documents nobody can say which is older, so the one that was read last counts,
+/// whoever read it.
 #[test]
-fn an_active_account_takes_writes_again_when_it_is_activated() {
+fn an_active_account_takes_writes_again_when_its_document_names_it() {
     let away_and = |name: &str| {
         let world = World::new(name);
         let document = solarpds_drisl::Value::decode(&world.seen().document).unwrap();
@@ -307,11 +308,19 @@ fn an_active_account_takes_writes_again_when_it_is_activated() {
     world.store.take_up(&before, &right, NOW).unwrap();
     assert_eq!(why(&world, NOW), None);
     assert_eq!(world.events(), events);
-    let (world, ..) = away_and("still-activate-unasked");
-    world.store.activate(&world.did, NOW).unwrap();
+    // Without asking, this store knows no better than what it read last.
+    let (world, right, _) = away_and("still-activate-unasked");
+    let active = world.store.activate(&world.did, NOW);
+    assert!(matches!(active, Err(Error::OtherKey)));
+    assert_eq!(why(&world, NOW).unwrap().why, Why::Elsewhere);
+    // Whoever gives the document has read it.
+    world
+        .store
+        .activate_as(&world.did, None, &right.document, NOW)
+        .unwrap();
     assert_eq!(why(&world, NOW), None);
 
-    // Where a chain says otherwise, this store knows better.
+    // The same of one that has a chain.
     let mut world = World::new("still-activate-known");
     let theirs = world.next(&world.ours, away);
     world.take(&theirs);
@@ -320,8 +329,27 @@ fn an_active_account_takes_writes_again_when_it_is_activated() {
         .store
         .looked(&before, &world.seen(), None, NOW)
         .unwrap();
-    world.store.activate(&world.did, NOW).unwrap();
+    let active = world.store.activate(&world.did, NOW);
+    assert!(matches!(active, Err(Error::OtherKey)));
     assert_eq!(why(&world, NOW).unwrap().why, Why::Elsewhere);
+}
+
+/// That the identity is elsewhere is asked of what is known, and not only written down by a
+/// look: whatever reads the DID shuts the account, or opens it.
+#[test]
+fn whoever_hears_that_the_identity_is_elsewhere_shuts_the_account() {
+    let mut world = World::new("still-heard");
+    let was = world.seen();
+    let theirs = world.next(&world.ours, away);
+    world.take(&theirs);
+    let (before, seen) = (world.before(), world.seen());
+    let settled = world.store.settle(&before, &seen, false, NOW).unwrap();
+    assert_eq!(settled, solarpds_store::Settled::Nothing);
+    assert_eq!(why(&world, NOW).unwrap().why, Why::Elsewhere);
+    // An answer from before opens nothing.
+    let late = world.store.looked(&before, &was, None, NOW);
+    assert!(matches!(late, Err(Error::Behind)));
+    assert!(why(&world, NOW).is_some());
 }
 
 /// A copy that was imported to be read has no key here, and there is nothing to refuse.

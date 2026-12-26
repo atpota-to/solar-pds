@@ -352,20 +352,38 @@ pub struct Known {
     pub found: Option<String>,
 }
 
-/// Refuses a chain that is older than the one that is known, and keeps it if it is newer.
-/// One without operations is not kept.
+/// Refuses a chain that is older than the one that is known, and keeps it if it is not the
+/// same. Of two without operations nobody can say which is older: the one that was read last
+/// counts.
 pub(crate) fn heard(conn: &Connection, did: &str, seen: &Chain) -> Result<(), Error> {
     let mut row = Row::read_or_new(conn, KNOWN, did)?;
     let known = Chain::of(&row);
     row.check()?;
-    match known.map_or(Order::Newer, |known| seen.order(&known)) {
-        Order::Older => Err(Error::Behind),
-        Order::Newer if !seen.links.is_empty() => {
+    match known {
+        Some(known) if known == *seen => Ok(()),
+        Some(known) if seen.order(&known) == Order::Older => Err(Error::Behind),
+        _ => {
             seen.put(&mut row);
             row.write(conn, KNOWN, did)
         }
-        _ => Ok(()),
     }
+}
+
+/// Notes that the DID names this key, by a document that was read later than what is known.
+/// Nothing is noted where nothing is known.
+pub(crate) fn names(conn: &Connection, did: &str, key: Option<&PublicKey>) -> Result<(), Error> {
+    if known(conn, did)?.chain.is_none() {
+        return Ok(());
+    }
+    let key = key.map_or(Value::Null, |key| Value::Text(key.to_did_key()));
+    Row::set(conn, KNOWN, did, &[("signing", key)])
+}
+
+/// Whether what is known of a DID names another signing key than this one. Where nothing is
+/// known it does not.
+pub(crate) fn names_another(conn: &Connection, did: &str, key: &PublicKey) -> Result<bool, Error> {
+    let chain = known(conn, did)?.chain;
+    Ok(chain.is_some_and(|chain| chain.signing_key() != Some(&key.to_did_key())))
 }
 
 /// Notes in the transaction of an import which commit it keeps.

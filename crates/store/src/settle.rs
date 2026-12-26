@@ -7,9 +7,13 @@
 //! cannot undo, since the key that signed that ranks as high or since it is older than 72
 //! hours, or P was undone itself. What follows an operation that landed is done in the
 //! same transaction in which its row goes, and only if the DID still says what was wanted.
+//!
+//! That a DID names this server is that it names the signing key that the account has here,
+//! or the one that waits for it. The address is not looked at: a server can get another
+//! name, and only who has the key can write.
 
 use crate::chain::{Chain, Order, Seen};
-use crate::door::{self, is_same_server};
+use crate::door;
 use crate::operation::{Before, Here, Operation, Then};
 use crate::write::sign_head;
 use crate::{Error, SessionId, Store, keys, still};
@@ -32,12 +36,13 @@ enum Stands {
 /// follows P is older than an operation may be to be undone.
 fn stands(kept: &Operation, chain: &Chain, is_past: bool) -> Stands {
     let state = kept.signed.state();
-    // Another operation that names this server and the key that is waiting for it has the
-    // account here as well.
+    // Another operation that names the same key has the account here as well. Not if the DID
+    // named it before, as when somebody changed no more than who may sign: then what is
+    // wanted is this very one.
     let does_the_same = (kept.maker.then() == Then::Arrive || kept.new_key.is_some())
         && chain.order(&kept.followed) == Order::Newer
         && chain.signing_key() == state.signing_key()
-        && is_same_server(chain.server(), state.pds());
+        && kept.followed.signing_key() != state.signing_key();
     if does_the_same || chain.position(kept.signed.cid()).is_some() {
         return Stands::Landed;
     }
@@ -70,7 +75,7 @@ pub enum Settled {
     /// It can never land. It is gone.
     Dead {
         /// Whether the account, which was made inactive for it, is active again: that is
-        /// so if it was active before, and its DID names this server and its key.
+        /// so if it was active before, and its DID names its key.
         is_active_again: bool,
     },
 }
@@ -85,16 +90,49 @@ pub struct Done {
     pub signed_out: Vec<SessionId>,
 }
 
-/// Keeps what a DID says now of its account's identity, and has its new keys come into
-/// use if `are_new`. Gives the handle that it could not have.
+/// Has the keys that wait come into use if the DID names them, with the rest of what it
+/// says now of its account's identity. This is so whatever named them and whether or not
+/// anything is on its way: whoever has the DID name a key that is only here means this
+/// account. The status stays as it is. Gives nothing if there was nothing to do.
+pub(crate) fn use_what_waits(
+    tx: &Transaction<'_>,
+    now: &mut Before,
+    seen: &Seen,
+    now_micros: u64,
+) -> Result<Option<Left>, Error> {
+    let named = seen.chain.signing_key();
+    let Some(id) = now.id else { return Ok(None) };
+    if named.is_none() || now.is_named_by(seen) {
+        return Ok(None);
+    }
+    let Some(keys) = keys::next(tx, &now.did)? else {
+        return Ok(None);
+    };
+    let public = keys.signing.public();
+    if named != Some(&public.to_did_key()) {
+        return Ok(None);
+    }
+    let left = identity_from(tx, now, seen, now_micros)?;
+    keys::use_keys(tx, id, &now.did, &keys)?;
+    now.signing = Some(public);
+    // One that is not active has its head signed anew when it is activated.
+    if now.account == Here::Active {
+        sign_head(tx, id, now_micros)?;
+        crate::status::tell_head(tx, id, &now.did, now_micros)?;
+    }
+    Ok(Some(left))
+}
+
+/// The handle that an account could not have here, if so.
+type Left = Option<String>;
+
+/// Keeps what a DID says now of its account's identity.
 fn identity_from(
     tx: &Transaction<'_>,
     now: &Before,
-    id: i64,
     seen: &Seen,
-    are_new: bool,
     now_micros: u64,
-) -> Result<Option<String>, Error> {
+) -> Result<Left, Error> {
     let did = now.did.as_str();
     let mut left_out = None;
     let mut handle = seen.handle.as_deref();
@@ -113,30 +151,16 @@ fn identity_from(
         }
         other => other?,
     }
-    if are_new && let Some(new) = keys::next(tx, did)? {
-        keys::use_keys(tx, id, did, &new)?;
-    }
     Ok(left_out)
 }
 
-/// Makes an account that came in active, with the identity that its DID has.
-fn arrive(
-    tx: &Transaction<'_>,
-    now: &Before,
-    id: i64,
-    seen: &Seen,
-    are_new: bool,
-    now_micros: u64,
-) -> Result<Done, Error> {
-    let handle_left_out = identity_from(tx, now, id, seen, are_new, now_micros)?;
+/// Makes an account that came in active, once what its DID says of it is kept.
+fn arrive(tx: &Transaction<'_>, now: &Before, id: i64, now_micros: u64) -> Result<(), Error> {
     crate::status::activate_in(tx, id, &now.did, now_micros)?;
     if now.door.as_ref().is_some_and(|door| !door.is_out()) {
         door::is_active(tx, &now.did, still::latest(tx, Some(now_micros))?)?;
     }
-    Ok(Done {
-        handle_left_out,
-        signed_out: Vec::new(),
-    })
+    Ok(())
 }
 
 /// What follows once an account has left: it is inactive, nobody is signed in to it any
@@ -154,8 +178,8 @@ fn leave(tx: &Transaction<'_>, now: &Before, id: i64, now_micros: u64) -> Result
 }
 
 /// Undoes what an operation did here that never left: the account is active again if it
-/// was, and the door is closed. Only if the DID names this server and the account's key,
-/// or it would be active at two servers. Says whether it is active again.
+/// was, and the door is closed. Only if the DID names the account's key, or it would be
+/// active at two servers. Says whether it is active again.
 fn back(
     tx: &Transaction<'_>,
     now: &Before,
@@ -164,10 +188,7 @@ fn back(
     seen: &Seen,
     now_micros: u64,
 ) -> Result<bool, Error> {
-    if kept.maker.then() != Then::Leave
-        || !now.is_named_by(seen)
-        || !is_same_server(seen.chain.server(), kept.followed.server())
-    {
+    if kept.maker.then() != Then::Leave || !now.is_named_by(seen) {
         return Ok(false);
     }
     door::remove(tx, &now.did)?;
@@ -182,7 +203,7 @@ fn back(
 impl Store {
     /// Commits, and tells a server that is running that there may be something new, or that
     /// an account has become active.
-    fn finish(&self, tx: Transaction<'_>, is_active: bool) -> Result<(), Error> {
+    pub(crate) fn finish(&self, tx: Transaction<'_>, is_active: bool) -> Result<(), Error> {
         tx.commit()?;
         if is_active {
             self.say(crate::ACTIVE);
@@ -211,89 +232,84 @@ impl Store {
         now_micros: u64,
     ) -> Result<Settled, Error> {
         let tx = self.changing()?;
-        let now = before.stands(&tx, Some(seen))?;
-        let settled = match &now.operation {
+        let mut now = before.stands(&tx, seen, now_micros)?;
+        let mut is_active = false;
+        let settled = match now.operation.take() {
             None => Settled::Nothing,
-            Some(kept) => {
-                let id = now.id.ok_or(Error::NoSuchAccount)?;
-                match stands(kept, &seen.chain, is_past) {
-                    Stands::Waits => Settled::Waits,
-                    Stands::Rival(cid) => Settled::InTheWay(cid),
-                    Stands::Landed => {
-                        Operation::remove(&tx, &now.did)?;
-                        landed(&tx, &now, id, kept, seen, now_micros)?
-                    }
-                    Stands::Dead => {
-                        Operation::remove(&tx, &now.did)?;
+            Some(kept) => match stands(&kept, &seen.chain, is_past) {
+                Stands::Waits => Settled::Waits,
+                Stands::Rival(cid) => Settled::InTheWay(cid),
+                other => {
+                    let id = now.id.ok_or(Error::NoSuchAccount)?;
+                    Operation::remove(&tx, &now.did)?;
+                    let left = use_what_waits(&tx, &mut now, seen, now_micros)?;
+                    if matches!(other, Stands::Landed) {
+                        let settled = landed(&tx, &now, id, &kept, seen, left, now_micros)?;
+                        is_active = kept.maker.then() == Then::Arrive
+                            && matches!(settled, Settled::Landed(_));
+                        settled
+                    } else {
+                        is_active = back(&tx, &now, id, &kept, seen, now_micros)?;
                         Settled::Dead {
-                            is_active_again: back(&tx, &now, id, kept, seen, now_micros)?,
+                            is_active_again: is_active,
                         }
                     }
                 }
-            }
-        };
-        let is_active = match (&settled, &now.operation) {
-            (Settled::Landed(_), Some(kept)) => kept.maker.then() == Then::Arrive,
-            (Settled::Dead { is_active_again }, _) => *is_active_again,
-            _ => false,
+            },
         };
         self.finish(tx, is_active)?;
         Ok(settled)
     }
 
-    /// Takes away an operation that the directory has just refused in plain words, and
-    /// says whether it did: the account is active again if it was before. For the run that
-    /// kept it, after it has sent it for the first time and read back.
+    /// Takes away a change that the directory has just refused in plain words, and says
+    /// whether it did. For the run that kept it, after it has sent it for the first time and
+    /// read back.
     ///
-    /// A plain no is not believed for more than it is worth. So nothing is done for one
-    /// that was handed out or sent more than once, for an arrival, for one that names a new
-    /// signing key, or if anything follows the operation that it follows.
+    /// A plain no is not believed for more than it is worth: whoever says it may have taken
+    /// the operation all the same. So nothing is done for one that was sent more than once,
+    /// for one that has the account arrive or leave, for one that names a new signing key,
+    /// or if anything follows the operation that it follows. Of what is left nothing hangs
+    /// on whether it lands after all but a handle or a name.
     ///
     /// Refused as [`Store::settle`] is.
     pub fn not_taken(&self, before: &Before, seen: &Seen, now_micros: u64) -> Result<bool, Error> {
         let tx = self.changing()?;
-        let now = before.stands(&tx, Some(seen))?;
-        let (Some(kept), Some(id)) = (&now.operation, now.id) else {
-            return Ok(false);
-        };
-        let is_sure = !kept.is_handed_out()
-            && kept.maker.then() != Then::Arrive
-            && kept.new_key.is_none()
-            && kept.sends == 1
-            && matches!(stands(kept, &seen.chain, false), Stands::Waits);
-        let mut is_active = false;
+        let now = before.stands(&tx, seen, now_micros)?;
+        let is_sure = now.operation.is_some_and(|kept| {
+            kept.maker.then() == Then::Change
+                && kept.new_key.is_none()
+                && kept.sends == 1
+                && matches!(stands(&kept, &seen.chain, false), Stands::Waits)
+        });
         if is_sure {
             Operation::remove(&tx, &now.did)?;
-            is_active = back(&tx, &now, id, kept, seen, now_micros)?;
         }
-        self.finish(tx, is_active)?;
+        self.finish(tx, false)?;
         Ok(is_sure)
     }
 
-    /// Makes an account active whose DID names this server and the account's signing key,
-    /// with the handle and the document that the DID has: all of it at once. One that is
-    /// active already is left as it is, but that it takes writes again if a look had found
-    /// its identity elsewhere.
+    /// Makes an account active whose DID names the account's signing key, with the handle
+    /// and the document that the DID has: all of it at once. One that is active already is
+    /// left as it is.
     ///
     /// Refused as [`Store::settle`] is; while an operation is on its way
     /// ([`Error::OnItsWay`]), which settling goes on with; and if the DID names another key
-    /// ([`Error::OtherKey`]). That the DID names this server, and that a repo has come, is
-    /// for the caller.
+    /// ([`Error::OtherKey`]). That the DID names this server's address, and that a repo has
+    /// come, is for the caller.
     pub fn take_up(&self, before: &Before, seen: &Seen, now_micros: u64) -> Result<Done, Error> {
         let tx = self.changing()?;
-        let now = before.stands(&tx, Some(seen))?;
+        let now = before.stands(&tx, seen, now_micros)?;
         let id = now.id.ok_or(Error::NoSuchAccount)?;
         crate::operation::refuse(&tx, &now.did)?;
         if !now.is_named_by(seen) {
             return Err(Error::OtherKey);
         }
         let is_new = now.account != Here::Active;
-        let done = if is_new {
-            arrive(&tx, &now, id, seen, false, now_micros)?
-        } else {
-            still::elsewhere(&tx, &now.did, false)?;
-            Done::default()
-        };
+        let mut done = Done::default();
+        if is_new {
+            done.handle_left_out = identity_from(&tx, &now, seen, now_micros)?;
+            arrive(&tx, &now, id, now_micros)?;
+        }
         self.finish(tx, is_new)?;
         Ok(done)
     }
@@ -306,7 +322,7 @@ impl Store {
     /// still names the account's key ([`Error::StillNamed`]).
     pub fn left(&self, before: &Before, seen: &Seen, now_micros: u64) -> Result<Done, Error> {
         let tx = self.changing()?;
-        let now = before.stands(&tx, Some(seen))?;
+        let now = before.stands(&tx, seen, now_micros)?;
         let id = now.id.ok_or(Error::NoSuchAccount)?;
         crate::operation::refuse(&tx, &now.did)?;
         if now.is_named_by(seen) {
@@ -318,10 +334,10 @@ impl Store {
     }
 
     /// Notes what a look at a DID found: when, and in one line what somebody has to see to.
-    /// While an account that is active here has a DID that names another signing key, or was
-    /// ended, no writes to it are taken ([`Why::Elsewhere`](crate::Why::Elsewhere)), until
-    /// a look shows its key again or it is activated or deactivated. An operation that is
-    /// on its way changes nothing about that, and is settled first.
+    /// An account that is active here takes no writes while the newest that is known of its
+    /// DID names another signing key, or that it was ended
+    /// ([`Why::Elsewhere`](crate::Why::Elsewhere)). An operation that is on its way changes
+    /// nothing about that, and is settled first.
     ///
     /// Refused if anything changed since `before`, or the answer is older than one before.
     /// Not refused while writes are closed: a store that wakes looks before it opens them.
@@ -333,54 +349,44 @@ impl Store {
         now_micros: u64,
     ) -> Result<(), Error> {
         let tx = self.beginning()?;
-        let now = before.stands(&tx, Some(seen))?;
+        let now = before.stands(&tx, seen, now_micros)?;
         crate::chain::looked(&tx, &now.did, found, now_micros)?;
-        // One without a key here is a copy that nobody can write to.
-        let is_away =
-            now.account == Here::Active && now.signing.is_some() && !now.is_named_by(seen);
-        still::elsewhere(&tx, &now.did, is_away)?;
-        tx.commit()?;
-        Ok(())
+        self.finish(tx, false)
     }
 }
 
-/// Does what follows for an operation that landed, if its DID still says what it was for.
+/// Does what follows for an operation that landed, if its DID still says what it was for:
+/// that the account is not here, or that it is. `left` is given if what the DID says of it
+/// is kept already.
 fn landed(
     tx: &Transaction<'_>,
     now: &Before,
     id: i64,
     kept: &Operation,
     seen: &Seen,
+    left: Option<Left>,
     now_micros: u64,
 ) -> Result<Settled, Error> {
-    let wanted = kept.signed.state();
     let then = kept.maker.then();
-    let is_wanted = if then == Then::Leave {
-        !is_same_server(seen.chain.server(), kept.followed.server())
-    } else {
-        seen.chain.signing_key() == wanted.signing_key()
-            && is_same_server(seen.chain.server(), wanted.pds())
+    let is_wanted = match then {
+        Then::Leave => !now.is_named_by(seen),
+        _ => now.is_named_by(seen) && kept.signed.state().signing_key() == seen.chain.signing_key(),
     };
     if !is_wanted {
         return Ok(Settled::Overtaken);
     }
-    let are_new = kept.new_key.is_some();
-    Ok(Settled::Landed(match then {
-        Then::Arrive => arrive(tx, now, id, seen, are_new, now_micros)?,
-        Then::Leave => leave(tx, now, id, now_micros)?,
-        Then::Change => {
-            let handle_left_out = identity_from(tx, now, id, seen, are_new, now_micros)?;
-            // A look before this one found keys that were not in use yet.
-            still::elsewhere(tx, &now.did, false)?;
-            // One that is not active has its head signed anew when it is activated.
-            if are_new && now.account == Here::Active {
-                sign_head(tx, id, now_micros)?;
-                crate::status::tell_head(tx, id, &now.did, now_micros)?;
-            }
-            Done {
-                handle_left_out,
-                signed_out: Vec::new(),
-            }
-        }
+    if then == Then::Leave {
+        return leave(tx, now, id, now_micros).map(Settled::Landed);
+    }
+    let handle_left_out = match left {
+        Some(left) => left,
+        None => identity_from(tx, now, seen, now_micros)?,
+    };
+    if then == Then::Arrive {
+        arrive(tx, now, id, now_micros)?;
+    }
+    Ok(Settled::Landed(Done {
+        handle_left_out,
+        signed_out: Vec::new(),
     }))
 }

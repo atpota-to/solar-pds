@@ -7,13 +7,17 @@
 //! The row has a place for each reason, and each goes with what it was for and leaves the
 //! others. A place that has an end is over by itself, so that a program that was stopped
 //! shuts nobody out for good.
+//!
+//! Two reasons are in no place here, since they are plain from what else is kept: that an
+//! operation is on its way, and that the DID names another key than the account has.
 
 use crate::door::DoorId;
 use crate::operation::{Operation, Then};
 use crate::row::{self, Row};
 use crate::{Error, Store};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use solarpds_drisl::Value;
+use solarpds_repo::PublicKey;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The kind of these rows.
@@ -24,9 +28,6 @@ pub(crate) const DOOR: &str = "door";
 
 /// The place of a run of `move-out`.
 pub(crate) const RUN: &str = "run";
-
-/// The place of a look that found the identity elsewhere.
-const ELSEWHERE: &str = "elsewhere";
 
 /// How long a run has no writes taken at a time, in microseconds: an hour.
 pub const RUN_MICROS: u64 = 60 * 60 * 1_000_000;
@@ -43,7 +44,8 @@ pub enum Why {
     NewKeys,
     /// An operation is on its way that names another server.
     Leaving,
-    /// Its DID names another signing key than the one here, or was ended.
+    /// The newest that is known of its DID names another signing key than the one here, or
+    /// the DID was ended.
     Elsewhere,
 }
 
@@ -109,16 +111,6 @@ pub(crate) fn let_go(conn: &Connection, did: &str, place: &str) -> Result<(), Er
     Row::set(conn, STILL, did, &places)
 }
 
-/// Says whether the identity is elsewhere.
-pub(crate) fn elsewhere(conn: &Connection, did: &str, is_so: bool) -> Result<(), Error> {
-    let is_so = if is_so {
-        Value::Bool(true)
-    } else {
-        Value::Null
-    };
-    Row::set(conn, STILL, did, &[(ELSEWHERE, is_so)])
-}
-
 /// Until when a place holds the writes back, if it does at this moment.
 fn holds(
     conn: &Connection,
@@ -145,9 +137,27 @@ pub(crate) fn is_held_by(
     Ok(row.exactly(RUN) == Some(*run) && holds(conn, &row, RUN, Some(now_micros))?.is_some())
 }
 
-/// Why no writes to an account are taken at this moment, if so. What has no end is said
-/// before what has one.
-fn why(conn: &Connection, did: &str, now_micros: Option<u64>) -> Result<Option<NoWrites>, Error> {
+/// The public half of the key of an account that is active. One that is not has nobody
+/// write to it but whoever brings it here, and then its DID still names another key; and one
+/// without a key is a copy that nobody can write to.
+fn active_key(conn: &Connection, did: &str) -> Result<Option<PublicKey>, Error> {
+    let key: Option<Vec<u8>> = conn
+        .prepare_cached("SELECT signing_key FROM account WHERE did = ?1 AND status IS NULL")?
+        .query_row([did], |row| row.get(0))
+        .optional()?
+        .flatten();
+    let key = key.as_deref().map(crate::write::key_from_bytes);
+    Ok(key.transpose()?.map(|key| key.public()))
+}
+
+/// Why no writes to an account with this key are taken at this moment, if so. What has no
+/// end is said before what has one.
+fn why(
+    conn: &Connection,
+    did: &str,
+    key: Option<&PublicKey>,
+    now_micros: Option<u64>,
+) -> Result<Option<NoWrites>, Error> {
     let of = |why, until| Ok(Some(NoWrites { why, until }));
     if let Some(operation) = Operation::read(conn, did)? {
         match operation.maker.then() {
@@ -156,12 +166,15 @@ fn why(conn: &Connection, did: &str, now_micros: Option<u64>) -> Result<Option<N
             _ => {}
         }
     }
+    // Asked afresh each time: whatever changes the key or what is known opens or shuts it.
+    if let Some(key) = key
+        && crate::chain::names_another(conn, did, key)?
+    {
+        return of(Why::Elsewhere, None);
+    }
     let Some(row) = Row::read(conn, STILL, did)? else {
         return Ok(None);
     };
-    if row.says(ELSEWHERE) {
-        return of(Why::Elsewhere, None);
-    }
     for (place, why) in [(DOOR, Why::Door), (RUN, Why::MoveOut)] {
         if let Some(end) = holds(conn, &row, place, now_micros)? {
             return of(why, Some(end));
@@ -178,7 +191,18 @@ pub(crate) fn takes_writes(
     did: &str,
     now_micros: Option<u64>,
 ) -> Result<(), Error> {
-    match why(conn, did, now_micros)? {
+    takes_writes_by(conn, did, active_key(conn, did)?.as_ref(), now_micros)
+}
+
+/// The same for whoever has the public half of the account's key at hand, which takes as
+/// long to work out as a signature.
+pub(crate) fn takes_writes_by(
+    conn: &Connection,
+    did: &str,
+    key: Option<&PublicKey>,
+    now_micros: Option<u64>,
+) -> Result<(), Error> {
+    match why(conn, did, key, now_micros)? {
         Some(no) => Err(Error::NoWrites(no)),
         None => Ok(()),
     }
@@ -188,7 +212,8 @@ impl Store {
     /// Why no writes to an account are taken at this moment, if so. That it is not active
     /// is not among it, nor that writes are closed for want of power.
     pub fn no_writes(&self, did: &str, now_micros: u64) -> Result<Option<NoWrites>, Error> {
-        why(&self.conn, did, Some(now_micros))
+        let key = active_key(&self.conn, did)?;
+        why(&self.conn, did, key.as_ref(), Some(now_micros))
     }
 
     /// Has no writes to an account taken for a run of `move-out`, from now for

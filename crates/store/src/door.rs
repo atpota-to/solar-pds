@@ -6,7 +6,7 @@
 //! ever seen when they are made: here are their hashes.
 
 use crate::chain::Seen;
-use crate::operation::{self, Before, Here, Maker, Operation};
+use crate::operation::{self, Before, Here, Maker, Operation, Then};
 use crate::row::{self, Row};
 use crate::session::{base32_groups, password_hash, random};
 use crate::still;
@@ -277,7 +277,7 @@ impl Store {
     ) -> Result<(Door, Option<String>), Error> {
         let did = before.did.as_str();
         let tx = self.changing()?;
-        let now = before.stands(&tx, Some(seen))?;
+        let now = before.stands(&tx, seen, now_micros)?;
         let time = still::latest(&tx, Some(now_micros))?;
         clear(&tx, now_micros)?;
         crate::begun::refuse(&tx, did)?;
@@ -333,14 +333,14 @@ impl Store {
             door.active = Some(time);
         }
         door.keep(&tx, did)?;
-        tx.commit()?;
+        self.finish(tx, false)?;
         Ok((door, pass))
     }
 
     /// Closes the door of a DID, if there is one, and has a run of `move-out` hold back no
-    /// writes any more. An operation that came in from another server goes with it, since
-    /// that is the other server's to send or not: the account stays here, inactive, with
-    /// its keys.
+    /// writes any more. An operation that has the account arrive goes with it: another
+    /// server may have it to send or not, and whoever has it can still do so. The account
+    /// stays here, inactive, with its keys.
     ///
     /// Refused if anything here changed since `before`, and while another operation is on
     /// its way ([`Error::OnItsWay`]): that is taken back first, by sending one that undoes
@@ -349,9 +349,9 @@ impl Store {
     /// stays so.
     pub fn close_door(&self, before: &Before, forget: bool) -> Result<(), Error> {
         let tx = self.changing()?;
-        let now = before.stands(&tx, None)?;
+        let now = before.is_as_it_was(&tx)?;
         if let Some(operation) = now.operation {
-            if !forget && !matches!(operation.maker, Maker::LetIn | Maker::MoveIn) {
+            if !forget && operation.maker.then() != Then::Arrive {
                 return Err(Error::OnItsWay(operation.maker));
             }
             Operation::remove(&tx, &before.did)?;
