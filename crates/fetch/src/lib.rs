@@ -536,22 +536,35 @@ fn open_to(
         Box::new(stream)
     };
     input.write_all(&head)?;
+    let mut cut = None;
     if let Some((reader, length)) = body {
+        use io::ErrorKind::{BrokenPipe, ConnectionReset, UnexpectedEof};
         // Exactly the length said, no more and no less.
-        let sent = io::copy(&mut reader.take(length), &mut input)?;
-        if sent != length {
-            return Err(Error::Io(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "the body to send was shorter than its length",
-            )));
+        match io::copy(&mut reader.take(length), &mut input) {
+            Ok(sent) if sent == length => {}
+            Ok(_) => {
+                let short = "the body to send was shorter than its length";
+                return Err(Error::Io(io::Error::new(UnexpectedEof, short)));
+            }
+            // Whoever takes no body of that length says so before all of it has come, and
+            // hangs up.
+            Err(e) if matches!(e.kind(), BrokenPipe | ConnectionReset) => cut = Some(e),
+            Err(e) => return Err(Error::Io(e)),
         }
     }
-    input.flush()?;
+    if cut.is_none() {
+        input.flush()?;
+    }
     if limits.paced {
         input.is_due();
     }
     let max = limits.max_answer;
-    let (status, headers, rest) = read_head(&mut *input, max)?;
+    let (status, headers, rest) = match (read_head(&mut *input, max), cut) {
+        (answer, None) => answer?,
+        (Ok(answer), Some(_)) if answer.0 >= 400 => answer,
+        // Nor can anybody have said yes to what was not sent.
+        (_, Some(cut)) => return Err(Error::Io(cut)),
+    };
     // Where any address will do, the owner has named the host. One that a stranger
     // named could say any time it liked, and so could whoever sits in between without
     // TLS. An answer out of a cache is as old as its `Age`.

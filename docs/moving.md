@@ -239,7 +239,12 @@ printf '%s\n' "$pw" | solarpds move-out store.db <did> --to https://new.example.
 The password is the one that the account is to have there. `--invite` is for a
 server that wants an invite code. If the account is in spaces and the new server
 knows nothing of those, the command says so and stops, and `--without-spaces` leaves
-them behind. Whether a server takes accounts in at all is up to whoever runs it.
+them behind.
+
+Whether a server takes accounts in at all is up to whoever runs it, and so is how
+large they may be. The reference's PDS takes no repo above 5 MB, which is about
+17,000 short posts, likes and follows together, unless `PDS_MAX_REPO_IMPORT_SIZE` is
+set there. `move-out` says `413 PayloadTooLarge` then, and nothing has changed.
 
 **With a tool**, open the door out first. It leads to one server and to no other:
 
@@ -483,6 +488,9 @@ HTTP and with the reference's PLC directory:
   own: the log of the first server said so when it started, `recover` had the
   account back, new keys went to the other account, and the copy could do nothing
   after that.
+- **A larger account**, of 20,200 posts and 200 pictures: from one Solar PDS to
+  another in two seconds, to the reference's in five and here again in one, all on
+  one fast disk. Neither server had more than 17 MB of memory at any time.
 - **Another recovery key, another handle**, a recovery key for an account that was
   made without, and an account ended and deleted for good.
 
@@ -495,9 +503,8 @@ Not tried:
   use, TLS between two of these, a code that came by mail, a relay and an app that
   see an account arrive. What bsky.social wants of whoever leaves it is what its
   published code asks for.
-- **A board**, a slow card, a home line. The largest account that was moved in these
-  runs had a handful of posts. What a large one takes was [measured](store.md) for
-  the import alone.
+- **A board**, a slow card, a home line, all of which make a large account take far
+  longer.
 - **`plc change --hostname`** between two real names: the tests give it a stand-in
   for the new address.
 - **A `did:web`** from end to end: its document is read only over HTTPS, and there
