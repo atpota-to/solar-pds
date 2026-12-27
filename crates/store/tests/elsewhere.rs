@@ -2046,25 +2046,51 @@ fn what_was_written_here_and_was_at_no_other_server_is_named_before_it_is_lost()
     // What is there as it is here is not lost either.
     world.there(&[put(C, "three")]);
     world.expect_only_ever_here(&[A]);
-    // Whatever another server had is not only here, nor is what came from there.
+    // That another server had it does not count: that one may be gone, and this the last of it.
     world.turns();
     world.send();
     world.there(&[put(F, "seven")]);
     world.receive();
-    world.turns();
     world.expect_only_ever_here(&[]);
-    world.here(&[put(B, "eight"), put(F, "nine")]);
-    world.expect_only_ever_here(&[B, F]);
+    world.turns();
+    world.expect_only_ever_here(&[A, F]);
+    world.send();
+    world.there(&[gone(F), put(A, "eight")]);
+    world.expect_only_ever_here(&[]);
 }
 
-/// Then it cannot be told of any, and nobody is held up for what they moved long ago.
+/// Then nobody can tell whether what is not there was deleted there or never was.
 #[test]
-fn where_nothing_is_known_of_any_server_nothing_is_said_to_have_been_only_here() {
-    let mut world = World::new("ever-unknown", &[put(A, "one")]);
+fn where_nothing_is_known_of_a_server_all_that_it_lacks_is_said_to_be_only_here() {
+    let mut world = World::new("ever-unknown", &[put(A, "one"), put(B, "two")]);
+    world.there(&[gone(A)]);
     world.here(&[put(C, "three")]);
     world.expect_only_ever_here(&[C]);
     world.forgets();
+    world.expect_only_ever_here(&[A, C]);
+}
+
+/// A server that was put back to a copy lacks what came after that, and deleted none of it.
+#[test]
+fn what_a_server_lacks_that_was_put_back_is_only_here() {
+    let mut world = World::new("ever-put-back", &[put(A, "one")]);
+    let copy = world.copies();
+    world.here(&[put(C, "three")]);
+    world.send();
     world.expect_only_ever_here(&[]);
+    world.puts_back(&copy);
+    world.expect_only_ever_here(&[C]);
+}
+
+/// The first run of a move home was cut off once the repo had come, and the account wrote on
+/// there. What is here is from there, whatever was noted of it.
+#[test]
+fn what_the_last_import_kept_gives_way_to_a_later_repo() {
+    let mut world = World::new("ever-cut-off", &[put(A, "one"), put(B, "two")]);
+    world.forgets();
+    world.receives(OURS);
+    world.there(&[gone(A), put(B, "three")]);
+    assert_eq!(world.only_ever_here(Says::Records), BTreeSet::new());
 }
 
 /// Whoever was about to send it was cut off, and it is still nowhere else.
@@ -2077,13 +2103,13 @@ fn what_was_to_be_sent_and_did_not_arrive_is_only_here() {
 }
 
 /// A known limit. It was changed here and changed back, and nothing tells that from what
-/// it was when another server had the same.
+/// it was when that server had the same.
 #[test]
 fn what_was_put_back_here_to_what_it_was_before_is_not_said_to_be_only_here() {
     let mut world = World::new("ever-back", &[put(A, "one")]);
-    world.turns();
+    world.there(&[gone(A)]);
     world.here(&[put(A, "two")]);
-    world.send();
+    world.expect_only_ever_here(&[A]);
     world.here(&[put(A, "one")]);
     world.expect_only_ever_here(&[]);
 }
@@ -2460,10 +2486,6 @@ impl Truth {
         self.had.contains(name) || self.sent.contains(name)
     }
 
-    fn has_marks(&self) -> bool {
-        !self.had.is_empty() || !self.sent.is_empty()
-    }
-
     fn is_unkept(&self, writing: u64, why: Why) -> bool {
         self.unkept.contains(&(writing, why))
     }
@@ -2476,9 +2498,8 @@ type Wrong = BTreeMap<&'static str, (u64, Vec<String>)>;
 struct History {
     world: World,
     here: Side,
-    /// Every writing that was ever here, and every one that was ever at another server.
+    /// Every writing that was ever here.
     been: BTreeSet<u64>,
-    abroad: BTreeSet<u64>,
     /// What was last taken in, and its commit, with its revision until it is known which
     /// server that came from.
     taken_in: Names,
@@ -2505,7 +2526,7 @@ impl History {
         self.rng = Rng::new(seed);
         self.truths = Default::default();
         self.is_reference = [self.rng.chance(1, 2), self.rng.chance(1, 2)];
-        (self.here, self.been, self.abroad) = Default::default();
+        (self.here, self.been) = Default::default();
         (self.taken_in, self.came) = Default::default();
         // The clocks are some way apart, and either can be the one ahead.
         const AHEAD: [u64; 5] = [0, 0, 2_500, 40_000, 90_000_000];
@@ -2547,11 +2568,9 @@ impl History {
         &mut self.truths[self.world.at]
     }
 
-    /// Notes what is here by now, and what is there.
+    /// Notes what is here by now.
     fn is_here(&mut self) {
         self.been.extend(self.here.values().map(|it| it.1));
-        let there = &self.truths[self.world.at].has;
-        self.abroad.extend(there.values().map(|it| it.1));
     }
 
     /// Makes one commit, here or there.
@@ -2927,10 +2946,15 @@ impl History {
                 all.push((is_wrong, what, format!("{path} is said to be {how:?}")));
             }
         }
-        // As a move does that is about to put what is there in the place of what is here.
+        // As a move does that is about to put what is there in the place of what is here, once the
+        // account is not active here any more.
+        self.world.here.deactivate(&self.world.did, NOW).unwrap();
         let named = self.world.only_ever_here(says);
+        self.world.activates_here();
         *self.named.entry("only ever here".into()).or_default() += named.len() as u64;
-        for (is_wrong, what, path) in self.losses(&named) {
+        let stood = self.world.known(server).there;
+        let is_back = stood.is_some_and(|it| it.rev > self.world.stand_there(server).rev);
+        for (is_wrong, what, path) in self.losses(&named, is_back) {
             all.push((is_wrong, what, format!("{path}, and named are {named:?}")));
         }
         for (is_wrong, what, words) in all {
@@ -2948,42 +2972,25 @@ impl History {
         }
     }
 
-    /// What is not as it is to be in what is said to have been only ever here: whatever
-    /// was at no other server is to be named, unless nothing is kept of any.
-    fn losses(&self, named: &BTreeSet<String>) -> Vec<(bool, &'static str, String)> {
+    /// What is not as it is to be in what is said to have been only ever here: whatever is here
+    /// and that server is not known to have had is to be named, and nothing else. `is_back` is
+    /// whether that stood later once.
+    fn losses(&self, named: &BTreeSet<String>, is_back: bool) -> Vec<(bool, &'static str, String)> {
         let mut losses = Vec::new();
-        let there = &self.truths[self.world.at].has;
-        for (path, (text, writing)) in &self.here {
-            if there.get(path).is_some_and(|it| it.0 == *text) {
+        let truth = &self.truths[self.world.at];
+        for (path, (text, _)) in &self.here {
+            if truth.has.get(path).is_some_and(|it| it.0 == *text) {
                 continue;
             }
             let name = (path.clone(), text.clone());
-            let any = |is: &dyn Fn(&Truth) -> bool| self.truths.iter().any(is);
-            let is_unkept = |why| any(&|it| it.is_unkept(*writing, why));
-            let what = match (named.contains(path), self.abroad.contains(writing)) {
-                (true, false) | (false, true) => continue,
-                (true, true) if is_unkept(Why::Sent) => {
-                    (false, "only ever here, and was there: sent, untold")
-                }
-                (true, true) if is_unkept(Why::CutOff) => {
-                    (false, "only ever here, and was there: brought, and cut off")
-                }
-                (true, true) if is_unkept(Why::PutBack) => {
-                    (false, "only ever here, and was there: that was put back")
-                }
-                (true, true) if any(&|it| it.told.contains(writing)) => {
-                    (false, "only ever here, and was there: deleted, and told")
-                }
-                (true, true) => (true, "only ever here, and was there"),
-                (false, false) if any(&|it| it.been.contains_key(&name)) => {
-                    (false, "lost: the same had been at another server before")
-                }
-                (false, false) if !any(&|it| it.has_marks()) && self.taken_in.is_empty() => {
-                    (false, "lost: the others are only known to have had nothing")
-                }
-                (false, false) => (true, "lost, and it was never anywhere else"),
+            let is_known = !is_back && truth.had.contains(&name);
+            let what = match (named.contains(path), is_known) {
+                (true, true) => "only ever here, and is known to have been there",
+                (false, false) => "lost, and it is not known that it was there",
+                (false, true) if !truth.been.contains_key(&name) => "lost, and never was there",
+                _ => continue,
             };
-            losses.push((what.0, what.1, path.clone()));
+            losses.push((true, what, path.clone()));
         }
         losses
     }
@@ -3147,8 +3154,8 @@ fn settles(compared: &Compared<'_>, truth: &mut Truth, here: &Side) {
 /// - Nothing is said to be deleted there that never was there, and what was deleted there
 ///   is named, for that or as only here.
 /// - That nothing was written there since is only said if all that is there is known.
-/// - What was written here and was at no other server is named before a repo from there
-///   takes its place, unless nothing is known of any.
+/// - What is here and is not known to have been there is named before a repo from there
+///   takes its place.
 ///
 /// What is not so in a state that is a known limit is counted and shown, each by its own
 /// state, and all else fails. The tests above have most of them, and say why.
@@ -3160,7 +3167,6 @@ fn whatever_was_done_no_record_there_is_lost_in_silence() {
         world: World::new("histories", &[]),
         here: Side::new(),
         been: BTreeSet::new(),
-        abroad: BTreeSet::new(),
         taken_in: Names::new(),
         came: None,
         came_from: 0,

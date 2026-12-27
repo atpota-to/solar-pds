@@ -561,11 +561,14 @@ not fetched again, and a repo older than the old server's, as an account that mo
 away from here and was written to since leaves behind, is copied again in place of the
 old one. A repo here newer than the old server's is refused rather than copied over,
 unless `--replace-posts` is given. So is an older one with records in it that are not
-there and are not known to have been at any other server, such as those an app wrote
-after a copy of the store was put back: the run names them. There may be some among
-them that were sent there after that copy was made, and that their owner has deleted
-or changed there. If the store knows of no server that the account was at, it cannot
-tell, and goes on. A move while the directory names this server is refused too: then
+there and are not known to have been there: the run names them. That another server had
+them does not count, since that one may be gone, and what is here the last of it. So
+whoever went by a third server, or left with another program than `move-out`, is asked
+once if something was deleted or changed since, and whoever went there and came back is
+not. After a copy of the store was put back there may be some among them that were sent
+there later, and that their owner has deleted or changed there.
+
+A move while the directory names this server is refused too: then
 either a move here was not finished, which running the second half again does, with
 any word for the code by then, or the account here is the one that counts and is to be
 activated. The run gives the command that finishes the move, which does no harm in the
@@ -803,7 +806,7 @@ Some of it cannot be told:
   home from that one, this store never knew that what was written there in between
   was there. That it was deleted there since is not seen, and it is public there
   again after the next move to there.
-- A record that was put back here to what another server once had is not among those
+- A record that was put back here to what that server once had is not among those
   that `move-in` stops for.
 - If nothing at all is left there, the account may have been made anew at that
   server. So that stops nothing either, and what was there is named.

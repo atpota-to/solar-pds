@@ -591,7 +591,7 @@ fn a_store_that_was_put_back_says_no_more_than_it_knows() {
         .done();
     let ran = scene
         .copy()
-        .stopped(&["post/bio", "are not known to have been at any other server"]);
+        .stopped(&["post/bio", "are not known to have been there"]);
     assert!(!ran.contains("were only ever here,"), "{ran}");
 }
 
@@ -614,6 +614,28 @@ fn what_is_said_to_do_about_what_was_only_ever_here_can_be_done() {
     post(&scene.there(), &scene.did, "there", "later still");
     assert!(!scene.finish().ok);
     scene.come_home();
+}
+
+/// All that is here arrived at the second server, and the account comes home from a third one,
+/// which has less. The second may be gone, and what is here is the last of it then. So it is
+/// asked first, also of whoever only deleted something at the third.
+#[test]
+fn what_a_second_server_had_is_not_given_up_for_what_a_third_has() {
+    let (dir, directory, one, two, did) = two_of_these("r38-third");
+    let three = Pds::start(&dir, "three", &directory);
+    let who = (&dir, &directory, did.as_str());
+    for key in ["kept", "last"] {
+        post(&one.store(), &did, key, "written at one");
+    }
+    goes(who, "one.db", &two, &[]).done();
+    goes(who, "two.db", &three, &[]).done();
+    delete(&three.store(), &did, "last");
+    let ran = comes(who, &three.url, &[]).stopped(&["post/last", "are not known to have been"]);
+    assert!(!ran.contains("post/kept"), "{ran}");
+    assert!(texts(&one.store(), &did).contains_key("last"));
+    comes(who, &three.url, &["--replace-posts"]).done();
+    comes(who, &three.url, &CODE).done();
+    assert!(!texts(&one.store(), &did).contains_key("last"));
 }
 
 /// A known limit, which `docs/identity.md` names. The account goes on from there to a third

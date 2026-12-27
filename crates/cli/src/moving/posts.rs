@@ -204,8 +204,8 @@ impl<'a> Posts<'a> {
         Ok(())
     }
 
-    /// Whether a repo that is about to take the place of the one here lacks something that
-    /// was only ever here. Says what, if so. `now` is where it stands.
+    /// Whether a repo that is about to take the place of the one here lacks something that is
+    /// not known to have been there. Says what, if so. `now` is where it stands.
     pub(super) fn only_ever_here(&self, now: Stand) -> Result<Option<String>, String> {
         let compared = self.hold(now)?;
         let (count, some) = compared
