@@ -345,7 +345,10 @@ Then:
    It is active here again as it was then, and what others here write in the spaces
    it keeps goes no further than this server. If a space of its own was changed at
    the new server since, the command says that it is not let go of here, and with
-   which `--let-go` it is. What is at the new server stays as it is.
+   which `--let-go` it is. What is at the new server stays as it is. If the line from
+   then had `--replace-posts` or `--replace-preferences` in it, leave them out now: they
+   answered what was there on that day, and if the account is not active there, what was
+   written since would go without a question. The run asks where it has to.
 
    Where the new server is a Solar PDS, the pass from then is spent. `solarpds let-in
    <store> <did> --hostname <its name>` at that one gives another, which is only good
@@ -514,6 +517,10 @@ given a new one. The fourth is only for an account that has a password. The last
 shows where the identity leads, whose each of its keys is, and what was done with
 it lately. If somebody has changed it, you have 72 hours from then to [have the
 account back](moving.md#having-an-account-back) with your recovery key.
+
+If a door was open when the copy was made, for [a tool that moves the
+account](moving.md#here-with-a-tool), `solarpds let-in store.db <did> --close` ends that
+as well. Signing everything out does not.
 
 That leaves the keys. [`plc change --new-keys`](moving.md#new-keys-for-a-store-that-somebody-has)
 makes new ones for every `did:plc` account and for the store, in two steps, with a copy

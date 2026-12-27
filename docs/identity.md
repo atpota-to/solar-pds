@@ -805,7 +805,9 @@ Some of it cannot be told:
   It is the same with one that says to the byte what another there says, which the
   reference stores once and does not call new.
 - What a server lost by being put back to a copy passes for deleted there, if it
-  was written to after that.
+  was written to after that. So it does for `move-in`, which then replaces what is here
+  without a question and says how many records are gone. `solarpds export` before the
+  first run keeps them.
 - A record that was changed there and changed back, or deleted and written again
   just as it was, counts as not touched. If it is not here any more, it is gone
   there too after the move, and nothing is said of it.
