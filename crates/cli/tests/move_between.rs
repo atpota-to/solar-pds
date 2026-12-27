@@ -557,6 +557,10 @@ fn what_an_active_copy_lacks_is_said_and_can_be_fetched() {
     // The one that is there as it was before is named as well.
     says(&said, "app.bsky.feed.post/changed");
     says(&said, "`solarpds bring-posts <store>");
+    // Nor does the machine that has the rest let go of it without a word.
+    scene
+        .run(1, "delete-account", &[did, "--plc", url])
+        .stopped(&["was put back to a copy since, look at it there first"]);
     scene
         .run(0, "let-in", &[did, "--close", "--plc", url])
         .done();
