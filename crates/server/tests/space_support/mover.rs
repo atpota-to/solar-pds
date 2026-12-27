@@ -3,7 +3,7 @@
 //! bytes elsewhere, and an app that brings them.
 
 use super::oauth::{Reply, now, read_reply};
-use super::{LONG, Person, Server, Session};
+use super::{Person, Server, Session, patience};
 use serde_json::{Value, json};
 use solarpds_drisl::Cid;
 use solarpds_space::meta::{self, Writer};
@@ -111,7 +111,7 @@ pub fn begin(session: &Session<'_>, method: &str, length: Option<u64>) -> TcpStr
         None => "Transfer-Encoding: chunked".into(),
     };
     let mut stream = TcpStream::connect(server.address).unwrap();
-    stream.set_read_timeout(Some(LONG)).unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     write!(
         stream,
         "POST /xrpc/{method} HTTP/1.1\r\nHost: {}\r\nDPoP: {proof}\r\n\

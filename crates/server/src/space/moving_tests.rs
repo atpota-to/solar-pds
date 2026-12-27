@@ -11,6 +11,7 @@ use crate::space_support::{Person, add, by_members};
 use solarpds_oauth::scope::Permissions;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::{Approved, NewSession};
+use solarpds_testkit::run::patience;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -102,7 +103,7 @@ fn whoever_tells_others_looks_after_an_archive_was_taken_in_and_only_then() {
         assert_eq!(bring(name, body).unwrap(), 200);
         let began = Instant::now();
         while rounds.load(Ordering::SeqCst) == before {
-            assert!(began.elapsed() < Duration::from_secs(20), "{name}");
+            assert!(began.elapsed() < patience(), "{name}");
             std::thread::sleep(Duration::from_millis(1));
         }
         // Whatever it was woken for, it has been by the time of the next.

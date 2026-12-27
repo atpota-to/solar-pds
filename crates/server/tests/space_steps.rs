@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use solarpds_server::Told;
 use space_support::oauth::Client;
 use space_support::syncer::Syncer;
-use space_support::{LONG, Person, Server, World, start, until};
+use space_support::{Person, Server, World, patience, start, until};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -126,7 +126,7 @@ impl<'a> Follower<'a> {
             let given = self.syncer.authorize(self.host, &self.space, more);
             // A token from the second in which the server started may have been
             // used before that, for all it knows. Another is asked for then.
-            if given.error().1 == "InvalidDelegationToken" && began.elapsed() < LONG {
+            if given.error().1 == "InvalidDelegationToken" && began.elapsed() < patience() {
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             }

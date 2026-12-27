@@ -6,6 +6,7 @@ use super::*;
 use crate::oauth_support::TempDir;
 use crate::respond::Config;
 use solarpds_store::Store;
+use solarpds_testkit::run::patience;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// A server with an empty store, in a folder that goes when the test ends.
@@ -37,14 +38,11 @@ impl Here {
     }
 }
 
-/// How long anything here is waited for before it counts as never coming.
-const LONG: Duration = Duration::from_secs(20);
-
 /// Waits until something is so.
 fn until(what: &str, so: impl Fn() -> bool) {
     let began = Instant::now();
     while !so() {
-        assert!(began.elapsed() < LONG, "{what}");
+        assert!(began.elapsed() < patience(), "{what}");
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -57,7 +55,7 @@ fn running(notifier: &Notifier) -> bool {
 /// Waits until the thread has gone, and says whether it did.
 fn ends(notifier: &Notifier) -> bool {
     let began = Instant::now();
-    while running(notifier) && began.elapsed() < LONG {
+    while running(notifier) && began.elapsed() < patience() {
         std::thread::sleep(Duration::from_micros(200));
     }
     !running(notifier)
@@ -177,7 +175,7 @@ fn a_handler_pokes_with_the_store_in_hand_and_is_not_held_up() {
         notifier.poke();
         std::thread::sleep(Duration::from_micros(100));
     }
-    assert!(began.elapsed() < LONG / 2);
+    assert!(began.elapsed() < patience() / 2);
     assert!(running(&notifier));
     assert_eq!(rounds.load(Ordering::SeqCst), 0);
     drop(store);
@@ -233,7 +231,7 @@ fn it_waits_for_what_is_due_later_and_a_poke_cuts_that_short() {
     let soon = Duration::from_millis(80);
     let notifier = here.notifier(move |_| match own.fetch_add(1, Ordering::SeqCst) {
         0 => Some(began + soon),
-        1 => Some(Instant::now() + LONG * 100),
+        1 => Some(Instant::now() + patience() * 100),
         _ => None,
     });
     let rounds = || rounds.load(Ordering::SeqCst);
@@ -266,7 +264,7 @@ fn who_waits_for_the_first_try_waits_for_one_that_began_after_the_poke() {
     notifier.poke();
     until("it does not start", || inside() == 1);
     std::thread::scope(|scope| {
-        let waits = scope.spawn(|| notifier.poke_and_wait(1, LONG));
+        let waits = scope.spawn(|| notifier.poke_and_wait(1, patience()));
         until("it does not poke", || notifier.state().pokes == 2);
         // The one under way may have looked before there was anything.
         go.store(1, Ordering::SeqCst);
@@ -281,7 +279,7 @@ fn who_waits_for_the_first_try_waits_for_one_that_began_after_the_poke() {
     let most = Duration::from_millis(50);
     let began = Instant::now();
     notifier.poke_and_wait(1, most);
-    assert!(began.elapsed() >= most && began.elapsed() < LONG / 2);
+    assert!(began.elapsed() >= most && began.elapsed() < patience() / 2);
     go.store(usize::MAX, Ordering::SeqCst);
     gone(&notifier);
 }
@@ -291,8 +289,8 @@ fn who_waits_for_a_round_that_goes_wrong_is_let_go() {
     let here = Here::new("wait-panic");
     let notifier = here.notifier(|_| panic!("as a defect would"));
     let began = Instant::now();
-    notifier.poke_and_wait(1, LONG);
-    assert!(began.elapsed() < LONG / 2);
+    notifier.poke_and_wait(1, patience());
+    assert!(began.elapsed() < patience() / 2);
 }
 
 /// Whoever runs the other servers chooses how many there could be.

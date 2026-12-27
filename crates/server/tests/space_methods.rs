@@ -18,7 +18,7 @@ use solarpds_server::Limits;
 use solarpds_store::PowerState;
 use space_support::oauth::{Client, Reply, now, read_reply};
 use space_support::syncer::Syncer;
-use space_support::{LONG, Person, Server, Session, World, start, start_with};
+use space_support::{Person, Server, Session, World, patience, start, start_with};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -509,7 +509,7 @@ fn a_method_for_spaces_is_passed_on_only_if_it_is_not_here_and_a_service_is_name
 /// Sends this and gives everything that comes until the connection ends.
 fn exchange(server: &Server, sent: &str) -> String {
     let mut stream = TcpStream::connect(server.address).unwrap();
-    stream.set_read_timeout(Some(LONG)).unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     stream.write_all(sent.as_bytes()).unwrap();
     let mut got = String::new();
     stream.read_to_string(&mut got).unwrap();
@@ -554,7 +554,7 @@ fn a_head_is_what_the_answer_would_begin_with_and_an_old_client_is_answered() {
 fn a_connection_goes_on_after_a_refusal_unless_there_is_a_body_nobody_read() {
     let (server, _) = ann();
     let mut stream = TcpStream::connect(server.address).unwrap();
-    stream.set_read_timeout(Some(LONG)).unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     for _ in 0..3 {
         for (name, kind, who) in METHODS {
             if kind.is_none() && who != Credential {

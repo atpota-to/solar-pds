@@ -19,7 +19,7 @@ use solarpds_drisl::Cid;
 use solarpds_store::PowerState;
 use solarpds_store::space::Owed;
 use space_support::oauth::{Client, Reply, now, read_reply, thumbprint};
-use space_support::{LONG, Person, Server, World, by_members, start};
+use space_support::{Person, Server, World, by_members, patience, start};
 use std::io::Write;
 use std::net::TcpStream;
 
@@ -953,7 +953,7 @@ impl Half {
         })
         .to_string();
         let mut stream = TcpStream::connect(session.server.address).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
+        stream.set_read_timeout(Some(patience())).unwrap();
         write!(
             stream,
             "POST /xrpc/{method} HTTP/1.1\r\nHost: {}\r\nAuthorization: DPoP {}\r\n\

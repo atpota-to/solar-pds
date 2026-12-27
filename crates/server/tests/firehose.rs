@@ -17,6 +17,7 @@ use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::{App, Config, Limits, serve};
 use solarpds_store::{RecordWrite, Store};
 use solarpds_syntax::Tid;
+use solarpds_testkit::run::patience;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -131,9 +132,7 @@ fn subscribe(server: &Server, query: &str) -> Result<Client, String> {
 /// A subscription with `extra` header lines in the handshake.
 fn subscribe_as(server: &Server, query: &str, extra: &str) -> Result<Client, String> {
     let mut stream = TcpStream::connect(server.address).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     write!(
         stream,
         "GET /xrpc/com.atproto.sync.subscribeRepos{query} HTTP/1.1\r\nHost: a\r\n{extra}\
@@ -327,10 +326,7 @@ fn a_cursor_replays_and_then_events_arrive_as_they_happen() {
         client.frame().is_none(),
         "the subscriber heard of a write nobody told the server about"
     );
-    client
-        .stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    client.stream.set_read_timeout(Some(patience())).unwrap();
     client.send(0x9, b"are you there");
     let mut got = Vec::new();
     let mut pong = false;
@@ -616,9 +612,7 @@ fn what_is_refused() {
         ),
     ] {
         let mut stream = TcpStream::connect(server.address).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
+        stream.set_read_timeout(Some(patience())).unwrap();
         stream.write_all(request.as_bytes()).unwrap();
         let mut reply = [0u8; 12];
         stream.read_exact(&mut reply).unwrap();

@@ -21,7 +21,7 @@ use solarpds_syntax::{Did, SpaceRef};
 use space_support::oauth::{Client, Reply, claims, form};
 use space_support::syncer::{Mac, Syncer, shared_secret};
 use space_support::{
-    How, Ill, LONG, Person, Server, Session, World, by_members, other_signature, start, way,
+    How, Ill, Person, Server, Session, World, by_members, other_signature, patience, start, way,
 };
 use std::time::{Duration, Instant};
 
@@ -58,7 +58,7 @@ fn servers_reach_each_other_by_name_and_what_they_ask_is_kept() {
     let one = start(&world, "one.test", &[&ann]);
     let two = start(&world, "two.test", &[&ben]);
     // Each has its own people, whom everyone can look up.
-    let soon = || Instant::now() + LONG;
+    let soon = || Instant::now() + patience();
     for (from, to, person) in [(&one, &two, &ben), (&two, &one, &ann)] {
         let way = way(&world, &from.host);
         let did = &person.did;
@@ -115,7 +115,7 @@ fn an_illness_is_what_the_other_server_sees_until_it_is_healed() {
         };
         one.ask(&ask, until)
     };
-    let soon = || Instant::now() + LONG;
+    let soon = || Instant::now() + patience();
     assert_eq!(ask(soon()).unwrap().status, 200);
     world.make("two.test", Ill::Says(429, Some(30)));
     let told = ask(soon()).unwrap();

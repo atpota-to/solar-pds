@@ -54,7 +54,9 @@ fn bring(session: &Session<'_>, method: &str, body: &[u8]) -> Reply {
         let access = Some(session.access.as_str());
         let proof = session.app.proof("POST", &url, access, json!({}));
         let mut stream = TcpStream::connect(server.address).unwrap();
-        stream.set_read_timeout(Some(space_support::LONG)).unwrap();
+        stream
+            .set_read_timeout(Some(space_support::patience()))
+            .unwrap();
         write!(
             stream,
             "POST /xrpc/{method} HTTP/1.1\r\nHost: {}\r\nX-Forwarded-For: 10.{}.{}.1\r\n\
@@ -81,7 +83,7 @@ fn bring(session: &Session<'_>, method: &str, body: &[u8]) -> Reply {
 /// All that a store has of spaces, by table, as one hash for each.
 fn all_of(server: &Server) -> BTreeMap<String, [u8; 32]> {
     let db = rusqlite::Connection::open(&server.path).unwrap();
-    db.busy_timeout(space_support::LONG).unwrap();
+    db.busy_timeout(space_support::patience()).unwrap();
     let mut tables = db
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table'

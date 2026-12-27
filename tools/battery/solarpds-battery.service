@@ -47,7 +47,7 @@ InaccessiblePaths=-/var/lib/solarpds
 # It runs its own Python, and bluetoothctl once, which Bleak asks for its version.
 NoExecPaths=/
 ExecPaths=/opt/solarpds-battery /usr/lib -/usr/lib64 -/lib -/lib64
-ExecPaths=-/usr/bin/python3.11 -/usr/bin/python3.12 -/usr/bin/python3.13 -/usr/bin/bluetoothctl
+ExecPaths=-/usr/bin/python3.11 -/usr/bin/python3.12 -/usr/bin/python3.13 -/usr/bin/python3.14 -/usr/bin/bluetoothctl
 PrivateTmp=yes
 PrivateDevices=yes
 # No network at all: Bluetooth is spoken by bluetoothd, over D-Bus.

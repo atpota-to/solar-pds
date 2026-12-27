@@ -25,6 +25,7 @@ use solarpds_repo::token::{base64url, from_base64url};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::{App, Config, Limits, Outside, Trouble, Wanted, serve};
 use solarpds_store::{Approved, ClientKey, NewSession, Store};
+use solarpds_testkit::run::patience;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -605,18 +606,10 @@ impl Reply {
     }
 }
 
-/// A connection to the server. An answer is waited for longer under emulation, where
-/// one that takes a second elsewhere has taken more than twenty beside other programs.
+/// A connection to the server.
 pub fn connect(server: &Server) -> TcpStream {
     let stream = TcpStream::connect(server.address).unwrap();
-    let wait = if solarpds_testkit::run::is_emulated() {
-        120
-    } else {
-        20
-    };
-    stream
-        .set_read_timeout(Some(Duration::from_secs(wait)))
-        .unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     stream
 }
 

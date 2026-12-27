@@ -38,6 +38,8 @@ use solarpds_space::Policy;
 use solarpds_store::space::SpaceWrite;
 use solarpds_store::{Account, Approved, NewSession, Store};
 use solarpds_syntax::{RepoPath, SpaceRef};
+/// How long anything is waited for before it counts as never coming.
+pub use solarpds_testkit::run::patience;
 use std::collections::HashMap;
 use std::io::Write;
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -54,14 +56,11 @@ fn now_micros() -> u64 {
     u64::try_from(since.as_micros()).unwrap()
 }
 
-/// How long anything is waited for before it counts as never coming.
-pub const LONG: Duration = Duration::from_secs(20);
-
 /// Waits until something is so.
 pub fn until(what: &str, so: impl Fn() -> bool) {
     let began = Instant::now();
     while !so() {
-        assert!(began.elapsed() < LONG, "{what}");
+        assert!(began.elapsed() < patience(), "{what}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -287,7 +286,7 @@ pub fn send(
     body: &str,
 ) -> Reply {
     let mut stream = TcpStream::connect(address).unwrap();
-    stream.set_read_timeout(Some(LONG)).unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     write!(
         stream,
         "{method} {path} HTTP/1.1\r\nHost: {host}\r\n{headers}Content-Length: {}\r\n\r\n{body}",
@@ -707,7 +706,7 @@ impl Server {
     ) {
         let account = self.account(person);
         let db = rusqlite::Connection::open(&self.path).unwrap();
-        db.busy_timeout(LONG).unwrap();
+        db.busy_timeout(patience()).unwrap();
         self.have_tables(&db, person);
         db.execute(
             "INSERT INTO space (uri, host, policy) VALUES (?1, ?2, ?3)

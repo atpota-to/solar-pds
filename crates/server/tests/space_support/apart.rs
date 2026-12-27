@@ -5,7 +5,7 @@
 //! address in place of the rest of the internet. What it asks there is
 //! answered as any other server of a test is.
 
-use super::{LONG, Person, Server, World, add, oauth, way};
+use super::{Person, Server, World, add, oauth, patience, way};
 use oauth::TempDir;
 use solarpds_server::{Ask, Outside, Trouble, Wanted};
 use solarpds_store::Store;
@@ -168,7 +168,7 @@ fn stand_in_once(way: &dyn Outside, stream: TcpStream) {
     let mut words = lines[0].split(' ');
     let (method, target) = (words.next().unwrap(), words.next().unwrap());
     let (kind, at) = target.split_once('?').unwrap();
-    let until = Instant::now() + LONG;
+    let until = Instant::now() + patience();
     let missing = |trouble: Trouble| match trouble {
         Trouble::Status(status) => Some((status, None, Vec::new())),
         _ => None,

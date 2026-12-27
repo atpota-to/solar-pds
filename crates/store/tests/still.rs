@@ -572,11 +572,16 @@ fn a_write_comes_before_the_hold_or_not_at_all() {
                     rkey: &format!("k{n}"),
                     record: &bytes,
                 };
+                let began = std::time::Instant::now();
                 match writer.write(did, &[write], NOW) {
                     Ok(_) => written += 1,
                     Err(WriteError::Store(Error::NoWrites(_))) => {}
                     Err(other) => panic!("{other:?}"),
                 }
+                // SQLite does not queue those who wait for its lock, so one who takes it
+                // again at once keeps the other out, for longer than it waits where a write
+                // is slow.
+                std::thread::sleep(began.elapsed());
             }
             written
         });

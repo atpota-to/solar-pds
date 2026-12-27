@@ -18,9 +18,9 @@ use serde_json::{Value, json};
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::{App, Config, Limits, serve};
 use solarpds_store::Store;
+use solarpds_testkit::run::patience;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::time::Duration;
 
 const DID: &str = "did:plc:vvvvvvvvvvvvvvvvvvvvvvvv";
 const HOST: &str = "pds.test";
@@ -29,9 +29,7 @@ const NOW: u64 = 1_800_000_000_000_000;
 /// Sends one request and returns the status and the body as JSON.
 fn call(address: SocketAddr, head: &str, body: &str) -> (u16, Value) {
     let mut stream = TcpStream::connect(address).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(20)))
-        .unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     write!(
         stream,
         "{head}Host: {HOST}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

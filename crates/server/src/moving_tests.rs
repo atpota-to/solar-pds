@@ -11,7 +11,7 @@ use crate::respond::procedure::{PROCEDURES, SIGNED_IN, turn_to_read};
 use crate::respond::{App, Body, QUERIES, Response};
 use crate::space::{METHODS, Notifier, Office};
 use crate::space_support::mover::{self, META};
-use crate::space_support::{LONG, Person, Server, World, by_members, send, start, start_with};
+use crate::space_support::{Person, Server, World, by_members, patience, send, start, start_with};
 use crate::{Config, Limits};
 use serde_json::{Value as Json, json};
 use solarpds_drisl::Cid;
@@ -173,7 +173,7 @@ fn methods() -> Vec<(&'static str, bool)> {
 /// one: a server that asks for the body gets two bytes. Gives whether it did ask.
 fn ask(server: &Server, reads: bool, name: &str, headers: &str) -> (bool, Reply) {
     let mut stream = TcpStream::connect(server.address).unwrap();
-    stream.set_read_timeout(Some(LONG)).unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     let (method, body) = if reads {
         ("GET", "")
     } else {
@@ -396,7 +396,7 @@ fn begin(server: &Server, name: &str, token: &str, length: usize, sent: &[u8]) -
         _ => "application/json",
     };
     let mut stream = TcpStream::connect(server.address).unwrap();
-    stream.set_read_timeout(Some(LONG)).unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     write!(
         stream,
         "POST /xrpc/{name} HTTP/1.1\r\nHost: {HOST}\r\n{}Content-Type: {kind}\r\n\
@@ -1020,7 +1020,7 @@ fn what_strangers_send_to_an_open_door_is_read_one_at_a_time() {
     let early = stream.read(&mut [0; 1]);
     assert!(early.is_err(), "it was read while another one was");
     drop(turn);
-    stream.set_read_timeout(Some(LONG)).unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     is_error(&finish(stream, b""), 400, "InvalidPassword");
 }
 
@@ -1057,7 +1057,7 @@ fn an_answer_that_is_not_read_keeps_its_turn_until_it_is_given_up() {
     let cid = Cid::of_raw(blob.as_bytes());
     let unread = || {
         let mut stream = TcpStream::connect(server.address).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
+        stream.set_read_timeout(Some(patience())).unwrap();
         write!(
             stream,
             "GET /xrpc/com.atproto.sync.getBlob?did={}&cid={cid} HTTP/1.1\r\nHost: {HOST}\r\n{}\r\n",
@@ -1237,7 +1237,7 @@ fn an_account_is_made_for_nobody_without_the_pass() {
     assert!(door(&server, &ann).unwrap().signed_in.is_some());
     // No more than a small body is read of anybody.
     let mut stream = TcpStream::connect(server.address).unwrap();
-    stream.set_read_timeout(Some(LONG)).unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     write!(
         stream,
         "POST /xrpc/{CREATE} HTTP/1.1\r\nHost: {HOST}\r\nContent-Length: 1000000\r\n\r\n"

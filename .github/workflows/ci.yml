@@ -8,6 +8,14 @@ on:
 permissions:
   contents: read
 
+# The tests are some four hundred programs, each with the whole server in it. Together they
+# are 5.5 GB so. With only the lines of the source noted in each it is 16.5 GB, and what
+# Cargo does if it is told nothing filled the runner's disk before the last was linked.
+# What a test says when it fails names its line all the same.
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -184,12 +192,22 @@ jobs:
 
   # The helper that reads an Anker power station, against a stand-in for the station and
   # for Linux's Bluetooth, and its units, as systemd reads them. The packages come from
-  # PyPI, each held against its hash; the tests ask nobody anything.
+  # PyPI, each held against its hash; the tests ask nobody anything. Once with the Python
+  # of Raspberry Pi OS and once with the newest that has its packages pinned: which one the
+  # runner has by itself changes with the runner.
   battery:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
 
       - name: The packages it needs, as docs/battery.md has them installed
         run: |

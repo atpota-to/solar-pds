@@ -2,7 +2,7 @@
 """Writes requirements.txt: the versions named here, each with the sha256 of every
 wheel that this program may be installed from, as PyPI gives them.
 
-Only Linux on aarch64 and x86-64 with glibc, only Python 3.11 to 3.13, and only
+Only Linux on aarch64 and x86-64 with glibc, only Python 3.11 to 3.14, and only
 wheels, so that nothing is built and no setup.py is run on the box. Run by
 whoever moves a version, not by whoever installs: python3 -I pins.py > requirements.txt
 
@@ -32,11 +32,11 @@ typing-extensions 4.16.0 ; python_full_version < "3.12"
 """
 
 WANTED = re.compile(
-    r"-(py3-none-any|(cp311-cp311|cp312-cp312|cp313-cp313|cp3\d+-abi3)"
+    r"-(py3-none-any|(cp311-cp311|cp312-cp312|cp313-cp313|cp314-cp314|cp3\d+-abi3)"
     r"-manylinux[^-]*_(aarch64|x86_64))\.whl$"
 )
 # A wheel for the stable interface of a Python newer than 3.11 is no use on 3.11,
-# and the one for 3.11 fits all three.
+# and the one for 3.11 fits all four.
 STABLE = re.compile(r"-cp3(\d+)-abi3-")
 
 

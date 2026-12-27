@@ -9,6 +9,7 @@ use crate::respond::{Body, with};
 use crate::serve::Limits;
 use serde_json::{Value, json};
 use solarpds_store::PowerState;
+use solarpds_testkit::run::patience;
 use std::fs::File;
 use std::io::Write;
 use std::net::TcpStream;
@@ -295,7 +296,7 @@ fn unread(server: &Server, what: &str) -> TcpStream {
 fn until(what: &str, so: impl Fn() -> bool) {
     let began = Instant::now();
     while !so() {
-        assert!(began.elapsed() < Duration::from_secs(20), "{what}");
+        assert!(began.elapsed() < patience(), "{what}");
         std::thread::sleep(Duration::from_millis(5));
     }
 }

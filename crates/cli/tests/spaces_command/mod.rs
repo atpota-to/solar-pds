@@ -443,7 +443,7 @@ impl Running {
     pub fn firehose(&self) -> Firehose {
         let mut stream = TcpStream::connect(&self.address).unwrap();
         stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(20)))
+            .set_read_timeout(Some(solarpds_testkit::run::patience()))
             .unwrap();
         write!(
             stream,
