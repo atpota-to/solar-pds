@@ -736,14 +736,16 @@ Running the command again once the DID names the new server only finishes the mo
 the account what the directory does, its own address and its key. If
 the account is not active there, what is there is held against what is here each time, and
 what that server lacks is sent first, as after it was [put back to a
-copy](power.md#after-a-copy-is-put-back). That counts for spaces and their pictures too.
+copy](power.md#after-a-copy-is-put-back). A public post that it still has and that has been
+deleted since goes with that. It counts for spaces and their pictures too.
 One thing is not seen: a copy that was made there while the pictures of a space were on
 their way has every record that names them, and looks as if it had them as well. They
 are here until the account is deleted here.
 Of a space of its own that was let go of here, what the account wrote in it goes if that
 server has the space from before; if it does not, the run names it. If both have
 something that the other has not, or other settings, it stops before it changes anything
-and asks. If the account is active there, nothing is sent, and the public records that
+and asks. So it does over a public record that is only there, if it is not known that it
+was here once. If the account is active there, nothing is sent, and the public records that
 are only here, or are otherwise there, are named. The settings and the spaces are not
 looked at then.
 

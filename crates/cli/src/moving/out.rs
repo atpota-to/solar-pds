@@ -508,7 +508,8 @@ impl Going<'_> {
 
     /// Has the server that the account has moved to, and where it is not active yet, get what
     /// it does not have: it may have been put back to an older copy of itself since, and what is
-    /// here may be all that there is. That is looked at anew each time, and nothing noted counts
+    /// here may be all that there is. It may also have what has been deleted since, and that is
+    /// not to be public again. That is looked at anew each time, and nothing noted counts
     /// for it, since an earlier run may have ended halfway. Says whether it has all of it then:
     /// what was written there since is left as it is.
     fn send_what_lacks(&self, state: &State, new: &Remote) -> Result<bool, String> {
@@ -536,8 +537,8 @@ impl Going<'_> {
                 Err(why) if !self.given.replace_posts => return Err(why),
                 found => found.ok(),
             };
-            sends = found.as_ref().is_none_or(|found| found.lacks);
-            let lost = found.and_then(|found| found.lost).filter(|_| sends);
+            sends = found.as_ref().is_none_or(|found| found.differs);
+            let lost = found.and_then(|found| found.lost);
             if let Some(lost) = lost.filter(|_| !self.given.replace_posts) {
                 return Err(format!(
                     "{lost}. To leave all as it is there, have it active there, in an app or with \
@@ -547,7 +548,7 @@ impl Going<'_> {
         }
         if sends {
             println!(
-                "{} does not have all that was sent there, as after it was put back to a copy from \
+                "{} does not have what was sent there, as after it was put back to a copy from \
                  before: it is sent once more",
                 new.base
             );

@@ -192,6 +192,8 @@ pub struct Compared<'s> {
     is_back: bool,
     /// How many records there are in it.
     pub records: u64,
+    /// The root of its tree, which is the one of the repo here if both have the same records.
+    pub data: Cid,
 }
 
 /// The tables beside the blocks: the records there, and which of them are known here;
@@ -709,6 +711,7 @@ impl Store {
             now,
             is_back: there.is_some_and(|there| there.rev > now.rev),
             records,
+            data: commit.data,
         })
     }
 

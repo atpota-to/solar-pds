@@ -537,6 +537,47 @@ fn a_copy_gets_the_rest_also_if_the_first_run_for_it_was_cut_off() {
     assert_eq!(active(&scene.store(0), &scene.did), Some(true));
 }
 
+/// All that the last server has otherwise is that a post was deleted, so nothing is missing at
+/// the one that was put back, and it has one too many. That is not public again for it. If it
+/// was deleted at the last one, that is known there. One that the last server never had it
+/// cannot tell from one that was written at the other, and it asks.
+#[test]
+fn what_was_deleted_meanwhile_is_not_public_again_with_a_copy() {
+    for deleted_at in [2, 1] {
+        let name = format!("put-back-deleted-{deleted_at}");
+        let mut scene = Scene::new(&name, &["one", "two", "three"]);
+        post(&scene.store(0), &scene.did, "regretted", "oh no", &[]);
+        scene.goes(0, 1, false);
+        let copy = scene.copy(0);
+        let replaces = ["--replace-posts".to_owned()];
+        if deleted_at == 1 {
+            scene.deletes(1, "regretted");
+        }
+        scene.goes(1, 2, false);
+        if deleted_at == 2 {
+            scene.deletes(2, "regretted");
+        }
+        // The first has never heard of the third.
+        let pass = scene.let_in(0, &["--replace-posts"]);
+        scene.move_out(2, 0, &pass, &replaces).done();
+        let was = scene.had(0);
+        scene.puts_back(0, &copy);
+        assert_ne!(scene.had(0).posts, was.posts);
+        let pass = scene.let_in(0, &[]);
+        let mut said = scene.move_out(2, 0, &pass, &[]);
+        if deleted_at == 1 {
+            let asked = said.stopped(&["are at", "and not here", "--replace-posts"]);
+            says(&asked, "app.bsky.feed.post/regretted");
+            says(&asked, "Nothing was changed");
+            assert_eq!(active(&scene.store(0), &scene.did), Some(false));
+            said = scene.move_out(2, 0, &pass, &replaces);
+        }
+        says(&said.done(), "it is sent once more");
+        assert_eq!(scene.had(0).posts, was.posts);
+        assert_eq!(active(&scene.store(0), &scene.did), Some(true));
+    }
+}
+
 /// The same where somebody has made the account active before, as it is in the copy. What is
 /// missing there is said, with the way to it.
 #[test]

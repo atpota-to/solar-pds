@@ -756,10 +756,7 @@ fn a_new_server_that_was_put_back_gets_what_it_lacks_before_the_account_is_activ
     scene.other.asked("com.atproto.repo.importRepo");
 
     let said = scene.leave(&[]).done();
-    assert!(
-        said.contains("does not have all that was sent there"),
-        "{said}"
-    );
+    assert!(said.contains("does not have what was sent there"), "{said}");
     assert_eq!(scene.other.asked("com.atproto.repo.importRepo"), 1);
     scene.is_there_with(&[("one", "early"), ("two", "late")]);
     assert_eq!(scene.preferences(&scene.there()), last);
@@ -840,10 +837,17 @@ fn which_settings_are_to_stay_is_asked_before_the_account_is_active_there() {
     }
 }
 
-/// A move that was only cut off sends nothing twice.
+/// A move that was only cut off sends nothing twice. Nor does it if nothing is known of that
+/// server and the same is there by another commit, as from one that signs what it takes in.
 #[test]
 fn a_move_that_is_finished_later_sends_nothing_that_is_there() {
-    let scene = Scene::going("posts-finished-later");
+    for by_another_commit in [false, true] {
+        finishes_later(by_another_commit);
+    }
+}
+
+fn finishes_later(by_another_commit: bool) {
+    let scene = Scene::going(&format!("posts-finished-later-{by_another_commit}"));
     let far = scene.far();
     post(&scene.here(), &scene.did, "one", "here", &[]);
     write(&scene.here(), &scene.did, &far, "one", "here", &[]);
@@ -857,6 +861,13 @@ fn a_move_that_is_finished_later_sends_nothing_that_is_there() {
         assert_eq!(scene.other.asked(nsid), 1, "{nsid}");
     }
     scene.other.straight();
+    if by_another_commit {
+        scene.meanwhile(|there| {
+            post(there, &scene.did, "two", "gone again", &[]);
+            delete(there, &scene.did, "two");
+        });
+        scene.never_kept();
+    }
     scene.leave(&[]).done();
     for nsid in sends {
         assert_eq!(scene.other.asked(nsid), 0, "{nsid}");

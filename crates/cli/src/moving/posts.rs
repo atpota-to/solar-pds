@@ -57,8 +57,8 @@ pub(super) struct Found {
     /// What the owner is to say or do if what is here is to take its place, where something
     /// there would be lost by that.
     pub(super) lost: Option<String>,
-    /// Whether something is here that is not there, or not known to be later there.
-    pub(super) lacks: bool,
+    /// Whether it does not have just the records that are here.
+    pub(super) differs: bool,
 }
 
 /// What `move-out` is told to do about preferences, where both have changed.
@@ -235,11 +235,14 @@ impl<'a> Posts<'a> {
         let mut found = Found {
             stand,
             lost: None,
-            lacks: stand.is_none_or(|now| now.commit != self.account.commit),
+            differs: stand.is_none_or(|now| now.commit != self.account.commit),
         };
         let Some(compared) = compared else {
             return Ok(found);
         };
+        // It may have a record as it was here before, or one that has been deleted here since,
+        // and nothing below tells of either.
+        found.differs = compared.data != self.account.data;
         let mut brings = Vec::new();
         for how in [Differs::New, Differs::Changed, Differs::Only] {
             brings.push(self.tell(&compared, how)?);
@@ -249,9 +252,6 @@ impl<'a> Posts<'a> {
             stay += self.tell(&compared, how)?;
         }
         let only_here = self.tell(&compared, Differs::OnlyHere)?;
-        // It may have a record as it was here before, which nothing above tells of.
-        let lacks = compared.not_as_here(0);
-        found.lacks = lacks.map_err(|e| e.to_string())?.0 != 0;
         let only = brings.pop().unwrap_or_default();
         let sure: u64 = brings.iter().sum();
         if sure + only + stay == 0 {
