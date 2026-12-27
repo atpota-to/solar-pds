@@ -443,8 +443,14 @@ A [did:web](#a-didweb) is left as it is by this. For another signing key `solarp
 `solarpds identity store.db <document> --any-key` and `solarpds signing-key store.db <did>
 <key-file>` have it in use here. Another key for spaces takes a move to another server,
 being [deleted here](#from-one-solar-pds-to-another), and coming back: who comes back to a
-store which still has the account gets the old keys again. On a store that has only such
-accounts the command changes nothing at all.
+store which still has the account gets the old keys again.
+
+On a store that has only such accounts the command changes nothing at all, so it ends
+nothing of what is signed in: whoever has the copy goes on writing here with an app
+password that is in it, though you made it. Before all else [do what ends
+that](power.md#if-a-copy-or-the-card-is-lost) for each of them: `solarpds app-password
+store.db <did> revoke <name>` for every one that there is, your own too, and `solarpds
+sessions store.db <did> revoke-all`.
 
 ### another recovery key
 
