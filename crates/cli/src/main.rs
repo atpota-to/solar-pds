@@ -57,7 +57,7 @@
 //! solarpds let-in <store> <did or handle> --close
 //! solarpds let-out <store> <did or handle> --to <pds url> [--address-in-did <url>]
 //!                  [--handle <handle>] [--drop-key <did:key>]... [--hours <n>]
-//!                  [--leave-missing-blobs] [--plc <url>] [--new-pass] [--code]
+//!                  [--leave-missing-blobs] [--plc <url>] [--new-pass] [--code] [--yes]
 //! solarpds let-out <store> <did or handle> --code
 //! solarpds let-out <store> <did or handle> --close [--forget]
 //! solarpds plc check <did> <log.json|->
@@ -378,7 +378,9 @@
 //!
 //! What nobody could take back is shown first, and asked about: by `delete-account`, by
 //! `move-out` where no key of the owner's ranks above the store's, and by `recover` and `plc
-//! change` where a key or a repo goes. `--yes` gives the answer beforehand, for a script.
+//! change` where a key or a repo goes. So is what somebody else did with a DID before `plc
+//! change`, `move-out` or `let-out` go on top of it. `--yes` gives the answer beforehand, for a
+//! script.
 //!
 //! With `SOLARPDS_PEAK_MEMORY` set in the environment, each command ends by
 //! printing the most memory the process had resident at once and how many
@@ -475,7 +477,7 @@ const USAGE: &str = "usage:
   solarpds let-in <store> <did or handle> --close
   solarpds let-out <store> <did or handle> --to <pds url> [--address-in-did <url>]
                    [--handle <handle>] [--drop-key <did:key>]... [--hours <n>]
-                   [--leave-missing-blobs] [--plc <url>] [--new-pass] [--code]
+                   [--leave-missing-blobs] [--plc <url>] [--new-pass] [--code] [--yes]
   solarpds let-out <store> <did or handle> --code
   solarpds let-out <store> <did or handle> --close [--forget]
   solarpds plc check <did> <log.json|->

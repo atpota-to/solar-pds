@@ -117,6 +117,36 @@ fn the_new_server_gets_the_place_of_this_one_and_no_other() {
     );
 }
 
+/// Whoever has this store's key can put a key of theirs into the DID, and at the new server
+/// nobody would hear of it any more. The one question is of that too, and each key that goes
+/// along is named.
+#[test]
+fn what_somebody_else_did_with_the_did_does_not_go_along_unasked() {
+    let scene = Scene::going("goes-along");
+    let (above, theirs) = (did_key(0x51), did_key(0x66));
+    changed(&scene, |state| {
+        state.rotation_keys.insert(0, above.clone());
+        state.rotation_keys.push(theirs.clone());
+    });
+    let args = scene.out_args();
+    let args: Vec<&str> = args.into_iter().filter(|arg| *arg != "--yes").collect();
+    for _ in 0..2 {
+        let said = scene.run(args.clone(), &[]).stopped(&[
+            &format!("came: {above}, {theirs}"),
+            "it goes along with",
+            "--yes says it beforehand",
+            "nothing was sent",
+        ]);
+        assert!(!said.contains("no recovery key"), "{said}");
+    }
+    assert_eq!(scene.other.asked("com.atproto.server.createAccount"), 0);
+    let said = scene.leave(&[]).done();
+    says(
+        &said,
+        &format!("each can change all of this. Are they yours?\n  {above}\n  {theirs}\n"),
+    );
+}
+
 /// A move takes long, and somebody else may change the DID in the middle of it. That is not
 /// signed anew unseen, whatever was agreed to before.
 #[test]

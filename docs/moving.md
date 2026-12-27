@@ -62,7 +62,8 @@ where one has `--password -`, `printf '%s\n' "$pw" |` before all of that. What s
 `solarpds help <command>` shows what a command takes.
 
 Some of the commands show what they are about to do and wait for a `yes`, where nobody
-could take it back. For a script `--yes` says it beforehand.
+could take it back, or where somebody else has changed the DID and that would go along. For
+a script `--yes` says it beforehand.
 
 **A machine that is new** has no store yet, and `solarpds serve` does not start
 without one. The first of the commands below makes it. So follow [trying
@@ -252,7 +253,9 @@ something was written at both, the command stops before it changes anything and
 To a server of another kind there are again two ways. Have a key of your own in the DID
 first: without one nobody but the new server could change it afterwards, and `move-out`
 asks for a yes before it goes on, which `--yes` gives where the password comes by a pipe.
-It signs with this store's own key, so no code is needed:
+It asks too if somebody else has changed the DID, and names the rotation keys that go
+along: one that is not yours can take the account there as well. It signs with this
+store's own key, so no code is needed:
 
 ```sh
 printf '%s\n' "$pw" | solarpds move-out store.db <did> --to https://new.example.com \

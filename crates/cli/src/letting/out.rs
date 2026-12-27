@@ -3,8 +3,9 @@
 use super::{Found, MOST_KEYS, Whose, key_given, read, show, shown};
 use crate::moving::{server_did, typed};
 use crate::plc::our_keys;
+use crate::recovering::asking::{UNCHANGED, agrees};
 use crate::{USAGE, account_of, now_micros};
-use solarpds_server::identity::{has_its_key, same_address};
+use solarpds_server::identity::{changed_by_others, has_its_key, same_address};
 use solarpds_server::is_local;
 use solarpds_store::{Destination, Here, Terms};
 use solarpds_syntax::Handle;
@@ -13,7 +14,7 @@ use std::net::IpAddr;
 /// The command.
 pub fn let_out(args: &[String]) -> Result<(), String> {
     let (mut to, mut in_did, mut drop_keys) = (None, None, Vec::new());
-    let (mut code, mut forget) = (false, false);
+    let (mut code, mut forget, mut yes) = (false, false, false);
     let told = read(args, &mut |flag, value| {
         match flag {
             "--to" => to = Some(server_given(flag, value()?)?),
@@ -21,6 +22,7 @@ pub fn let_out(args: &[String]) -> Result<(), String> {
             "--drop-key" => drop_keys.push(key_given(flag, value()?)?),
             "--code" => code = true,
             "--forget" => forget = true,
+            "--yes" => yes = true,
             _ => return Ok(false),
         }
         Ok(true)
@@ -58,6 +60,14 @@ pub fn let_out(args: &[String]) -> Result<(), String> {
             terms.drop_keys.clone_from(&drop_keys);
         }
         may_go(&whose, found, &terms)?;
+        let known = whose.store.known(&whose.did).map_err(|e| e.to_string())?;
+        let kept = found.now.before.operation.as_deref();
+        if let Some(what) = changed_by_others(found.now, &known, kept) {
+            println!("{what}.\n{}", goes_along(&whose.did));
+            if !yes && !agrees() {
+                return Err(UNCHANGED.into());
+            }
+        }
         Ok(terms)
     };
     whose.open(&told, &terms, &|found, terms| say(&whose, found, terms))?;
@@ -108,6 +118,14 @@ pub(crate) fn is_below(handle: &str, host: &str) -> bool {
     handle
         .strip_suffix(host.as_str())
         .is_some_and(|before| before.is_empty() || before.ends_with('.'))
+}
+
+/// What is said to whoever has an account leave that somebody else has changed the DID of.
+pub(crate) fn goes_along(did: &str) -> String {
+    format!(
+        "To go on takes that to be right: it goes along with {did}, and nothing at the new server \
+         tells of it."
+    )
 }
 
 /// Refuses an account that cannot go through a door, or would come to harm by it.

@@ -16,16 +16,16 @@ use super::{
     keep_identity, password_from_stdin, plain_address, plc_flag, said_by, space_given, typed,
     writes_open,
 };
-use crate::letting::{MOST_KEYS, host_of, is_below, shown};
-use crate::recovering::asking::{UNCHANGED, agrees};
+use crate::letting::{MOST_KEYS, goes_along, host_of, is_below, shown};
+use crate::recovering::asking::{UNCHANGED, agrees, lines};
 use crate::settling::{halted, settling, taken_back};
 use crate::{USAGE, account_of, now_micros, open, open_to_end};
 use solarpds_drisl::{Cid, Value, json_string};
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{self, PDS_SERVICE, State};
 use solarpds_server::identity::{
-    End, Halt, Part, Present, SPACES_METHOD, Settling, key_of_ours, names, same_address, told,
-    unended,
+    End, Halt, Part, Present, SPACES_METHOD, Settling, changed_by_others, key_of_ours, names,
+    same_address, told, unended,
 };
 use solarpds_store::{
     Account, By, Copied, DoorId, Error, Maker, RUN_MICROS, Settled, Stand, Store,
@@ -620,7 +620,8 @@ impl Going<'_> {
     }
 
     /// Refuses a move that cannot be made, or that would lose something, before anything is
-    /// asked of the new server but who it is, and asks before one that nobody could take back.
+    /// asked of the new server but who it is, and asks before one that nobody could take back,
+    /// or that takes along what somebody else did with the DID.
     /// Gives the DID of that server.
     fn may_go(&self, now: &Present, new: &Remote) -> Result<String, String> {
         let (did, to) = (self.account.did.as_str(), self.given.to.as_str());
@@ -679,8 +680,15 @@ impl Going<'_> {
                  to name with --address-in-did"
             ));
         }
+        // What that is has been said when the DID was read.
+        let known = self.store.known(did).map_err(|e| e.to_string())?;
+        let is_changed = changed_by_others(now, &known, None).is_some();
+        if is_changed {
+            println!("{}", goes_along(did));
+        }
         let highest = state.rotation_keys.first();
-        if ours.is_some_and(|key| Some(&key.public().to_did_key()) == highest) {
+        let is_alone = ours.is_some_and(|key| Some(&key.public().to_did_key()) == highest);
+        if is_alone {
             println!(
                 "{did} has no recovery key above this server's. Once it has moved, {to} alone can \
                  change its identity, and nobody can take the move back: not this server, and not \
@@ -690,9 +698,9 @@ impl Going<'_> {
                 typed(self.path),
                 plc_flag(self.settling.directory)
             );
-            if !self.given.yes && !agrees() {
-                return Err(UNCHANGED.into());
-            }
+        }
+        if (is_changed || is_alone) && !self.given.yes && !agrees() {
+            return Err(UNCHANGED.into());
         }
         Ok(server.to_owned())
     }
@@ -991,7 +999,8 @@ impl Going<'_> {
         Ok((its_part, wanted))
     }
 
-    /// Names what the DID is to say that it does not say now.
+    /// Names what the DID is to say that it does not say now, and the rotation keys that stay:
+    /// one of them may be somebody else's.
     fn say_what_is_new(&self, was: &State, wanted: &State) {
         let did = &self.account.did;
         println!("{did} is to say this from then on, which it does not say now:");
@@ -1028,6 +1037,11 @@ impl Going<'_> {
             if name != PDS_SERVICE && !before.any(|(it, there)| it == name && there == service) {
                 println!("  service #{name}  {}, {}", service.kind, service.endpoint);
             }
+        }
+        let stay = wanted.rotation_keys.iter();
+        let stay = lines(stay.filter(|key| was.rotation_keys.contains(key)));
+        if !stay.is_empty() {
+            println!("These keys go along, and each can change all of this. Are they yours?{stay}");
         }
     }
 

@@ -308,6 +308,32 @@ fn a_door_in_may_be_the_first_thing_at_a_new_machine() {
     assert_eq!(doors.len(), 1);
 }
 
+/// What somebody else did with the DID goes along with whoever leaves, and is told of nowhere
+/// after that.
+#[test]
+fn a_door_out_is_not_opened_unasked_for_a_did_that_somebody_else_changed() {
+    let scene = Scene::new("out-changed");
+    let did = scene.account("here.db", "ann.example.org", "here.test", &[did_key(1)]);
+    let mut state = scene.directory.state(&did);
+    state.also_known_as.push("https://thief.test".to_owned());
+    let prev = plc::cid(scene.directory.log(&did).last().unwrap());
+    let ours = scene.here().plc_rotation_key().unwrap();
+    let theirs = plc::sign(&state.operation(prev.as_ref()), &ours).unwrap();
+    scene.directory.take(&did, theirs);
+    for _ in 0..2 {
+        scene.let_out(&did, &[]).stopped(&[
+            "somebody has one of its keys",
+            "it goes along with",
+            "--yes says it beforehand",
+        ]);
+        assert!(scene.door(&did).is_none());
+    }
+    scene.let_out(&did, &["--yes"]).done();
+    // That was the answer, and what is said of the door later asks nothing.
+    let said = scene.let_out(&did, &["--hours", "2"]).done();
+    assert!(!said.contains("goes along"), "{said}");
+}
+
 #[test]
 fn a_door_out_is_opened_and_gives_a_code_and_is_closed() {
     let scene = Scene::new("out");

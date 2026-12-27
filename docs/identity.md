@@ -684,10 +684,12 @@ it has for itself is only asked about if it is the `did:web` of another host tha
 `--to`. Its rotation keys take the place of this store's, so whoever stood above this
 server stands above the new one, and the DID has five at most. If nobody did, the new
 server alone can change the DID from then on, and the run asks for a yes before it asks
-for anything there. What the DID says and the
-new server says nothing of stays: other names, services and keys. What the new server
-adds is named before anything is signed. A handle that is this server's name or below it
-cannot go along, so `--handle` has to give another.
+for anything there. It asks as well if somebody else has changed the DID, as `plc change`
+does: that goes along, and nothing at the new server tells of it. So does `let-out` before
+it opens a door. What the DID says and the new server says nothing of stays: other names,
+services and keys. What the new server adds is named before anything is signed, and so are
+the rotation keys that stay. A handle that is this server's name or below it cannot go
+along, so `--handle` has to give another.
 
 The repo goes first, written to a file beside the store and sent from it, and the blobs
 that the new server says it is missing, while the account is in use. Then the store
