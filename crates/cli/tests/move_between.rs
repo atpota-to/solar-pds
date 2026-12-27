@@ -416,34 +416,48 @@ fn it_goes_round_three_of_them_and_is_home_again() {
     }
 }
 
-/// A copy of the first store, from while the account was away, is put back after it came home
-/// by a `move-out` of the second. The copy has it as it left, and what it wrote since is at
-/// the second alone. The way that `docs/power.md` names brings all of it.
+impl Scene {
+    /// A copy of the first store, from while the account was away, is put back after it came
+    /// home by a `move-out` of the second: the copy has it as it left, and what it wrote since
+    /// is at the second alone. Gives what it had until then.
+    fn put_back(name: &str) -> (Scene, Had) {
+        let mut scene = Scene::new(name, &["one", "two"]);
+        scene.goes(0, 1, false);
+        let copy = scene.dir.file("copy.db");
+        let into = format!("VACUUM INTO '{}'", copy.display());
+        let db = rusqlite::Connection::open(scene.dir.file("one.db")).unwrap();
+        db.execute_batch(&into).unwrap();
+        drop(db);
+        scene.lives_on(1, "second");
+        scene.goes(1, 0, false);
+        let was = scene.had(0);
+
+        let first = &mut scene.machines[0];
+        first.child.kill().unwrap();
+        first.child.wait().unwrap();
+        for beside in ["one.db-wal", "one.db-shm"] {
+            let _ = std::fs::remove_file(scene.dir.file(beside));
+        }
+        let only_ours = std::fs::Permissions::from_mode(0o600);
+        std::fs::set_permissions(&copy, only_ours).unwrap();
+        std::fs::copy(copy, scene.dir.file("one.db")).unwrap();
+        scene.machines[0] = Machine::start(&scene.dir, "one", &scene.directory);
+        assert_eq!(active(&scene.store(0), &scene.did), Some(false));
+        (scene, was)
+    }
+
+    /// Runs a command at a machine, for the one who moves.
+    fn run(&self, at: usize, command: &str, more: &[&str]) -> Ran {
+        let mut args = vec![command, &self.machines[at].db];
+        args.extend(more);
+        Ran::of(&solarpds(&self.dir, &args).output().unwrap())
+    }
+}
+
+/// The way that `docs/power.md` names brings all of it.
 #[test]
 fn a_copy_from_while_it_was_away_gets_the_rest_from_where_it_was() {
-    let mut scene = Scene::new("put-back", &["one", "two"]);
-    scene.goes(0, 1, false);
-    let copy = scene.dir.file("copy.db");
-    let into = format!("VACUUM INTO '{}'", copy.display());
-    let db = rusqlite::Connection::open(scene.dir.file("one.db")).unwrap();
-    db.execute_batch(&into).unwrap();
-    drop(db);
-    scene.lives_on(1, "second");
-    scene.goes(1, 0, false);
-    let was = scene.had(0);
-
-    let first = &mut scene.machines[0];
-    first.child.kill().unwrap();
-    first.child.wait().unwrap();
-    for beside in ["one.db-wal", "one.db-shm"] {
-        let _ = std::fs::remove_file(scene.dir.file(beside));
-    }
-    let only_ours = std::fs::Permissions::from_mode(0o600);
-    std::fs::set_permissions(&copy, only_ours).unwrap();
-    std::fs::copy(copy, scene.dir.file("one.db")).unwrap();
-    scene.machines[0] = Machine::start(&scene.dir, "one", &scene.directory);
-    assert_eq!(active(&scene.store(0), &scene.did), Some(false));
-
+    let (scene, mut was) = Scene::put_back("put-back");
     let pass = scene.let_in(0, &[]);
     // Which of two repos in a space is the later nobody can tell it but their owner.
     let before = scene.had(0);
@@ -460,10 +474,65 @@ fn a_copy_from_while_it_was_away_gets_the_rest_from_where_it_was() {
     says(&said, &format!("{own} was let go of here"));
     says(&said, "`solarpds spaces export` puts it into a file");
     assert_eq!(records(&scene.store(1), &scene.did, &own), was.spaces[&own]);
-    let mut was = was;
     (was.members, has.members) = (None, None);
     assert_ne!(has.spaces.remove(&own), was.spaces.remove(&own));
     assert_eq!(has, was);
     assert_eq!(active(&scene.store(0), &scene.did), Some(true));
     assert_eq!(active(&scene.store(1), &scene.did), Some(false));
+}
+
+/// The same where the first run that would send it is cut off. The next one knows no less of
+/// what is missing there.
+#[test]
+fn a_copy_gets_the_rest_also_if_the_first_run_for_it_was_cut_off() {
+    let (scene, was) = Scene::put_back("put-back-cut");
+    let pass = scene.let_in(0, &[]);
+    let said = scene.move_out(1, 0, &pass, &[]);
+    let flags = scene.replaces(&was, &said.stopped(&["Give --replace-space"]));
+    // The first machine takes nothing in at this moment.
+    scene.run(0, "wind-down", &[]).done();
+    let ran = scene.move_out(1, 0, &pass, &flags);
+    ran.stopped(&["is not active yet at"]);
+    scene.run(0, "wake", &[]).done();
+    assert_eq!(active(&scene.store(0), &scene.did), Some(false));
+    scene.move_out(1, 0, &pass, &flags).done();
+    let has = scene.had(0);
+    assert_eq!((has.posts, has.preferences), (was.posts, was.preferences));
+    assert_eq!(active(&scene.store(0), &scene.did), Some(true));
+}
+
+/// The same where somebody has made the account active before, as it is in the copy. What is
+/// missing there is said, with the way to it.
+#[test]
+fn what_an_active_copy_lacks_is_said_and_can_be_fetched() {
+    let (scene, was) = Scene::put_back("put-back-active");
+    let (did, url) = (scene.did.as_str(), scene.directory.url.as_str());
+    let look = ["plc", "look", "one.db", "--plc", url];
+    Ran::of(&solarpds(&scene.dir, &look).output().unwrap());
+    let listed = scene.run(0, "accounts", &[]).done();
+    says(&listed, "the same move as then brings what is missing");
+    let said = scene.run(0, "activate", &[did, "--plc", url]).done();
+    says(&said, "It was at https://two.localhost in the meantime");
+    says(&said, "`solarpds bring-posts one.db");
+    post(&scene.store(0), &scene.did, "since", "good evening", &[]);
+    let pass = scene.let_in(0, &[]);
+    let said = scene.move_out(1, 0, &pass, &scene.replaces(&was, "")).said;
+    says(&said, "app.bsky.feed.post/second");
+    says(&said, "`solarpds bring-posts <store>");
+    scene
+        .run(0, "let-in", &[did, "--close", "--plc", url])
+        .done();
+    let make = "`solarpds app-password two.db ";
+    says(&said, make);
+    let word = scene
+        .run(1, "app-password", &[did, "create", "bring"])
+        .done();
+    let word = word.split_once(": ").unwrap().1;
+    let word = word.split_whitespace().next().unwrap();
+    let from = scene.machines[1].url.clone();
+    let args = [did, "--from", &from, "--password", word, "--all"];
+    scene.run(0, "bring-posts", &args).done();
+    let mut has = scene.had(0).posts;
+    assert!(has.remove("since").is_some());
+    assert_eq!(has, was.posts);
 }

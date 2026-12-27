@@ -214,7 +214,9 @@ fn an_account_that_is_not_active_where_its_did_names_it_is_told_of() {
     let scene = Scene::new("look-inactive");
     let did = scene.account("ann.example.org");
     scene.store().deactivate(&did, now()).unwrap();
-    let words = "names this server, where its account is not active: solarpds activate";
+    let words = "names this server, where its account is not active. If this store was put back to \
+                 a copy from before it came here, the same move as then brings what is missing. If \
+                 not: solarpds activate";
     scene.serve().says(&format!("{did} {words}"));
     let listed = scene.bare(&["accounts", "s.db"]).done();
     says(&listed, "not active here");

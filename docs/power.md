@@ -372,10 +372,13 @@ Then:
    rest: `solarpds let-in` here gives another pass, and with it the same `move-out` runs
    once more at the other machine. It says that it finishes the move, sends what is
    newer than the copy, asks where it cannot tell, and makes the account active here.
-   Do that before anything is deleted there, and not `solarpds activate`, which makes
-   it active as it is in the copy. A space of its own that was let go of at both by
-   then does not come back. The run names it, with the way to what the account wrote
-   in it.
+   If it is stopped halfway, the same line goes on. Do that before anything is
+   deleted there, and not `solarpds activate`, which makes it active as it is in the
+   copy. `plc look`, the log and `accounts` name both, as they cannot tell which it
+   is. If it was made active already, the same `move-out` changes nothing, and names
+   what is only at the other machine and the line that brings it. A space of its own
+   that was let go of at both by then does not come back. The run names it, with the
+   way to what the account wrote in it.
 
    What either of these two posted in public while it was away is still at the
    other server, and `solarpds bring-posts` [fetches

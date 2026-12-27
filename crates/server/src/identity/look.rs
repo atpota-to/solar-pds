@@ -160,7 +160,9 @@ pub fn finding(
     let is_out = now.before.operation.as_ref();
     if !is_active && is_out.is_none_or(|kept| kept.maker.then() == Then::Change) {
         return Some(format!(
-            "{did} names this server, where its account is not active: solarpds activate"
+            "{did} names this server, where its account is not active. If this store was put back to \
+             a copy from before it came here, the same move as then brings what is missing. If not: \
+             solarpds activate"
         ));
     }
     let changed = changed_by_others(now, known, kept);

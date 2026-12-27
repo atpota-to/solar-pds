@@ -50,12 +50,26 @@ pub(super) struct Posts<'a> {
 /// Why those there stay if the owner says so.
 const ASKED: &str = "as --leave-preferences asks";
 
+/// What a server has of an account's public posts, held against those here.
+pub(super) struct Found {
+    /// Where the repo stands there.
+    pub(super) stand: Option<Stand>,
+    /// What the owner is to say or do if what is here is to take its place, where something
+    /// there would be lost by that.
+    pub(super) lost: Option<String>,
+    /// Whether something is here that is not there, or not known to be later there.
+    pub(super) lacks: bool,
+}
+
 /// What `move-out` is told to do about preferences, where both have changed.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum Preferences {
     /// Nothing: it asks.
     #[default]
     Ask,
+    /// Nothing, and the account has moved: those there are later than those here, or they are
+    /// from a copy that the server was put back to. It asks wherever they are others.
+    AskOnceMoved,
     /// Those here take the place of those there.
     Replace,
     /// Those there stay.
@@ -153,15 +167,45 @@ impl<'a> Posts<'a> {
         )
     }
 
-    /// Whether a repo that is about to take the place of the one here lacks something that
-    /// was only ever here. Says what, if so. `now` is where it stands.
-    pub(super) fn only_ever_here(&self, now: Stand) -> Result<Option<String>, String> {
+    /// Holds the repo there against the one here, whatever is known of it.
+    fn hold(&self, now: Stand) -> Result<Compared<'a>, String> {
         let did = self.account.did.as_str();
         let mut all = self.at.open("com.atproto.sync.getRepo", &[("did", did)])?;
         let compared =
             self.store
                 .compare_repo(self.account, &self.server, now, &mut all.body, None);
-        let compared = compared.map_err(|e| self.unread(&e, &mut all))?;
+        compared.map_err(|e| self.unread(&e, &mut all))
+    }
+
+    /// Says which records are here and not at the server that the account has moved to.
+    pub(super) fn say_what_is_only_here(&self) -> Result<(), String> {
+        let Some(now) = self.stand()? else {
+            return Err(format!("{} has no repo of it", self.at.base));
+        };
+        if now.commit == self.account.commit {
+            return Ok(());
+        }
+        let not_there = self.hold(now)?.not_there(TOLD as usize);
+        let (count, some) = not_there.map_err(|e| e.to_string())?;
+        if count != 0 {
+            let (did, at) = (&self.account.did, &self.at.base);
+            println!(
+                "{count} of {did}'s records are in this store and not at {at}: {}. They were \
+                 deleted there, or it was put back to a copy from before it had them. For that \
+                 `solarpds app-password {} {did} create <name>` makes a password here, and with it \
+                 `solarpds bring-posts <store> {did} --from <this server> --password - --all` \
+                 fetches them at that machine, if it is a Solar PDS. Delete nothing here before",
+                names(&some, count),
+                typed(self.path)
+            );
+        }
+        Ok(())
+    }
+
+    /// Whether a repo that is about to take the place of the one here lacks something that
+    /// was only ever here. Says what, if so. `now` is where it stands.
+    pub(super) fn only_ever_here(&self, now: Stand) -> Result<Option<String>, String> {
+        let compared = self.hold(now)?;
         let (count, some) = compared
             .only_ever_here(TOLD as usize)
             .map_err(|e| e.to_string())?;
@@ -169,9 +213,8 @@ impl<'a> Posts<'a> {
     }
 
     /// Looks at what is there and would be gone if what is here took its place. Says
-    /// all that there is to say of it, and gives what is to be done about it, if
-    /// anything is; and where the repo there stood. Nothing has been changed by then.
-    pub(super) fn look(&self) -> Result<(Option<Stand>, Option<String>), String> {
+    /// all that there is to say of it. Nothing has been changed by then.
+    pub(super) fn look(&self) -> Result<Found, String> {
         let (did, to) = (self.account.did.as_str(), self.at.base.as_str());
         let looked = || {
             let Some(now) = self.stand()? else {
@@ -179,7 +222,7 @@ impl<'a> Posts<'a> {
             };
             Ok::<_, String>((Some(now), self.compare(now)?))
         };
-        let (now, compared) = looked().map_err(|why| {
+        let (stand, compared) = looked().map_err(|why| {
             format!(
                 "{}. So it is not known what {to} has of {did}'s public posts, and this move would \
                  put what is here in their place: nothing was changed. If this stays so, and what \
@@ -187,8 +230,13 @@ impl<'a> Posts<'a> {
                 unended(&why)
             )
         })?;
+        let mut found = Found {
+            stand,
+            lost: None,
+            lacks: stand.is_none_or(|now| now.commit != self.account.commit),
+        };
         let Some(compared) = compared else {
-            return Ok((now, None));
+            return Ok(found);
         };
         let mut brings = Vec::new();
         for how in [Differs::New, Differs::Changed, Differs::Only] {
@@ -199,6 +247,10 @@ impl<'a> Posts<'a> {
             stay += self.tell(&compared, how)?;
         }
         let only_here = self.tell(&compared, Differs::OnlyHere)?;
+        let lacks = compared
+            .not_there(0)
+            .and_then(|(count, _)| Ok(count != 0 || compared.count(Differs::Both)? != 0));
+        found.lacks = lacks.map_err(|e| e.to_string())?;
         let only = brings.pop().unwrap_or_default();
         let sure: u64 = brings.iter().sum();
         if sure + only + stay == 0 {
@@ -206,7 +258,7 @@ impl<'a> Posts<'a> {
             if only_here == 0 {
                 compared.settle().map_err(|e| e.to_string())?;
             }
-            return Ok((now, None));
+            return Ok(found);
         }
         let mut ways = Vec::new();
         if sure + only != 0 {
@@ -230,15 +282,13 @@ impl<'a> Posts<'a> {
                     .to_owned(),
             );
         }
-        Ok((
-            now,
-            Some(format!(
-                "this move would put what is here in the place of what {to} has of {did}'s public \
-                 posts, and what is said of them above would be lost. {}If all is here as it is to \
-                 be, --replace-posts moves without looking at what is there",
-                ways.concat()
-            )),
-        ))
+        found.lost = Some(format!(
+            "this move would put what is here in the place of what {to} has of {did}'s public posts, \
+             and what is said of them above would be lost. {}If all is here as it is to be, \
+             --replace-posts moves without looking at what is there",
+            ways.concat()
+        ));
+        Ok(found)
     }
 
     /// Says how many records differ in one way, with the names of some, and gives how
@@ -424,7 +474,7 @@ impl<'a> Posts<'a> {
             Err(why) if why.no_such_method() => return Ok(Way::Send(here, None)),
             Err(why) => {
                 return Ok(match told {
-                    Preferences::Ask => Way::Unseen(why.words),
+                    Preferences::Ask | Preferences::AskOnceMoved => Way::Unseen(why.words),
                     Preferences::Replace => Way::Send(here, None),
                     Preferences::Leave => Way::Stay(ASKED.into()),
                 });
@@ -432,8 +482,9 @@ impl<'a> Posts<'a> {
         };
         let ours = preferences_digest(&here);
         let (last, given) = self.last_preferences()?;
+        let has_moved = told == Preferences::AskOnceMoved;
         // Without any there, and none that both ever had, there is nothing to be lost.
-        let is_none = there.is_none() && last.is_none() && given.is_none();
+        let is_none = there.is_none() && (has_moved || last.is_none() && given.is_none());
         let is_known = there == last || (given.is_some() && there == given);
         Ok(if ours == there {
             if ours != last || given.is_some() {
@@ -444,7 +495,7 @@ impl<'a> Posts<'a> {
             Way::Stay(ASKED.into())
         } else if is_none || is_known || told == Preferences::Replace {
             Way::Send(here, there)
-        } else if ours == last && given.is_none() {
+        } else if ours == last && given.is_none() && !has_moved {
             Way::Stay("they were changed there since, and not here".into())
         } else {
             Way::Ask
@@ -468,7 +519,9 @@ impl<'a> Posts<'a> {
             Way::Send(..) | Way::Same | Way::Stay(_) => return Ok(None),
         }
         let why = match self.last_preferences()? {
-            (Some(_), None) => "both have been changed since they were last the same",
+            (Some(_), None) if told == Preferences::Ask => {
+                "both have been changed since they were last the same"
+            }
             _ => "it is not known which of them are the later",
         };
         Ok(Some(format!(

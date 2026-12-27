@@ -484,7 +484,9 @@ neither server after `move-out`, and at both after `move-in`.
   old server, and there is only a copy of it here, which `solarpds delete-account
   store.db <did>` removes.
 - An account whose DID names this server and that is not active here: `solarpds
-  activate store.db <did>`, which asks the directory first.
+  activate store.db <did>`, which asks the directory first. But if the store was [put
+  back to a copy](power.md#after-a-copy-is-put-back) from while the account was elsewhere,
+  the command that it came home by comes first, and brings the rest.
 - **The pass of a Solar PDS is refused**: it is good for one move, and for a day. At that
   server `solarpds let-in <store there> <did> --hostname <its name> --new-pass` prints
   another. That also helps where the move is made and only its end is missing.

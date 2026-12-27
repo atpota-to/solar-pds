@@ -106,7 +106,10 @@ fn say_more(store: &Store, path: &str, account: &Account, now: u64) -> Result<()
     let server = chain.server().unwrap_or("no server");
     let server = solarpds_fetch::printable(server.as_bytes(), 200);
     if chain.signing_key().is_some() && chain.signing_key() == before.signing_key().as_deref() {
-        println!("  its DID names it here: `solarpds activate` has it active");
+        println!(
+            "  its DID names it here. If this store was put back to a copy from before it came here, \
+             the same move as then brings what is missing. If not, `solarpds activate` has it active"
+        );
     } else if known.import == Some(account.commit) {
         println!(
             "  its DID names {server}. It was copied here, and is not in use here. If it is to come, \

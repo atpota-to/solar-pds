@@ -766,6 +766,56 @@ fn a_new_server_that_was_put_back_gets_what_it_lacks_before_the_account_is_activ
     assert_eq!(notes(&scene.there(), &scene.did, &own), ["one"]);
 }
 
+/// It was put back to a copy that has the posts already, and not the pictures and the settings.
+#[test]
+fn a_new_server_that_has_only_the_posts_gets_the_pictures_and_the_settings() {
+    let scene = Scene::going("posts-and-no-more-there");
+    let here = scene.here();
+    post(&here, &scene.did, "one", "a picture", &[b"\x89PNG one"]);
+    let last = scene.prefer(&here, "last");
+    failing(&scene, "com.atproto.server.activateAccount", false, false);
+    assert!(!scene.leave(&[]).ok);
+    let there = rusqlite::Connection::open(&scene.other.db).unwrap();
+    let nothing_else = "DELETE FROM blob; DELETE FROM preference";
+    there.execute_batch(nothing_else).unwrap();
+    drop(there);
+    scene.other.straight();
+    scene.leave(&[]).done();
+    scene.is_there_with(&[("one", "a picture")]);
+    let there = scene.there();
+    let account = there.account(&scene.did).unwrap().unwrap();
+    assert!(there.missing_blobs(&account).unwrap().is_empty());
+    assert_eq!(scene.preferences(&there), last);
+}
+
+/// If the settings are others there, the owner says which are to stay, and that is done.
+#[test]
+fn which_settings_are_to_stay_is_asked_before_the_account_is_active_there() {
+    for (n, flag) in ["--leave-preferences", "--replace-preferences"]
+        .into_iter()
+        .enumerate()
+    {
+        let scene = Scene::going(&format!("posts-settings-{n}"));
+        post(&scene.here(), &scene.did, "one", "here", &[]);
+        let ours = scene.prefer(&scene.here(), "here");
+        failing(&scene, "com.atproto.server.activateAccount", false, false);
+        assert!(!scene.leave(&[]).ok);
+        scene.other.straight();
+        let theirs = scene.prefer(&scene.there(), "there");
+        for _ in 0..2 {
+            scene.leave(&[]).stopped(&[
+                "it is not known which of them are the later",
+                "Nothing was changed",
+                "is not active yet at",
+            ]);
+            assert_eq!(active(&scene.there(), &scene.did), Some(false));
+        }
+        scene.leave(&[flag]).done();
+        scene.is_there_with(&[("one", "here")]);
+        assert_eq!(scene.preferences(&scene.there()), [theirs, ours][n]);
+    }
+}
+
 /// A move that was only cut off sends nothing twice.
 #[test]
 fn a_move_that_is_finished_later_sends_nothing_that_is_there() {

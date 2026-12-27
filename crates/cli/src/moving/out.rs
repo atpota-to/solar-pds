@@ -454,14 +454,23 @@ impl Going<'_> {
             })?;
         let place = place(&state, &new);
         println!("{did} names {place} already: finishing the move");
-        if is_idle {
-            self.send_what_lacks(&state, &new).map_err(|why| {
+        let has_all = is_idle
+            && self.send_what_lacks(&state, &new).map_err(|why| {
                 format!(
                     "{}. {did} has left this server, and is not active yet at {place}: this same \
                      command goes on with that",
                     unended(&why)
                 )
             })?;
+        if !has_all {
+            let leaving = Leaving {
+                its: OnceCell::from(state.clone()),
+                ..self.leaving(&new)
+            };
+            let said = self.posts(&leaving)?.say_what_is_only_here();
+            if let Err(why) = said {
+                println!("whether {place} has all the posts that are here is not known: {why}");
+            }
         }
         // Nobody can write here since that is known. Until then somebody could.
         let known = self
@@ -482,9 +491,11 @@ impl Going<'_> {
     }
 
     /// Has the server that the account has moved to, and where it is not active yet, get what
-    /// it does not have by now of what was sent there: it may have been put back to an older
-    /// copy of itself since, and what is here may be all that there is.
-    fn send_what_lacks(&self, state: &State, new: &Remote) -> Result<(), String> {
+    /// it does not have: it may have been put back to an older copy of itself since, and what is
+    /// here may be all that there is. That is looked at anew each time, and nothing noted counts
+    /// for it, since an earlier run may have ended halfway. Says whether it has all of it then:
+    /// what was written there since is left as it is.
+    fn send_what_lacks(&self, state: &State, new: &Remote) -> Result<bool, String> {
         let leaving = Leaving {
             its: OnceCell::from(state.clone()),
             hold: None,
@@ -499,22 +510,45 @@ impl Going<'_> {
         let known = self.store.elsewhere(self.account, &posts.server);
         let known = known.map_err(|e| e.to_string())?.there;
         let stands = posts.stand()?;
-        if known.is_some_and(|known| stands.is_none_or(|now| now.rev < known.rev)) {
+        let is_later = matches!((stands, known), (Some(now), Some(known)) if now.rev > known.rev);
+        let (mut told, mut sends) = (self.given.preferences, false);
+        if told == Preferences::Ask {
+            told = Preferences::AskOnceMoved;
+        }
+        if !is_later && stands.is_none_or(|now| now.commit != self.account.commit) {
+            let found = match posts.look() {
+                Err(why) if !self.given.replace_posts => return Err(why),
+                found => found.ok(),
+            };
+            sends = found.as_ref().is_none_or(|found| found.lacks);
+            let lost = found.and_then(|found| found.lost).filter(|_| sends);
+            if let Some(lost) = lost.filter(|_| !self.given.replace_posts) {
+                return Err(format!(
+                    "{lost}. To leave all as it is there, have it active there, in an app or with \
+                     `solarpds activate` at that machine. Nothing was changed"
+                ));
+            }
+        }
+        if sends {
             println!(
                 "{} does not have all that was sent there, as after it was put back to a copy from \
                  before: it is sent once more",
                 new.base
             );
-            let (stands, lost) = self.look_at_posts(&posts, true)?;
-            if let Some(lost) = lost {
-                return Err(lost);
+            if told == Preferences::AskOnceMoved {
+                told = Preferences::Replace;
             }
-            let commit = None;
-            self.send_posts(&posts, Sent { commit, stands })?;
-            posts.send_preferences(Preferences::Replace)?;
         }
+        if let Some(asked) = posts.ask_preferences(told)? {
+            return Err(format!("{asked}. Nothing was changed"));
+        }
+        // Before the posts: as long as those lack something, a run that comes after this one
+        // knows that the preferences there are the older ones too.
+        posts.send_preferences(told)?;
+        let commit = (!sends).then_some(self.account.commit);
+        self.send_posts(&posts, Sent { commit, stands })?;
         let Some(what) = spaces else {
-            return Ok(());
+            return Ok(!is_later);
         };
         if what.gone.all != 0 {
             println!(
@@ -531,7 +565,7 @@ impl Going<'_> {
                 self.account.did, went.spaces
             );
         }
-        Ok(())
+        Ok(!is_later)
     }
 
     /// Signs in to the server that an account's identity names, where it has moved
@@ -1005,7 +1039,10 @@ impl Going<'_> {
         }
         let (stood, lost) = match self.given.replace_posts {
             true => (None, None),
-            false => posts.look()?,
+            false => {
+                let found = posts.look()?;
+                (found.stand, found.lost)
+            }
         };
         let asked = posts.ask_preferences(self.given.preferences)?;
         let mut lost: Vec<String> = lost.into_iter().chain(asked).collect();

@@ -230,7 +230,7 @@ WHERE NOT t.known";
 
 /// The records here that are not there.
 const NOT_THERE: &str = "
-SELECT r.collection, r.rkey, r.cid FROM main.record r
+SELECT r.collection, r.rkey, r.cid, NULL FROM main.record r
 WHERE r.account = ?1 AND NOT EXISTS (
     SELECT 1 FROM staging.theirs t WHERE t.collection = r.collection AND t.rkey = r.rkey)";
 
@@ -887,6 +887,21 @@ impl Compared<'_> {
             if known.binary_search(&mark_in(row)?).is_ok() {
                 continue;
             }
+            count += 1;
+            if some.len() < limit {
+                some.push(difference(row, 3, 2)?);
+            }
+        }
+        Ok((count, some))
+    }
+
+    /// How many records here have none under their name there, whatever is known of why, with
+    /// the first of them, at most `limit`.
+    pub fn not_there(&self, limit: usize) -> Result<(u64, Vec<Difference>), Error> {
+        let (mut count, mut some) = (0, Vec::new());
+        let mut stmt = self.staging.conn.prepare(NOT_THERE)?;
+        let mut rows = stmt.query([self.account])?;
+        while let Some(row) = rows.next()? {
             count += 1;
             if some.len() < limit {
                 some.push(difference(row, 3, 2)?);

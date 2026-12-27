@@ -4,6 +4,10 @@
 //! what is in the way when the two are brought together. So the directory is asked first, and
 //! an operation that is on its way is settled. [`left_to_do`] is what is said of an account
 //! once it is active, for `recover` as well.
+//!
+//! A store that was put back to a copy has an account as it was before it went elsewhere, and
+//! may have it active here again without what it wrote there. The log of its DID shows that it
+//! was away ([`was_at`]).
 
 use crate::moving::{typed, without_their_space};
 use crate::plc::{our_keys, see_to};
@@ -42,7 +46,8 @@ pub fn activate(args: &[String]) -> Result<(), String> {
     }
 
     let settling = settling(&store, directory);
-    let kept = store.before(did).map_err(|e| e.to_string())?.operation;
+    let before = store.before(did).map_err(|e| e.to_string())?;
+    let kept = before.operation;
     if kept.is_some_and(|kept| kept.maker.then() == Then::Arrive) {
         match settling.go_on(did).map_err(|why| halted(did, why))? {
             // Whether the account may be active is seen below, whatever became of it.
@@ -65,8 +70,18 @@ pub fn activate(args: &[String]) -> Result<(), String> {
         why => halted(did, why),
     };
     settling.ready(did).map_err(unread)?;
+    let known = store.known(did).map_err(|e| e.to_string())?;
+    let has_come = before.account == Here::Active || known.import == Some(account.commit);
     let now = take_up(path, &settling, did).map_err(unread)?;
     println!("{did} is active, and its DID names {}.", server_of(&now));
+    if let Some(from) = was_at(&now).filter(|_| !has_come) {
+        println!(
+            "It was at {from} in the meantime. If this store was put back to a copy from before it \
+             came back, what it wrote there is not here: `solarpds bring-posts {} {did} --from \
+             {from} --password - --all` brings its public posts.",
+            typed(path)
+        );
+    }
     left_to_do(&store, path, &now, &[])
 }
 
@@ -79,6 +94,19 @@ pub(crate) fn take_up(
 ) -> Result<Box<Present>, Halt> {
     let may = |store: &Store, now: &Present| may_be(store, path, now).map_err(Halt::Unfit);
     Ok(settling.take_up(did, &may)?.0)
+}
+
+/// The server that an account was at last between two times that its DID named the key it has
+/// here, as it may be shown.
+fn was_at(now: &Present) -> Option<String> {
+    let ours = now.before.signing.as_ref()?.to_did_key();
+    let is_ours = |state: &plc::State| state.signing_key() == Some(ours.as_str());
+    let mut states = now.log.iter().filter_map(|op| plc::state_of(op).ok()).rev();
+    let away = states.find(|state| !is_ours(state))?;
+    let server = away.pds()?;
+    states
+        .any(|state| is_ours(&state))
+        .then(|| solarpds_fetch::printable(server.as_bytes(), 200))
 }
 
 /// Has an account active by what the store knows, with nobody asked.
