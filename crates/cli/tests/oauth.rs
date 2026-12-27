@@ -191,8 +191,13 @@ fn a_password_command_written_wrongly_changes_nothing() {
         &["sessions", "s.db", DID, "list", "all"],
     ] {
         let said = refused(&dir, args);
-        assert!(said.contains("solarpds password <store> <did>"), "{said}");
-        assert!(said.contains("solarpds sessions <store> <did>"), "{said}");
+        let (own, other) = match args[0] {
+            "password" => ("password", "sessions"),
+            _ => ("sessions", "password"),
+        };
+        let usage = |command: &str| format!("solarpds {command} <store> <did>");
+        assert!(said.contains(&usage(own)), "{said}");
+        assert!(!said.contains(&usage(other)), "{said}");
     }
     let nobody = "did:plc:qqqqqqqqqqqqqqqqqqqqqqqq";
     for rest in [

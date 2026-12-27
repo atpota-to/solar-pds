@@ -86,9 +86,14 @@ fn a_name_that_is_not_here_changes_nothing() {
         let refused = format!("solarpds: no account {name} in that store\n");
         assert_eq!(owner(&dir, &[name]), Err(refused));
     }
-    for args in [&["--noone"][..], &[ADA, "--nobody"], &[ADA, BO]] {
+    let how = "usage:\n  solarpds owner <store> [<handle or DID> | --nobody]\n";
+    for (args, what) in [
+        (&["--noone"][..], "there is no --noone here\n"),
+        (&[ADA, "--nobody"], ""),
+        (&[ADA, BO], ""),
+    ] {
         let refused = owner(&dir, args).unwrap_err();
-        assert!(refused.starts_with("solarpds: usage:"), "{refused}");
+        assert_eq!(refused, format!("solarpds: {what}{how}"));
     }
     assert!(owner(&dir, &[]).unwrap().starts_with(BO));
     assert!(solarpds(&dir, &["owner", "none.db"]).is_err());

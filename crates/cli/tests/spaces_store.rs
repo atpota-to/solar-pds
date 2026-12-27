@@ -831,7 +831,15 @@ fn a_command_that_is_none_says_what_there_is() {
         &["spaces", "export", "s.db", ALICE],
     ] {
         let said = refused(&dir, args);
-        assert!(said.contains("solarpds spaces on <store> <did>"), "{said}");
+        // Of a command that there is only its own lines, and otherwise all of `spaces`.
+        for command in ["on <store> <did>", "check", "renew", "export"] {
+            let word = command.split(' ').next();
+            let is_asked = args
+                .get(1)
+                .is_none_or(|given| Some(*given) == word || *given == "off");
+            let line = format!("solarpds spaces {command}");
+            assert_eq!(said.contains(&line), is_asked, "{args:?}: {said}");
+        }
     }
     assert!(!dir.file("s.db").exists());
 }
