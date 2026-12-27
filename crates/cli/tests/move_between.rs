@@ -569,6 +569,9 @@ fn what_was_deleted_meanwhile_is_not_public_again_with_a_copy() {
             let asked = said.stopped(&["are at", "and not here", "--replace-posts"]);
             says(&asked, "app.bsky.feed.post/regretted");
             says(&asked, "Nothing was changed");
+            // What it says can be done. Nothing can be brought to where it has left.
+            assert!(!asked.contains("bring-posts"), "{asked}");
+            says(&asked, "`solarpds activate` at that machine");
             assert_eq!(active(&scene.store(0), &scene.did), Some(false));
             said = scene.move_out(2, 0, &pass, &replaces);
         }

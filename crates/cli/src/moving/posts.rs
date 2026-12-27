@@ -215,8 +215,9 @@ impl<'a> Posts<'a> {
     }
 
     /// Looks at what is there and would be gone if what is here took its place. Says
-    /// all that there is to say of it. Nothing has been changed by then.
-    pub(super) fn look(&self) -> Result<Found, String> {
+    /// all that there is to say of it. Nothing has been changed by then. To an account that
+    /// `has_left` nothing can be brought, nor written.
+    pub(super) fn look(&self, has_left: bool) -> Result<Found, String> {
         let (did, to) = (self.account.did.as_str(), self.at.base.as_str());
         let looked = || {
             let Some(now) = self.stand()? else {
@@ -262,7 +263,7 @@ impl<'a> Posts<'a> {
             return Ok(found);
         }
         let mut ways = Vec::new();
-        if sure + only != 0 {
+        if !has_left && sure + only != 0 {
             ways.push(format!(
                 "`solarpds bring-posts {} {did} {} --password -{}` fetches here what was \
                  written there{}. ",
@@ -276,7 +277,7 @@ impl<'a> Posts<'a> {
                 }
             ));
         }
-        if stay != 0 {
+        if !has_left && stay != 0 {
             ways.push(
                 "What is at both, or was deleted there, is for its owner to decide: it can be \
                  changed or deleted here, in an app, to be as it is there. "

@@ -533,7 +533,7 @@ impl Going<'_> {
             told = Preferences::AskOnceMoved;
         }
         if !is_later && stands.is_none_or(|now| now.commit != self.account.commit) {
-            let found = match posts.look() {
+            let found = match posts.look(true) {
                 Err(why) if !self.given.replace_posts => return Err(why),
                 found => found.ok(),
             };
@@ -1081,7 +1081,7 @@ impl Going<'_> {
         let (stood, lost) = match self.given.replace_posts {
             true => (None, None),
             false => {
-                let found = posts.look()?;
+                let found = posts.look(false)?;
                 (found.stand, found.lost)
             }
         };
