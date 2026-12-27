@@ -54,6 +54,9 @@ const run = (args, answer = '') =>
       if (process.env.SHOW) say(`$ solarpds ${all.join(' ')}\n${said.split('usage:')[0]}`)
       done({ ok: !error, said })
     })
+    // A run that has nothing to ask may be over before this is written. What it said and how it
+    // ended is looked at all the same.
+    child.stdin.on('error', () => {})
     child.stdin.end(answer)
   })
 const done = async (args, answer) => {
