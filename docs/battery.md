@@ -55,7 +55,7 @@ acts on one, and [nothing should](power.md#how-a-supervisor-would-use-it).
 
 ## installing
 
-On Raspberry Pi OS, 64 bits, with Python 3.11 to 3.13, and with the server [set up as a
+On Raspberry Pi OS, 64 bits, with Python 3.11 to 3.14, and with the server [set up as a
 service](trying-it.md). **Have the machine on a wall plug until all of this works**: the
 cure for a station that cannot be found is to switch it off and on. Do not update the
 station's firmware first: newer firmware is said to refuse the way this version opens a
@@ -285,6 +285,8 @@ of this is from its source. The wrong model gives wrong figures, and perhaps no 
   log said why, and to stop the helper took ten seconds; three readings that were refused,
   which left nothing in systemd's log; a script that hung; and another time zone, set while
   the helper ran. The 66 minutes were not run again.
+- **Python 3.14, on 27 December 2026**: the packages go in and the tests of the helper
+  pass. It was not started there as a service.
 - The packages are pinned by hash in
   [`requirements.txt`](../tools/battery/requirements.txt), and none was younger than 30
   days when it was. [`pins.py`](../tools/battery/pins.py) makes that file.
