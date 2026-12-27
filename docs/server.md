@@ -374,8 +374,7 @@ to ten seconds for room and is then told 503. So eight fetches at once at
 most, and many more small answers on their way to slow clients. The cost
 falls on the account's own apps: one with a token that asks for large
 answers on many connections and reads them slowly holds the 16 MiB, and
-the others are told 503 until it has them. Each
-request opens its own connection and TLS session to the service.
+the others are told 503 until it has them.
 
 Checked by [`crates/server/tests/proxy.rs`](../crates/server/tests/proxy.rs)
 against a stand-in service on this machine, which checks each service
@@ -384,6 +383,70 @@ client library through [`tools/compare-client.sh`](../tools/compare-client.sh),
 with a stand-in AppView that checks the tokens with the reference's own
 verifier. The real AppView has not been asked: it would look up the
 account's DID, and the test accounts here are not in the PLC directory.
+
+### connections that are kept
+
+The connection that a `GET` was answered over is kept for the next `GET` to the
+same service, which then waits for no new connection and no TLS handshake. At most
+four are kept, for all services together, each until nobody has used it for 90
+seconds. The next request may be another account's: each has a service token of
+its own. A `POST` always has a connection to itself, since it must not arrive
+twice.
+
+One is kept only if the answer leaves no doubt where it ends: it is HTTP/1.1, gives
+either one length or chunks, has nothing after it, and says nothing of closing. A
+204 or a 304 does not count, nor does an answer too large to be taken. Before the
+connection is used again it is looked at, and closed if it has an end, an error or
+anything else on it, so that nobody is given what was meant for somebody else. The
+look waits for nothing. Should a service go on and on with what is TLS's own, such
+as new tickets, it is over after a second, and the connection is closed.
+
+A service can still close one just as a request goes out over it. If nothing of
+the answer has come by then, the request is sent once more over a new connection. So
+is one that gets a 408 over a kept connection: some services say that as they close
+what has been idle for long enough, and it is no answer to anybody. It is the same
+request with the same service token, which is good for its minute. The client does
+not notice, and the log is told nothing. What is not sent again: a request whose
+answer had begun, one that had no answer in 30 s, and one that failed over a new
+connection.
+
+If a request fails over a kept connection before the head of its answer is there,
+or gets that 408, whatever else was kept is closed too. Where part of a service
+hangs, that makes one 504 and not one for each connection that led there.
+
+This asks two things of a service, which may matter for one on this machine. It has
+to take several connections at once: one that serves them in turn waits on the
+one that is kept, and the next `POST` waits behind that until it is a 504. And it
+has to say how long an answer is or close by itself, as HTTP/1.1 has it do, since a
+`GET` no longer tells it to close. Else each `GET` is a 504 after 30 s.
+
+After the provider has given the home a new address, what was kept leads nowhere,
+and nothing says so. So what is sent over such a connection counts as lost if
+nobody acknowledges it within five seconds, and the first request after that takes
+those five seconds longer. Only Linux can be told so. Elsewhere it is a 504 after
+30 s.
+
+No timer closes them. What is too old is closed when the next request is passed
+on, and whenever a client's connection to this server ends. A proxy that keeps
+its own open has them ended after 120 s, and by then these are too old as well. If
+the last client goes sooner than that, what it left stays until the next one goes.
+Each takes some 8 KiB of memory if the service shows one small certificate and some
+10 if it shows three, since rustls keeps them, measured on x86-64 on 27 December 2026.
+It would be 28 more, but the look as it is put away has rustls give back the room it
+took for the answer.
+
+Checked by [`crates/server/tests/proxy_kept.rs`](../crates/server/tests/proxy_kept.rs)
+and the tests of [`crates/fetch/src/kept.rs`](../crates/fetch/src/kept.rs), with
+stand-ins that count the connections made to them and close them at every point of
+a request, over TLS and without. They try the five seconds with one that stops
+reading. By hand, on 27 December 2026, a firewall dropped whatever came over the kept
+connection, and the answer was there after 5.7 s. And 1,500 timelines were asked of
+Node's own HTTP server, without TLS and 46 to 56 ms apart, where it closed what had
+been idle for 50: all came, over 1,048 connections.
+
+The real AppView has not been asked here either. So it is not known how long
+Bluesky's services keep a connection, nor how much sooner the app shows something.
+And no machine was given a new address.
 
 ### what is never passed on
 
@@ -601,6 +664,7 @@ all 16 places come to well under a megabyte.
 | a connection with no request on it, after its first | 120 s | closed without a word |
 | the rate a client must take a response at | each 64 KiB within 30 s | one that reads more slowly is let go |
 | the rate another service must answer at | 30 s to begin, then each 64 KiB within 30 s | one that sends more slowly is [given up on](#passing-requests-on) |
+| connections kept to other services | 4 in all, 90 s without use | the next request waits for [no new one](#connections-that-are-kept). The 90 s are less than the 120 above, since it is a client's connection ending that has them closed |
 | the kernel's send buffer for a connection | 64 KiB, which Linux doubles | see below |
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
 | a piece of an export | 64 KiB | the store is held for one piece, never while waiting on the client |
@@ -969,9 +1033,10 @@ An ask that went well says that the relay will read the server, not that it
 does. `com.atproto.sync.getHostStatus` at the relay says how the server
 stands there.
 
-Outbound requests are [`crates/fetch`](../crates/fetch): one HTTP/1.1
-request a connection, over TLS 1.3 only with `rustls` and `ring`, trusting
-Mozilla's roots, compiled in. Every part has a limit: ten seconds to
+Outbound requests are [`crates/fetch`](../crates/fetch): HTTP/1.1
+over TLS 1.3 only with `rustls` and `ring`, trusting Mozilla's roots, compiled in.
+Each request has a connection of its own, but for those [passed
+on](#connections-that-are-kept) to other services. Every part has a limit: ten seconds to
 connect, thirty for any read or write, a megabyte for the answer. The
 AppView and the PLC directory are asked through the same crate. An address
 that came from a stranger, as OAuth's do, is asked for in a stricter way:
@@ -1178,9 +1243,7 @@ minutes ahead, and one with it five years ahead, which is the first case above.
   names. The check that needs, that the address found is not on this
   machine or its network, came with OAuth ([docs/oauth.md](oauth.md)) and is
   not used for this yet.
-  Answers are held whole rather than passed along
-  as they arrive, and each request opens a new TLS connection; keeping one
-  open to the AppView would save a handshake each time. The reference
+  Answers are held whole rather than passed along as they arrive. The reference
   also patches a few AppView answers with the account's own writes that
   the AppView has not seen yet; here a post may take a moment to show up
   in one's own timeline.

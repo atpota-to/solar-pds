@@ -24,6 +24,7 @@ use crate::respond::{
     write_response_head, write_whole_response, writes_closed,
 };
 use crate::space::{self, Notifier};
+use solarpds_fetch::Kept;
 use solarpds_http::{Length, begin_chunk, end_chunk, parse, websocket, write_last_chunk};
 use solarpds_repo::{encode_error, encode_info};
 use solarpds_store::PowerState;
@@ -70,6 +71,12 @@ pub struct Limits {
     pub max_proxied: usize,
     /// How long a request for another service waits for room.
     pub proxy_wait: Duration,
+    /// How long a connection to another service, such as the AppView, is kept
+    /// while no request uses it. No timer closes it: that is done when a
+    /// client's connection ends. So this is to be less than [`Limits::idle`]: by
+    /// the time the last client's connection has ended by itself, this one is
+    /// too old as well.
+    pub kept: Duration,
     /// Firehose subscribers at once. Each holds two threads for as long as
     /// it stays, about 50 KiB between them. When all are taken, a new
     /// subscriber takes the place of the one whose client has said nothing
@@ -139,6 +146,7 @@ impl Default for Limits {
             max_streams: 4,
             max_proxied: 8,
             proxy_wait: Duration::from_secs(10),
+            kept: Duration::from_secs(90),
             stall: Duration::from_secs(2),
             max_subscribers: 16,
             subscribers_per_address: 2,
@@ -279,6 +287,9 @@ struct Shared {
     /// for a turn wait.
     proxying: Mutex<usize>,
     proxy_turn: Condvar,
+    /// Connections to the services that requests are passed on to, each kept
+    /// for the next request.
+    kept: Kept,
     /// How much the log was told lately of what could not be passed on.
     not_passed_on: Mutex<Said>,
     /// When the identities of the accounts are looked at.
@@ -906,6 +917,7 @@ fn serve_with(
         version: Mutex::new(None),
         proxying: Mutex::new(0),
         proxy_turn: Condvar::new(),
+        kept: Kept::up_to(limits.kept),
         not_passed_on: Mutex::new(Said::new()),
         looking: Mutex::new(Looking::new(Instant::now())),
     });
@@ -958,6 +970,9 @@ fn serve_with(
                 // Errors here are the client's connection failing, which is
                 // the client's business.
                 let _ = connection(stream, &place);
+                // What was kept for the next client's request and is too old by now.
+                // See `Limits::kept`.
+                place.shared.kept.tidy();
             });
         if let Err(e) = spawned {
             log(format_args!("starting a thread: {e}"));
@@ -2815,7 +2830,7 @@ fn run_proxy<'a>(
     };
     // A custom feed's token is for its generator, found first in its record.
     if let Some(record) = &prepared.feed {
-        let found = solarpds_fetch::request("GET", record, &[], &[], &fetch_limits);
+        let found = shared.kept.request("GET", record, &[], &[], &fetch_limits);
         let generator = match found {
             Ok(answer) => feed_generator(answer),
             Err(e) => {
@@ -2840,7 +2855,7 @@ fn run_proxy<'a>(
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    let response = match solarpds_fetch::request(
+    let response = match shared.kept.request(
         prepared.method,
         &prepared.url,
         &headers,

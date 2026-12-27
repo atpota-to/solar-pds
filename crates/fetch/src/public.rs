@@ -261,9 +261,9 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stand_in::{Accepted, accept_tls, server_tls, test_roots, test_tls};
     use rustls::client::WebPkiServerVerifier;
-    use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
-    use rustls::{HandshakeKind, RootCertStore, ServerConfig, ServerConnection, StreamOwned};
+    use rustls::{HandshakeKind, ServerConfig};
     use std::io::{self, Read, Write};
     use std::net::{Ipv6Addr, SocketAddr, TcpListener, TcpStream};
     use std::sync::OnceLock;
@@ -509,28 +509,6 @@ mod tests {
         assert_eq!(LOOKED.load(Ordering::SeqCst), 1);
     }
 
-    /// Only the authority made for these tests.
-    fn test_roots() -> Arc<RootCertStore> {
-        let mut roots = RootCertStore::empty();
-        roots
-            .add(CertificateDer::from(
-                &include_bytes!("../tests/tls/authority.der")[..],
-            ))
-            .unwrap();
-        Arc::new(roots)
-    }
-
-    /// Settings that trust [`test_roots`].
-    fn test_tls() -> Result<Arc<ClientConfig>, Error> {
-        let config =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .unwrap()
-                .with_root_certificates(test_roots())
-                .with_no_client_auth();
-        Ok(Arc::new(config))
-    }
-
     /// Stands in for the name servers: `p1234.example.com` is port 1234 of
     /// this machine.
     fn this_machine(host: &str, _: u16) -> io::Result<Vec<SocketAddr>> {
@@ -570,32 +548,6 @@ mod tests {
             listener.local_addr().unwrap().port()
         );
         (listener, url)
-    }
-
-    /// The settings of a server for `*.example.com`.
-    fn server_tls() -> Arc<ServerConfig> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let config = ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(
-                vec![CertificateDer::from(
-                    &include_bytes!("../tests/tls/server.der")[..],
-                )],
-                PrivatePkcs8KeyDer::from(&include_bytes!("../tests/tls/server.key.der")[..]).into(),
-            )
-            .unwrap();
-        Arc::new(config)
-    }
-
-    /// The server's side of a connection.
-    type Accepted = StreamOwned<ServerConnection, TcpStream>;
-
-    /// A connection accepted, its handshake still to come.
-    fn accept_tls(listener: &TcpListener, settings: Arc<ServerConfig>) -> Accepted {
-        let (stream, _) = listener.accept().unwrap();
-        StreamOwned::new(ServerConnection::new(settings).unwrap(), stream)
     }
 
     /// A connection accepted, and its request's head read.
@@ -659,6 +611,26 @@ mod tests {
         let mut date = b"Date: ".to_vec();
         solarpds_http::http_date(now.as_secs(), &mut date);
         assert_eq!(answered(std::str::from_utf8(&date).unwrap(), &named), None);
+        // One that comes over a connection that was used before is no different.
+        let (listener, url) = listener();
+        let serving = std::thread::spawn(move || {
+            let (mut stream, head) = accept(&listener);
+            for headers in ["Server: nobody", then] {
+                let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n{headers}\r\n\r\n");
+                stream.write_all(answer.as_bytes()).unwrap();
+                // The next request is the same.
+                let _ = stream.read_exact(&mut vec![0; head.len()]);
+            }
+        });
+        let kept = crate::Kept::up_to(Duration::from_secs(60));
+        for clock_is_wrong in [false, true] {
+            let target = target(&url).unwrap();
+            let got = kept.request_to("GET", &target, &[], &[], &within(20_000), &named);
+            got.unwrap();
+            assert_eq!(crate::clock::wrong().is_some(), clock_is_wrong);
+        }
+        drop(kept);
+        serving.join().unwrap();
     }
 
     /// Whether anything has connected.

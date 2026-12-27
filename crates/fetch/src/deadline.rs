@@ -83,6 +83,8 @@ pub(crate) struct Timed {
     pub(crate) deadline: Option<Instant>,
     /// The pace the answer has to come at, once it is due, if there is one.
     pub(crate) pace: Option<Pace>,
+    /// Whether anything of the answer has come.
+    pub(crate) begun: bool,
 }
 
 impl Timed {
