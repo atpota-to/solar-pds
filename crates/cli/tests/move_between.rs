@@ -25,6 +25,7 @@ use solarpds_store::{RecordWrite, Store};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::Child;
 
 const POSTS: &str = "app.bsky.feed.post";
@@ -347,8 +348,7 @@ impl Scene {
         let store = self.store(at);
         post(&store, &self.did, word, word, &[]);
         write(&store, &self.did, &self.own(), word, word, &[]);
-        let last = room(self.others.last().unwrap(), "theirs");
-        write(&store, &self.did, &last, word, word, &[]);
+        write(&store, &self.did, &self.theirs(), word, word, &[]);
         self.prefer(at, word);
     }
 }
@@ -431,27 +431,37 @@ impl Scene {
     fn put_back(name: &str) -> (Scene, Had) {
         let mut scene = Scene::new(name, &["one", "two"]);
         scene.goes(0, 1, false);
-        let copy = scene.dir.file("copy.db");
-        let into = format!("VACUUM INTO '{}'", copy.display());
-        let db = rusqlite::Connection::open(scene.dir.file("one.db")).unwrap();
-        db.execute_batch(&into).unwrap();
-        drop(db);
+        let copy = scene.copy(0);
         scene.lives_on(1, "second");
         scene.goes(1, 0, false);
         let was = scene.had(0);
+        scene.puts_back(0, &copy);
+        (scene, was)
+    }
 
-        let first = &mut scene.machines[0];
-        first.child.kill().unwrap();
-        first.child.wait().unwrap();
-        for beside in ["one.db-wal", "one.db-shm"] {
-            let _ = std::fs::remove_file(scene.dir.file(beside));
+    /// Makes a copy of the store of a machine, and gives where it is.
+    fn copy(&self, at: usize) -> PathBuf {
+        let copy = self.dir.file("copy.db");
+        let _ = std::fs::remove_file(&copy);
+        let into = format!("VACUUM INTO '{}'", copy.display());
+        let db = rusqlite::Connection::open(self.dir.file(&self.machines[at].db)).unwrap();
+        db.execute_batch(&into).unwrap();
+        copy
+    }
+
+    /// Puts a copy, in which the account is not active, in the place of a machine's store.
+    fn puts_back(&mut self, at: usize, copy: &Path) {
+        let machine = &mut self.machines[at];
+        machine.child.kill().unwrap();
+        machine.child.wait().unwrap();
+        for beside in ["wal", "shm"] {
+            let _ = std::fs::remove_file(self.dir.file(&format!("{}-{beside}", machine.db)));
         }
         let only_ours = std::fs::Permissions::from_mode(0o600);
-        std::fs::set_permissions(&copy, only_ours).unwrap();
-        std::fs::copy(copy, scene.dir.file("one.db")).unwrap();
-        scene.machines[0] = Machine::start(&scene.dir, "one", &scene.directory);
-        assert_eq!(active(&scene.store(0), &scene.did), Some(false));
-        (scene, was)
+        std::fs::set_permissions(copy, only_ours).unwrap();
+        std::fs::copy(copy, self.dir.file(&machine.db)).unwrap();
+        self.machines[at] = Machine::start(&self.dir, machine.name, &self.directory);
+        assert_eq!(active(&self.store(at), &self.did), Some(false));
     }
 
     /// Runs a command at a machine, for the one who moves.
@@ -543,6 +553,106 @@ fn what_an_active_copy_lacks_is_said_and_can_be_fetched() {
     let mut has = scene.had(0).posts;
     assert!(has.remove("since").is_some());
     assert_eq!(has, was.posts);
+}
+
+const SINCE: &[u8] = b"\x89PNG what was seen there since";
+const AT_THEIRS: &[u8] = b"\x89PNG what was seen at theirs since";
+
+impl Scene {
+    /// The machine that it goes to is put back, once it is there, to a copy from the middle of
+    /// that move. Since that copy it wrote in its own space and in another's, with a picture in
+    /// each. Gives the pass, and what it had.
+    fn put_back_amid(name: &str) -> (Scene, String, Had) {
+        let mut scene = Scene::new(name, &["one", "two"]);
+        let pass = scene.let_in(1, &[]);
+        let refused = |req: &Req| (req.method == "POST").then(|| Reply::error(503, "No", "later"));
+        scene.directory.twist(refused);
+        let said = scene.move_out(0, 1, &pass, &[]);
+        said.stopped(&["takes it back"]);
+        scene.directory.straight();
+        let copy = scene.copy(1);
+        let close = [&scene.did, "--close", "--plc", &scene.directory.url];
+        scene.run(0, "move-out", &close);
+        scene.lives_on(0, "since");
+        for (space, seen) in [(scene.own(), SINCE), (scene.theirs(), AT_THEIRS)] {
+            let store = scene.store(0);
+            write(&store, &scene.did, &space, "look", "look", &[seen]);
+        }
+        let was = scene.had(0);
+        scene.move_out(0, 1, &pass, &[]).done();
+        assert_eq!(scene.had(1), was);
+        scene.puts_back(1, &copy);
+        assert_ne!(scene.had(1), was);
+        (scene, pass, was)
+    }
+
+    /// The space of the last of the others.
+    fn theirs(&self) -> String {
+        room(self.others.last().unwrap(), "theirs")
+    }
+
+    /// Where a machine has a picture of a space, if it does.
+    fn picture(&self, at: usize, name: &str, picture: &[u8]) -> Option<PathBuf> {
+        let store = self.store(at);
+        let who = store.account(&self.did).unwrap().unwrap();
+        let head = store.space_head(&who, space(name)).unwrap().unwrap();
+        let blob = store.space_blob(&head, &Cid::of_raw(picture)).unwrap();
+        blob.map(|blob| blob.path)
+    }
+
+    /// A run that stops at this picture, which cannot be read at that moment.
+    fn stops_at(&self, name: &str, picture: &[u8], pass: &str, flags: &[String]) {
+        let path = self.picture(0, name, picture).unwrap();
+        let away = path.with_extension("away");
+        std::fs::rename(&path, &away).unwrap();
+        let ran = self.move_out(0, 1, pass, flags);
+        ran.stopped(&["is not active yet at", name]);
+        std::fs::rename(&away, &path).unwrap();
+        assert_eq!(self.picture(1, name, picture), None);
+    }
+}
+
+/// What it wrote in its own space is here alone by then, and that was let go of here. So it is
+/// sent as well, also if the first run for it stops halfway.
+#[test]
+fn a_copy_from_the_middle_of_a_move_gets_what_is_new_in_its_own_space_too() {
+    let (scene, pass, was) = Scene::put_back_amid("put-back-amid");
+    let own = scene.own();
+    // Which is the later is asked of this one as of any other.
+    let said = scene.move_out(0, 1, &pass, &[]);
+    let said = said.stopped(&[
+        "Nothing was changed",
+        &format!("Give --replace-space {own}"),
+    ]);
+    scene.stops_at(&own, SINCE, &pass, &scene.replaces(&was, &said));
+    let said = scene.move_out(0, 1, &pass, &[]).done();
+    assert_eq!(scene.had(1), was, "{said}");
+    assert!(scene.picture(1, &own, SINCE).is_some(), "{said}");
+    assert_eq!(active(&scene.store(1), &scene.did), Some(true));
+}
+
+/// The pictures come after what names them. The next run does not take those for sent that an
+/// earlier one had begun with, nor those that a server had before it was put back.
+#[test]
+fn a_copy_gets_the_pictures_of_a_space_also_if_it_has_all_that_names_them() {
+    let (mut scene, pass, was) = Scene::put_back_amid("put-back-pictures");
+    let (own, theirs) = (scene.own(), scene.theirs());
+    let mut flags: Vec<String> = ["--leave-space", &own, "--replace-space", &theirs]
+        .map(str::to_owned)
+        .into();
+    scene.stops_at(&theirs, AT_THEIRS, &pass, &flags);
+    flags.truncate(2);
+    let copy = scene.copy(1);
+    for _ in 0..2 {
+        let said = scene.move_out(0, 1, &pass, &flags).done();
+        assert!(
+            scene.picture(1, &theirs, AT_THEIRS).is_some(),
+            "it is not there: {said}"
+        );
+        let mut has = scene.had(1);
+        assert_ne!(has.spaces.remove(&own), was.spaces.get(&own).cloned());
+        scene.puts_back(1, &copy);
+    }
 }
 
 /// What was changed here after a move that came to nothing goes along with the next one. The

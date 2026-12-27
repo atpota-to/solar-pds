@@ -73,11 +73,11 @@ pub struct SameAt {
     pub there: Option<(Tid, [u8; 32])>,
 }
 
-/// What [`SameAt::here`] says from before something is sent to a server that has
-/// had something of the space, until that is known to be there. And so it does once an
-/// account is active here with a repo that was still to come from there: what is here
-/// was to give way to that, and is what there is by then. It is the digest of nothing
-/// that can be here, so what was here before is not taken for known there.
+/// What [`SameAt::here`] says from before something is sent to a server that has had
+/// something of the space, until that is known to be there with its pictures. And so it
+/// does once an account is active here with a repo that was still to come from there:
+/// what is here was to give way to that, and is what there is by then. It is the digest
+/// of nothing that can be here, so what was here before is not taken for known there.
 pub const ON_ITS_WAY: [u8; 32] = [0; 32];
 
 /// The digest of a repo in which nothing is, or which is not there at all: to

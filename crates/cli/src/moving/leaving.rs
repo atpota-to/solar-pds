@@ -75,6 +75,9 @@ pub(super) struct Looked {
     pub(super) delete: BTreeSet<String>,
     /// Those of the account's own that are there.
     live: BTreeSet<String>,
+    /// Those of the account's own that were let go of here, and of which something is to be
+    /// sent all the same: the new server was put back to a copy from before it had that.
+    left: Vec<String>,
     /// Whether what is here of any is not there.
     pub(super) lacks: bool,
     /// Those of the account's own that were let go of here and are not there either.
@@ -332,12 +335,31 @@ impl Leaving<'_> {
     ) -> Result<bool, String> {
         let to = &self.new.base;
         let (here, known) = Side::here(self.store, self.account, space)?;
-        // What is left here of a space that is not is not sent.
-        if here.settings == Settings::Not && (self.is_own(space) || here.repo.is_none()) {
-            if here.is_written() && !self.may_have(space) {
-                looked.gone.add(space.as_str());
+        // Whether what the new server has is from before it had what is here, as after it was
+        // put back to a copy, or a run that was sending it has not ended.
+        let server = self.server()?;
+        let is_due = |there: &Side| {
+            known.as_ref().is_some_and(|known| {
+                known.server == server && (known.here == ON_ITS_WAY || there.is_behind(known))
+            })
+        };
+        // What is left here of a space that is not is not sent but for that.
+        let is_left = here.settings == Settings::Not && (self.is_own(space) || here.repo.is_none());
+        if is_left {
+            if !here.is_written() {
+                return Ok(false);
             }
-            return Ok(false);
+            let there = side_there(self.new, space, &self.account.did, self.store, None);
+            let Ok((there, _)) = there else {
+                return Ok(false);
+            };
+            if !there.is_live() {
+                looked.gone.add(space.as_str());
+                return Ok(false);
+            }
+            if !is_due(&there) {
+                return Ok(false);
+            }
         }
         let name = space.as_str().to_owned();
         if self.leave.contains(&name) {
@@ -355,6 +377,8 @@ impl Leaving<'_> {
         }
         let way = match &found {
             _ if self.replace.contains(&name) => Way::Ours,
+            // It is the same but for the pictures, which may not have been there yet.
+            Ok((_, Way::Theirs)) if is_left => Way::Ours,
             Ok((_, way)) => *way,
             Err(_) => Way::Ask,
         };
@@ -365,7 +389,12 @@ impl Leaving<'_> {
                 }
             }
             Way::Same | Way::Ours => {
-                looked.lacks |= way == Way::Ours;
+                // One that is the same may lack its pictures, which come last.
+                looked.lacks |=
+                    way == Way::Ours || found.as_ref().is_ok_and(|(there, _)| is_due(there));
+                if is_left {
+                    looked.left.push(name.clone());
+                }
                 if here.repo.is_none() && found.map_or(true, |(there, _)| there.is_written()) {
                     looked.empty.insert(name);
                 }
@@ -509,7 +538,7 @@ impl Leaving<'_> {
         let did = self.account.did.as_str();
         let mut sent = SentSpaces::default();
         let mut blobs = BTreeSet::new();
-        self.each(&mut |space| {
+        let mut send = |space: SpaceRef<'_>| {
             if looked.stay.contains(space.as_str()) {
                 return Ok(());
             }
@@ -553,14 +582,15 @@ impl Leaving<'_> {
             }
             // The space first: the new server writes some of the authority's
             // own repo in it from the policy and the members.
-            if self.is_own(space) {
+            let is_kept = self.is_own(space) && here.settings != Settings::Not;
+            if is_kept {
                 let rev = self.send_meta(space).map_err(failed)?;
                 sent.own.insert(space.as_str().to_owned(), rev);
             }
             let empty = looked.empty.contains(space.as_str());
             let there = self.send_repo(space, empty).map_err(|why| {
                 // The policy and the members are there, and lie over what is written there.
-                failed(if self.is_own(space) && looked.live.contains(space.as_str()) {
+                failed(if is_kept && looked.live.contains(space.as_str()) {
                     format!(
                         "{}. The policy and the members that {} has of it are those from here by \
                          now, and what is written in it there may still be from before: whoever was \
@@ -572,14 +602,23 @@ impl Leaving<'_> {
                     why
                 })
             })?;
-            // Before the blobs, which may take long or fail: the next run sends those
-            // again whatever is known.
+            // Before the blobs, which may take long or fail: the next run sends those again. It
+            // knows by the mark that they had not all gone.
             let there = Side::there(here.settings, there);
-            keep(&same_now(&here, &there, &server, true))?;
+            let same = same_now(&here, &there, &server, true);
+            keep(&same)?;
+            self.store
+                .space_same_going(self.account, space)
+                .map_err(|e| failed(e.to_string()))?;
             sent.blobs += self.send_blobs(space, &mut blobs).map_err(failed)?;
+            keep(&same)?;
             sent.spaces += 1;
             Ok(())
-        })?;
+        };
+        self.each(&mut send)?;
+        for name in &looked.left {
+            send(space_of(name)?)?;
+        }
         Ok(sent)
     }
 

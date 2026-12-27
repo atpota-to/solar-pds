@@ -114,6 +114,18 @@ impl Side {
         self.repo.is_some_and(|repo| !repo.is_empty())
     }
 
+    /// Whether this, which is there, is from before `known`, when it was the same as here. A
+    /// server whose repo is at an earlier revision than it was has been put back
+    /// to a copy of itself, and knows nothing of what came after. So may one be that
+    /// has the account's own space and no repo in it, where there was something in one:
+    /// a repo that the account has emptied is still there.
+    pub(super) fn is_behind(&self, known: &SameAt) -> bool {
+        known.there.is_some_and(|(then, all)| match self.repo {
+            Some(now) => now.rev < then,
+            None => self.is_live() && all != nothing_written(),
+        })
+    }
+
     /// Whether this, which is there, is what is left of a space of the account's own
     /// that has gone on from there to another server with it. One that was deleted
     /// has nothing in it.
@@ -194,18 +206,8 @@ pub(super) fn way(
     server: &str,
 ) -> Way {
     let nothing = nothing_written();
-    // A server whose repo is at an earlier revision than it was has been put back
-    // to a copy of itself, and knows nothing of what came after. So may one be that
-    // has the account's own space and no repo in it, where there was something in one:
-    // a repo that the account has emptied is still there.
-    let back = |known: &SameAt| {
-        known.there.is_some_and(|(then, all)| match there.repo {
-            Some(now) => now.rev < then,
-            None => there.is_live() && all != nothing,
-        })
-    };
-    let with_it =
-        known.filter(|known| !server.is_empty() && known.server == server && !back(known));
+    let with_it = known
+        .filter(|known| !server.is_empty() && known.server == server && !there.is_behind(known));
 
     // What was about to be sent need not have got there. Or it may have, and what was
     // here before it is not what is there any more.
