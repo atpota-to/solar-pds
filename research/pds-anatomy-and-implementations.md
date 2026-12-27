@@ -217,7 +217,7 @@ Every single-user implementation leaves all of these out. Cirrus's planning note
 ### F. Optional, or still moving
 
 - **Spaces (permissioned data).** A way to store and sync non-public data, in public beta from 1 December 2026, when the reference PDS and Bluesky's own hosts gain it. It is still a proposal, not a spec page. It asks a lot of a PDS: a second storage model with its own commit format, a new archive format, three kinds of token, signed HTTP responses, about 30 endpoints, and outbound notifications with retries. Nothing in public sync or in the Bluesky app depends on it today. In the implementations that have it, it runs to about 9k lines in Cocoon and over 30k in atproto-crates. Of the ones I could check, zds, vlpds, pds.js and Cirrus can switch it off; rsky, Cocoon and atproto-crates cannot.
-- **Record validation.** The reference checks records only against the 195 lexicons compiled into it, and accepts unknown types unless the caller asks for strict checking. Cocoon and millipds validate nothing. zds checks the type and key shape for about 20 known types.
+- **Record validation.** The reference checks records only against the 195 lexicons compiled into it, and accepts unknown types unless the caller asks for strict checking. Cocoon and millipds validate nothing (*since:* Cocoon 0.17.1 of December does). zds checks the type and key shape for about 20 known types.
 - **Passkeys and two-factor sign-in.** Present in Tranquil, zds, pds.js, Cirrus, pegasus, atproto-crates and Cocoon in various combinations. The reference has email codes only.
 - **An account web page.** The reference has had one at `/account` since June 2026 for sessions, connected apps and password changes. The OAuth spec says a server "should" offer a way to view and revoke sessions.
 - **Metrics, backups, S3 blob storage, hosting `did:web` documents.**
@@ -309,6 +309,8 @@ Whether old blocks are deleted when a commit replaces them also varies. The refe
 ### Footprint and idle behaviour
 
 This is the table closest to this project's purpose, and it has the most gaps.
+
+*Since:* on 27 December 2026 Solar PDS and ten others were run [side by side](measurements/side-by-side), with the same records in each and one firehose reader connected. That fills in the memory and the wake-ups for the reference, rsky, Tranquil, atproto-crates, vlpds, rustproto, Cocoon, zds, pds.js and Pegasus. The versions run there are newer than these, so the figures do not have to agree.
 
 | | what wakes it when nothing is happening (code, unless marked) | memory | binary or image |
 | --- | --- | --- | --- |

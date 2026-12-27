@@ -28,7 +28,7 @@ stays out, how it is put together, and in what order.
 | license | MIT and Apache-2.0 together, the reader's choice of either. It is what the reference PDS and most Rust projects use. The copyright holder is atpotato, LLC |
 | name | Solar PDS, as a placeholder. Crates are named `solarpds-*` and are not published |
 | PLC rotation key | chosen per account. By default the box holds only the signing key and the owner keeps the rotation key elsewhere, so a stolen box cannot take the identity. An account that wants handle changes and migration to work through the standard endpoints can give the box a low-priority rotation key. *Since:* `create-account` and `move-in` keep a rotation key in the store for every `did:plc` account, and an owner who wants a say of their own [gives a recovery key](trying-it.md#the-account) that comes before it |
-| other people's code | read permissively licensed implementations to learn how they work; read only the docs of the three under AGPL (Tranquil, MetalBear, ezpds); copy from none |
+| other people's code | read permissively licensed implementations to learn how they work; read only the docs of the three under AGPL (Tranquil, MetalBear, ezpds); copy from none. *Since:* Tranquil has been built and run, unread, to [measure it beside this one](../research/measurements/side-by-side) |
 | originality | write the atproto-specific parts ourselves. Use other implementations as test oracles, not as dependencies |
 
 ## what efficient means here

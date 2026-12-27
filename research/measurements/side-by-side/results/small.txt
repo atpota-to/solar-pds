@@ -1,0 +1,89 @@
+server          n fail| start cold/warm ms | MB fresh pss rss own  +helpers | after pss rss own  +helpers | idle: switches/s  cpu% | disk MB | lost (listed, signed, check) of each round
+pdsjs           2   0 |   286   123 |   68.4   70.3   26.6       - |  154.8  156.6  110.1       - |     3.0   0.242 |   62.6 | [(0, 385, 0)]
+reference       2   0 |  2581  1537 |  206.0  208.0  150.2       - |  372.9  374.9  316.6       - |     1.4   0.078 |   94.5 | [(0, 0, 0)]
+== health c1
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs            10566     0.08 (0.08..0.08)     0.36    0.078      0.0      0.0       -/-  
+   reference         2288     0.41 (0.37..0.45)     0.74    0.483      0.5      0.2       -/-  
+== getRecord c1
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs             7543     0.11 (0.11..0.12)     0.45    0.108      0.0      0.3       -/-  
+   reference          666     1.38 (1.36..1.39)     4.25    1.598      0.7      0.3       -/-  
+== getRecord c8
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs            10670     0.65 (0.61..0.68)     1.94    0.096      0.0      0.3       -/-  
+   reference          801     9.04 (8.92..9.17)    20.54    1.346      0.7      0.3       -/-  
+== firstPage c1
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs             1191     0.75 (0.72..0.78)     1.73    0.816      0.0     34.5       -/-  
+   reference          405     2.32 (2.30..2.35)     5.13    2.584      0.7     34.5       -/-  
+== firstPage c8
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs             1476     4.80 (4.52..5.07)    11.43    0.722      0.0     34.5       -/-  
+   reference          406    18.47 (17.17..19.78)    39.94    2.660      0.7     34.5       -/-  
+== proof c1
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs                7   139.58 (139.43..139.73)   171.79  163.277      0.1   1770.0       -/-  
+   reference          332     2.44 (2.35..2.53)     9.91    4.064      0.8      4.5       -/-  
+== proof c8
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs                8   992.72 (978.92..1006.53)  1461.92  147.252      0.1   1770.0       -/-  
+   reference          363    21.02 (20.03..22.01)    49.60    3.609      0.7      4.5       -/-  
+== getSession c1
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs             2523     0.34 (0.33..0.36)     1.45    0.312      0.0      0.1       -/-  
+   reference         1159     0.79 (0.75..0.83)     1.83    0.925      0.6      0.2       -/-  
+== getRepo after a post
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs                3   347.29 (333.61..360.97)   347.29  407.907      4.0   6091.8       -/-  
+   reference            3   303.42 (292.63..314.22)   303.42  336.648     40.0   6091.8       -/-  
+== getRepo the same again
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs                3   323.16 (318.81..327.50)   373.28  390.042      0.0   6092.5       -/-  
+   reference            3   303.24 (286.31..320.17)   340.50  336.526     10.8   6092.6       -/-  
+== getBlob c1
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs              332     1.80 (1.79..1.80)    16.78    4.088      0.0    976.6       -/-  
+   reference          152     3.19 (3.18..3.21)    63.62   10.472      1.1    976.6       -/-  
+== uploadBlob c1
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs              133     6.12 (5.94..6.29)    22.31    6.803   1043.5      0.1       -/-  
+   reference           70     9.68 (9.67..9.69)    43.58   21.503   1041.5      0.1       -/-  
+== createRecord c1
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs               56    17.19 (16.69..17.69)    31.18    9.001    685.3      0.3    17.0/30.9  
+   reference           83    11.11 (10.96..11.25)    49.08   12.048    359.9      0.3    12.4/72.6  
+== createRecord c8
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs               60   131.93 (122.46..141.40)   195.41    8.566    681.3      0.3       -/-  
+   reference           95    81.09 (80.92..81.26)   149.95   10.421    362.5      0.3       -/-  
+== createRecord now and then
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs                1    21.00 (19.30..22.71)    30.00   13.837    684.4      0.3    20.5/29.6  
+   reference            1    13.62 (13.62..13.62)    20.13   23.001    375.6      0.3   240.7/474.7  
+== reads alone
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs              100     0.77 (0.76..0.79)     1.24    0.937      0.0      0.3       -/-  
+   reference          100     1.85 (1.85..1.85)     2.88    1.964      0.9      0.3       -/-  
+== reads beside writes
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs              100     2.19 (2.04..2.35)     9.16    5.871    156.9      0.3       -/- 110 written beside 18.4 ms each 0 refused beside  
+   reference          100     5.17 (4.84..5.50)    17.20    9.505     94.7      0.3       -/- 184 written beside 10.4 ms each 0 refused beside  
+== timeline c1
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs               30    33.45 (33.39..33.52)    38.24    4.889      0.0     29.7       -/- 0 new connections to the AppView  
+   reference           29    34.75 (34.56..34.93)    39.09    6.024      1.3     29.7       -/- 0 new connections to the AppView  
+== timeline c8
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs              215    36.52 (35.78..37.27)    51.38    2.052      0.0     29.7       -/- 0 new connections to the AppView  
+   reference          210    35.82 (35.55..36.08)    48.85    2.896      0.7     29.7       -/- 0 new connections to the AppView  
+== getRepo c8 gzip
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   pdsjs                3  2521.45 (2513.80..2529.10)  3950.23  430.934      0.3   6215.9       -/-  
+   reference            2  3853.42 (3848.82..3858.03)  3863.02  633.322     13.8   2125.8       -/-  
+== createRecord c8 people8
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   reference          112    68.89 (67.14..70.63)   134.79    8.126    279.7      0.3       -/-  
+== createRecord c32 people8
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   reference          113   271.98 (256.87..287.10)   372.56    8.078    284.3      0.3       -/-  

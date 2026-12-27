@@ -189,6 +189,8 @@ and keeps the by-language totals. It never asks for a per-file report, opens
 no file, and refuses to build them. Their one figure, "whole repository",
 includes tests, web front ends, mobile apps and tools. The same figure is
 given for every other source so there is something to hold it against.
+*Since:* on 27 December 2026 Tranquil was built and run, as a closed box, for
+[the comparison under load](../side-by-side). Its source was still not read.
 
 ### Repo engine alone
 

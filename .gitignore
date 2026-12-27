@@ -1,6 +1,13 @@
 /target
 /probes/*/target
 /research/measurements/**/target
+# the servers under test, and what they leave
+/research/measurements/side-by-side/bin
+/research/measurements/side-by-side/src
+/research/measurements/side-by-side/snap
+/research/measurements/side-by-side/work
+/research/measurements/side-by-side/floor/floor
+/research/measurements/side-by-side/results/again*
 # real repo exports used by tools/repocheck; fetched, never committed
 /testdata
 /tests/oracles/*/node_modules

@@ -1,0 +1,77 @@
+server          n fail| start cold/warm ms | MB fresh pss rss own  +helpers | after pss rss own  +helpers | idle: switches/s  cpu% | disk MB | lost (listed, signed, check) of each round
+rsky            3   0 |   332   184 |   42.1   44.0    9.0       - |      -      -      -       - |       -       - |      - | []
+ours            3   0 |    30    13 |    4.0    4.0    0.3       - |      -      -      -       - |       -       - |      - | []
+tranquil_store  3   0 |   620   538 |   60.0   61.9   40.4       - |      -      -      -       - |       -       - |      - | []
+ours=again      3   0 |    29    14 |    4.0    4.0    0.3       - |      -      -      -       - |       -       - |      - | []
+zds             3   0 |    32    17 |   18.2   19.9   14.2       - |      -      -      -       - |       -       - |      - | []
+pdsjs           3   0 |   309   126 |   69.0   70.9   27.3       - |      -      -      -       - |       -       - |      - | []
+pegasus         3   0 |   177    77 |   63.8   65.8   27.0       - |      -      -      -       - |       -       - |      - | []
+cocoon          3   0 |   134    64 |   39.9   41.5   14.4       - |      -      -      -       - |       -       - |      - | []
+vlpds           3   0 |  1822  1572 |   75.7   77.6   44.7   124.1 |      -      -      -       - |       -       - |      - | []
+cocoon_full     3   0 |   126    59 |   39.9   41.4   14.4       - |      -      -      -       - |       -       - |      - | []
+tranquil        3   0 |   271   138 |   26.2   29.3    8.3    73.7 |      -      -      -       - |       -       - |      - | []
+crates          3   0 |   127    71 |   25.0   27.0    6.9       - |      -      -      -       - |       -       - |      - | []
+rustproto       3   0 |    81    36 |   10.0   11.9    1.8       - |      -      -      -       - |       -       - |      - | []
+reference       3   0 |  3071  1749 |  331.1  333.3  275.3       - |      -      -      -       - |       -       - |      - | []
+== createRecord c1
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   rsky                17    59.19 (56.11..59.23)    79.91   17.356    396.3      0.1       -/-  
+   ours                98     8.79 (8.71..9.07)    29.77    2.459    240.9      0.3       -/-  
+   tranquil_store      16    60.70 (58.36..66.29)    71.57   32.808     53.0      0.3       -/-  
+   ours=again          98     8.72 (8.48..8.89)    28.42    2.377    239.2      0.3       -/-  
+   zds                118     8.36 (8.30..8.51)     9.70    1.704    177.1      0.3       -/-  
+   pdsjs                3   320.88 (320.53..330.34)   340.75   19.409    716.2      0.3       -/-  
+   pegasus             62     8.32 (8.22..8.66)    69.60    8.540    253.4      0.3       -/-  
+   cocoon             840     1.14 (1.12..1.18)     2.37    1.218    149.4      0.3       -/-  
+   vlpds              150     8.21 (4.22..8.83)    10.25    3.491     31.3      0.3       -/-  
+   cocoon_full        131     7.56 (7.53..7.65)     8.82    1.823    157.7      0.3       -/-  
+   tranquil            31    32.00 (31.05..34.00)    62.15   23.417    193.3      0.3       -/-  
+   crates              13    77.72 (77.18..80.26)   105.07   15.051    377.6      0.3       -/-  
+   rustproto            2   416.12 (386.23..423.71)   510.26  210.236    433.6      0.3       -/-  
+   reference           24    38.51 (37.46..42.47)    98.35   22.150    372.5      0.3       -/-  
+== createRecord c8 people8
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   rsky                53   149.89 (148.02..150.68)   178.42    8.653    285.3      0.1       -/-  
+   ours               126    60.39 (59.35..62.00)   132.48    1.805    129.4      0.3       -/-  
+   tranquil_store      87    90.63 (84.21..92.84)   137.56    5.753     32.0      0.3       -/-  
+   ours=again         127    60.02 (56.84..60.95)   146.65    1.713    129.1      0.3       -/-  
+   zds                489    16.22 (15.91..16.91)    19.17    0.855     99.9      0.3       -/-  
+   pegasus            135    42.72 (38.43..45.74)   174.17    8.628    180.5      0.3       -/- {'500': 170} ['warming up: 500 <nil> {"error":"InternalServerError","message":"Internal server error"}', 'warming up: 500 <nil> {"error":"InternalServerError","message":"Internal server error"}']
+   cocoon            2313     3.27 (2.88..4.07)    14.52    0.714    130.0      0.3       -/-  
+   vlpds              468    16.95 (11.97..17.62)    19.72    1.078      9.6      0.3       -/-  
+   cocoon_full        582    14.91 (14.85..15.33)    16.73    0.786     86.5      0.3       -/-  
+   tranquil           100    77.04 (76.84..77.47)   112.00   13.559     69.4      0.3       -/-  
+   crates             103    64.05 (62.59..70.00)   240.31    9.349    257.8      0.3       -/-  
+   reference           29   277.91 (268.25..279.96)   357.05   12.590    276.7      0.3       -/-  
+== reads alone
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   rsky               100     1.61 (1.57..1.63)     2.35    1.030      1.8      0.3       -/-  
+   ours               100     0.59 (0.55..0.62)     1.00    0.237      0.0      0.3       -/-  
+   tranquil_store     100     0.96 (0.92..1.06)     1.44    0.705      0.0      0.3       -/-  
+   ours=again         100     0.58 (0.55..0.60)     1.05    0.243      0.0      0.3       -/-  
+   zds                100     0.90 (0.86..0.90)     1.57    0.344      0.0      0.3       -/-  
+   pdsjs              100     1.16 (1.15..1.24)     2.43    1.050      0.0      0.3       -/-  
+   pegasus            100     2.15 (2.11..2.18)     5.26    1.682      1.2      0.3       -/-  ['warming up: 400 <nil> {"error":"InvalidRequest","message":"failed to resolve repo did document"}', 'warming up: 400 <nil> {"error":"InvalidRequest","message":"failed to resolve repo did document"}']
+   cocoon             100     0.51 (0.48..0.56)     0.86    0.458      2.0      0.3       -/-  
+   vlpds              100     0.62 (0.58..0.69)     1.01    0.714      0.0      0.3       -/-  
+   cocoon_full        100     0.52 (0.48..0.55)     0.79    0.461      0.7      0.3       -/-  
+   tranquil           100     3.42 (3.26..3.47)     6.07    3.373      0.0      0.3       -/-  
+   crates             100     1.46 (1.38..1.54)     2.24    1.324      0.4      0.3       -/-  
+   rustproto           37  1337.25 (1319.93..1345.12)  2602.21    2.782     44.5      0.3       -/-  
+   reference          100     2.62 (2.40..2.93)     4.89    2.685      0.9      0.3       -/-  
+== reads beside writes
+                    per s | p50 ms (least..most) | p99 | cpu ms each | disk KB each | KB answered | lag p50/p99
+   rsky               100     1.07 (1.04..1.07)     2.11    2.691     40.0      0.3       -/- 119 written beside 50.4 ms each 0 refused beside  
+   ours               100     4.40 (4.39..4.46)    21.37    2.311     54.5      0.3       -/- 741 written beside 7.6 ms each 0 refused beside  
+   tranquil_store     100     0.91 (0.90..0.94)    10.52    3.085      8.5      0.3       -/- 163 written beside 37.3 ms each 0 refused beside  
+   ours=again         100     4.22 (4.14..4.42)    20.02    2.259     56.3      0.3       -/- 764 written beside 7.5 ms each 0 refused beside  
+   zds                100     0.45 (0.44..0.46)     1.77    1.902     80.8      0.3       -/- 838 written beside 7.2 ms each 0 refused beside  
+   pdsjs               98    58.07 (57.71..59.01)   192.37    1.132     17.3      0.3       -/- 19 written beside 337.4 ms each 0 refused beside  
+   pegasus             98     1.95 (1.89..2.21)    11.76    2.578     16.8      0.3       -/- 110 written beside 6.0 ms each 21 refused beside {'400': 50} ['status 400 {"error":"InvalidRequest","message":"failed to resolve repo did document"}', 'status 400 {"error":"InvalidRequest","message":"failed to resolve repo did document"}']
+   cocoon             100     0.39 (0.38..0.39)     1.54   11.025    124.6      0.3       -/- 5836 written beside 1.0 ms each 0 refused beside  
+   vlpds              100     0.50 (0.49..0.55)     1.23    7.735     16.4      0.3       -/- 1389 written beside 3.3 ms each 0 refused beside  
+   cocoon_full        100     0.38 (0.37..0.39)     0.83    2.324     72.7      0.3       -/- 819 written beside 7.2 ms each 0 refused beside  
+   tranquil           100     3.31 (3.26..3.56)     6.75    8.909     15.9      0.3       -/- 217 written beside 27.6 ms each 0 refused beside  
+   crates             100     1.29 (1.26..1.54)     1.99    3.057     29.4      0.3       -/- 108 written beside 56.2 ms each 0 refused beside  
+   rustproto           34  2259.05 (2058.71..2305.13)  4062.68    4.947     47.7      0.3       -/- 3 written beside 2453.8 ms each 0 refused beside  
+   reference          100    17.42 (15.76..17.98)    37.36    4.752     45.1      0.3       -/- 145 written beside 41.6 ms each 0 refused beside  
