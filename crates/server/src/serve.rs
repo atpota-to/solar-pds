@@ -1856,6 +1856,13 @@ fn send_answer(
             Ok(keep_alive)
         }
         Body::Repo(export) => {
+            // The export has begun, so what its account deletes is set aside
+            // for it from now on. Only a few may be sent at once, which
+            // bounds the memory that this takes. So where the client is told
+            // something else, the export goes first, with the rest of its
+            // answer: the writer may wait on the client there as well, and
+            // on every connection at once.
+            //
             // The length is not known until it has all been read, so it
             // goes out in chunks. HTTP/1.0 has no chunks, and a body
             // that ends with the connection cannot show it was cut
@@ -1871,11 +1878,13 @@ fn send_answer(
                 refused.headers.push(("upgrade", "HTTP/1.1".into()));
                 refused.headers.push(("connection", "upgrade".into()));
                 let refused = shared.marked(refused, dpop);
+                drop(response);
                 send_refusal(stream, out, &refused, false, head_only, place)?;
                 return Ok(false);
             }
             if head_only {
                 head(out, &response, Length::Chunked, keep_alive)?;
+                drop(response);
                 answer_with(stream, out, place)?;
                 return Ok(keep_alive);
             }
@@ -1886,11 +1895,17 @@ fn send_answer(
             } else {
                 match take_long(place) {
                     Some(held) => Some(held),
-                    None => return refuse_long(stream, out, place, how),
+                    None => {
+                        drop(response);
+                        return refuse_long(stream, out, place, how);
+                    }
                 }
             };
             head(out, &response, Length::Chunked, keep_alive)?;
-            send_export(stream, out, export, place)?;
+            // Taken out of the answer, since it cannot be copied.
+            if let Body::Repo(mut export) = response.body {
+                send_export(stream, out, &mut export, place)?;
+            }
             drop(held);
             Ok(keep_alive)
         }
@@ -3112,12 +3127,11 @@ fn send_file(
 fn send_export(
     stream: &mut TcpStream,
     out: &mut Vec<u8>,
-    export: &solarpds_store::Export,
+    export: &mut solarpds_store::Export,
     place: &Place,
 ) -> io::Result<()> {
     let shared = &place.shared;
     let limits = &shared.limits;
-    let mut export = export.clone();
     loop {
         let at = begin_chunk(out);
         // The store is held for one piece at a time, never while waiting
@@ -3125,7 +3139,7 @@ fn send_export(
         let more = shared
             .app()
             .store()
-            .export_next(&mut export, out, limits.piece)
+            .export_next(export, out, limits.piece)
             // The head has gone, so there is no way left to report this but
             // to stop short. A client sees a body that ends without its
             // final chunk.

@@ -852,8 +852,11 @@ there. And a record without a `$type` is accepted, for the reason given above.
   store never uses are [left out](targets.md#arm-linux). The ones that need
   its grammar made again are not.
 - **One connection.** The plan calls for a second, read-only connection so a
-  long export never holds up a write. Now that there are writes, a long
-  export is stopped by the first one to the same account.
+  long export never holds up a write. It does not with one either, since it is
+  read a piece at a time, and [it goes on past the
+  writes](server.md#an-export-while-the-account-writes) in between: what they take
+  out is set aside for it, up to 128 KiB. A snapshot held for hours by a slow reader
+  would keep the write-ahead log from starting again all that time.
 - **Cleaning up after a crash leans on Unix.** Opening a store removes scratch
   files left by imports that were cut short, which are those called
   `<store>.import-<process>-<n>`, `<store>.import-<16 hexadecimal digits>` and,

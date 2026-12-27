@@ -233,7 +233,12 @@ bug that deleted 64 records at ezpds without any read path noticing.
 Settings to confirm by measurement on an SD card: write-ahead logging;
 `synchronous=FULL` on the connection that commits, so an acknowledged write and
 its sequence number survive a power cut; a second read-only connection for
-exports, so a long export never blocks a write.
+exports, so a long export never blocks a write. *Since, 27 December 2026:* there
+is no second connection. An export is read a piece at a time, so it holds up no
+write, and [goes on past the writes in
+between](server.md#an-export-while-the-account-writes): what they take out is set
+aside for it. A snapshot would keep the write-ahead log from starting again for as
+long as the slowest reader takes.
 
 The sequence number must never go backwards, including after a restore from
 backup. The store keeps a floor, the restore command raises it by a wide margin,

@@ -1,10 +1,12 @@
 //! Writing a repo out as a CAR file.
 
+use crate::aside::{Blocks, Going, Shared, Stage, lock};
 use crate::{Account, Error, Store, cid_column, rev_value};
 use solarpds_drisl::Cid;
 use solarpds_repo::{write_block, write_header};
 use solarpds_syntax::Tid;
 use std::io::Write;
+use std::sync::{Arc, Mutex};
 
 /// What an export wrote.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,12 +20,12 @@ pub struct ExportReport {
 }
 
 /// Tree nodes past a given CID, in the order of the table's key.
-const NODES_SQL: &str = "SELECT cid, bytes FROM node
+const NODES_SQL: &str = "SELECT rev, cid, bytes FROM node
     WHERE account = ?1 AND cid > ?2 ORDER BY cid";
 
 /// Records past a given collection and record key, in the order of the
 /// table's key.
-const RECORDS_SQL: &str = "SELECT collection, rkey, cid, bytes FROM record
+const RECORDS_SQL: &str = "SELECT rev, collection, rkey, cid, bytes FROM record
     WHERE account = ?1 AND (collection, rkey) > (?2, ?3)
     ORDER BY collection, rkey";
 
@@ -47,42 +49,34 @@ const AFTER_EVERY_CID: &[u8] = &[0xff];
 /// are ASCII letters, digits, dots and hyphens.
 const AFTER_EVERY_COLLECTION: &str = "\u{7f}";
 
-/// How far an export has got.
-#[derive(Debug, Clone)]
-enum Stage {
-    /// Nothing written yet.
-    Header,
-    /// Tree nodes, having written those up to and including this revision
-    /// and CID. The revision is used only for an export since a revision.
-    Nodes(Option<(i64, Cid)>),
-    /// Records, having written those up to and including this revision,
-    /// collection and record key. The revision is used only for an export
-    /// since a revision.
-    Records(Option<(i64, String, String)>),
-    /// All written.
-    Done,
-}
-
 /// An export in progress: a repo being written out a piece at a time.
 ///
-/// It holds a position and nothing else, so it costs nothing to keep while
-/// a slow reader takes what has been written so far, and nothing to drop if
-/// the reader goes away. Made by [`Store::export_start`] and advanced by
-/// [`Store::export_next`].
-#[derive(Debug, Clone)]
+/// It is of the repo as it stood when the export began, also if [`Store::write`] changes it
+/// meanwhile. What a write puts there is of a later revision than the export's, and is passed
+/// over. What it takes out before the export has got to it is set aside for the export, in
+/// memory: for ordinary posts a few kilobytes at the most, however many are made. An export
+/// for which more than 128 KiB would have to wait so has to end, and so has one whose repo
+/// changes in any other way: see [`Store::export_next`].
+///
+/// Beside that it holds the commit and a position, so it costs next to nothing to keep while
+/// a slow reader takes what has been written so far, and nothing to drop if the reader goes
+/// away. Made by [`Store::export_start`] and advanced by [`Store::export_next`]. It cannot be
+/// copied, since what is set aside for it is sent once.
+#[derive(Debug)]
 pub struct Export {
-    account: i64,
     commit: Cid,
-    /// Only blocks written after this revision are wanted.
-    since: Option<i64>,
+    /// The commit's bytes: none if it was not the account's any more, or could not be read.
+    commit_bytes: Option<Vec<u8>>,
     /// Nothing was written after `since`: the commit is the whole answer.
     commit_only: bool,
-    stage: Stage,
+    /// Where it is, which writes look at, and what they have set aside for it.
+    going: Shared,
     report: ExportReport,
 }
 
 impl Export {
-    /// What has been written so far.
+    /// What has been written so far. Blocks that were set aside are counted once all of them
+    /// have been written.
     pub fn report(&self) -> ExportReport {
         self.report
     }
@@ -96,7 +90,7 @@ impl Export {
 
     /// Whether the export is complete.
     pub fn is_done(&self) -> bool {
-        matches!(self.stage, Stage::Done)
+        matches!(lock(&self.going).stage, Stage::Done)
     }
 }
 
@@ -107,6 +101,10 @@ impl Store {
     /// With `since`, only the commit and the blocks written after that
     /// revision are included. Those come in the order they were written,
     /// not in the order of a whole export.
+    ///
+    /// What a write takes out meanwhile comes next, wherever the export has
+    /// got to, so a record can come before a node then. It is set aside from
+    /// this call on, so an export that is not to be sent should be dropped.
     ///
     /// A record that sits at two paths is written twice. Readers of CAR
     /// files are required to cope with that.
@@ -119,12 +117,35 @@ impl Store {
             (Some(since), Some(rev)) => since >= rev,
             _ => false,
         };
-        Export {
+        // Asked for together with whether it is still the account's. If it is not, that
+        // is said by the first piece, as it is of a change at any other time.
+        let commit_bytes = self
+            .conn
+            .prepare_cached("SELECT commit_bytes FROM account WHERE id = ?1 AND commit_cid = ?2")
+            .and_then(|mut stmt| {
+                stmt.query_row((account.id, account.commit.as_bytes().as_slice()), |row| {
+                    row.get(0)
+                })
+            })
+            .ok();
+        let going = Arc::new(Mutex::new(Going {
             account: account.id,
-            commit: account.commit,
             since,
-            commit_only,
+            upto: rev_value(account.rev).unwrap_or(i64::MAX),
+            follows: Some(account.commit),
+            heard: None,
             stage: Stage::Header,
+            aside: Blocks::default(),
+        }));
+        // An export of the commit alone has all that it needs already.
+        if !commit_only {
+            self.note_export(&going);
+        }
+        Export {
+            commit: account.commit,
+            commit_bytes,
+            commit_only,
+            going,
             report: ExportReport {
                 nodes: 0,
                 records: 0,
@@ -133,16 +154,21 @@ impl Store {
         }
     }
 
-    /// Appends the next piece of an export to `out`: whole blocks, until at
-    /// least `target` bytes have been added or there are no more. One block
-    /// is always added if any is left, however small the target. Returns
-    /// whether the export has more to give.
+    /// Appends the next piece of an export to `out`, until at least `target`
+    /// bytes have been added or there are no more. Returns whether the
+    /// export has more to give.
     ///
-    /// Each piece is read from one moment. If the repo has been written to
-    /// since the export began, the pieces would no longer fit together, so
-    /// the call fails with [`Error::Changed`] and the export has to be
-    /// started again. Callers that need the whole export from one moment
-    /// regardless can use [`Store::export_repo`].
+    /// What has been set aside for the export goes first, and of that no
+    /// more than `target` bytes at a time, so that such a piece may end
+    /// within a block. What comes from the store are whole blocks: one is
+    /// always added if any is left, however small the target.
+    ///
+    /// Each piece is read from one moment. If the repo has changed since the
+    /// export began, other than by [`Store::write`] on this same store, or
+    /// if there was no room for what a write took out, the pieces would no
+    /// longer fit together. So the call fails with [`Error::Changed`] and
+    /// the export has to be started again. Callers that need the whole
+    /// export from one moment regardless can use [`Store::export_repo`].
     ///
     /// A call that fails leaves `out` and the export as they were.
     pub fn export_next(
@@ -152,7 +178,9 @@ impl Store {
         target: usize,
     ) -> Result<bool, Error> {
         let start = out.len();
-        let before = export.clone();
+        let shared = Arc::clone(&export.going);
+        let mut going = lock(&shared);
+        let before = (going.stage.clone(), export.report);
         // One read transaction, so the check that nothing has changed and
         // the reads that follow it all see the same snapshot.
         let result = self
@@ -160,72 +188,86 @@ impl Store {
             .unchecked_transaction()
             .map_err(Error::from)
             .and_then(|tx| {
-                let more = self.export_step(export, out, target)?;
+                let step = self.export_step(export, &mut going, out, target)?;
                 tx.commit()?;
-                Ok(more)
+                Ok(step)
             });
         match result {
-            Ok(_) => export.report.bytes += (out.len() - start) as u64,
-            Err(_) => {
+            Ok((more, sent)) => {
+                // Only now that the piece cannot fail any more.
+                going.aside.bytes.drain(..sent);
+                if going.aside.bytes.is_empty() {
+                    let sent = std::mem::take(&mut going.aside);
+                    export.report.nodes += sent.nodes;
+                    export.report.records += sent.records;
+                }
+                export.report.bytes += (out.len() - start) as u64;
+                Ok(more)
+            }
+            Err(e) => {
                 out.truncate(start);
-                *export = before;
+                (going.stage, export.report) = before;
+                Err(e)
             }
         }
-        result
     }
 
+    /// Returns whether there is more, and how much was sent of what is set
+    /// aside.
     fn export_step(
         &self,
         export: &mut Export,
+        going: &mut Going,
         out: &mut Vec<u8>,
         target: usize,
-    ) -> Result<bool, Error> {
+    ) -> Result<(bool, usize), Error> {
         let start = out.len();
         // Zero would never be reached by adding nothing, and nothing would
         // ever be added.
-        let full = |out: &Vec<u8>| out.len() - start >= target.max(1);
+        let target = target.max(1);
+        let full = |out: &Vec<u8>| out.len() - start >= target;
         let too_large = || Error::Corrupt("a stored block is too large to export");
-        if !matches!(export.stage, Stage::Done) {
-            let commit: Option<Vec<u8>> = self
-                .conn
-                .prepare_cached("SELECT commit_cid FROM account WHERE id = ?1")?
-                .query_row([export.account], |row| row.get(0))
-                .map(Some)
-                .or_else(|e| match e {
-                    rusqlite::Error::QueryReturnedNoRows => Ok(None),
-                    other => Err(other),
-                })?;
-            if commit.as_deref() != Some(export.commit.as_bytes()) {
-                return Err(Error::Changed);
-            }
+        // An export of the commit alone has it already.
+        let reads_on = !export.commit_only && !matches!(going.stage, Stage::Done);
+        if reads_on && !self.is_followed(going)? {
+            return Err(Error::Changed);
         }
 
-        if matches!(export.stage, Stage::Header) {
-            let bytes: Vec<u8> = self
-                .conn
-                .prepare_cached("SELECT commit_bytes FROM account WHERE id = ?1")?
-                .query_row([export.account], |row| row.get(0))?;
+        if matches!(going.stage, Stage::Header) {
+            let bytes = export.commit_bytes.as_ref().ok_or(Error::Changed)?;
             write_header(out, &export.commit);
-            if !write_block(out, &export.commit, &bytes) {
+            if !write_block(out, &export.commit, bytes) {
                 return Err(too_large());
             }
-            export.stage = if export.commit_only {
+            going.stage = if export.commit_only {
                 Stage::Done
             } else {
                 Stage::Nodes(None)
             };
         }
 
-        if let Stage::Nodes(last) = &mut export.stage {
+        // What is not in the store any more goes first, to make room for more.
+        let aside = &going.aside.bytes;
+        let sent = aside.len().min(target.saturating_sub(out.len() - start));
+        out.extend_from_slice(aside.get(..sent).unwrap_or_default());
+        if sent < aside.len() {
+            return Ok((true, sent));
+        }
+
+        // While nobody has written there is nothing newer to pass over, and revisions are not
+        // looked at.
+        let upto = going.heard.map_or(i64::MAX, |_| going.upto);
+        let is_whole = going.since.is_none();
+        if let Stage::Nodes(last) = &mut going.stage {
             // The rows come in the order of a key, so each call picks up
             // exactly where the one before stopped.
             let mut stmt;
-            let mut rows = match export.since {
+            let mut rows = match going.since {
                 None => {
                     stmt = self.conn.prepare_cached(NODES_SQL)?;
                     // An empty value sorts before every CID.
                     let after: &[u8] = last.as_ref().map_or(&[], |(_, cid)| cid.as_bytes());
-                    stmt.query((export.account, after))?
+                    stmt.query((going.account, after))?
                 }
                 Some(since) => {
                     stmt = self.conn.prepare_cached(NODES_SINCE_SQL)?;
@@ -234,10 +276,9 @@ impl Store {
                         .map_or((since, AFTER_EVERY_CID), |(rev, cid)| {
                             (*rev, cid.as_bytes())
                         });
-                    stmt.query((export.account, rev, after))?
+                    stmt.query((going.account, rev, after))?
                 }
             };
-            let first = usize::from(export.since.is_some());
             let mut more = false;
             loop {
                 if full(out) {
@@ -247,20 +288,18 @@ impl Store {
                 let Some(row) = rows.next()? else {
                     break;
                 };
-                let rev: i64 = if export.since.is_some() {
-                    row.get(0)?
-                } else {
-                    0
-                };
-                let cid = cid_column(
-                    row.get_ref(first)?
-                        .as_blob()
-                        .map_err(rusqlite::Error::from)?,
-                )?;
-                let bytes = row
-                    .get_ref(first + 1)?
-                    .as_blob()
-                    .map_err(rusqlite::Error::from)?;
+                let rev: i64 = row.get(0)?;
+                if rev > upto {
+                    // One since a revision reads in the order that all was
+                    // written in, so nothing of its own comes after this.
+                    if !is_whole {
+                        break;
+                    }
+                    continue;
+                }
+                let rev = if is_whole { 0 } else { rev };
+                let cid = cid_column(row.get_ref(1)?.as_blob().map_err(rusqlite::Error::from)?)?;
+                let bytes = row.get_ref(2)?.as_blob().map_err(rusqlite::Error::from)?;
                 if !write_block(out, &cid, bytes) {
                     return Err(too_large());
                 }
@@ -268,14 +307,14 @@ impl Store {
                 export.report.nodes += 1;
             }
             if more {
-                return Ok(true);
+                return Ok((true, sent));
             }
-            export.stage = Stage::Records(None);
+            going.stage = Stage::Records(None);
         }
 
-        if let Stage::Records(last) = &mut export.stage {
+        if let Stage::Records(last) = &mut going.stage {
             let mut stmt;
-            let mut rows = match export.since {
+            let mut rows = match going.since {
                 None => {
                     stmt = self.conn.prepare_cached(RECORDS_SQL)?;
                     // No collection is named by the empty string, so it
@@ -284,7 +323,7 @@ impl Store {
                         .as_ref()
                         .map(|(_, c, r)| (c.as_str(), r.as_str()))
                         .unwrap_or_default();
-                    stmt.query((export.account, collection, rkey))?
+                    stmt.query((going.account, collection, rkey))?
                 }
                 Some(since) => {
                     stmt = self.conn.prepare_cached(RECORDS_SINCE_SQL)?;
@@ -293,10 +332,9 @@ impl Store {
                         .map_or((since, AFTER_EVERY_COLLECTION, ""), |(rev, c, r)| {
                             (*rev, c.as_str(), r.as_str())
                         });
-                    stmt.query((export.account, rev, collection, rkey))?
+                    stmt.query((going.account, rev, collection, rkey))?
                 }
             };
-            let first = usize::from(export.since.is_some());
             let mut reached: Option<(i64, String, String)> = None;
             let mut more = false;
             loop {
@@ -307,31 +345,21 @@ impl Store {
                 let Some(row) = rows.next()? else {
                     break;
                 };
-                let rev: i64 = if export.since.is_some() {
-                    row.get(0)?
-                } else {
-                    0
-                };
-                let cid = cid_column(
-                    row.get_ref(first + 2)?
-                        .as_blob()
-                        .map_err(rusqlite::Error::from)?,
-                )?;
-                let bytes = row
-                    .get_ref(first + 3)?
-                    .as_blob()
-                    .map_err(rusqlite::Error::from)?;
+                let rev: i64 = row.get(0)?;
+                if rev > upto {
+                    if !is_whole {
+                        break;
+                    }
+                    continue;
+                }
+                let rev = if is_whole { 0 } else { rev };
+                let cid = cid_column(row.get_ref(3)?.as_blob().map_err(rusqlite::Error::from)?)?;
+                let bytes = row.get_ref(4)?.as_blob().map_err(rusqlite::Error::from)?;
                 if !write_block(out, &cid, bytes) {
                     return Err(too_large());
                 }
-                let collection = row
-                    .get_ref(first)?
-                    .as_str()
-                    .map_err(rusqlite::Error::from)?;
-                let rkey = row
-                    .get_ref(first + 1)?
-                    .as_str()
-                    .map_err(rusqlite::Error::from)?;
+                let collection = row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
+                let rkey = row.get_ref(2)?.as_str().map_err(rusqlite::Error::from)?;
                 // Keep the two strings and overwrite them, so that noting
                 // the place costs no allocation per record.
                 match &mut reached {
@@ -351,11 +379,11 @@ impl Store {
                 *last = reached;
             }
             if more {
-                return Ok(true);
+                return Ok((true, sent));
             }
-            export.stage = Stage::Done;
+            going.stage = Stage::Done;
         }
-        Ok(false)
+        Ok((false, sent))
     }
 
     /// Writes the whole repo of the account with this DID to `out` as a CAR

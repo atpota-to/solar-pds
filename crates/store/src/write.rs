@@ -1073,6 +1073,11 @@ impl Store {
             return Err(WriteError::TooLarge);
         }
 
+        // What goes, for the exports that have still to send it. A node that is added is never
+        // here already: what the change takes out and puts back is in neither list.
+        let places = writes.iter().enumerate().filter(|(i, _)| kept(i));
+        let places = places.map(|(_, write)| write.place());
+        let aside = self.set_aside(&tx, account.id, &change.removed, places)?;
         // The tree.
         for cid in &change.removed {
             tx.prepare_cached("DELETE FROM node WHERE account = ?1 AND cid = ?2")?
@@ -1151,6 +1156,7 @@ impl Store {
         )?;
         trim_events(&tx, now_micros)?;
         tx.commit()?;
+        self.hand_over(aside, commit_cid, seq);
         self.announce();
         Ok(Committed {
             seq: Some(seq),

@@ -968,10 +968,11 @@ fn an_export_since_a_revision_holds_only_what_is_newer() {
     }
 }
 
-/// Pieces taken either side of a write would not fit together, so the
-/// export stops.
+/// Pieces taken either side of a change that the store did not make itself
+/// would not fit together, so the export stops. Past the store's own writes
+/// it goes on: see `goes_on.rs`.
 #[test]
-fn an_export_stops_if_the_repo_changes_under_it() {
+fn an_export_stops_if_the_repo_changes_from_outside() {
     let dir = TempDir::new("changed");
     let repo = Repo::build(DID, 300, 5);
     let path = dir.file("a.db");
@@ -983,7 +984,7 @@ fn an_export_stops_if_the_repo_changes_under_it() {
     assert!(store.export_next(&mut export, &mut out, 2000).unwrap());
     let so_far = out.clone();
 
-    // Stand in for a write: another commit becomes the account's head.
+    // Stand in for another process: another commit becomes the account's head.
     let other = Repo::build(DID, 5, 6);
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute(

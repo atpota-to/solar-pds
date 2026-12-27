@@ -22,7 +22,7 @@
 | [`crates/http`](../crates/http) | HTTP/1.1 with no I/O: reads the head of a request from bytes, writes the head of a response to bytes, encodes chunks, decodes query strings, formats a date. Needs no operating system |
 | [`crates/server`](../crates/server) `respond` | one request in, one response out, by asking the store. No sockets |
 | [`crates/server`](../crates/server) `serve` | the listener: a thread for each connection, blocking reads and writes |
-| `Store::export_start`, `export_next` in [`crates/store`](../crates/store) | an export taken a piece at a time, holding nothing between pieces but its place |
+| `Store::export_start`, `export_next` in [`crates/store`](../crates/store) | an export taken a piece at a time, holding nothing between pieces but its place and, if the account is [written to meanwhile](#an-export-while-the-account-writes), what is gone from the store and has still to be sent |
 | `solarpds serve <store> --hostname <name>` | starts it, on `127.0.0.1:2583` unless told otherwise |
 
 The split is the point. Everything that decides what a request means and
@@ -604,6 +604,7 @@ all 16 places come to well under a megabyte.
 | the kernel's send buffer for a connection | 64 KiB, which Linux doubles | see below |
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
 | a piece of an export | 64 KiB | the store is held for one piece, never while waiting on the client |
+| what is set aside for an export while the account writes | 128 KiB for each | a post takes a few kilobytes of it, and the posts after it next to nothing. An export that would need more [ends](#an-export-while-the-account-writes). Only an export that has one of the four places has any: a question for the head alone, and one that is refused, have let go of theirs before the answer is sent |
 | what a connection keeps between requests | 16 KiB of buffer | a large answer is written from where it is, and the room it needed goes back to the allocator |
 | firehose subscribers at once | 16; 2 from one address, 4 from one /24 or /48 | each holds two threads for as long as it stays. When all are taken, a new one takes the place of the subscriber whose client has been quiet for longest, past a minute, or else the least lately heard place of the group holding the most; otherwise it is told 503 |
 
@@ -645,6 +646,45 @@ network, here and in [spaces](spaces.md#what-is-bounded): places at the firehose
 turns at having an app's document read, and large repos read whole out of a space,
 among others.
 
+### an export while the account writes
+
+An export is of the repo as it stood when it began, and it goes on while the
+account posts, edits and deletes. The store is written to between two of its
+pieces. What is new has a later revision, by which the export passes it over.
+What a write takes out and the export has still to send is set aside in memory,
+and goes out with the next piece. For ordinary posts that is a few nodes of the
+tree, once, however many posts there are. It is the server's own writes that are
+treated so.
+
+Two things follow for whoever reads one slowly, or writes meanwhile:
+
+- A reader who is slow, but quick enough for the limits above, stays to the end.
+  Until 27 December 2026 the owner's next post ended its export and freed its place.
+- A record that is deleted while an export goes on is still in that export. It
+  was in the repo when the export began, and its deletion comes over the firehose
+  as ever.
+
+An export ends without its last chunk, so that its reader can tell and ask again:
+
+- if more than 128 KiB would have to wait for it at one time, taken out by one request
+  or by many. Each old record that is deleted or changed takes a few nodes of the tree
+  with it, so that is soon reached: with likes of 212 bytes, by some 55 of them at
+  places all over a repo of 20,000, by 140 all over one of 2,000, and by some 370 side
+  by side in either (measured on 27 December 2026). So a program that clears out old
+  posts is likely to end an export that has still to send them. A single record of
+  128 KiB does too. The write is made all the same, and waits for nobody;
+- if something that has to be set aside cannot be read. The write does not fail for
+  that either, unless SQLite has taken all of it back by itself, as it may after an
+  error of the disk or of memory: then the write fails, as it would anywhere else;
+- if the repo changes in any other way: a command writes to the account, its repo
+  is taken in anew, or it is deleted;
+- if the account was written to since the export began, and then is deactivated, or
+  its handle or its DID document is set anew. An export under which nobody wrote
+  goes on past those, as it always has.
+
+`solarpds export` is not touched by any of this: it reads the repo from one
+moment.
+
 ## how it is checked
 
 - **Request heads** ([`crates/http/tests`](../crates/http/tests)): what is
@@ -670,7 +710,25 @@ among others.
   for; a waiting connection giving up its place, oldest first, while one
   part way through a request keeps its own; exports capped at once;
   sixteen clients at once; a client that asks for a large export and reads
-  none of it; an export overtaken by a write.
+  none of it; an export overtaken by a change from outside.
+- **Exports while the account writes**
+  ([`crates/server/tests/exports_go_on.rs`](../crates/server/tests/exports_go_on.rs)),
+  over real sockets and with readers who stop in the middle: a post and a
+  deletion over HTTP, after which the export holds the blocks of the commit
+  before and no others; four at once, each begun at another commit and stopped at
+  another place, with six posts and twelve deletions in between; 200 records of
+  100 KB deleted in one request, which goes well and ends the exports; an account
+  deactivated from the command line's side. In a program of its own, sixty clients
+  who ask for heads or are refused, and take none of their answers, while 28 records
+  are deleted: nothing is set aside for them
+  ([`exports_go_on_memory.rs`](../crates/server/tests/exports_go_on_memory.rs)). Then in
+  the store
+  ([`goes_on.rs`](../crates/store/tests/goes_on.rs) and the files beside it):
+  random batches with up to four exports going on, whole and since a revision;
+  the room for each, to the record; that an export since a revision does not read
+  its way through what is newer; writes and pieces that fail half way; a repo
+  taken in over itself; the memory that a batch of 20 MB takes; and SQLite with
+  too little memory at one point after another.
 - **The review's own tests** ([`crates/server/tests/review.rs`](../crates/server/tests/review.rs),
   [`crates/store/tests/review.rs`](../crates/store/tests/review.rs)), as the
   reviewer wrote them. Each failed before its fix.
@@ -1141,10 +1199,12 @@ minutes ahead, and one with it five years ahead, which is the first case above.
   nothing. The firehose also carries the events of every account in the store,
   imported ones whose document points elsewhere included; relays check the
   host, so this is noise rather than harm.
-- **An export overtaken by a write** stops, and the client sees a body with
-  no final chunk. That is correct and crude, and now that there are writes
-  it will happen to long exports of busy accounts. A long export will want a
-  snapshot of its own, which means a second connection to the store.
+- **An export under a clearing out.** Whoever deletes old records, fifty or more,
+  while an export goes on [may end it](#an-export-while-the-account-writes), and the client
+  sees a body with no final chunk. That is correct, and it can be asked for again.
+  A snapshot for each export would not have it, at the price of a connection to
+  the store for each and of a write-ahead log that grows for as long as the slowest
+  reader takes.
 - **Stopping cleanly.** The process ends when it is killed. `solarpds
   wind-down`, run before that, closes writes and leaves everything in the
   store's file; see [power](power.md).

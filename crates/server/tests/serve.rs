@@ -798,17 +798,18 @@ fn a_client_that_stops_reading_holds_nobody_up() {
     assert!(server.whole.starts_with(&reply.body));
 }
 
-/// If the repo is written to part way through an export, the pieces would
-/// not make one repo. The client must be able to tell: the body stops with
-/// no final chunk.
+/// If the repo is changed part way through an export by somebody the server
+/// does not hear of, such as another process, the pieces would not make one
+/// repo. The client must be able to tell: the body stops with no final chunk.
+/// The server's own writes do not end an export: see `exports_go_on.rs`.
 #[test]
-fn an_export_overtaken_by_a_write_ends_without_its_last_chunk() {
+fn an_export_overtaken_from_outside_ends_without_its_last_chunk() {
     let server = start_with("overtaken", large_repo(), Limits::default());
     let mut stream = connect_reluctantly(&server);
     write!(stream, "GET {REPO} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
     // The server sends until the connection is full, then waits for us.
     std::thread::sleep(Duration::from_millis(300));
-    // Stand in for a write: another commit becomes the account's head.
+    // Stand in for another process: another commit becomes the account's head.
     let other = Repo::build(DID, 3, 99);
     let conn = rusqlite::Connection::open(&server.store).unwrap();
     conn.busy_timeout(Duration::from_secs(5)).unwrap();

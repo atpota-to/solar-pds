@@ -9,6 +9,7 @@
 //! a time, so its memory use does not depend on the size of the repo.
 
 mod ahead;
+mod aside;
 mod begun;
 mod blob;
 mod chain;
@@ -110,6 +111,8 @@ pub struct Store {
     revoked: space::Revoked,
     /// Whether what ends something may use the room that is kept for a full disk.
     spare: std::cell::Cell<spare::Spare>,
+    /// The exports that have begun and are not done.
+    going: aside::All,
 }
 
 /// How a store is to be opened.
@@ -333,6 +336,7 @@ impl Store {
             listening: space::Listening::default(),
             revoked: space::Revoked::default(),
             spare: std::cell::Cell::default(),
+            going: aside::All::default(),
         };
         if how == Opening::Untidied {
             return Ok(store);
