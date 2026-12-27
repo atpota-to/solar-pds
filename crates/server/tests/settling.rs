@@ -499,6 +499,35 @@ fn what_was_done_after_an_arrival_is_told_of_and_what_was_done_instead_is_not() 
     }
 }
 
+/// What was agreed to holds if another command here changed the DID since. It does not if
+/// somebody else did, nor if the other command's own operation was lost over that.
+#[test]
+fn what_was_agreed_to_holds_over_what_was_done_here_and_over_nothing_else() {
+    for is_lost in [false, true] {
+        let home = Home::new("settling-agreed");
+        let agreed = home.with(|s| s.ready(&home.did)).unwrap();
+        if is_lost {
+            let mut state = home.state_now();
+            call(&mut state, NAME);
+            let op = after(&agreed.log, &home.ours, &state);
+            home.with(|s| s.keep(&agreed, &op, By::PlcChange)).unwrap();
+            home.by_others(&home.ours, |state| {
+                state.also_known_as.push("https://else.example.com".into());
+            });
+        } else {
+            has_landed(change(&home, NAME));
+        }
+        let end = home.with(|s| {
+            s.carry_out(&home.did, By::PlcChange, &mut |now| {
+                s.is_as_agreed(&agreed, now).map(|()| None)
+            })
+        });
+        assert_eq!(matches!(end, Err(Halt::Unfit(_))), is_lost, "{end:?}");
+        let found = home.store.known(&home.did).unwrap().found;
+        assert_eq!(found.is_some(), is_lost, "{found:?}");
+    }
+}
+
 /// The directory is needed only for what may still land and has to be undone there.
 #[test]
 fn what_needs_no_directory_is_closed_without_one() {

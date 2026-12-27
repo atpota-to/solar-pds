@@ -487,6 +487,7 @@ impl Settling<'_> {
                 let settled = self.settle_by(now)?;
                 if !stays(&settled) {
                     (self.say)(&told(did, there, &settled, &now.seen));
+                    self.others_since(there, now)?;
                     let is_over =
                         maker.then() != Then::Change && matches!(settled, Settled::Landed(_));
                     let is_own = there.maker == maker;

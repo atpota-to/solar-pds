@@ -241,6 +241,13 @@ impl Settling<'_> {
         if !is_by_others(now, &agreed.seen.chain, kept) {
             return Ok(());
         }
+        // Nor is what another command here did meanwhile: the store knows that, and has nothing to
+        // say of it. If something was on its way it knows it from this very run, which settled that.
+        let known = self.place.store().known(did).map_err(|e| e.to_string())?;
+        let is_known = known.chain.as_ref() == Some(&now.seen.chain) && known.found.is_none();
+        if is_known && kept.is_none() {
+            return Ok(());
+        }
         let noted = self.note_others(now, &agreed.seen.chain, kept);
         noted.map_err(|e| e.to_string())?;
         Err(format!(

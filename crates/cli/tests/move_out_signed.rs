@@ -213,6 +213,31 @@ fn what_somebody_else_does_to_the_did_meanwhile_stops_the_move() {
     assert_eq!(active(&scene.here(), &scene.did), Some(false));
 }
 
+/// The owner may change it meanwhile too, with `plc change` in another terminal. That is nobody
+/// else's, and goes along.
+#[test]
+fn what_the_owner_does_to_the_did_meanwhile_goes_along() {
+    let scene = Scene::going("meanwhile-own");
+    let mine = did_key(0x51);
+    let mut args = vec!["plc", "change", "here.db", &scene.did];
+    args.extend(["--recovery-key", &mine, "--plc", &scene.directory.url]);
+    let mut own = Some(solarpds(&scene.dir, &args));
+    scene.other.twist(move |req| {
+        if req.nsid == RECOMMENDED
+            && let Some(mut own) = own.take()
+        {
+            Ran::of(&own.output().unwrap()).done();
+        }
+        None
+    });
+    let said = scene.leave(&[]).done();
+    assert!(!said.contains("somebody"), "{said}");
+    let is = scene.directory.state(&scene.did);
+    assert_eq!(is.pds(), Some(scene.other.url.as_str()));
+    assert_eq!(is.rotation_keys.first(), Some(&mine));
+    assert_eq!(scene.directory.log(&scene.did).len(), 3);
+}
+
 /// Whoever runs the new server chose each word of what it recommends, and all of that is shown
 /// before it is signed. What would drive the terminal, or look like something else than it is,
 /// is refused, wherever it stands.
