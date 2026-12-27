@@ -638,6 +638,34 @@ fn what_a_second_server_had_is_not_given_up_for_what_a_third_has() {
     assert!(!texts(&one.store(), &did).contains_key("last"));
 }
 
+/// Whoever only went there and comes back is asked nothing, also if the old server is asked at
+/// another address than the DID names, as one in the same house. That it is the same one is told
+/// by what it would have the DID say. A Solar PDS says no names in that.
+#[test]
+fn a_server_at_another_address_that_says_no_names_is_known_all_the_same() {
+    let (dir, directory, one, two, did) = two_of_these("r38-no-names");
+    let who = (&dir, &directory, did.as_str());
+    for key in ["kept", "last"] {
+        post(&one.store(), &did, key, "written at one");
+    }
+    goes(who, "one.db", &two, &[]).done();
+    delete(&two.store(), &did, "last");
+    let as_it_is = two.clone();
+    two.twist(move |req| {
+        (req.nsid == WHO).then(|| {
+            let answer = as_it_is.answer(req);
+            let mut is: Json = serde_json::from_slice(&answer.body).unwrap();
+            is.as_object_mut().unwrap().remove("alsoKnownAs").unwrap();
+            Reply::json(&is)
+        })
+    });
+    let near = two.url.replace("127.0.0.1", "localhost");
+    comes(who, &near, &[]).done();
+    comes(who, &near, &CODE).done();
+    let has = texts(&one.store(), &did);
+    assert!(has.contains_key("kept") && !has.contains_key("last"));
+}
+
 /// A known limit, which `docs/identity.md` names. The account goes on from there to a third
 /// server by another program and comes home from that, with a post that this server never
 /// knew to be at the second. That it was deleted at the second since is not told.
