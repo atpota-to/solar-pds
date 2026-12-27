@@ -30,13 +30,11 @@ what the rules are, not how a processor counts. They are left out unless
 inside it do nothing under emulation and are counted as passed, because an
 emulator's clock is not the program's.
 
-The last full run was on 24 December 2026, of 73cbde0, on two cores of an x86-64
-machine. For 64 bits 1,715 tests passed and none failed, in 25 minutes. For 32
-bits 1,714 passed and one failed, in 32. That one kills a program at random
-moments of a write and wants enough of the kills to fall inside it; the
-emulator is slower, and too few did. It fits its moments to the machine now. After
-that only the command line changed. Its 199 tests, that one among them, passed on
-both at f91b9e4.
+The last full run was on 27 December 2026, of 9aa36f4, on an x86-64 machine with four
+cores. 2,681 tests passed for 64 bits and as many for 32, and none failed, in 30 minutes
+and in 34. The tests that begin with `review` were left out of both. A run for 32 bits
+earlier that day, of c31e427, had two that failed, both held to a time: each passed when it
+was run alone, and in the last run.
 
 The 32-bit run is there mostly because a 32-bit word is where arithmetic on
 lengths goes wrong, and none did.
