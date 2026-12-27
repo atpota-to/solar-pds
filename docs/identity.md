@@ -234,9 +234,10 @@ given other rotation keys. It asks nobody but the directory. What it does, in or
 3. If something was signed with one of the store's own keys and not here, somebody has a
    copy of the store. That is whatever is undone, and whatever came after all was last well,
    if the account is still active: this store makes one inactive before it signs that it
-   leaves. All was well while the DID named the key here and had no rotation key but this
-   store's, those that are given, and those that the store knows it is to have, whatever a
-   look has seen since. The store gets another rotation key and other secrets, and the
+   leaves. All was well while the DID named the key here and had the rotation keys that the
+   store knows it is to have, all of them and no others, in that order, whatever a look has
+   seen since. If the store knows of none, it was well while there was none but this store's
+   and those that are given. The store gets another rotation key and other secrets, and the
    account new keys, all in the one operation. Keys that waited for `--new-keys --send` are
    not used for that: they are in every copy made since.
 4. The repo comes from a file. It has to be this account's, signed by a key that the DID has

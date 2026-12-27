@@ -78,6 +78,22 @@ fn here(name: &str) -> (Scene, String, String, SigningKey) {
     (scene, did, mine, ours)
 }
 
+/// Has the directory take what is sent, and say nothing any more from then on.
+fn lands_unheard(scene: &Scene) {
+    let has_landed = std::sync::atomic::AtomicBool::new(false);
+    scene.twist(move |_, asked: &Asked| {
+        use std::sync::atomic::Ordering::Relaxed;
+        if asked.is_post() {
+            has_landed.store(true, Relaxed);
+            How::DoesAndSays(Answer::timeout())
+        } else if has_landed.load(Relaxed) {
+            How::HangsUp
+        } else {
+            How::Usual
+        }
+    });
+}
+
 #[test]
 fn an_account_whose_server_has_died_comes_here_with_its_repo() {
     let (scene, did, mine) = died("died", &[1]);
@@ -550,6 +566,104 @@ fn a_key_that_came_quietly_tells_of_a_copy_whoevers_the_others_are() {
     }
 }
 
+/// Nor does the thief need a key of their own for a start: with the server's they can take one of
+/// the owner's out, or put the server's higher up, and wait.
+#[test]
+fn a_key_of_the_owners_that_went_or_was_moved_tells_of_a_copy_as_well() {
+    for (n, has_looked, is_given) in [
+        (0, false, false),
+        (0, true, true),
+        (1, true, false),
+        (1, false, true),
+        (2, true, true),
+    ] {
+        let scene = Scene::new("taken-out");
+        let did = scene.account("here.db", "ann.example.com", HOST, &[1, 2]);
+        let (mine, second, ours) = (scene.key_file(1), did_key(2), scene.store_key("here.db"));
+        let own = ours.public().to_did_key();
+        let quiet = |state: &mut State| {
+            state.rotation_keys = match n {
+                0 => vec![did_key(1), own.clone()],
+                1 => vec![did_key(1), own.clone(), did_key(2)],
+                _ => vec![own.clone(), did_key(1), did_key(2)],
+            };
+            if has_looked {
+                state.services[0].1.endpoint = "https://thief.test".to_owned();
+            }
+        };
+        scene.change(&did, &ours, None, quiet).unwrap();
+        if has_looked {
+            says(&scene.looks(&did).unwrap(), "other rotation keys");
+        }
+        if n == 2 {
+            // Below the server's, the owner's key can do nothing about it before that.
+            scene.later(HOUR * 80);
+        }
+        let mut args = recover(&did, &["--key", &mine, "--yes"]);
+        if is_given {
+            args.extend(["--recovery-key", &second]);
+        }
+        says(
+            &scene.run(&args).done(),
+            "SOMEBODY HAS A COPY OF THIS STORE",
+        );
+        let new = scene.store_key("here.db").public().to_did_key();
+        assert_ne!(new, own);
+        assert!(!scene.keys(&did).contains(&own));
+    }
+}
+
+/// The owner has put a second key there with another tool. That the run asks for it, and then
+/// has it, is no reason to say nothing of what was signed with the server's on top of that.
+#[test]
+fn to_give_the_second_key_as_told_does_not_end_the_word_of_a_copy() {
+    let (scene, did, mine, ours) = here("as-told");
+    let second = |state: &mut State| state.rotation_keys.insert(1, did_key(2));
+    scene.change(&did, &key(1), None, second).unwrap();
+    let away = |state: &mut State| {
+        state.services[0].1.endpoint = "https://thief.test".to_owned();
+    };
+    scene.change(&did, &ours, None, away).unwrap();
+    let mut args = recover(&did, &["--key", &mine]);
+    scene.run(&args).stopped(&[
+        "SOMEBODY HAS A COPY OF THIS STORE",
+        "give it with --recovery-key as well",
+    ]);
+    let second = did_key(2);
+    args.extend(["--recovery-key", &second, "--yes"]);
+    says(
+        &scene.run(&args).done(),
+        "SOMEBODY HAS A COPY OF THIS STORE",
+    );
+    assert!(!scene.keys(&did).contains(&ours.public().to_did_key()));
+}
+
+/// An owner who did that with another tool, or from here with an answer that was lost, has no
+/// copy anywhere, and is not told of one.
+#[test]
+fn a_key_that_the_owner_took_out_tells_of_no_copy() {
+    for is_from_here in [false, true] {
+        let scene = Scene::new("owner-took-out");
+        let did = scene.account("here.db", "ann.example.com", HOST, &[1, 2]);
+        let (mine, second) = (scene.key_file(1), did_key(2));
+        let ours = scene.store_key("here.db").public();
+        if is_from_here {
+            lands_unheard(&scene);
+            let change = ["plc", "change", "here.db", "--yes", "--drop-key", &second];
+            let words = ["The same command goes on with it"];
+            scene.run(&change).stopped(&words);
+            scene.straight();
+        }
+        let other = |state: &mut State| state.rotation_keys[1] = did_key(3);
+        scene.change(&did, &key(1), None, other).unwrap();
+        let args = recover(&did, &["--key", &mine, "--yes"]);
+        let said = scene.run(&args).done();
+        says(&said, "keys are not what they were");
+        assert!(!said.contains("SOMEBODY HAS A COPY"), "{said}");
+        assert_eq!(scene.store_key("here.db").public(), ours);
+    }
+}
+
 /// Of a DID that the store never read it cannot say which of its keys are whose. That the
 /// server's own key signed is said then.
 #[test]
@@ -708,18 +822,7 @@ fn a_door_that_keeps_the_servers_key_is_named() {
 #[test]
 fn a_second_run_that_finds_it_done_says_what_is_left() {
     let (scene, did, mine) = died("cut-off", &[1]);
-    let has_landed = std::sync::atomic::AtomicBool::new(false);
-    scene.twist(move |_, asked: &Asked| {
-        use std::sync::atomic::Ordering::Relaxed;
-        if asked.is_post() {
-            has_landed.store(true, Relaxed);
-            How::DoesAndSays(Answer::timeout())
-        } else if has_landed.load(Relaxed) {
-            How::HangsUp
-        } else {
-            How::Usual
-        }
-    });
+    lands_unheard(&scene);
     let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
     scene
         .run(&args)
@@ -741,18 +844,7 @@ fn a_change_of_ones_own_that_was_cut_off_is_nobody_elses() {
     let scene = Scene::new("own-cut-off");
     let did = scene.account("here.db", "ann.example.com", HOST, &[1, 2]);
     let mine = scene.key_file(1);
-    let has_landed = std::sync::atomic::AtomicBool::new(false);
-    scene.twist(move |_, asked: &Asked| {
-        use std::sync::atomic::Ordering::Relaxed;
-        if asked.is_post() {
-            has_landed.store(true, Relaxed);
-            How::DoesAndSays(Answer::timeout())
-        } else if has_landed.load(Relaxed) {
-            How::HangsUp
-        } else {
-            How::Usual
-        }
-    });
+    lands_unheard(&scene);
     let gone = did_key(2);
     let change = [
         "plc",

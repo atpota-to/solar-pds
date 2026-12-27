@@ -389,16 +389,22 @@ impl<'a> Wish<'a> {
             let state = plc::state_of(op).ok();
             counts && state.is_some_and(|state| state.signing_key() == signing.as_deref())
         };
-        // Nor was all well after one that brought a key of nobody knows whom, however much it
-        // left as it was: a thief may have come by that one later. Whose keys are known is not
-        // changed by what a look has seen since.
-        let mut trusted = [&ours[..], &self.recovery, &known.keys].concat();
+        // Where it is known which rotation keys the DID is to have, all was well only while it had
+        // those, all of them and no others, in that order: whoever has the store's own key can
+        // take one out, move one, or act on top of one that somebody has put there since. A look
+        // changes nothing about which are known. Of a DID that was never read before, a key of
+        // nobody knows whom is what tells.
+        let mut trusted = [&ours[..], &self.recovery].concat();
         trusted.push(name_of(key));
-        let is_trusted = |op: &Value| {
+        let is_well = |op: &Value| {
             let keys = plc::rotation_keys(op);
-            names_ours(op) && keys.iter().all(|key| trusted.contains(key))
+            let are_well = match known.keys.as_slice() {
+                [] => keys.iter().all(|key| trusted.contains(key)),
+                wanted => keys == wanted,
+            };
+            names_ours(op) && are_well
         };
-        let well = now.log.iter().rposition(is_trusted);
+        let well = now.log.iter().rposition(is_well);
         // Where that is so of none, whatever was done with the server's own key counts.
         let well = well.or_else(|| now.log.iter().position(names_ours));
         let since = well.map_or(follow.after, |well| well.min(follow.after));
@@ -408,6 +414,7 @@ impl<'a> Wish<'a> {
             let keys = plc::rotation_keys(op);
             keys.get(usize::from(link.place))
                 .is_some_and(|key| ours.contains(key))
+                && sent.is_none_or(|sent| *sent.signed.cid() != link.cid)
         });
         Ok(Some(Plan {
             key: key.clone(),
