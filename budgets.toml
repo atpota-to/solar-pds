@@ -50,7 +50,7 @@ riscv32_with_http_flash_bytes = 183000
 # 64-bit ARM Linux, with SQLite, musl, TLS and the server inside. The plan's
 # ceiling for the finished server is 6 MB. This one sits just above what was
 # measured, so that each thing added has to raise it on purpose. The 32-bit
-# ARM build is larger, 4,136,224 bytes at 7e76b83: its unwinding tables stay
+# ARM build is larger, 4,198,560 bytes at 9aa36f4: its unwinding tables stay
 # (tools/build-static.sh). Handles, blobs and the JSON reader added 53,888
 # bytes. Writes, the firehose, WebSocket and the commands that write added
 # 119,040, which is what this ceiling was set low to make visible. The fixes
@@ -115,9 +115,13 @@ riscv32_with_http_flash_bytes = 183000
 # `delete-account`), 78,552 the server's (what a tool asks at a door, and what
 # goes on with an identity that something stopped), 46,696 the store's, and most of
 # the rest the standard library's and SQLite's. The other 50 KB are text and tables.
-# Measured: 3,660,744, at 7e76b83. That is over the ceiling, which has not been
-# raised for it.
-aarch64_static_bytes = 3350000
+# Measured: 3,660,744, at 7e76b83. What the reviews of that had changed added 51,840:
+# looking at both servers again before a move is said to be done, telling an owner's
+# change of a DID from a thief's, and the questions and words for each place where
+# something could be lost. Measured: 3,712,584, at 9aa36f4. The ceiling went up once
+# for all of it, from 3,350,000, since moving, having an account back and deleting one
+# are what a person cannot do without. The plan's ceiling is 6 MB.
+aarch64_static_bytes = 3740000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of

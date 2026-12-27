@@ -48,8 +48,8 @@ check the export.
 
 | | 64-bit ARM | 32-bit ARM | 64-bit x86 |
 | --- | --- | --- | --- |
-| `solarpds`: the command line, the store, SQLite and the server | 3,660,744 bytes | 4,136,224 bytes | 4,555,648 bytes |
-| `repocheck`: the core and no SQLite | 577,240 bytes | 688,020 bytes | 684,904 bytes |
+| `solarpds`: the command line, the store, SQLite and the server | 3,712,584 bytes | 4,198,560 bytes | 4,623,488 bytes |
+| `repocheck`: the core and no SQLite | 577,336 bytes | 688,052 bytes | 685,032 bytes |
 
 The build plan's ceiling for the finished server is 6 MB. What each step added
 to the 64-bit ARM file is told in [`budgets.toml`](../budgets.toml), whose
