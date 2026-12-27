@@ -210,6 +210,10 @@ impl<'a> Wish<'a> {
                 let is_copied = begun.new_key.is_some() && our_keys(&store)?.len() > 1;
                 return self.say_done(&store, &now, None, is_copied);
             }
+            // Whether the file could be used is known before anything is said of it.
+            if self.repo.is_some() {
+                self.check_repo(&store, false)?;
+            }
             self.nothing(&store, &now, &known, sent)?;
             return match self.blobs {
                 Some(folder) => self.bring_blobs(&store, folder),

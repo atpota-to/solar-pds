@@ -791,6 +791,36 @@ fn a_repo_that_is_not_used_is_said_with_the_way_to_have_it() {
     assert!(scene.has("here.db", &did).1);
 }
 
+/// The same command once more: the file has been brought, and lines that delete the account to
+/// bring it again would cost whatever came since.
+#[test]
+fn a_repo_that_was_brought_before_is_not_offered_once_more() {
+    let (scene, did, mine) = died("again", &[1]);
+    let args = recover(&did, &["--key", &mine, "--repo", "ann.car"]);
+    scene.run(&args).done();
+    write(&scene, "here.db", &did, 3);
+    let said = scene.run(&args).done();
+    says(&said, "ann.car has been brought here before");
+    assert!(!said.contains("delete-account"), "{said}");
+
+    // An older file is another, and it is said how the two stand.
+    write(&scene, "dead.db", &did, 4);
+    scene
+        .plain(&["export", "dead.db", &did, "late.car"], "")
+        .done();
+    let args = recover(&did, &["--key", &mine, "--repo", "late.car"]);
+    let said = scene.run(&args).done();
+    says(&said, "late.car was not used");
+    says(&said, "the 3 records here");
+    says(&said, "delete-account");
+    // And one that nobody can read is no reason to delete anything.
+    for (file, why) in [("none.car", "No such file"), ("1.key", "1.key")] {
+        let args = recover(&did, &["--key", &mine, "--repo", file]);
+        let said = scene.run(&args).stopped(&[why]);
+        assert!(!said.contains("delete-account"), "{said}");
+    }
+}
+
 /// A thief may leave the key that the account is signed with, and only have the DID name
 /// another server and keys of their own. The store has never read the DID but as it made it.
 #[test]

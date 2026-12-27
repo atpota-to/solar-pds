@@ -1,13 +1,14 @@
 //! What `recover` says: what it is about to undo and who could undo that, what it asks, what
 //! it can do nothing about, and what is left to do at its end.
 
-use super::{Plan, Wish};
+use super::{Plan, Wish, bringing::commit_in};
+use crate::account_of;
 use crate::activating::server_of;
 use crate::letting::{host_of, is_below, shown};
 use crate::moving::{plc_flag, typed};
 use crate::plc::{our_keys, say_undoers, show_change, span};
 use solarpds_drisl::Cid;
-use solarpds_repo::plc;
+use solarpds_repo::{datetime, plc};
 use solarpds_server::identity::{Present, changed_by_others, same_address};
 use solarpds_server::plc_directory::DEFAULT;
 use solarpds_store::{Error, Here, Known, Link, Operation, Store};
@@ -23,9 +24,15 @@ pub(crate) fn agrees() -> bool {
     print!("Type yes to go on, or anything else to leave all as it is: ");
     let mut answer = String::new();
     let _ = std::io::stdout().flush();
-    let is_read = std::io::stdin().read_line(&mut answer).is_ok();
+    let read = std::io::stdin().read_line(&mut answer).unwrap_or(0);
     println!();
-    is_read && answer.trim().eq_ignore_ascii_case("yes")
+    if read == 0 {
+        println!(
+            "There was nobody to answer. From a script, or where a password came by a pipe, --yes \
+             says it beforehand."
+        );
+    }
+    answer.trim().eq_ignore_ascii_case("yes")
 }
 
 /// Keys, each on a line of its own.
@@ -240,19 +247,7 @@ impl Wish<'_> {
             );
         }
         if let Some(file) = self.repo {
-            let (file, plc) = (typed(file), plc_flag(self.directory.unwrap_or(DEFAULT)));
-            let key = self.key.as_ref().map_or_else(
-                || " --recovery-key <your key>".to_owned(),
-                |key| format!(" --key {}", typed(key.file)),
-            );
-            println!(
-                "{file} was not used, since the account has a repo here. These put it in the place \
-                 of that, and whatever is only here is gone then:\n  \
-                 solarpds deactivate {path} {did}\n  \
-                 solarpds delete-account {path} {did} --still-named-here{plc}\n  \
-                 solarpds recover {path} {did} --hostname {}{key} --repo {file}{plc}",
-                self.hostname
-            );
+            self.not_used(store, known, file)?;
         }
         if let Some(kept) = &now.before.operation {
             println!("{did}: {}.", Error::OnItsWay(kept.maker));
@@ -265,6 +260,36 @@ impl Wish<'_> {
                  server's name, its handle and its keys."
             );
         }
+        Ok(())
+    }
+
+    /// Says of a file with a repo why nothing was done with it. Its lines cost whatever is only
+    /// here, so there are none for a file that a run before this one has brought.
+    fn not_used(&self, store: &Store, known: &Known, file: &str) -> Result<(), String> {
+        let (did, path) = (self.did, typed(self.path));
+        let (root, there) = commit_in(file)?;
+        let (file, plc) = (typed(file), plc_flag(self.directory.unwrap_or(DEFAULT)));
+        if known.import == Some(root) {
+            println!("{file} has been brought here before, and is not needed any more.");
+            return Ok(());
+        }
+        let account = account_of(store, did)?;
+        let key = self.key.as_ref().map_or_else(
+            || " --recovery-key <your key>".to_owned(),
+            |key| format!(" --key {}", typed(key.file)),
+        );
+        println!(
+            "{file} was not used, since the account has a repo here. The one in the file was last \
+             written to on {}, and the one with the {} records here on {}. If what is in the file is \
+             not here, these put it in the place of that, and whatever is only here is gone then:\n  \
+             solarpds deactivate {path} {did}\n  \
+             solarpds delete-account {path} {did} --still-named-here{plc}\n  \
+             solarpds recover {path} {did} --hostname {}{key} --repo {file}{plc}",
+            datetime(there.rev.timestamp_micros()),
+            store.counts_of(&account).map_err(|e| e.to_string())?.1,
+            datetime(account.rev.timestamp_micros()),
+            self.hostname
+        );
         Ok(())
     }
 

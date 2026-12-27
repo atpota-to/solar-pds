@@ -15,8 +15,8 @@ use std::path::Path;
 /// How much of a file is read to find the commit in. Whoever writes one has it first.
 const HEAD: u64 = 64 * 1024;
 
-/// The commit that a file with a repo is of.
-fn commit_in(file: &str) -> Result<Commit, String> {
+/// The commit that a file with a repo is of, and its CID.
+pub(super) fn commit_in(file: &str) -> Result<(Cid, Commit), String> {
     let mut head = Vec::new();
     let read = File::open(file).and_then(|file| file.take(HEAD).read_to_end(&mut head));
     read.map_err(|e| format!("{file}: {e}"))?;
@@ -26,7 +26,7 @@ fn commit_in(file: &str) -> Result<Commit, String> {
     let mut blocks = car.map_while(Result::ok);
     let block = blocks.find(|block| Some(block.0) == root);
     block
-        .and_then(|block| Commit::decode(block.1).ok())
+        .and_then(|block| Some((block.0, Commit::decode(block.1).ok()?)))
         .ok_or_else(|| format!("{file} does not begin with the commit of a repo"))
 }
 
@@ -57,7 +57,7 @@ impl Wish<'_> {
                 ))
             };
         };
-        let commit = commit_in(file)?;
+        let (_, commit) = commit_in(file)?;
         if commit.did != did {
             return Err(format!(
                 "{file} has the repo of {}, not of {did}",
