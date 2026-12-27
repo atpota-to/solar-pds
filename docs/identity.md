@@ -1211,6 +1211,11 @@ the refusal to sign has the document that its owner has to publish. The look at
 - **Going on with goat** after its `account migrate` stopped on the way out: it begins by
   making the account at the new server, which has it by then. The steps one by one [go
   on](moving.md#away-from-here).
+- **Asking once more after a door has refused.** If a tool sends the operation to the
+  directory itself then, the DID names this server as after a move whose owner was asked.
+  So a repo that comes through a door which is opened after that takes the place of what is
+  here, if that was at any other server once, and only the log says how much is gone. Until
+  then `solarpds activate` has the account in use with what is here.
 - **Following a repo that went back.** `move-in --replace-posts` can put an older
   repo in the place of a newer one. Its records keep the older revision, so
   whoever then asks `getRepo` for what is new since the newer one is not given

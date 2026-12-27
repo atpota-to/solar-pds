@@ -656,7 +656,8 @@ network](identity.md#an-account-that-a-tool-brings), where nobody has:
   to a copy has lost them without anybody's wish. Of a repo that a tool took away
   through a door that is not known, so then it is asked. If the DID names the account's
   key here already, this store was put back to a copy from while the account was away,
-  and that it went to any server is enough: whoever brought it home was asked then.
+  and that it went to any server is enough: whoever brought it home was asked then, [but
+  for one case](identity.md#not-done).
 
 The commit is kept as it came, signed by whoever signed it. That is right for
 serving a copy of a repo. When an account is made active here, a commit that is
