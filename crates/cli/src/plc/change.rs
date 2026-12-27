@@ -277,10 +277,7 @@ impl<'a> Wish<'a> {
                 present(settling, &did, |maker| maker == Maker::PlcChange)?
             } else {
                 let keys = match self.keys {
-                    Some(_) => {
-                        ". It keeps its key: for another one it has to move to another server, be \
-                         deleted here with `solarpds delete-account`, and come back"
-                    }
+                    Some(_) => ". It keeps its keys: docs/moving.md says how it gets others",
                     None => "",
                 };
                 let why = format!(

@@ -508,8 +508,9 @@ it lately. If somebody has changed it, you have 72 hours from then to [have the
 account back](moving.md#having-an-account-back) with your recovery key.
 
 That leaves the keys. [`plc change --new-keys`](moving.md#new-keys-for-a-store-that-somebody-has)
-makes new ones for every account and for the store, in two steps, with a copy between
-them.
+makes new ones for every `did:plc` account and for the store, in two steps, with a copy
+between them. It leaves a `did:web` as it is, and does nothing on a store that has no
+other accounts. How one of those gets another key is told there as well.
 
 The best time for all this is before. A copy that somebody has encrypted, with a
 password that is kept elsewhere, is of no use to whoever finds it. The program

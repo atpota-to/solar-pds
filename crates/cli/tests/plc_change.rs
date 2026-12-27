@@ -931,10 +931,7 @@ fn what_makes_no_sense_is_refused_before_anything_is_done() {
             "--without-recovery-key",
         ])
         .done();
-    says(
-        &said,
-        "for another one it has to move to another server, be deleted here",
-    );
+    says(&said, "docs/moving.md says how it gets others");
 }
 
 /// Whether it was this command that saw the new keys land, or the server, which says less:
