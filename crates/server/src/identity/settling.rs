@@ -500,9 +500,15 @@ impl Settling<'_> {
             }
             let there = now.before.operation.as_ref();
             let Some(operation) = make(now).map_err(Halt::Unfit)? else {
-                // All is as it should be, and would not stay so.
+                // All is as it should be, and would not stay so. The same once more is no help.
                 if let Some(there) = there {
-                    return Err(Halt::Store(Error::OnItsWay(there.maker)));
+                    return Err(Halt::Unfit(format!(
+                        "{did} says all of that already, and an operation of `solarpds {}` that \
+                         is on its way may still undo it: `solarpds {}` with `--close` takes that \
+                         back",
+                        there.maker.name(),
+                        there.maker.closed_by()
+                    )));
                 }
                 // But for what the store has of it, if another program changed it.
                 let is_here = now.before.account == Here::Active;
@@ -773,7 +779,10 @@ impl Settling<'_> {
         let ours = self.place.store().plc_rotation_keys()?;
         let mut keys = key.into_iter().chain(&ours);
         let key = keys.find(|key| is_named(key)).ok_or_else(|| {
-            unfit("the key that signed the operation is not here: give the same `--key` again")
+            unfit(
+                "the key that signed the operation is not here: give the same `--key` again, or, \
+                 if its file is gone, let go of the operation with `--close --forget`",
+            )
         })?;
         let mut bytes = Vec::new();
         let signed = plc::sign(&was.operation(Some(prev)), key);

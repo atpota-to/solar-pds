@@ -545,6 +545,38 @@ fn a_change_that_was_cut_off_goes_on_after_what_a_lower_key_did() {
     assert_eq!(scene.directory.state(&did).handle(), Some("d.example.com"));
 }
 
+/// The owner did with another tool what a change was to do whose answer was lost. To run that
+/// once more is no help then, and nor is the key that signed it if its file is gone.
+#[test]
+fn a_change_that_is_not_needed_any_more_is_let_go_of_with_the_words_that_are_said() {
+    let (scene, did) = one("done-already", &[1, 2]);
+    let first = scene.key_file(1);
+    let args = change(&did, &["--handle", "b.example.com", "--key", &first]);
+    scene.twist(|_, asked: &Asked| match asked.is_post() {
+        true => How::HangsUp,
+        false => How::Usual,
+    });
+    scene
+        .run(&args)
+        .stopped(&["The same command goes on with it"]);
+    scene.straight();
+    let handle = |state: &mut plc::State| {
+        state.also_known_as = vec!["at://b.example.com".to_owned()];
+    };
+    scene.change(&did, &key(2), None, handle).unwrap();
+    let said = scene.run(&args).stopped(&[
+        "says all of that already",
+        "`solarpds plc change` with `--close` takes that back",
+    ]);
+    assert!(!said.contains("goes on with it"), "{said}");
+    scene
+        .run(&change(&did, &["--close"]))
+        .stopped(&["if its file is gone", "`--close --forget`"]);
+    scene.run(&change(&did, &["--close", "--forget"])).done();
+    let state = scene.directory.state(&did);
+    assert_eq!(state.handle(), Some("b.example.com"));
+}
+
 /// The first of what is undone gets older while the answer is waited for.
 #[test]
 fn a_change_that_was_cut_off_goes_on_when_the_time_to_spare_is_over() {
