@@ -23,6 +23,7 @@ mod creating;
 use common::TempDir;
 use creating::{Directory, Get, Moment, Post};
 use solarpds_store::Store;
+use solarpds_testkit::run;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -31,7 +32,7 @@ const HANDLE: &str = "me.example.com";
 
 /// The command, for a store in this folder.
 fn command(dir: &TempDir, directory: &Directory) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_solarpds"));
+    let mut command = run::command(env!("CARGO_BIN_EXE_solarpds"));
     command
         .args(["create-account", "s.db", "--handle", HANDLE])
         .args(["--hostname", "pds.example.com", "--plc", &directory.url])
@@ -221,7 +222,7 @@ fn what_was_begun_before_is_named_to_whoever_begins_another() {
         .begun_accounts()
         .unwrap()
         .remove(0);
-    let other = Command::new(env!("CARGO_BIN_EXE_solarpds"))
+    let other = run::command(env!("CARGO_BIN_EXE_solarpds"))
         .args(["create-account", "s.db", "--handle", "you.example.com"])
         .args(["--hostname", "pds.example.com", "--plc", &directory.url])
         .current_dir(dir.file("."))
@@ -241,7 +242,7 @@ fn what_was_begun_before_is_named_to_whoever_begins_another() {
         )),
         "{said}"
     );
-    let gone = Command::new(env!("CARGO_BIN_EXE_solarpds"))
+    let gone = run::command(env!("CARGO_BIN_EXE_solarpds"))
         .args(["create-account", "s.db", "--forget", &begun.did])
         .current_dir(dir.file("."))
         .output()

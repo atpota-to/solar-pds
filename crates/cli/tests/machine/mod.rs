@@ -16,8 +16,9 @@ use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::identity::{Place, Settling};
 use solarpds_store::{Account, Store};
 pub use solarpds_testkit::plc::{Asked, Directory, How};
+use solarpds_testkit::run;
 use std::io::Write;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -126,7 +127,7 @@ impl Scene {
 
     /// Runs the program with these words and no others.
     pub fn plain(&self, args: &[&str], answer: &str) -> Ran {
-        let mut run = Command::new(env!("CARGO_BIN_EXE_solarpds"));
+        let mut run = run::command(env!("CARGO_BIN_EXE_solarpds"));
         let run = run.current_dir(&self.dir.0).args(args);
         let run = run.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = run.stderr(Stdio::piped()).spawn().unwrap();

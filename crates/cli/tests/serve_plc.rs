@@ -15,6 +15,7 @@ mod space_support;
 use serde_json::json;
 use solarpds_store::Store;
 use solarpds_syntax::Tid;
+use solarpds_testkit::run;
 use space_support::oauth::{Reply, TempDir, form, now};
 use space_support::{Person, add, send};
 use std::collections::HashMap;
@@ -92,7 +93,7 @@ impl Drop for Serving {
 }
 
 fn program(dir: &TempDir, plc: &str) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_solarpds"));
+    let mut command = run::command(env!("CARGO_BIN_EXE_solarpds"));
     command
         .arg("serve")
         .arg(dir.file("s.db"))

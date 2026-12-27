@@ -19,6 +19,7 @@
 mod common;
 
 use common::TempDir;
+use solarpds_testkit::run;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, chown};
 use std::os::unix::process::CommandExt;
@@ -42,7 +43,7 @@ fn solarpds(dir: &TempDir, who: u32, args: &[&str]) -> (bool, String) {
         assert!(copied.success());
         fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
     }
-    let ran = Command::new(&program)
+    let ran = run::command(&program)
         .args(args)
         .current_dir("/")
         .uid(who)
