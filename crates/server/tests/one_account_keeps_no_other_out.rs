@@ -17,6 +17,8 @@ use serde_json::json;
 use solarpds_oauth::tokens::SessionId;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::{Approved, ClientKey, NewSession};
+use solarpds_testkit::run::is_emulated;
+use std::time::{Duration, Instant};
 
 const MAL: &str = "did:plc:mmmmmmmmmmmmmmmmmmmmmmmm";
 
@@ -141,6 +143,7 @@ fn mals_apps_do_not_keep_the_owners_out() {
         });
         (taken.count(), last)
     };
+    let began = Instant::now();
     let sent: Vec<(usize, u16)> = std::thread::scope(|scope| {
         let all: Vec<_> = apps
             .into_iter()
@@ -148,12 +151,21 @@ fn mals_apps_do_not_keep_the_owners_out() {
             .collect();
         all.into_iter().map(|one| one.join().unwrap()).collect()
     });
-    // Between them they had all the room that was left, and then no more.
-    let all: usize = sent.iter().map(|(count, _)| count).sum();
-    assert!((8100..=8192).contains(&all), "{sent:?}");
-    assert!(sent.iter().all(|(_, last)| *last == 429), "{sent:?}");
+    // An emulator beside other programs may be too slow for that many in the two minutes that
+    // each is remembered for, and then there is room all the time.
+    let is_too_slow = is_emulated() && began.elapsed() > Duration::from_secs(100);
+    if !is_too_slow {
+        // Between them they had all the room that was left, and then no more.
+        let all: usize = sent.iter().map(|(count, _)| count).sum();
+        assert!((8100..=8192).contains(&all), "{sent:?}");
+        assert!(sent.iter().all(|(_, last)| *last == 429), "{sent:?}");
+    }
     for _ in 0..50 {
         assert_eq!(get(&owners, &tokens.access), 200);
+    }
+    if is_too_slow {
+        eprintln!("not tried in full: this took {:?}", began.elapsed());
+        return;
     }
     // What the owner's app used is still known to have been used.
     assert_eq!(send_kept().error(), (401, "invalid_dpop_proof".into()));

@@ -2,7 +2,7 @@
 //! publishes the new one there once all is copied.
 
 use crate::oauth_support::{Reply, common, now, read_reply};
-use crate::space_support::{LONG, Person, Server, World, start};
+use crate::space_support::{Person, Server, World, patience, start};
 use common::Repo;
 use serde_json::{Value as Json, json};
 use solarpds_repo::Curve;
@@ -17,7 +17,7 @@ const JSON: &str = "application/json";
 /// Asks with a body of this kind.
 fn post(server: &Server, nsid: &str, token: &str, kind: &str, body: &[u8]) -> Reply {
     let mut stream = TcpStream::connect(server.address).unwrap();
-    stream.set_read_timeout(Some(LONG)).unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     let head = format!(
         "POST /xrpc/{nsid} HTTP/1.1\r\nHost: {HOST}\r\n{token}Content-Type: {kind}\r\n\
          Content-Length: {}\r\nConnection: close\r\n\r\n",

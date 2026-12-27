@@ -21,9 +21,10 @@ use solarpds_repo::{Curve, SigningKey};
 use solarpds_server::{App, Config, Limits, serve};
 use solarpds_store::readings::Reading;
 use solarpds_store::{PowerState, Store};
+use solarpds_testkit::run::patience;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const DID: &str = "did:plc:ooooooooooooooooooooooooo";
 const HOST: &str = "pds.test";
@@ -46,9 +47,7 @@ impl Reply {
 
 fn call(address: SocketAddr, head: &str, body: &[u8]) -> Reply {
     let mut stream = TcpStream::connect(address).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(20)))
-        .unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     write!(
         stream,
         "{head}Host: {HOST}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",

@@ -8,6 +8,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 /// Whether programs built with the tests run by way of another one here.
 pub fn is_emulated() -> bool {
@@ -22,6 +23,15 @@ pub fn is_emulated() -> bool {
 /// whole where the tests run on the processor that there is.
 pub fn is_in_part() -> bool {
     is_emulated() && std::env::var_os("SOLARPDS_TEST_WHOLE").is_none()
+}
+
+/// How long anything is waited for before it counts as never coming: an answer, or a thing
+/// that another thread is to do. Longer under emulation, where an answer that takes a second
+/// elsewhere has taken more than twenty beside other programs.
+///
+/// Not for a test that something is done soon enough. That has a time of its own.
+pub fn patience() -> Duration {
+    Duration::from_secs(if is_emulated() { 120 } else { 20 })
 }
 
 /// How far apart such a test goes, or by how much it divides its seeds: `n` where

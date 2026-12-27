@@ -20,7 +20,7 @@ use solarpds_server::Limits;
 use solarpds_space::Commit;
 use space_support::oauth::{Client, Reply, read_reply};
 use space_support::syncer::{Mac, Syncer};
-use space_support::{LONG, Person, Server, World, start_with, until};
+use space_support::{Person, Server, World, patience, start_with, until};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
@@ -66,7 +66,7 @@ impl Scene {
     fn ask(&self, http: &str) -> TcpStream {
         let all = [("space", self.space.as_str()), ("repo", &self.ann.did)];
         let mut stream = TcpStream::connect(self.server.address).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
+        stream.set_read_timeout(Some(patience())).unwrap();
         write!(
             stream,
             "{http} /xrpc/{} HTTP/1.1\r\nHost: {}\r\n{}{}\r\n",

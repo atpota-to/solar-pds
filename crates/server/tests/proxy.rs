@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use solarpds_repo::{Curve, SigningKey, token};
 use solarpds_server::{App, Config, Limits, serve};
 use solarpds_store::Store;
+use solarpds_testkit::run::patience;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -292,9 +293,7 @@ fn read_reply(stream: &mut TcpStream, pending: &mut Vec<u8>, head_only: bool) ->
 
 fn connect(server: &Server) -> TcpStream {
     let stream = TcpStream::connect(server.address).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(20)))
-        .unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     stream
 }
 

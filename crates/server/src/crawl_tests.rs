@@ -668,7 +668,9 @@ fn the_thread_hears_that_writes_are_open() {
     crate::space_support::until("it does not listen", || outside.poke_path().exists());
     outside.set_power(PowerState::Awake, None, MADE).unwrap();
     for name in ["a", "b"] {
-        let (relay, state) = asked.recv_timeout(crate::space_support::LONG).unwrap();
+        let (relay, state) = asked
+            .recv_timeout(crate::space_support::patience())
+            .unwrap();
         assert_eq!((relay.as_str(), state), (name, PowerState::Awake));
     }
 }

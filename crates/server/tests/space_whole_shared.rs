@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use solarpds_server::Limits;
 use space_support::oauth::{Client, Reply, read_reply};
 use space_support::syncer::{Mac, Syncer};
-use space_support::{LONG, Person, Server, World, start_with, until};
+use space_support::{Person, Server, World, patience, start_with, until};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::net::TcpStream;
@@ -71,7 +71,7 @@ impl Scene {
     /// Asks for all of the repo and reads nothing of the answer yet.
     fn ask(&self, http: &str, syncer: &Syncer) -> TcpStream {
         let mut stream = TcpStream::connect(self.server.address).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
+        stream.set_read_timeout(Some(patience())).unwrap();
         self.ask_on(&mut stream, http, syncer);
         stream
     }

@@ -579,10 +579,12 @@ fn others_can_write_while_it_is_cleared() {
     while !clears.is_finished() {
         let began = std::time::Instant::now();
         post(&other, BOB, &format!("n{n}"), "a post", START + n);
-        slowest = slowest.max(began.elapsed());
+        let took = began.elapsed();
+        slowest = slowest.max(took);
         n += 1;
         // SQLite has nobody wait in a line: one that wrote on and on would keep the other out.
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        // So the store is left alone for as long as this had it, however slow the machine is.
+        std::thread::sleep(took.max(std::time::Duration::from_millis(2)));
     }
     clears.join().unwrap();
     assert!(n > 1);

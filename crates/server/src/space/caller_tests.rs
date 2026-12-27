@@ -623,7 +623,7 @@ fn two_servers_know_each_others_people() {
                 headers: &[],
                 json: body.as_bytes(),
             },
-            Instant::now() + support::LONG,
+            Instant::now() + support::patience(),
         )
         .unwrap();
     assert_eq!(told.status, 200, "{:?}", String::from_utf8(told.body));
@@ -837,7 +837,9 @@ fn a_directory_that_never_answers_holds_up_only_those_who_need_it() {
             let space = stranger.space("room");
             let headers = syncer(&stranger, &space, json!({})).headers(&ann.did);
             let mut stream = TcpStream::connect(here.server.address).unwrap();
-            stream.set_read_timeout(Some(3 * support::LONG)).unwrap();
+            stream
+                .set_read_timeout(Some(3 * support::patience()))
+                .unwrap();
             write!(
                 stream,
                 "GET /xrpc/com.atproto.space.testWhoReads?space={space}&repo={} HTTP/1.1\r\n\

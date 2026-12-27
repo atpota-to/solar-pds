@@ -15,6 +15,7 @@ use solarpds_drisl::{Cid, Encoder};
 use solarpds_server::{App, Config, Limits, serve};
 use solarpds_store::{ImportOptions, Store};
 use solarpds_syntax::Tid;
+use solarpds_testkit::run::patience;
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -94,9 +95,7 @@ fn large_repo() -> Repo {
 
 fn connect(server: &Server) -> TcpStream {
     let stream = TcpStream::connect(server.address).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(20)))
-        .unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     stream
 }
 
@@ -111,9 +110,7 @@ fn connect_reluctantly(server: &Server) -> TcpStream {
     socket.set_recv_buffer_size(16 * 1024).unwrap();
     socket.connect(&server.address.into()).unwrap();
     let stream: TcpStream = socket.into();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(20)))
-        .unwrap();
+    stream.set_read_timeout(Some(patience())).unwrap();
     stream
 }
 
@@ -1039,9 +1036,7 @@ fn a_stalled_export_gives_its_place_to_the_next() {
         let address = server.address;
         std::thread::spawn(move || {
             let mut stream = TcpStream::connect(address).unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(20)))
-                .unwrap();
+            stream.set_read_timeout(Some(patience())).unwrap();
             write!(stream, "GET {REPO} HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
             let mut piece = vec![0u8; 64 * 1024];
             let mut taken = 0usize;

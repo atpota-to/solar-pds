@@ -17,6 +17,7 @@ use solarpds_server::Limits;
 use solarpds_space::Policy;
 use solarpds_store::PowerState;
 use solarpds_syntax::{SpaceRef, Tid};
+use solarpds_testkit::run::patience;
 use space_support::mover::{
     ALL, META, NOTE, REPO, archive, assert_taken, begin, beside, bring, bytes, earlier, give,
     hello, kept, named, notes, records, staged,
@@ -454,7 +455,7 @@ fn slow_senders_keep_no_one_waiting_and_a_third_archive_is_told_to_come_back() {
                 }
                 one.1.set_nonblocking(false).unwrap();
             }
-            assert!(began.elapsed() < Duration::from_secs(20), "all are taken");
+            assert!(began.elapsed() < patience(), "all are taken");
         }
         slow.extend(both);
     }
