@@ -728,7 +728,8 @@ Of a space of its own that was let go of here, what the account wrote in it goes
 server has the space from before; if it does not, the run names it. If both have
 something that the other has not, or other settings, it stops before it changes anything
 and asks. If the account is active there, nothing is sent, and the public records that
-are only here are named.
+are only here, or are otherwise there, are named. The settings and the spaces are not
+looked at then.
 
 What the account wrote in spaces stays in this store after it has moved, as its
 public repo does. Nobody is served it. [`delete-account`](#account-status) takes it

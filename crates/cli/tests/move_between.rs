@@ -554,6 +554,8 @@ fn what_an_active_copy_lacks_is_said_and_can_be_fetched() {
     let pass = scene.let_in(0, &[]);
     let said = scene.move_out(1, 0, &pass, &scene.replaces(&was, "")).said;
     says(&said, "app.bsky.feed.post/second");
+    // The one that is there as it was before is named as well.
+    says(&said, "app.bsky.feed.post/changed");
     says(&said, "`solarpds bring-posts <store>");
     scene
         .run(0, "let-in", &[did, "--close", "--plc", url])

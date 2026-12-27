@@ -379,11 +379,12 @@ Then:
    If it is stopped halfway, the same line goes on. Do that before anything is
    deleted there, and not `solarpds activate`, which makes it active as it is in the
    copy. `plc look`, the log and `accounts` name both, as they cannot tell which it
-   is. If it was made active already, the same `move-out` changes nothing, and names
-   the public posts that are only at the other machine and the line that brings them.
-   It says nothing of what the account wrote in spaces: `solarpds spaces export` there
-   and `solarpds spaces import` here [take that along](spaces.md#the-commands), a space
-   at a time. A space of its own that was let go of at both by then does not come back.
+   is. If it was made active already, the same `move-out` changes nothing. It names the
+   public posts that are only at the other machine, or not here as they are there, and
+   the line that brings those that are missing here. One that was changed there and is
+   here as it was before is left to its owner. It says nothing of the settings, nor of
+   what the account wrote in spaces: `solarpds spaces export` there and `solarpds
+   spaces import` here [take that along](spaces.md#the-commands), a space at a time. A space of its own that was let go of at both by then does not come back.
    The run that finishes the move names it, with the way to what the account wrote in
    it.
 

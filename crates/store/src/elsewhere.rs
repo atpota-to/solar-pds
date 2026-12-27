@@ -853,9 +853,8 @@ impl Compared<'_> {
     /// it cannot be told of any.
     pub fn only_ever_here(&self, limit: usize) -> Result<(u64, Vec<Difference>), Error> {
         let conn = self.staging.conn;
-        let (mut count, mut some) = (0, Vec::new());
         if !present(conn)? {
-            return Ok((count, some));
+            return Ok(Default::default());
         }
         let mut known: Vec<Mark> = Vec::new();
         let mut is_any = false;
@@ -876,33 +875,34 @@ impl Compared<'_> {
         }
         known.sort_unstable();
         if !is_any {
-            return Ok((count, some));
+            return Ok(Default::default());
         }
-        let mut stmt = conn.prepare(
+        self.gone(limit, &|mark| known.binary_search(mark).is_ok())
+    }
+
+    /// How many records here are not there, or not as they are here, whatever is known of why,
+    /// with the first of them, at most `limit`.
+    pub fn not_as_here(&self, limit: usize) -> Result<(u64, Vec<Difference>), Error> {
+        self.gone(limit, &|_| false)
+    }
+
+    /// The same without those that are `known`.
+    fn gone(
+        &self,
+        limit: usize,
+        known: &dyn Fn(&Mark) -> bool,
+    ) -> Result<(u64, Vec<Difference>), Error> {
+        let (mut count, mut some) = (0, Vec::new());
+        let mut stmt = self.staging.conn.prepare(
             "SELECT r.collection, r.rkey, r.cid, t.cid
              FROM main.record r LEFT JOIN staging.theirs t USING (collection, rkey)
              WHERE r.account = ?1 AND r.cid IS NOT t.cid ORDER BY 1, 2",
         )?;
         let mut rows = stmt.query([self.account])?;
         while let Some(row) = rows.next()? {
-            if known.binary_search(&mark_in(row)?).is_ok() {
+            if known(&mark_in(row)?) {
                 continue;
             }
-            count += 1;
-            if some.len() < limit {
-                some.push(difference(row, 3, 2)?);
-            }
-        }
-        Ok((count, some))
-    }
-
-    /// How many records here have none under their name there, whatever is known of why, with
-    /// the first of them, at most `limit`.
-    pub fn not_there(&self, limit: usize) -> Result<(u64, Vec<Difference>), Error> {
-        let (mut count, mut some) = (0, Vec::new());
-        let mut stmt = self.staging.conn.prepare(NOT_THERE)?;
-        let mut rows = stmt.query([self.account])?;
-        while let Some(row) = rows.next()? {
             count += 1;
             if some.len() < limit {
                 some.push(difference(row, 3, 2)?);

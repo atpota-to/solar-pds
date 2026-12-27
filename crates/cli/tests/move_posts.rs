@@ -766,6 +766,30 @@ fn a_new_server_that_was_put_back_gets_what_it_lacks_before_the_account_is_activ
     assert_eq!(notes(&scene.there(), &scene.did, &own), ["one"]);
 }
 
+/// The copy that it was put back to is from an earlier stay there, and has a post as it was
+/// before it was changed here. That it was so here once does not make it what is here.
+#[test]
+fn a_new_server_that_was_put_back_gets_a_post_that_was_changed_here_since() {
+    let scene = Scene::going("posts-put-back-changed");
+    post(&scene.here(), &scene.did, "one", "early", &[]);
+    failing(&scene, "com.atproto.server.activateAccount", false, false);
+    assert!(!scene.leave(&[]).ok);
+    let db = scene.other.db.clone();
+    std::fs::copy(&db, scene.dir.file("copy.db")).unwrap();
+    scene.other.straight();
+    scene.leave(&[]).done();
+    scene.come_home();
+    post(&scene.here(), &scene.did, "one", "late", &[]);
+    scene.leave(&[]).done();
+    for beside in ["other.db-wal", "other.db-shm"] {
+        let _ = std::fs::remove_file(scene.dir.file(beside));
+    }
+    std::fs::copy(scene.dir.file("copy.db"), &db).unwrap();
+    assert_eq!(texts(&scene.there(), &scene.did)["one"], "early");
+    scene.leave(&[]).done();
+    scene.is_there_with(&[("one", "late")]);
+}
+
 /// It was put back to a copy that has the posts already, and not the pictures and the settings.
 #[test]
 fn a_new_server_that_has_only_the_posts_gets_the_pictures_and_the_settings() {

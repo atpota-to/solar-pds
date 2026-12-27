@@ -177,7 +177,8 @@ impl<'a> Posts<'a> {
         compared.map_err(|e| self.unread(&e, &mut all))
     }
 
-    /// Says which records are here and not at the server that the account has moved to.
+    /// Says which records are here and not at the server that the account has moved to, or not
+    /// like this.
     pub(super) fn say_what_is_only_here(&self) -> Result<(), String> {
         let Some(now) = self.stand()? else {
             return Err(format!("{} has no repo of it", self.at.base));
@@ -185,16 +186,17 @@ impl<'a> Posts<'a> {
         if now.commit == self.account.commit {
             return Ok(());
         }
-        let not_there = self.hold(now)?.not_there(TOLD as usize);
-        let (count, some) = not_there.map_err(|e| e.to_string())?;
+        let only_here = self.hold(now)?.not_as_here(TOLD as usize);
+        let (count, some) = only_here.map_err(|e| e.to_string())?;
         if count != 0 {
             let (did, at) = (&self.account.did, &self.at.base);
             println!(
-                "{count} of {did}'s records are in this store and not at {at}: {}. They were \
-                 deleted there, or it was put back to a copy from before it had them. For that \
-                 `solarpds app-password {} {did} create <name>` makes a password here, and with it \
-                 `solarpds bring-posts <store> {did} --from <this server> --password - --all` \
-                 fetches them at that machine, if it is a Solar PDS. Delete nothing here before",
+                "{count} of {did}'s records are in this store and not at {at}, or not like this: \
+                 {}. They were deleted or changed there, or it was put back to a copy from before it \
+                 had them. For that `solarpds app-password {} {did} create <name>` makes a password \
+                 here, and with it `solarpds bring-posts <store> {did} --from <this server> \
+                 --password - --all` fetches at that machine those that are not there, if it is a \
+                 Solar PDS, and names the others. Delete nothing here before",
                 names(&some, count),
                 typed(self.path)
             );
@@ -247,10 +249,9 @@ impl<'a> Posts<'a> {
             stay += self.tell(&compared, how)?;
         }
         let only_here = self.tell(&compared, Differs::OnlyHere)?;
-        let lacks = compared
-            .not_there(0)
-            .and_then(|(count, _)| Ok(count != 0 || compared.count(Differs::Both)? != 0));
-        found.lacks = lacks.map_err(|e| e.to_string())?;
+        // It may have a record as it was here before, which nothing above tells of.
+        let lacks = compared.not_as_here(0);
+        found.lacks = lacks.map_err(|e| e.to_string())?.0 != 0;
         let only = brings.pop().unwrap_or_default();
         let sure: u64 = brings.iter().sum();
         if sure + only + stay == 0 {

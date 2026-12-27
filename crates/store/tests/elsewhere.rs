@@ -2010,6 +2010,29 @@ fn what_was_put_back_there_to_what_it_was_before_is_told() {
     world.expect_both(&[]);
 }
 
+/// A profile that was changed here, and a server that was put back to a copy from long before
+/// that. The one that it has was here once, so nothing is lost if it goes, and it does lack
+/// the one that is here.
+#[test]
+fn what_a_server_that_was_put_back_has_as_it_was_here_before_is_seen_to_be_older() {
+    const PROFILE: &str = "app.bsky.actor.profile/self";
+    let mut world = World::new("profile-back", &[put(PROFILE, "one"), put(D, "two")]);
+    let copy = world.copies();
+    world.there(&[put(A, "three")]);
+    world.receive();
+    world.here(&[put(PROFILE, "four"), gone(A)]);
+    world.send();
+    world.puts_back(&copy);
+    world.expect_both(&[]);
+    for says in BOTH {
+        let compared = world.compare(says);
+        let (count, some) = compared.not_as_here(5).unwrap();
+        let named: Vec<&str> = some.iter().map(|it| it.rkey.as_str()).collect();
+        assert_eq!((count, named), (1, vec!["self"]), "{says:?}");
+        assert_eq!(compared.not_as_here(0).unwrap(), (1, Vec::new()));
+    }
+}
+
 // ── What was only ever here ──
 
 #[test]
