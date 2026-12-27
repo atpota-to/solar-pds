@@ -727,6 +727,9 @@ the account what the directory does, its own address and its key. If
 the account is not active there, what is there is held against what is here each time, and
 what that server lacks is sent first, as after it was [put back to a
 copy](power.md#after-a-copy-is-put-back). That counts for spaces and their pictures too.
+One thing is not seen: a copy that was made there while the pictures of a space were on
+their way has every record that names them, and looks as if it had them as well. They
+are here until the account is deleted here.
 Of a space of its own that was let go of here, what the account wrote in it goes if that
 server has the space from before; if it does not, the run names it. If both have
 something that the other has not, or other settings, it stops before it changes anything
