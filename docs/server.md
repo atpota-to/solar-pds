@@ -741,7 +741,8 @@ Measured by [`tools/measure-server.py`](../tools/measure-server.py) on the
 static x86-64 build, with the made-up 20,001-record repo, and held to
 ceilings in [`budgets.toml`](../budgets.toml), which has the story of each
 number. Last measured on 26 December 2026, at 7e76b83, ten times: a figure here
-is the highest of them. This is a server nobody uses spaces on: what they
+is the highest of them, and none was higher once more on 27 December 2026, at 9aa36f4.
+The size of the file is from there. This is a server nobody uses spaces on: what they
 cost one that does is in [spaces.md](spaces.md). Nor does it
 [look at the identities](#looking-at-the-identities): its name is one for tests, and its
 account is made up. A server that has looked has some 60 to 110 KiB more of the program's
@@ -754,7 +755,7 @@ file resident, for as long as the kernel keeps them, and has allocated no more.
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 6.6 MiB (6,716 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 3,660,744 bytes | 6 MB |
+| the static binary for 64-bit ARM | 3,712,584 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how
@@ -2027,3 +2028,24 @@ The fifth found four more. The one of high weight was a sentence: "Every app is 
 out", where an app that had come in by an app password was not. No figure and no page could be had by somebody it
 was not meant for. What was found, what held and what nobody has tried is in
 [`research/reviews/2026-12-26-b891ea7`](../research/reviews/2026-12-26-b891ea7).
+
+## what the audit of the whole server found
+
+Six readers attacked fac7338 at the same time: the way in, who is let in, what is
+private in spaces, what is asked of others, the machine with its keys, files and clock,
+and bytes from strangers. Three more tried to refute what they found, and the mends were
+read by somebody new. All of them were AI agents, as the authors were. Nobody found a way
+for a stranger to take over an account, to write to one, or to read what is private in a
+space. One finding was of high weight: a single post with a language tag of 2 MB held up
+the whole server for more than two minutes. What was found, what held and what is left
+open is in [`research/reviews/2026-12-26-fac7338`](../research/reviews/2026-12-26-fac7338).
+
+## what the review of the moves found
+
+Every way of moving an account, and of having one back, was read by five reviewers, and
+the mends of what they found by three more and then, three times, by two, all of them AI
+agents, as the authors were. The first five found 56 things, four of them of high weight.
+The rounds after that found 49 more, most of them in the mends, and four of those were of
+high weight as well, which is why there were so many rounds. What was found, what became of each,
+and what nobody has tried is in
+[`research/reviews/2026-12-27-4102ca8`](../research/reviews/2026-12-27-4102ca8).
