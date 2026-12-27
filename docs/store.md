@@ -645,10 +645,10 @@ network](identity.md#an-account-that-a-tool-brings), where nobody has:
 - Every record that is here has to be in the one that comes, the same. If not, it is
   refused with how many are not and the path of the first, unless the owner opened
   the door with `--replace-posts`.
-- That is not asked if the repo here is as an earlier import left it and what comes is
-  no older. Nobody writes to an account that is not active, so nothing in it is from
-  here, and a post that was deleted at the old server between two tries stops
-  nobody.
+- That is not asked if the repo here is as an earlier import left it, the account was
+  not active since, and what comes is no older. Nobody writes to an account that is
+  not active, so nothing in it is from here, and a post that was deleted at the old
+  server between two tries stops nobody.
 - Nor is it asked if `move-out` took the repo, just as it is here, to the server that
   the DID names now, that server said that it has it, and what comes is no older.
   Whoever comes home from there has deleted or changed what is missing, and nothing is

@@ -340,7 +340,8 @@ pub struct Known {
     /// known.
     pub keys: Vec<String>,
     /// The commit that the last import of a repo kept. As long as it is the head of an
-    /// account that is not active, nothing was written here since.
+    /// account that is not active, that was not active since and nothing was written here. Once
+    /// an account that was active is not any more, it is the commit of no repo.
     pub import: Option<Cid>,
     /// When the directory last answered a look, in microseconds since 1970.
     pub looked: Option<u64>,

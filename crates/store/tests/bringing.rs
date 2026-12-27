@@ -334,6 +334,38 @@ fn what_an_import_kept_gives_way_to_a_later_one_and_to_no_older_one() {
     assert_eq!(account(&store).commit, second.commit_cid);
 }
 
+/// The account came with a repo that its key here has signed, as from a server that signs nothing
+/// anew, was active here and wrote nothing before it went on. What is here is no waiting copy any
+/// more: it may be the last one.
+#[test]
+fn what_an_import_kept_is_not_given_away_once_the_account_was_active() {
+    let dir = TempDir::new("bringing-was-active");
+    let mut store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &common::key(), NOW).unwrap();
+    store.deactivate(DID, NOW).unwrap();
+    let first = Repo::build(DID, 20, 1);
+    let micros = first.commit.rev.timestamp_micros();
+    assert_eq!(bring(&mut store, &first).unwrap(), 21);
+    let ours = common::key().public().to_did_key();
+    let here = seen(Some("https://here.test"), Some(&ours));
+    let before = store.before(DID).unwrap();
+    store.looked(&before, &here, None, NOW).unwrap();
+    store.activate(DID, micros + 1).unwrap();
+    let who = account(&store);
+    assert_eq!(who.commit, first.commit_cid);
+    store.deactivate(DID, micros + 2).unwrap();
+    names(&store, "https://third.test");
+    let gone = "app.bsky.actor.profile/self";
+    let less = changed(&first, &[gone], &[], micros + 3);
+    let done = bring(&mut store, &less);
+    assert!(matches!(
+        done,
+        Err(ImportError::OnlyHere { records: 1, .. })
+    ));
+    // That a repo was brought is known all the same.
+    assert!(store.known(DID).unwrap().import.is_some());
+}
+
 #[test]
 fn blobs_that_are_missing_are_told_page_by_page_each_with_a_record() {
     let dir = TempDir::new("bringing-blobs");
