@@ -654,7 +654,9 @@ network](identity.md#an-account-that-a-tool-brings), where nobody has:
   Whoever comes home from there has deleted or changed what is missing, and nothing is
   only here. How many records go like that is in the log, as a server that was put back
   to a copy has lost them without anybody's wish. Of a repo that a tool took away
-  through a door that is not known, so then it is asked.
+  through a door that is not known, so then it is asked. If the DID names the account's
+  key here already, this store was put back to a copy from while the account was away,
+  and that it went to any server is enough: whoever brought it home was asked then.
 
 The commit is kept as it came, signed by whoever signed it. That is right for
 serving a copy of a repo. When an account is made active here, a commit that is

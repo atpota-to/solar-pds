@@ -242,11 +242,12 @@ fn present(conn: &Connection) -> Result<bool, Error> {
 }
 
 /// Whether all that an account has here is known to have been at the server with this address
-/// as well, and a repo of this revision is no older than what was here and there.
+/// as well, or at `any`, and a repo of this revision is no older than what was here and there.
 pub(crate) fn had_all(
     conn: &Connection,
     account: i64,
     server: Option<&str>,
+    any: bool,
     rev: i64,
 ) -> Result<bool, Error> {
     // An address is kept as `address` of the server's crate writes it.
@@ -254,12 +255,12 @@ pub(crate) fn had_all(
         && conn
             .prepare_cached(
                 "SELECT 1 FROM elsewhere e JOIN account a ON a.id = e.account
-                 WHERE a.id = ?1 AND e.server = lower(rtrim(?2, '/')) AND e.server <> ''
+                 WHERE a.id = ?1 AND (?4 OR e.server = lower(rtrim(?2, '/'))) AND e.server <> ''
                      AND max(a.rev, ifnull(e.there_rev, 0)) <= ?3
                      AND (e.there_commit = a.commit_cid
                          OR (e.sent_commit = a.commit_cid AND e.had = e.sent))",
             )?
-            .exists((account, server, rev))?)
+            .exists((account, server, rev, any))?)
 }
 
 /// Sees that there is a row for what is known of an account at a server.

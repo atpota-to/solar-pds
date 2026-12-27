@@ -343,6 +343,19 @@ impl Scene {
         self.store(at).write(&self.did, &[one], now()).unwrap();
     }
 
+    /// A post is changed at a machine.
+    fn changes(&self, at: usize, rkey: &str, text: &str) {
+        let mut record = Vec::new();
+        let value = from_json(json!({"$type": POSTS, "text": text}).to_string().as_bytes());
+        assert!(value.unwrap().encode(&mut record));
+        let one = RecordWrite::Update {
+            collection: POSTS,
+            rkey,
+            record: &record,
+        };
+        self.store(at).write(&self.did, &[one], now()).unwrap();
+    }
+
     /// Something is changed at a machine, public and not.
     fn lives_on(&self, at: usize, word: &str) {
         let store = self.store(at);
@@ -426,13 +439,18 @@ fn it_goes_round_three_of_them_and_is_home_again() {
 
 impl Scene {
     /// A copy of the first store, from while the account was away, is put back after it came
-    /// home by a `move-out` of the second: the copy has it as it left, and what it wrote since
-    /// is at the second alone. Gives what it had until then.
+    /// home by a `move-out` of the second: the copy has it as it left, and what it wrote,
+    /// changed and deleted since is so at the second alone. Gives what it had until then.
     fn put_back(name: &str) -> (Scene, Had) {
         let mut scene = Scene::new(name, &["one", "two"]);
+        for word in ["changed", "deleted"] {
+            post(&scene.store(0), &scene.did, word, word, &[]);
+        }
         scene.goes(0, 1, false);
         let copy = scene.copy(0);
         scene.lives_on(1, "second");
+        scene.changes(1, "changed", "not as it was");
+        scene.deletes(1, "deleted");
         scene.goes(1, 0, false);
         let was = scene.had(0);
         scene.puts_back(0, &copy);
@@ -549,10 +567,15 @@ fn what_an_active_copy_lacks_is_said_and_can_be_fetched() {
     let word = word.split_whitespace().next().unwrap();
     let from = scene.machines[1].url.clone();
     let args = [did, "--from", &from, "--password", word, "--all"];
-    scene.run(0, "bring-posts", &args).done();
+    let said = scene.run(0, "bring-posts", &args);
+    said.stopped(&["app.bsky.feed.post/changed", "were left as they are here"]);
     let mut has = scene.had(0).posts;
     assert!(has.remove("since").is_some());
-    assert_eq!(has, was.posts);
+    // What was changed or deleted there is as it was in the copy, and is said.
+    assert!(has.remove("deleted").is_some());
+    let mut was = was.posts;
+    assert_ne!(has.remove("changed"), was.remove("changed"));
+    assert_eq!(has, was);
 }
 
 const SINCE: &[u8] = b"\x89PNG what was seen there since";

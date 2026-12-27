@@ -1,6 +1,7 @@
 //! Taking in a whole repo from a CAR file.
 
 use crate::door::DoorId;
+use crate::operation::Before;
 use crate::{Account, Error, ImportError, Store, rev_value, session};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use solarpds_drisl::{Cid, Codec};
@@ -320,8 +321,9 @@ impl Store {
     /// with a later one of the same account: nobody writes to one that is not active, so
     /// there is nothing in it but what came from there. Nor is one that `move-out` took, whole
     /// and as it is here, to the server that the DID names, where this one comes from: what is
-    /// missing was deleted there, unless that server lost it. How much that is says
-    /// [`ImportReport::gone`].
+    /// missing was deleted there, unless that server lost it. If the DID names the account here,
+    /// as where this store was put back to a copy, that may have been any server. How much
+    /// is missing says [`ImportReport::gone`].
     pub fn bring_repo(
         &mut self,
         input: &mut dyn Read,
@@ -442,14 +444,20 @@ fn goes(tx: &Transaction<'_>, account: i64) -> Result<(u64, Option<String>), Err
 /// Whether what is here and does not come is known to have been deleted elsewhere: what comes is
 /// no older, and an earlier import kept what is here, or the server that the DID names had all
 /// of it too.
+///
+/// A DID that names this very server has come home already, and what is here is a copy from
+/// before that. Any server may have had all of it then: whoever made that move was asked.
 fn is_known_there(tx: &Transaction<'_>, account: i64, did: &str, rev: i64) -> Result<bool, Error> {
     let known = crate::chain::known(tx, did)?;
     let kept = known.import.as_ref().map(|cid| cid.as_bytes().as_slice());
     let sql = "SELECT 1 FROM account WHERE id = ?1 AND commit_cid IS ?2 AND rev <= ?3";
     let mut is_kept = tx.prepare_cached(sql)?;
-    let server = known.chain.as_ref().and_then(|chain| chain.server());
+    let chain = known.chain.as_ref();
+    let named = chain.and_then(|chain| chain.signing_key());
+    let is_home = named.is_some() && named == Before::read(tx, did)?.signing_key().as_deref();
+    let server = chain.and_then(|chain| chain.server());
     Ok(is_kept.exists((account, kept, rev))?
-        || crate::elsewhere::had_all(tx, account, server, rev)?)
+        || crate::elsewhere::had_all(tx, account, server, is_home, rev)?)
 }
 
 fn import(

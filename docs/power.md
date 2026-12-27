@@ -387,6 +387,13 @@ Then:
    The run that finishes the move names it, with the way to what the account wrote in
    it.
 
+   That run can also end with a refusal of this server, which says how many records are
+   here that are not in what comes. Then the account had left here with another program
+   than `move-out`, and something was deleted or changed while it was away: nothing in the
+   copy tells that another server ever had these. Nothing is gone yet. If they may go, the
+   `let-in` that the answer names, with `--replace-posts`, allows it, and the same
+   `move-out` goes on. `solarpds export` here keeps them in a file before that.
+
    What either of these two posted in public while it was away is still at the
    other server, and `solarpds bring-posts` [fetches
    it](identity.md#public-posts-that-only-the-other-server-has) once the account is
