@@ -174,13 +174,15 @@ impl Scene {
         room(&self.did, "own")
     }
 
-    /// Has the one who moves prefer something else, with an app.
+    /// Has the one who moves prefer something else, with an app. A birth date is among it, and
+    /// a door shows that to nobody.
     fn prefer(&self, at: usize, what: &str) {
         let store = self.store(at);
         let who = store.account(&self.did).unwrap().unwrap();
         let all = json!([{"$type": "app.bsky.actor.defs#savedFeedsPrefV2", "items": [
             {"id": what, "type": "timeline", "value": "following", "pinned": true}
-        ]}]);
+        ]}, {"$type": "app.bsky.actor.defs#personalDetailsPref",
+             "birthDate": "1990-01-31T00:00:00.000Z"}]);
         let mut bytes = Vec::new();
         assert!(
             from_json(all.to_string().as_bytes())
@@ -535,4 +537,25 @@ fn what_an_active_copy_lacks_is_said_and_can_be_fetched() {
     let mut has = scene.had(0).posts;
     assert!(has.remove("since").is_some());
     assert_eq!(has, was.posts);
+}
+
+/// What was changed here after a move that came to nothing goes along with the next one. The
+/// other machine shows no birth date, and that is no change that somebody made there.
+#[test]
+fn a_birth_date_that_is_not_shown_is_not_taken_for_a_change() {
+    let scene = Scene::new("birth-date", &["one", "two"]);
+    let pass = scene.let_in(1, &[]);
+    let refused = |req: &Req| (req.method == "POST").then(|| Reply::error(503, "No", "later"));
+    scene.directory.twist(refused);
+    scene.move_out(0, 1, &pass, &[]).stopped(&["takes it back"]);
+    scene.directory.straight();
+    let (did, url) = (scene.did.as_str(), scene.directory.url.as_str());
+    let close = scene.run(0, "move-out", &[did, "--close", "--plc", url]);
+    println!("{}", close.said);
+    assert_eq!(active(&scene.store(0), did), Some(true));
+    scene.prefer(0, "changed here since");
+    let was = scene.had(0).preferences;
+    let said = scene.move_out(0, 1, &pass, &[]).done();
+    assert!(!said.contains("were changed there"), "{said}");
+    assert_eq!(scene.had(1).preferences, was);
 }

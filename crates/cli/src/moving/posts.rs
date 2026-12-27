@@ -464,10 +464,19 @@ impl<'a> Posts<'a> {
         let Value::Array(here) = here else {
             return Ok(Way::Same);
         };
-        let there = match self.theirs() {
+        // What is there, and what that is with the birth date from here, if none is shown: a
+        // server shows it to some only, and then it is not known whether it is another there.
+        let (there, dated) = match self.theirs() {
             Ok(there) => match there.get("preferences") {
-                Some(Value::Array(list)) => preferences_digest(list),
-                _ => None,
+                Some(Value::Array(list)) => {
+                    let mut all = match age::dated(list).is_empty() {
+                        true => age::dated(&here),
+                        false => Vec::new(),
+                    };
+                    all.extend_from_slice(list);
+                    (preferences_digest(list), preferences_digest(&all))
+                }
+                _ => (None, None),
             },
             // A server that has no AppView may not keep any. That is seen when they are
             // sent.
@@ -485,7 +494,9 @@ impl<'a> Posts<'a> {
         let has_moved = told == Preferences::AskOnceMoved;
         // Without any there, and none that both ever had, there is nothing to be lost.
         let is_none = there.is_none() && (has_moved || last.is_none() && given.is_none());
-        let is_known = there == last || (given.is_some() && there == given);
+        let is_known = [there, dated]
+            .iter()
+            .any(|it| *it == last || (given.is_some() && *it == given));
         Ok(if ours == there {
             if ours != last || given.is_some() {
                 self.same_preferences(ours)?;
@@ -493,7 +504,7 @@ impl<'a> Posts<'a> {
             Way::Same
         } else if told == Preferences::Leave {
             Way::Stay(ASKED.into())
-        } else if is_none || is_known || told == Preferences::Replace {
+        } else if is_none || is_known || ours == dated || told == Preferences::Replace {
             Way::Send(here, there)
         } else if ours == last && given.is_none() && !has_moved {
             Way::Stay("they were changed there since, and not here".into())
