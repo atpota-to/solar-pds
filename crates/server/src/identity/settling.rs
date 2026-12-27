@@ -195,6 +195,24 @@ fn stays(settled: &Settled) -> bool {
     matches!(settled, Settled::Waits | Settled::InTheWay(_))
 }
 
+/// What a DID says that it did not say before, but for its rotation keys, after a colon.
+fn new_in(was: &State, is: &State) -> String {
+    let all = |state: &State| {
+        let mut all = state.also_known_as.clone();
+        let methods = state.verification_methods.iter();
+        all.extend(methods.map(|(name, key)| [name, " ", key].concat()));
+        let services = state.services.iter();
+        all.extend(services.map(|(name, service)| [name, " ", &service.endpoint].concat()));
+        all
+    };
+    let (mut told, before) = (String::new(), all(was));
+    for one in all(is).iter().filter(|one| !before.contains(one)) {
+        told.push_str(if told.is_empty() { ": " } else { ", " });
+        told.push_str(&solarpds_fetch::printable(one.as_bytes(), 300));
+    }
+    told
+}
+
 /// What became of an operation, in a sentence or two without the last full stop.
 pub fn told(did: &str, kept: &Operation, settled: &Settled, seen: &Seen) -> String {
     let what = match settled {
@@ -706,7 +724,8 @@ impl Settling<'_> {
     /// signed by the same key, so that only one of the two can ever land. It says what the DID
     /// said when that was kept, or what it says now if somebody has done something else since
     /// and left its keys as they were. Of other keys nobody here knows whose they are: that is
-    /// undone, and said. The same bytes each time that it is made of the same.
+    /// undone. Either is said, since nothing here tells of what was done after this. The same
+    /// bytes each time that it is made of the same.
     fn undoing(
         &self,
         now: &Present,
@@ -729,15 +748,23 @@ impl Settling<'_> {
             let has_its_keys = |state: &&State| {
                 state.signing_key() == was.signing_key() && state.rotation_keys == was.rotation_keys
             };
-            match now.state.as_ref().filter(has_its_keys) {
-                Some(state) => was = state.clone(),
-                None => (self.say)(&format!(
-                    "to take it back undoes what was done with {} since it was made. If that was \
-                     not you, somebody has one of its keys, or a copy of this store: solarpds plc \
-                     change --new-keys",
-                    now.before.did
-                )),
-            }
+            let did = &now.before.did;
+            let what = match now.state.as_ref().filter(has_its_keys) {
+                Some(state) => {
+                    let new = new_in(&was, state);
+                    was = state.clone();
+                    format!(
+                        "{did} was changed since that was made, and to take it back leaves it so{new}"
+                    )
+                }
+                None => {
+                    format!("to take it back undoes what was done with {did} since it was made")
+                }
+            };
+            (self.say)(&format!(
+                "{what}. If that was not you, somebody has one of its keys, or a copy of this \
+                 store: solarpds plc change --new-keys"
+            ));
         }
         let listed = up_to(prev).and_then(<[Value]>::last);
         let listed = listed.map(plc::rotation_keys).unwrap_or_default();

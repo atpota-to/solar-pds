@@ -149,12 +149,12 @@ the commands and for the server: `move-in` and `move-out`, `let-in` and `let-out
 - **Taking back** sends another operation in its place. It follows the same one and is
   signed by the same key, so the directory can take only one of the two. It says what the
   DID said before, or what it says now if somebody else changed it since and its keys are
-  what they were. Of other keys nobody here knows whose they are: those go, and it is said
-  that this undoes what was done with the DID meanwhile. Once the directory shows it, the
-  first can never land, and the account is as it was. An operation that has the account
-  arrive is somebody else's to send, so it is only let go of. Nor does anything have to be
-  sent if the owner says with `--close --forget` that it is to go: whoever has it can still
-  send it then.
+  what they were. Then it is said what that is, and that it stays. Of other keys nobody
+  here knows whose they are: those go, and it is said that this undoes what was done with
+  the DID meanwhile. Once the directory shows it, the first can never land, and the account
+  is as it was. An operation that has the account arrive is somebody else's to send, so it
+  is only let go of. Nor does anything have to be sent if the owner says with
+  `--close --forget` that it is to go: whoever has it can still send it then.
 - **One that is overtaken** by an operation of a lower key can still undo it for 72
   hours. How long ago an operation came is only asked then, with `/log/audit`, and
   told by the clock of the directory's own answer. An hour more is waited.
@@ -167,10 +167,10 @@ store knows nothing of, and whether that gave it other rotation keys. That it na
 server by another address comes last, and is said beside such a change too. An account
 that has just come here is not told of one: a tool or its old server sent the operation,
 as was wanted. A command that reads the DID before the look does writes such a change
-down in its place, since what it has
-read is known from then on. It stays until the DID changes again. Of an account that
-was deleted here it is only asked whether its DID names this server. Who looks, and
-when, is under [looking at the identities](server.md#looking-at-the-identities).
+down in its place, since what it has read is known from then on. It stays until the DID
+changes again. Of an account that was deleted here it is only asked whether its DID names
+this server. Who looks, and when, is under
+[looking at the identities](server.md#looking-at-the-identities).
 
 `crates/server/tests/identity_trails.rs` runs all of this in random orders: the
 commands one after the other and one inside another, cut off anywhere, with

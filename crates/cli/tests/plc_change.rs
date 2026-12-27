@@ -508,16 +508,24 @@ fn a_change_that_was_cut_off_goes_on_after_what_a_lower_key_did() {
     assert_eq!(state.services.len(), 2);
     assert_eq!(scene.operations(&did), 2);
 
-    // To take it back takes back no more than that.
+    // To take it back takes back no more than that, and says what stays.
     cut_off("c.example.com");
     let handle = |state: &mut plc::State| {
         state.also_known_as = vec!["at://d.example.com".to_owned()];
+        let theirs = ("atproto_label".to_owned(), did_key(66));
+        state.verification_methods.push(theirs);
     };
     scene.change(&did, &key(2), None, handle).unwrap();
     let said = scene
         .run(&change(&did, &["--close", "--key", &first]))
         .done();
     assert!(!said.contains("undoes"), "{said}");
+    let theirs = did_key(66);
+    says(
+        &said,
+        &format!("leaves it so: at://d.example.com, atproto_label {theirs}. If that was not you"),
+    );
+    assert_eq!(said.matches("--new-keys").count(), 1, "{said}");
     let state = scene.directory.state(&did);
     assert_eq!(state.handle(), Some("d.example.com"));
     assert_eq!(state.services.len(), 2);
