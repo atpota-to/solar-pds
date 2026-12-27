@@ -30,6 +30,12 @@ const OPTIONS: ImportOptions<'_> = ImportOptions {
     deactivated: true,
 };
 
+/// What the DID says: the server that it names, if it names one.
+fn seen(server: Option<&str>) -> Seen {
+    let document = solarpds_drisl::from_json(format!(r#"{{"id":"{DID}"}}"#).as_bytes());
+    Seen::of_document(&document.unwrap(), server, None).unwrap()
+}
+
 /// Opens the door in, or has the one that is open go on, with or without leave to replace
 /// what is only here.
 fn door(store: &Store, replace_posts: bool) -> DoorId {
@@ -43,8 +49,8 @@ fn door(store: &Store, replace_posts: bool) -> DoorId {
         replace_posts,
         most: solarpds_store::DOOR_BYTES,
     };
-    let document = solarpds_drisl::from_json(format!(r#"{{"id":"{DID}"}}"#).as_bytes());
-    let seen = Seen::of_document(&document.unwrap(), None, None).unwrap();
+    let known = store.known(DID).unwrap().chain;
+    let seen = seen(known.as_ref().and_then(|chain| chain.server()));
     let before = store.before(DID).unwrap();
     let opened = store.open_door(&before, &seen, terms, None, false, NOW);
     opened.unwrap().0.id
@@ -160,8 +166,16 @@ fn a_repo_that_would_lose_something_is_refused_and_says_what() {
     assert_eq!(done.unwrap().records, 2);
 }
 
+/// Has the store know that the DID names this server.
+fn names(store: &Store, server: &str) {
+    let before = store.before(DID).unwrap();
+    store
+        .looked(&before, &seen(Some(server)), None, NOW)
+        .unwrap();
+}
+
 /// Whoever comes home has deleted something meanwhile, and wrote nothing here. That is known if
-/// all that is here did arrive where the account went.
+/// all that is here did arrive at the server that the account comes from.
 #[test]
 fn an_account_that_comes_home_is_not_asked_about_what_was_deleted_where_it_was() {
     let dir = TempDir::new("bringing-home");
@@ -169,7 +183,8 @@ fn an_account_that_comes_home_is_not_asked_about_what_was_deleted_where_it_was()
     let here = was_here(&mut store);
     let less = changed(&here, &["app.bsky.feed.post/one"], &[], NOW + 30);
     let who = account(&store);
-    let refused = |store: &mut Store| {
+    let refused = |store: &mut Store, server: &str| {
+        names(store, server);
         let done = bring(store, &less);
         assert!(matches!(
             done,
@@ -179,9 +194,13 @@ fn an_account_that_comes_home_is_not_asked_about_what_was_deleted_where_it_was()
     let there = "https://there.test";
     store.sending_elsewhere(&who, there).unwrap();
     // Whether it arrived is not known yet.
-    refused(&mut store);
+    refused(&mut store, there);
     store.arrived_elsewhere(&who, there).unwrap();
-    // One that is older than what is here is not what became of it there.
+    // Nor is what another server gives what became of it there: that one may be gone, and
+    // then what is here is all that there is.
+    refused(&mut store, "https://third.test");
+    names(&store, "https://There.test/");
+    // One that is older than what is here is not either.
     let older = changed(&here, &["app.bsky.feed.post/one"], &[], NOW - 1);
     assert!(bring(&mut store, &older).is_err());
 
@@ -200,12 +219,17 @@ fn an_account_that_comes_home_is_not_asked_about_what_was_deleted_where_it_was()
     };
     other.write(DID, &[write], NOW + 13).unwrap();
     other.deactivate(DID, NOW + 14).unwrap();
+    names(&other, there);
     assert!(matches!(
         bring(&mut other, &less),
         Err(ImportError::OnlyHere { records: 2, .. })
     ));
 
-    assert_eq!(bring(&mut store, &less).unwrap(), 2);
+    // It goes, and that is said: it may have been lost there as well.
+    let open = door(&store, false);
+    let done = store.bring_repo(&mut less.car().as_slice(), &OPTIONS, &open, NOW);
+    let done = done.unwrap();
+    assert_eq!((done.records, done.gone), (2, 1));
 }
 
 /// The door is looked at as the repo is put in its place, and not only before it was read.

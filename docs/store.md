@@ -649,9 +649,11 @@ network](identity.md#an-account-that-a-tool-brings), where nobody has:
   no older. Nobody writes to an account that is not active, so nothing in it is from
   here, and a post that was deleted at the old server between two tries stops
   nobody.
-- Nor is it asked if `move-out` took the repo to another server just as it is here,
-  and that server said that it has it. Whoever comes home from there has deleted or
-  changed what is missing, and nothing is only here. Of a repo that a tool took away
+- Nor is it asked if `move-out` took the repo, just as it is here, to the server that
+  the DID names now, that server said that it has it, and what comes is no older.
+  Whoever comes home from there has deleted or changed what is missing, and nothing is
+  only here. How many records go like that is in the log, as a server that was put back
+  to a copy has lost them without anybody's wish. Of a repo that a tool took away
   through a door that is not known, so then it is asked.
 
 The commit is kept as it came, signed by whoever signed it. That is right for

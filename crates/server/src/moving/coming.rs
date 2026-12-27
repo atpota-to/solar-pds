@@ -305,6 +305,12 @@ pub(super) fn import_repo(
     let account = &done.account;
     let commit = Commit::decode(&store.commit_bytes(account)?);
     let is_newest = commit.is_ok_and(|commit| commit.verify(&key).is_ok());
+    let gone = match done.gone {
+        0 => String::new(),
+        gone => {
+            format!(". {gone} records that were here are not in it, or not like this, and are gone")
+        }
+    };
     note(
         office,
         &door,
@@ -312,7 +318,7 @@ pub(super) fn import_repo(
         "repo",
         format_args!(
             "its repo is here: {} records at revision {} of {}, signed with the key that its DID \
-             {}",
+             {}{gone}",
             done.records,
             account.rev,
             solarpds_repo::datetime(account.rev.timestamp_micros()),

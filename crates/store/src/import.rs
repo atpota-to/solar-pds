@@ -52,6 +52,8 @@ pub struct ImportReport {
     pub nodes: u64,
     /// Records stored, counting a record once for each path it sits at.
     pub records: u64,
+    /// Records that were here and are not in what came, or not like this: they are gone.
+    pub gone: u64,
     /// Records that have no `$type` field. They are stored like any other.
     pub records_without_type: u64,
     /// Distinct blocks the file held.
@@ -316,8 +318,10 @@ impl Store {
     /// repo here has a record which the one that comes has not, or has otherwise, unless the
     /// door is one that replaces posts. A repo that an earlier import kept is not compared
     /// with a later one of the same account: nobody writes to one that is not active, so
-    /// there is nothing in it but what came from there. Nor is one that `move-out` took to
-    /// another server, whole and as it is here: nothing in it is only here.
+    /// there is nothing in it but what came from there. Nor is one that `move-out` took, whole
+    /// and as it is here, to the server that the DID names, where this one comes from: what is
+    /// missing was deleted there, unless that server lost it. How much that is says
+    /// [`ImportReport::gone`].
     pub fn bring_repo(
         &mut self,
         input: &mut dyn Read,
@@ -421,38 +425,31 @@ pub(crate) fn park(
     })
 }
 
-/// Refuses if an account has a record here that is not among those that came, or is there
-/// otherwise. Not asked if what comes is no older, and an earlier import kept what is here or
-/// all of it was at another server too: what is missing was deleted there.
-fn nothing_is_lost(
-    tx: &Transaction<'_>,
-    account: i64,
-    did: &str,
-    rev: i64,
-) -> Result<(), ImportError> {
-    let kept = crate::chain::known(tx, did)?.import;
-    let (lost, path): (i64, Option<String>) = tx.query_row(
+/// How many records an account has here that are not among those that came, or are there
+/// otherwise, and the path of one of them.
+fn goes(tx: &Transaction<'_>, account: i64) -> Result<(u64, Option<String>), Error> {
+    let (count, path): (i64, _) = tx.query_row(
         "SELECT count(*), min(r.collection || '/' || r.rkey) FROM record r
          WHERE r.account = ?1
-           AND NOT EXISTS (SELECT 1 FROM account
-                           WHERE id = ?1 AND (?4 OR commit_cid IS ?2) AND rev <= ?3)
            AND NOT EXISTS (SELECT 1 FROM staging.record n WHERE n.collection = r.collection
                                AND n.rkey = r.rkey AND n.cid = r.cid)",
-        (
-            account,
-            kept.as_ref().map(|cid| cid.as_bytes().as_slice()),
-            rev,
-            crate::elsewhere::had_all(tx, account)?,
-        ),
+        [account],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    match path {
-        None => Ok(()),
-        Some(path) => Err(ImportError::OnlyHere {
-            path,
-            records: lost.unsigned_abs(),
-        }),
-    }
+    Ok((count.unsigned_abs(), path))
+}
+
+/// Whether what is here and does not come is known to have been deleted elsewhere: what comes is
+/// no older, and an earlier import kept what is here, or the server that the DID names had all
+/// of it too.
+fn is_known_there(tx: &Transaction<'_>, account: i64, did: &str, rev: i64) -> Result<bool, Error> {
+    let known = crate::chain::known(tx, did)?;
+    let kept = known.import.as_ref().map(|cid| cid.as_bytes().as_slice());
+    let sql = "SELECT 1 FROM account WHERE id = ?1 AND commit_cid IS ?2 AND rev <= ?3";
+    let mut is_kept = tx.prepare_cached(sql)?;
+    let server = known.chain.as_ref().and_then(|chain| chain.server());
+    Ok(is_kept.exists((account, kept, rev))?
+        || crate::elsewhere::had_all(tx, account, server, rev)?)
 }
 
 fn import(
@@ -603,7 +600,7 @@ fn import(
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let mut replaced = false;
+    let mut gone = None;
     let (account, handle) = match existing {
         // Its account was made at the door, with keys. One without any is no use to it.
         None if matches!(instead, Instead::ByDoor(..)) => {
@@ -625,16 +622,20 @@ fn import(
         // The repo goes, and the new one takes its place; the account and
         // what is kept beside the repo stay.
         Some((id, Some(_), handle)) if !matches!(instead, Instead::Never) => {
-            replaced = true;
             crate::operation::refuse(&tx, &commit.did)?;
             crate::still::takes_writes(&tx, &commit.did, None)?;
+            let (records, path) = goes(&tx, id)?;
             if let Instead::ByDoor(door, now_micros) = instead {
                 let there = crate::door::open(&tx, &commit.did, now_micros)?;
                 let there = there.filter(|it| it.id == *door && !it.is_out());
-                if !there.ok_or(Error::NoDoor)?.terms.replace_posts {
-                    nothing_is_lost(&tx, id, &commit.did, rev)?;
+                if !there.ok_or(Error::NoDoor)?.terms.replace_posts
+                    && let Some(path) = path
+                    && !is_known_there(&tx, id, &commit.did, rev)?
+                {
+                    return Err(ImportError::OnlyHere { path, records });
                 }
             }
+            gone = Some(records);
             for table in ["node", "record", "record_blob"] {
                 tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [id])?;
             }
@@ -670,7 +671,7 @@ fn import(
     ] {
         tx.execute(sql, (account, rev))?;
     }
-    if replaced {
+    if gone.is_some() {
         crate::elsewhere::taken_in(&tx, account, &root, commit.rev)?;
     }
     crate::chain::imported(&tx, &commit.did, &root)?;
@@ -689,6 +690,7 @@ fn import(
         },
         nodes,
         records,
+        gone: gone.unwrap_or_default(),
         records_without_type: untyped,
         blocks_received: parked.blocks,
         unused_blocks: parked.blocks.saturating_sub(1 + nodes + records),

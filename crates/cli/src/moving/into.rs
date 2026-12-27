@@ -663,6 +663,12 @@ impl MoveIn<'_> {
                     report.records,
                     datetime(latest_rev.timestamp_micros())
                 );
+                if report.gone != 0 {
+                    println!(
+                        "{} records that were here are not at {}, or not like this, and are gone",
+                        report.gone, self.from
+                    );
+                }
             }
         }
         let account = store
