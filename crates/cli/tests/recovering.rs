@@ -506,6 +506,119 @@ fn a_key_that_came_quietly_before_the_theft_tells_of_a_copy() {
     }
 }
 
+/// The same where the owner has two keys, and gives the one that is at hand. What a look has
+/// seen of it does not make the other one a stranger's.
+#[test]
+fn a_key_that_came_quietly_tells_of_a_copy_whoevers_the_others_are() {
+    let at_the_end = |state: &mut State| state.rotation_keys.push(did_key(66));
+    let with_an_address = |state: &mut State| {
+        state.rotation_keys.push(did_key(66));
+        state.services[0].1.endpoint = "https://thief.test".to_owned();
+    };
+    let in_the_middle = |state: &mut State| state.rotation_keys.insert(2, did_key(66));
+    let ways: [&dyn Fn(&mut State); 3] = [&at_the_end, &with_an_address, &in_the_middle];
+    for (way, is_taken, has_looked) in [
+        (0, false, false),
+        (0, false, true),
+        (1, false, true),
+        (0, true, true),
+        (2, true, true),
+    ] {
+        let scene = Scene::new("two-of-the-owners");
+        let did = scene.account("here.db", "ann.example.com", HOST, &[1, 2]);
+        let (mine, second, ours) = (scene.key_file(1), did_key(2), scene.store_key("here.db"));
+        scene.change(&did, &ours, None, ways[way]).unwrap();
+        if has_looked {
+            scene.looks(&did);
+        }
+        if is_taken {
+            scene.change(&did, &key(66), None, stolen).unwrap();
+            scene.looks(&did);
+        }
+        let args = recover(&did, &["--key", &mine]);
+        // The other one is about to go, and the answer to that is to give it as well.
+        scene.run(&args).stopped(&[
+            "SOMEBODY HAS A COPY OF THIS STORE",
+            &format!("These go:\n  {second}"),
+            "--yes says it beforehand",
+        ]);
+        let more = ["--recovery-key", &second, "--yes"];
+        scene.run(&[&args[..], &more].concat()).done();
+        let new = scene.store_key("here.db").public().to_did_key();
+        assert_ne!(new, ours.public().to_did_key());
+        assert_eq!(scene.keys(&did), [did_key(1), second, new]);
+    }
+}
+
+/// Of a DID that the store never read it cannot say which of its keys are whose. That the
+/// server's own key signed is said then.
+#[test]
+fn a_change_by_the_servers_key_counts_where_the_did_was_never_read() {
+    let scene = Scene::new("never-read");
+    let did = scene.account("here.db", "ann.example.com", HOST, &[1, 2]);
+    let (mine, ours) = (scene.key_file(1), scene.store_key("here.db"));
+    let add = |state: &mut State| state.rotation_keys.push(did_key(66));
+    scene.change(&did, &ours, None, add).unwrap();
+    scene.change(&did, &key(66), None, stolen).unwrap();
+    let store = rusqlite::Connection::open(scene.dir.file("here.db")).unwrap();
+    let known = "DELETE FROM secret WHERE name LIKE 'known:%'";
+    store.execute(known, []).unwrap();
+    drop(store);
+    let args = recover(&did, &["--key", &mine, "--yes"]);
+    says(&scene.run(&args).done(), "SOMEBODY HAS A COPY");
+}
+
+/// A change by the owner's own key that was cut off is no reason not to have an account back
+/// that was stolen since: both follow the same operation, and only one of them can land.
+#[test]
+fn a_change_that_was_cut_off_does_not_keep_the_owner_from_recovering() {
+    for is_handle in [true, false] {
+        let (scene, did, mine, ours) = here("cut-and-stolen");
+        scene.twist(|_, asked: &Asked| match asked.is_post() {
+            true => How::HangsUp,
+            false => How::Usual,
+        });
+        let more = match is_handle {
+            true => vec!["--handle", "eve.example.com"],
+            false => vec!["--new-keys", "--no-copy"],
+        };
+        let change = ["plc", "change", "here.db", &did, "--key", &mine];
+        scene
+            .run(&[&change[..], &more].concat())
+            .stopped(&["The same command goes on with it"]);
+        scene.straight();
+        scene.change(&did, &ours, None, stolen).unwrap();
+        let args = recover(&did, &["--key", &mine, "--yes"]);
+        says(&scene.run(&args).done(), "is active here");
+        let state = scene.directory.state(&did);
+        assert_eq!(state.pds(), Some("https://here.test"));
+        assert_eq!(state.handle(), Some("ann.example.com"));
+        assert_ne!(state.rotation_keys[1], ours.public().to_did_key());
+        assert!(is_signed_as_named(&scene, &did));
+    }
+}
+
+/// Keys that were made for `--new-keys` and not sent yet are in every copy of the store since.
+/// Where somebody has such a copy they are worth nothing.
+#[test]
+fn keys_that_waited_in_a_store_that_was_copied_are_not_used() {
+    let (scene, did, mine, ours) = here("waited");
+    scene
+        .run(&["plc", "change", "here.db", "--new-keys"])
+        .done();
+    scene.copy("here.db", "thief.db");
+    scene.change(&did, &ours, None, stolen).unwrap();
+    scene.run(&recover(&did, &["--key", &mine, "--yes"])).done();
+    let theirs = scene.store("thief.db");
+    let waited = theirs.next_keys(&did).unwrap().unwrap().signing.public();
+    assert_ne!(scene.signs_with("here.db", &did), waited.to_did_key());
+    let theirs = theirs.plc_rotation_keys().unwrap();
+    let keys = scene.keys(&did);
+    for key in theirs {
+        assert!(!keys.contains(&key.public().to_did_key()), "{keys:?}");
+    }
+}
+
 /// Another key of the owner's goes only with a yes, wherever it stood. Whoever has none left
 /// but the server's is told so.
 #[test]

@@ -386,28 +386,17 @@ impl<'a> Wish<'a> {
             counts && state.is_some_and(|state| state.signing_key() == signing.as_deref())
         };
         // Nor was all well after one that brought a key of nobody knows whom, however much it
-        // left as it was: a thief may have come by that one later.
-        let mut trusted = [
-            &ours[..],
-            &self.recovery,
-            std::slice::from_ref(&name_of(key)),
-        ]
-        .concat();
-        let as_known = known
-            .chain
-            .as_ref()
-            .filter(|chain| known.found.is_none() && chain.signing_key() == signing.as_deref());
-        trusted.extend(
-            as_known
-                .into_iter()
-                .flat_map(|chain| chain.rotation_keys().to_vec()),
-        );
+        // left as it was: a thief may have come by that one later. Whose keys are known is not
+        // changed by what a look has seen since.
+        let mut trusted = [&ours[..], &self.recovery, &known.keys].concat();
+        trusted.push(name_of(key));
         let is_trusted = |op: &Value| {
             let keys = plc::rotation_keys(op);
             names_ours(op) && keys.iter().all(|key| trusted.contains(key))
         };
         let well = now.log.iter().rposition(is_trusted);
-        let well = well.or_else(|| now.log.iter().rposition(names_ours));
+        // Where that is so of none, whatever was done with the server's own key counts.
+        let well = well.or_else(|| now.log.iter().position(names_ours));
         let since = well.map_or(follow.after, |well| well.min(follow.after));
         let theirs = links.iter().skip(since.saturating_add(1));
         let mut signers = theirs.zip(now.log.iter().skip(since));
@@ -509,7 +498,9 @@ impl<'a> Wish<'a> {
         signed(now.log.get(agreed.follow.after), &wanted, &agreed.key).map(Some)
     }
 
-    /// Gives the store another key, in the place of one that somebody else has.
+    /// Gives the store another key, in the place of one that somebody else has. Keys that
+    /// waited there for `plc change --new-keys` may be in the same hands, and nothing has named
+    /// them yet.
     fn new_store_key(&self, store: &Store, now: &Present) -> Result<(), String> {
         let newest = store
             .plc_rotation_key()
@@ -520,12 +511,19 @@ impl<'a> Wish<'a> {
             .log
             .iter()
             .any(|op| plc::rotation_keys(op).contains(&name));
-        if is_out && let Err(why) = store.new_plc_rotation_key(&newest, now_micros()?) {
+        // One that a run before this has made goes on with what that one sent.
+        let kept = now.before.operation.as_deref();
+        let is_made = kept.is_some_and(|kept| kept.maker == Maker::Recover) && !is_out;
+        if !is_made && let Err(why) = store.new_plc_rotation_key(&newest, now_micros()?) {
             return Err(format!(
                 "this server's own key for the DID is in other hands, and could not be changed: \
                  {why}. Nothing was sent{}",
                 closing(store, self.path)?
             ));
+        }
+        if !is_made {
+            let gone = store.forget_next_keys(&now.before);
+            gone.map_err(|e| e.to_string())?;
         }
         store.new_secrets().map_err(|e| e.to_string())
     }

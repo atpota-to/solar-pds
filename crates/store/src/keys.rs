@@ -8,7 +8,7 @@
 use crate::row::{self, Row};
 use crate::session::random;
 use crate::write::{key_bytes, key_from_bytes};
-use crate::{Error, Store};
+use crate::{Before, Error, Store};
 use rusqlite::{Connection, Transaction};
 use solarpds_drisl::Value;
 use solarpds_repo::{Curve, PublicKey, SigningKey};
@@ -222,5 +222,18 @@ impl Store {
         row.write(&tx, NEXT, did)?;
         tx.commit()?;
         Ok(keys)
+    }
+    /// Lets go of them, for a store that somebody has a copy of. Not if an operation that is
+    /// on its way names them: it may land, and then nobody else could go on.
+    ///
+    /// Refused if anything changed since `before` ([`Error::Moved`]).
+    pub fn forget_next_keys(&self, before: &Before) -> Result<(), Error> {
+        let tx = self.changing()?;
+        let now = before.is_as_it_was(&tx)?;
+        if now.operation.is_none_or(|kept| kept.new_key.is_none()) {
+            Row::remove(&tx, NEXT, &before.did)?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 }

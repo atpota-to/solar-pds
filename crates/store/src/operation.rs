@@ -367,14 +367,17 @@ fn may_replace(there: &Operation, new: &Signed, maker: Maker, chain: &Chain) -> 
         return false;
     };
     let order = (new_after, new.place()).cmp(&(there_after, there.signed.place()));
-    // Another wish of the same command. The keys that were named are named again, or the
-    // first operation, if it is the one that lands, would leave a key that nobody has in
-    // use.
-    if there.maker == maker && matches!(maker, Maker::PlcChange | Maker::Recover) {
-        return order.is_le()
-            && (there.new_key.is_none() || there.new_key.as_deref() == wanted.signing_key());
+    // Another wish of the same command, or `recover` after a change that the owner's own key
+    // signed. The keys that were named are named again, or the first operation, if it is the
+    // one that lands, would leave a key that nobody has in use.
+    let is_another_wish = order.is_le()
+        && (there.new_key.is_none() || there.new_key.as_deref() == wanted.signing_key());
+    match (there.maker, maker) {
+        (Maker::PlcChange, Maker::PlcChange) | (Maker::Recover, Maker::Recover) => is_another_wish,
+        (Maker::PlcChange, Maker::Recover) => is_another_wish || order.is_lt(),
+        (_, Maker::Recover) => order.is_lt(),
+        _ => false,
     }
-    maker == Maker::Recover && order.is_lt()
 }
 
 impl Store {
