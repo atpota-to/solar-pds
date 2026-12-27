@@ -230,7 +230,7 @@ impl<'a> Wish<'a> {
         let (mut failed, mut has_landed) = (Vec::new(), false);
         let mut can_act = false;
         for now in &all {
-            match self.at_one(&store, path, &settling, &now.before.did) {
+            match self.at_one(&store, path, &settling, now) {
                 Ok(Some(undoers)) => {
                     has_landed = true;
                     let ours = our_keys(&store)?;
@@ -811,16 +811,21 @@ impl<'a> Wish<'a> {
     }
 
     /// Changes one account's DID, if there is anything to change, and gives the keys that can
-    /// undo that.
+    /// undo that. Not if somebody else has changed it since it was `agreed` to as it was, unless
+    /// new keys are the answer to that as well.
     fn at_one(
         &self,
         store: &Store,
         path: &str,
         settling: &Settling<'_>,
-        did: &str,
+        agreed: &Present,
     ) -> Result<Option<Vec<String>>, String> {
+        let (did, before) = (agreed.before.did.as_str(), &agreed.seen.chain);
         let (mut shown, mut handle) = (None, None);
         let end = settling.carry_out(did, By::PlcChange, &mut |now| {
+            if self.keys.is_none() || now.seen.chain.rotation_keys() != before.rotation_keys() {
+                settling.is_as_agreed(agreed, now)?;
+            }
             handle.clone_from(&now.seen.handle);
             let Some((wanted, key)) = self.wanted(store, now)? else {
                 return Ok(None);

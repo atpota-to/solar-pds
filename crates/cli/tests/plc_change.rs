@@ -639,6 +639,55 @@ fn an_address_that_somebody_else_gave_is_asked_about_after_a_look_too() {
     }
 }
 
+/// And the same if they do that after the question, or where there was none to ask yet. It is
+/// not signed anew unseen, whichever answer of the directory is the first to have it.
+#[test]
+fn what_somebody_else_does_after_the_question_is_asked_about_as_well() {
+    for (is_cut_off, readings) in [(false, 0..4), (true, 2..3)] {
+        let mut stopped = 0;
+        for n in readings {
+            let (scene, did) = one("meanwhile", &[1]);
+            let (ours, file) = (scene.store_key("here.db"), scene.key_file(1));
+            let args = change(&did, &["--handle", "b.example.com", "--key", &file]);
+            if is_cut_off {
+                scene.twist(|_, asked: &Asked| match asked.is_post() {
+                    true => How::HangsUp,
+                    false => How::Usual,
+                });
+                scene
+                    .run(&args)
+                    .stopped(&["The same command goes on with it"]);
+            }
+            let mut state = scene.directory.state(&did);
+            state.services[0].1.endpoint = "https://thief.test".to_owned();
+            let prev = plc::cid(scene.directory.log(&did).last().unwrap());
+            let theirs = plc::sign(&state.operation(prev.as_ref()), &ours).unwrap();
+            let (asked_before, whose) = (std::sync::atomic::AtomicUsize::new(0), did.clone());
+            scene.twist(move |there, asked: &Asked| {
+                use std::sync::atomic::Ordering::Relaxed;
+                if !asked.is_post() && asked_before.fetch_add(1, Relaxed) == n {
+                    // Refused once the owner's has landed.
+                    there.ledger().take(&whose, &theirs).ok();
+                }
+                How::Usual
+            });
+            let ran = scene.run(&args);
+            scene.straight();
+            if ran.ok {
+                assert_eq!(scene.directory.state(&did).pds(), Some("https://here.test"));
+                continue;
+            }
+            stopped += usize::from(ran.said.contains("by somebody else at this moment"));
+            assert_eq!(scene.operations(&did), 2, "{}", ran.said);
+            let words = ["nothing here tells of it afterwards", "nothing was sent"];
+            scene.run(&args).stopped(&words);
+            scene.run_saying(&args, "yes\n").done();
+            assert_eq!(scene.directory.state(&did).handle(), Some("b.example.com"));
+        }
+        assert_eq!(stopped, 1);
+    }
+}
+
 /// Keys that were put in with another tool are told of until whoever did that says so, and
 /// others that come later are told of by their names.
 #[test]

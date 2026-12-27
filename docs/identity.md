@@ -259,7 +259,10 @@ are others, they are named. An owner who has put one there with another tool giv
 one with `--recovery-key`: nothing has to be sent, and with the yes the keys are taken to be
 right. Whatever else the DID names, such as the service and the key of a labeler, is shown
 with the change and by `plc look`: whoever has those can act for the account, and a former
-server can have put them there.
+server can have put them there. If somebody else changes the DID after the question and
+before the operation is made, the run stops and says so, and the next one asks. So does
+`move-out`. New keys go all the same where the rotation keys are what they were, being the
+answer to it.
 
 For a `did:web` it prints the document that its owner has to publish, and goes on once
 that is there.

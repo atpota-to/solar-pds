@@ -820,7 +820,10 @@ impl Going<'_> {
                         commit,
                         preferences,
                     };
-                    let mut make = |now: &Present| self.operation(now, its).map(Some);
+                    let mut make = |then: &Present| {
+                        self.settling.is_as_agreed(now, then)?;
+                        self.operation(then, its).map(Some)
+                    };
                     self.settling
                         .carry_out(did, By::MoveOut(&copied), &mut make)
                 }

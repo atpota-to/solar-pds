@@ -4,7 +4,7 @@ use super::same_address;
 use super::settling::{Halt, Present, Settling, told};
 use solarpds_drisl::Value;
 use solarpds_repo::plc;
-use solarpds_store::{Error, Here, Known, Maker, Operation, Settled, Then};
+use solarpds_store::{Chain, Error, Here, Known, Maker, Operation, Settled, Then};
 
 /// What a look came to.
 #[derive(Debug, Default)]
@@ -82,12 +82,9 @@ fn says_what_was(kept: &Operation, op: &Value, prev: Option<&Value>) -> bool {
     ) == (was.server(), was.signing_key(), was.rotation_keys())
 }
 
-/// Whether anything is in the DID's operations that was not known and is not of the one that
-/// was on its way: that one, or the one that took it back, which stands in the same place.
-fn is_by_others(now: &Present, known: &Known, kept: Option<&Operation>) -> bool {
-    let Some(before) = &known.chain else {
-        return false;
-    };
+/// Whether anything is in the DID's operations that was not in `before` and is not of the one
+/// that was on its way: that one, or the one that took it back, which stands in the same place.
+fn is_by_others(now: &Present, before: &Chain, kept: Option<&Operation>) -> bool {
     let mut is_after = false;
     let mut said: Option<&Value> = None;
     now.seen
@@ -214,7 +211,7 @@ pub fn changed_by_others(now: &Present, known: &Known, kept: Option<&Operation>)
     {
         return None;
     }
-    is_by_others(now, known, kept).then(|| told(has_other_keys))
+    is_by_others(now, known_as, kept).then(|| told(has_other_keys))
 }
 
 /// What the command that made an operation would have said is left to do, had it not been cut
@@ -235,6 +232,31 @@ fn left_by(kept: &Operation) -> &'static str {
 }
 
 impl Settling<'_> {
+    /// Refuses to go on with what somebody has `agreed` to if somebody else has changed the DID
+    /// since, and writes that down, so that whoever does the same again is told and asked. What
+    /// was on its way by then is nobody else's.
+    pub fn is_as_agreed(&self, agreed: &Present, now: &Present) -> Result<(), String> {
+        let did = &now.before.did;
+        let kept = agreed.before.operation.as_deref();
+        if !is_by_others(now, &agreed.seen.chain, kept) {
+            return Ok(());
+        }
+        let note = || {
+            let store = self.place.store();
+            let known = Known {
+                chain: Some(agreed.seen.chain.clone()),
+                ..store.known(did)?
+            };
+            let found = changed_by_others(now, &known, kept);
+            store.looked(&now.before, &now.seen, found.as_deref(), (self.now)())
+        };
+        note().map_err(|e| e.to_string())?;
+        Err(format!(
+            "{did} was changed by somebody else at this moment. Nothing more was sent: run this \
+             again"
+        ))
+    }
+
     /// Looks at the DID of an account: settles what is on its way, unless writes are closed,
     /// holds what the DID says against what there is here, and writes down what somebody has
     /// to see to. `address` is this server's, with its `https://`, or nothing where nobody

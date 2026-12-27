@@ -117,6 +117,39 @@ fn the_new_server_gets_the_place_of_this_one_and_no_other() {
     );
 }
 
+/// A move takes long, and somebody else may change the DID in the middle of it. That is not
+/// signed anew unseen, whatever was agreed to before.
+#[test]
+fn what_somebody_else_does_to_the_did_meanwhile_stops_the_move() {
+    let scene = Scene::going("meanwhile");
+    let mut state = scene.directory.state(&scene.did);
+    state.rotation_keys.push(did_key(0x66));
+    let prev = plc::cid(scene.directory.log(&scene.did).last().unwrap());
+    let key = scene.here().plc_rotation_key().unwrap();
+    let mut theirs = plc::sign(&state.operation(prev.as_ref()), &key);
+    let (directory, did) = (scene.directory.clone(), scene.did.clone());
+    scene.other.twist(move |req| {
+        if req.nsid == RECOMMENDED
+            && let Some(theirs) = theirs.take()
+        {
+            directory.take(&did, theirs);
+        }
+        None
+    });
+    scene.leave(&[]).stopped(&[
+        "was changed by somebody else at this moment",
+        "is active here",
+    ]);
+    assert_eq!(scene.directory.log(&scene.did).len(), 2);
+    assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    // The next one tells of it, and goes on.
+    says(
+        &scene.leave(&[]).done(),
+        &format!("came: {}", did_key(0x66)),
+    );
+    assert_eq!(active(&scene.here(), &scene.did), Some(false));
+}
+
 /// Whoever runs the new server chose each word of what it recommends, and all of that is shown
 /// before it is signed. What would drive the terminal, or look like something else than it is,
 /// is refused, wherever it stands.
