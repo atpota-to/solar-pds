@@ -388,6 +388,12 @@ fn an_account_goes_to_another_solar_with_all_that_it_has() {
     let scene = Scene::new("one-way", &["one", "two"]);
     scene.is_at(0);
     scene.goes(0, 1, false);
+    // What it left is all there, and whoever is about to delete it here is told so.
+    let delete = [&scene.did, "--plc", &scene.directory.url];
+    scene.run(0, "delete-account", &delete).stopped(&[
+        "names https://two.localhost, to which all of its posts were sent from here",
+        "nothing was changed",
+    ]);
 }
 
 #[test]

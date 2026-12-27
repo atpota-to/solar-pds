@@ -145,8 +145,9 @@ fn show(store: &Store, did: &str, server: Option<&str>) -> Result<(), Error> {
         println!("If its DID names it here, nobody can write to it anywhere afterwards.");
         return Ok(());
     };
-    let known = store.elsewhere(&account, &address(server))?.sent;
-    let is_there = match known {
+    let known = store.elsewhere(&account, &address(server))?;
+    // What was sent there stands there, once that server was seen to have it.
+    let is_there = match known.sent.or(known.there.map(|there| there.commit)) {
         Some(sent) if sent == account.commit => "to which all of its posts were sent from here",
         Some(_) => "and what was posted here since it was sent there last is in this store alone",
         None => "and whether that server has all of it is not known here: look at it there first",
