@@ -1349,10 +1349,10 @@ mod tests {
             password.unwrap()
         );
         let session = create_session(&app, &json_body(sign_in.as_bytes()).unwrap()).unwrap();
-        let Body::Bytes(session) = session.body else {
-            unreachable!()
+        let session = match session.body {
+            Body::Bytes(session) => json_body(&session).unwrap(),
+            _ => Value::Null,
         };
-        let session = json_body(&session).unwrap();
         let token = format!("Bearer {}", text(&session, "accessJwt").unwrap());
         let auth = authenticate(
             &app,
@@ -1373,7 +1373,7 @@ mod tests {
             other.execute_batch("COMMIT").unwrap();
         });
         let refused = put_preferences(&app, &auth, &settings).unwrap_err();
-        assert_eq!((refused.status, &*refused.error), (400, "InvalidToken"));
+        assert_eq!((refused.status, refused.error), (400, "InvalidToken"));
         leaves.join().unwrap();
     }
 
