@@ -299,9 +299,14 @@ goat account plc sign --token '<code>' wish.json > signed.json
 goat account login -u <did> -p <new> --pds-host https://new.example.com
 goat account plc submit signed.json
 goat account activate
-goat account login -u <did> -p <pass> --pds-host https://pds.example.com
-goat account deactivate
+goat account login -u <did> -p <pass> --pds-host https://pds.example.com &&
+  goat account deactivate
 ```
+
+The last two are for as long as `solarpds accounts store.db` has the account active here.
+If that sign-in is refused, the account has left already, and there is nothing to
+deactivate: goat is then still signed in at the new server, and `goat account deactivate`
+would switch the account off there. If that has happened, `goat account activate` undoes it.
 
 If it had stopped before the pictures were all there, `goat account missing-blobs`
 at the new server names those. Bring them first, each with `goat blob download` here

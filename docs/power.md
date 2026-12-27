@@ -63,9 +63,9 @@ If it is stopped before the account is made, its keys are in the store, and the
 same command goes on [once writes are open](identity.md#a-new-did). `move-in --token`
 leaves the directory naming this server with the account not yet active
 here; running it again once writes are open finishes the move. `move-out`
-asks the new server to activate the account before it keeps the new DID
-document here, so that a store that closes meanwhile cannot leave the
-account active nowhere.
+too: if writes close between what it sends to the directory and the answer to
+that, the DID names the new server and the account may be active nowhere until
+they are open and the same command has run again.
 
 How full the battery is, what comes in from the panel and what is drawn can be kept
 beside the state, as something else [read it](#readings-of-the-battery-and-the-panel).
@@ -288,15 +288,19 @@ come back later.
 
 ```sh
 solarpds wind-down store.db
+sudo mkdir -p /mnt/copies
 sudo mkdir -m 700 /mnt/copies/2026-12-24
 sudo cp store.db /mnt/copies/2026-12-24/
 sudo cp -rL store.db.blobs /mnt/copies/2026-12-24/
 solarpds wake store.db
+sudo ls -l /mnt/copies/2026-12-24
 ```
 
+The last line shows the copy: a file as large as the store, and the folder if there is one.
+
 On a machine set up as in [trying
-it](trying-it.md#the-program-its-user-and-the-clock) the first and the last begin with
-`sudo -u solarpds`, and `store.db` is `/var/lib/solarpds/store.db` in all five.
+it](trying-it.md#the-program-its-user-and-the-clock) the two of `solarpds` begin with `sudo
+-u solarpds`, and `store.db` is `/var/lib/solarpds/store.db` in all of them.
 
 Copy once `wind-down` has said that the store is checkpointed, and run it again
 if it has not. `wake` is needed whether the copying went well or not: nobody can

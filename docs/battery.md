@@ -188,12 +188,17 @@ nobody has seen any of it yet.
 
 Anything that can run a command can report, and one thing only: a reading says everything
 at once, and what it leaves out counts as not known. `other/solarpds-reading` is a script
-with two examples, an old laptop's own battery and a smart plug. Keep one, change it, try
-it, and have a timer run it:
+with two examples, an old laptop's own battery and a smart plug. Keep one, change it, and
+try it:
 
 ```sh
 sudo install -m 755 other/solarpds-reading /usr/local/bin/
 sudo -u solarpds /usr/local/bin/solarpds-reading
+```
+
+Once that says nothing, have a timer run it:
+
+```sh
 sudo install -m 644 other/solarpds-reading.service other/solarpds-reading.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now solarpds-reading.timer
@@ -224,11 +229,11 @@ One line, such as `--battery 72 --draw 4.1 --for 300 --zone +0100`, and then the
 what is written. No answer means that it was taken, and an answer says what was wrong. One
 that comes less than a minute after the last is refused.
 
-To take away the script and its timer:
+To take away the script and its timer, without the first line if there never was one:
 
 ```sh
 sudo systemctl disable --now solarpds-reading.timer
-sudo rm /usr/local/bin/solarpds-reading \
+sudo rm -f /usr/local/bin/solarpds-reading \
      /etc/systemd/system/solarpds-reading.service /etc/systemd/system/solarpds-reading.timer
 sudo systemctl daemon-reload
 ```

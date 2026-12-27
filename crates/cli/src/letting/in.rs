@@ -128,8 +128,8 @@ fn say(whose: &Whose<'_>, found: &Found<'_>, terms: &Terms, us: &str) -> Result<
         say_how(whose, found, terms, us)?;
     }
     println!(
-        "It takes in {} GB at most: --most sets another bound. Only this closes it, and ends who \
-         has signed in with the pass. A tool that signs out does not: {} --close",
+        "It takes in {} GB at most: --most sets another bound. This closes it before its time, and \
+         ends who has signed in with the pass, which a tool that signs out does not: {} --close",
         terms.most / GB,
         whose.command("let-in")
     );

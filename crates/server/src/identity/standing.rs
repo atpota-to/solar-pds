@@ -7,10 +7,12 @@ use solarpds_repo::datetime;
 use solarpds_store::{Door, Error, Operation, Store, Then};
 
 /// What is said of an account that a tool brought and that is active here: the last thing that
-/// the tool does is at the other server, and nobody here knows whether it did.
-pub(crate) const LEFT_THERE: &str = "If the tool was stopped before it was done, the account may \
-                                     be active at the old server too: sign in there, and `goat \
-                                     account deactivate`";
+/// the tool does is at the other server, and nobody here knows whether it did. Nor is it known
+/// here whether it was a `move-out`, which has the account inactive there before it lands.
+pub(crate) const LEFT_THERE: &str = "A `move-out` has left nothing to do at the old server. If \
+                                     another tool was stopped before it was done, the account may \
+                                     be active there too: sign in there, and `goat account \
+                                     deactivate`";
 
 /// What there is to say of the door, the operation that is on its way and the writes of a
 /// DID, each in a line. Nothing for an account that simply lives here.
