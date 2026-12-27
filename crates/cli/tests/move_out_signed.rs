@@ -147,6 +147,39 @@ fn what_somebody_else_did_with_the_did_does_not_go_along_unasked() {
     );
 }
 
+/// Nor where the move was sent before that, and was lost: it can never land then. Whoever gives
+/// the same move again is asked, and whoever calls it off is told.
+#[test]
+fn what_somebody_else_did_since_a_move_was_lost_is_told_and_asked_about() {
+    for is_called_off in [false, true] {
+        let scene = Scene::going("lost-since");
+        scene
+            .directory
+            .twist(|req| (req.method == "POST").then(Reply::nothing));
+        scene.leave(&[]).stopped(&["is inactive here until it is"]);
+        scene.directory.straight();
+        changed(&scene, |state| {
+            state.also_known_as.push("https://thief.test".into());
+        });
+        let word = "somebody has one of its keys";
+        let said = if is_called_off {
+            let args = ["move-out", "here.db", &scene.did, "--close", "--plc"];
+            let args = [&args[..], &[&scene.directory.url]].concat();
+            scene.run(args, &[]).done()
+        } else {
+            let mut args = scene.out_args();
+            args.retain(|arg| *arg != "--yes");
+            let asks = ["it goes along with", "nothing was sent", "is active here"];
+            scene.run(args, &[]).stopped(&asks)
+        };
+        says(&said, "can never land");
+        assert_eq!(said.matches(word).count(), 1, "{said}");
+        let accounts = ["accounts", "here.db"].to_vec();
+        says(&scene.run(accounts, &[]).done(), word);
+        assert_eq!(active(&scene.here(), &scene.did), Some(true));
+    }
+}
+
 /// A move takes long, and somebody else may change the DID in the middle of it. That is not
 /// signed anew unseen, whatever was agreed to before.
 #[test]

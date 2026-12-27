@@ -464,6 +464,41 @@ fn an_arrival_is_let_go_of_and_the_account_finishes_it_if_it_lands_after_all() {
     assert!(home.is_active());
 }
 
+/// What somebody else did once an account had come is told of, whoever goes on with that. What
+/// was done where it was before is nothing that this store was to know, whether that kept it from
+/// coming or was what another code of the old server had it come by.
+#[test]
+fn what_was_done_after_an_arrival_is_told_of_and_what_was_done_instead_is_not() {
+    for (first, by_others) in [(true, true), (true, false), (false, true)] {
+        let home = arriving("settling-arrive-since", &Plc::start());
+        let further = |name: &str| {
+            let name = name.to_owned();
+            move |state: &mut State| state.also_known_as.push(name)
+        };
+        let op = arrival(&home);
+        no(&home);
+        stays(arrive(&home, &op));
+        if !by_others {
+            let mut state = plc::state_of(&op).unwrap();
+            further("https://me.example.com")(&mut state);
+            stays(arrive(&home, &after(&home.log(), &a_key(40), &state)));
+        }
+        home.plc.usual();
+        if first {
+            home.plc.directory.take(&home.did, &op);
+        }
+        if by_others {
+            let by = [a_key(40), home.ours.clone()];
+            home.by_others(&by[usize::from(first)], further("https://else.example.com"));
+        }
+        let settled = settled(home.with(|s| s.go_on(&home.did)));
+        assert_eq!(matches!(settled, Settled::Landed(_)), first);
+        assert_eq!(home.is_active(), first);
+        let found = home.store.known(&home.did).unwrap().found;
+        assert_eq!(found.is_some(), first && by_others, "{found:?}");
+    }
+}
+
 /// The directory is needed only for what may still land and has to be undone there.
 #[test]
 fn what_needs_no_directory_is_closed_without_one() {

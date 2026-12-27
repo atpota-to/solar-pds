@@ -101,7 +101,7 @@ pub struct Settling<'a> {
 
 /// A DID as it is now: what there was of it here, and what was read of it after that. It is
 /// handed about as a pointer, as [`Before`] is.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Present {
     /// What there was here.
     pub before: Box<Before>,
@@ -532,16 +532,33 @@ impl Settling<'_> {
     }
 
     /// Goes on with what is on its way, whatever made it: settles it, or sends the same bytes
-    /// again and reads back. One that somebody else has to send is not sent.
+    /// again and reads back. One that somebody else has to send is not sent. If somebody else
+    /// changed the DID before it was over, [`Settling::ready`] says so afterwards.
     pub fn go_on(&self, did: &str) -> Result<End, Halt> {
         let (settled, mut now) = self.settle(did)?;
         match now.before.operation.take() {
             None => Ok(End::Nothing),
-            Some(kept) if !stays(&settled) || kept.is_handed_out() => {
+            Some(kept) if !stays(&settled) => {
+                self.others_since(&kept, &now)?;
                 Ok(ended_so(did, kept, settled, now))
             }
+            Some(kept) if kept.is_handed_out() => Ok(ended_so(did, kept, settled, now)),
             Some(kept) => self.send(did, kept, false),
         }
+    }
+
+    /// Writes down that somebody else changed the DID since an operation was made that is over
+    /// now, and gives that. Not if it was to have the account arrive and is not what did: what is
+    /// done with a DID whose account is elsewhere is nothing that this store was to know.
+    fn others_since(&self, kept: &Operation, now: &Present) -> Result<Option<String>, Error> {
+        let mut links = now.seen.chain.links().iter();
+        if kept.maker.then() == Then::Arrive && links.all(|link| link.cid != *kept.signed.cid()) {
+            return Ok(None);
+        }
+        // The account is active or has other keys since, by what was settled.
+        let mut now = now.clone();
+        now.before = self.place.store().before(&now.before.did)?;
+        self.note_others(&now, &kept.followed, Some(kept))
     }
 
     /// Sends what is kept, and reads back.
@@ -563,6 +580,10 @@ impl Settling<'_> {
             Err(why) => return Ok(End::Stays(refused.unwrap_or_else(|| why.to_string()))),
         };
         let Some(why) = refused.filter(|_| stays(&settled)) else {
+            // If it was settled by another command, what follows it may be that one's own.
+            if !stays(&settled) && now.before.operation.is_some() {
+                self.others_since(&kept, &now)?;
+            }
             return Ok(ended_so(did, kept, settled, now));
         };
         let is_as_it_was = match &settled {
@@ -693,6 +714,9 @@ impl Settling<'_> {
             return self.let_go(did, is_change, false);
         };
         if !stays(&settled) {
+            if let Some(found) = self.others_since(&kept, &now)? {
+                (self.say)(&found);
+            }
             self.let_go(did, is_change, false)?;
             return Ok(ended_so(did, kept, settled, now));
         }

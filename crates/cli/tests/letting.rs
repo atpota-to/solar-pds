@@ -651,6 +651,28 @@ fn closing_a_door_takes_back_what_was_handed_out_at_it() {
     scene.directory.take(&did, op);
 }
 
+/// What was handed out can never land once somebody with a copy of the store has used its key,
+/// and to close the door is told so.
+#[test]
+fn closing_a_door_tells_what_somebody_else_did_since() {
+    let scene = Scene::new("close-since");
+    let did = scene.account("here.db", "ann.example.org", "here.test", &[did_key(1)]);
+    scene.let_out(&did, &[]).done();
+    handed_out(&scene, &did);
+    let mut state = scene.directory.state(&did);
+    state.also_known_as.push("https://thief.test".to_owned());
+    let prev = plc::cid(scene.directory.log(&did).last().unwrap());
+    let ours = scene.here().plc_rotation_key().unwrap();
+    let theirs = plc::sign(&state.operation(prev.as_ref()), &ours).unwrap();
+    scene.directory.take(&did, theirs);
+    let close = ["let-out", "here.db", &did, "--close"];
+    let said = scene.run(&close, &[]).done();
+    says(&said, "somebody has one of its keys");
+    says(&said, "is closed");
+    assert!(is_active(&scene, &did));
+    scene.let_out(&did, &[]).stopped(&["it goes along with"]);
+}
+
 #[test]
 fn a_door_stays_with_the_directory_that_it_was_opened_with() {
     let scene = Scene::new("directory");

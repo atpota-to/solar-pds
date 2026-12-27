@@ -545,6 +545,29 @@ fn a_change_that_was_cut_off_goes_on_after_what_a_lower_key_did() {
     assert_eq!(scene.directory.state(&did).handle(), Some("d.example.com"));
 }
 
+/// Somebody with a copy of the store used its key after a change whose answer was lost, so that
+/// this can never land. Whoever calls it off hears of that, and it is not over with that word.
+#[test]
+fn to_call_a_change_off_tells_what_somebody_else_did_since() {
+    let (scene, did) = one("called-off", &[1]);
+    scene.twist(|_, asked: &Asked| match asked.is_post() {
+        true => How::HangsUp,
+        false => How::Usual,
+    });
+    scene
+        .run(&change(&did, &["--handle", "b.example.com"]))
+        .stopped(&["The same command goes on with it"]);
+    scene.straight();
+    let ours = scene.store_key("here.db");
+    let further = |state: &mut plc::State| state.also_known_as.push("https://thief.test".into());
+    scene.change(&did, &ours, None, further).unwrap();
+    let said = scene.run(&change(&did, &["--close"])).done();
+    says(&said, "can never land");
+    let word = "somebody has one of its keys";
+    assert_eq!(said.matches(word).count(), 1, "{said}");
+    says(&scene.looks(&did).unwrap(), word);
+}
+
 /// The owner did with another tool what a change was to do whose answer was lost. To run that
 /// once more is no help then, and nor is the key that signed it if its file is gone.
 #[test]
@@ -718,6 +741,30 @@ fn what_somebody_else_does_after_the_question_is_asked_about_as_well() {
         }
         assert_eq!(stopped, 1);
     }
+}
+
+/// And if they do that before the owner's operation gets there, which then is refused. The next
+/// run would sign it anew.
+#[test]
+fn what_somebody_else_does_before_a_change_gets_there_is_asked_about_as_well() {
+    let (scene, did) = one("before-it", &[1]);
+    let mut state = scene.directory.state(&did);
+    state.also_known_as.push("https://thief.test".into());
+    let prev = plc::cid(scene.directory.log(&did).last().unwrap());
+    let ours = scene.store_key("here.db");
+    let theirs = plc::sign(&state.operation(prev.as_ref()), &ours).unwrap();
+    let whose = did.clone();
+    scene.twist(move |there, asked: &Asked| {
+        if asked.is_post() {
+            there.ledger().take(&whose, &theirs).unwrap();
+        }
+        How::Usual
+    });
+    let args = change(&did, &["--handle", "b.example.com"]);
+    scene.run(&args).stopped(&["can never land"]);
+    scene.straight();
+    let words = ["somebody has one of its keys", "nothing was sent"];
+    scene.run(&args).stopped(&words);
 }
 
 /// Keys that were put in with another tool are told of until whoever did that says so, and

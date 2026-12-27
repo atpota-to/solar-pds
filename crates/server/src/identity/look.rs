@@ -241,20 +241,33 @@ impl Settling<'_> {
         if !is_by_others(now, &agreed.seen.chain, kept) {
             return Ok(());
         }
-        let note = || {
-            let store = self.place.store();
-            let known = Known {
-                chain: Some(agreed.seen.chain.clone()),
-                ..store.known(did)?
-            };
-            let found = changed_by_others(now, &known, kept);
-            store.looked(&now.before, &now.seen, found.as_deref(), (self.now)())
-        };
-        note().map_err(|e| e.to_string())?;
+        let noted = self.note_others(now, &agreed.seen.chain, kept);
+        noted.map_err(|e| e.to_string())?;
         Err(format!(
             "{did} was changed by somebody else at this moment. Nothing more was sent: run this \
              again"
         ))
+    }
+
+    /// Writes down that somebody else changed the DID since it `was` so, if they did, and gives
+    /// that: what was read is known from then on, and no look finds it any more. `kept` is what
+    /// was on its way.
+    pub(super) fn note_others(
+        &self,
+        now: &Present,
+        was: &Chain,
+        kept: Option<&Operation>,
+    ) -> Result<Option<String>, Error> {
+        let store = self.place.store();
+        let known = Known {
+            chain: Some(was.clone()),
+            ..store.known(&now.before.did)?
+        };
+        let found = changed_by_others(now, &known, kept);
+        if found.is_some() {
+            store.looked(&now.before, &now.seen, found.as_deref(), (self.now)())?;
+        }
+        Ok(found)
     }
 
     /// Looks at the DID of an account: settles what is on its way, unless writes are closed,
