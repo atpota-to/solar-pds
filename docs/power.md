@@ -379,13 +379,21 @@ Then:
    If it is stopped halfway, the same line goes on. Do that before anything is
    deleted there, and not `solarpds activate`, which makes it active as it is in the
    copy. `plc look`, the log and `accounts` name both, as they cannot tell which it
-   is. If it was made active already, the same `move-out` changes nothing, and names
-   the public posts that are only at the other machine and the line that brings them.
-   It says nothing of what the account wrote in spaces: `solarpds spaces export` there
-   and `solarpds spaces import` here [take that along](spaces.md#the-commands), a space
-   at a time. A space of its own that was let go of at both by then does not come back.
+   is. If it was made active already, the same `move-out` changes nothing. It names the
+   public posts that are only at the other machine, or not here as they are there, and
+   the line that brings those that are missing here. One that was changed there and is
+   here as it was before is left to its owner. It says nothing of the settings, nor of
+   what the account wrote in spaces: `solarpds spaces export` there and `solarpds
+   spaces import` here [take that along](spaces.md#the-commands), a space at a time. A space of its own that was let go of at both by then does not come back.
    The run that finishes the move names it, with the way to what the account wrote in
    it.
+
+   That run can also end with a refusal of this server, which says how many records are
+   here that are not in what comes. Then the account had left here with another program
+   than `move-out`, and something was deleted or changed while it was away: nothing in the
+   copy tells that another server ever had these. Nothing is gone yet. If they may go, the
+   `let-in` that the answer names, with `--replace-posts`, allows it, and the same
+   `move-out` goes on. `solarpds export` here keeps them in a file before that.
 
    What either of these two posted in public while it was away is still at the
    other server, and `solarpds bring-posts` [fetches
@@ -500,8 +508,9 @@ it lately. If somebody has changed it, you have 72 hours from then to [have the
 account back](moving.md#having-an-account-back) with your recovery key.
 
 That leaves the keys. [`plc change --new-keys`](moving.md#new-keys-for-a-store-that-somebody-has)
-makes new ones for every account and for the store, in two steps, with a copy between
-them.
+makes new ones for every `did:plc` account and for the store, in two steps, with a copy
+between them. It leaves a `did:web` as it is, and does nothing on a store that has no
+other accounts. How one of those gets another key is told there as well.
 
 The best time for all this is before. A copy that somebody has encrypted, with a
 password that is kept elsewhere, is of no use to whoever finds it. The program

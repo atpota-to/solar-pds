@@ -188,6 +188,8 @@ pub struct Compared<'s> {
     server: String,
     /// Where the repo stands there.
     now: Stand,
+    /// Whether it stood there later once.
+    is_back: bool,
     /// How many records there are in it.
     pub records: u64,
 }
@@ -242,11 +244,12 @@ fn present(conn: &Connection) -> Result<bool, Error> {
 }
 
 /// Whether all that an account has here is known to have been at the server with this address
-/// as well, and a repo of this revision is no older than what was here and there.
+/// as well, or at `any`, and a repo of this revision is no older than what was here and there.
 pub(crate) fn had_all(
     conn: &Connection,
     account: i64,
     server: Option<&str>,
+    any: bool,
     rev: i64,
 ) -> Result<bool, Error> {
     // An address is kept as `address` of the server's crate writes it.
@@ -254,12 +257,12 @@ pub(crate) fn had_all(
         && conn
             .prepare_cached(
                 "SELECT 1 FROM elsewhere e JOIN account a ON a.id = e.account
-                 WHERE a.id = ?1 AND e.server = lower(rtrim(?2, '/')) AND e.server <> ''
+                 WHERE a.id = ?1 AND (?4 OR e.server = lower(rtrim(?2, '/'))) AND e.server <> ''
                      AND max(a.rev, ifnull(e.there_rev, 0)) <= ?3
                      AND (e.there_commit = a.commit_cid
                          OR (e.sent_commit = a.commit_cid AND e.had = e.sent))",
             )?
-            .exists((account, server, rev))?)
+            .exists((account, server, rev, any))?)
 }
 
 /// Sees that there is a row for what is known of an account at a server.
@@ -704,6 +707,7 @@ impl Store {
             account: id,
             server: server.to_owned(),
             now,
+            is_back: there.is_some_and(|there| there.rev > now.rev),
             records,
         })
     }
@@ -845,63 +849,50 @@ impl Compared<'_> {
         Ok(())
     }
 
-    /// How many records here would be lost if what is there took their place: they are not
-    /// there as they are here, and are not known to have been at any other server. What was
-    /// sent to one, and was not seen there since, is not known to have arrived. With the
-    /// first of them, at most `limit`. None, if nothing is known of any other server: then
-    /// it cannot be told of any.
+    /// How many records here may be lost if what is there takes their place: they are not there as
+    /// they are here, and that server is not known to have had them. Whether another had them
+    /// does not count, as that one may be gone. What was sent there and was not seen there since is
+    /// not known to have arrived, and what a server lacks that stands earlier than it did was not
+    /// deleted there. None, if nothing was written here since the last import: then that is
+    /// what goes. With the first of them, at most `limit`.
     pub fn only_ever_here(&self, limit: usize) -> Result<(u64, Vec<Difference>), Error> {
         let conn = self.staging.conn;
+        let sql = "SELECT did FROM account WHERE id = ?1";
+        let did: String = conn.query_row(sql, [self.account], |row| row.get(0))?;
+        let kept = crate::chain::known(conn, &did)?.import;
+        if kept.map(|cid| cid.as_bytes().to_vec()) == Some(commit_here(conn, self.account)?) {
+            return Ok(Default::default());
+        }
+        let mut had = marks(conn, "had", self.account, &self.server)?;
+        if self.is_back {
+            had.clear();
+        }
+        self.gone(limit, &|mark| had.binary_search(mark).is_ok())
+    }
+
+    /// How many records here are not there, or not as they are here, whatever is known of why,
+    /// with the first of them, at most `limit`.
+    pub fn not_as_here(&self, limit: usize) -> Result<(u64, Vec<Difference>), Error> {
+        self.gone(limit, &|_| false)
+    }
+
+    /// The same without those that are `known`.
+    fn gone(
+        &self,
+        limit: usize,
+        known: &dyn Fn(&Mark) -> bool,
+    ) -> Result<(u64, Vec<Difference>), Error> {
         let (mut count, mut some) = (0, Vec::new());
-        if !present(conn)? {
-            return Ok((count, some));
-        }
-        let mut known: Vec<Mark> = Vec::new();
-        let mut is_any = false;
-        // What was sent to a server is not known to have arrived there. What was taken in
-        // here did come from one.
-        let mut stmt = conn.prepare(
-            "SELECT had, iif(server = ?2, sent, NULL) FROM elsewhere
-             WHERE account = ?1 AND (had IS NOT NULL OR sent IS NOT NULL)",
-        )?;
-        let mut rows = stmt.query((self.account, ANY))?;
-        while let Some(row) = rows.next()? {
-            is_any = true;
-            for at in [0, 1] {
-                let marks = row.get_ref(at)?.as_blob_or_null();
-                let marks = marks.map_err(rusqlite::Error::from)?.unwrap_or_default();
-                known.extend(marks.as_chunks().0);
-            }
-        }
-        known.sort_unstable();
-        if !is_any {
-            return Ok((count, some));
-        }
-        let mut stmt = conn.prepare(
+        let mut stmt = self.staging.conn.prepare(
             "SELECT r.collection, r.rkey, r.cid, t.cid
              FROM main.record r LEFT JOIN staging.theirs t USING (collection, rkey)
              WHERE r.account = ?1 AND r.cid IS NOT t.cid ORDER BY 1, 2",
         )?;
         let mut rows = stmt.query([self.account])?;
         while let Some(row) = rows.next()? {
-            if known.binary_search(&mark_in(row)?).is_ok() {
+            if known(&mark_in(row)?) {
                 continue;
             }
-            count += 1;
-            if some.len() < limit {
-                some.push(difference(row, 3, 2)?);
-            }
-        }
-        Ok((count, some))
-    }
-
-    /// How many records here have none under their name there, whatever is known of why, with
-    /// the first of them, at most `limit`.
-    pub fn not_there(&self, limit: usize) -> Result<(u64, Vec<Difference>), Error> {
-        let (mut count, mut some) = (0, Vec::new());
-        let mut stmt = self.staging.conn.prepare(NOT_THERE)?;
-        let mut rows = stmt.query([self.account])?;
-        while let Some(row) = rows.next()? {
             count += 1;
             if some.len() < limit {
                 some.push(difference(row, 3, 2)?);

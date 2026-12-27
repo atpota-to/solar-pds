@@ -434,13 +434,17 @@ Until that has landed it is a race with whoever has the old ones. If an account 
 no recovery key both runs refuse to begin, since then only this one machine could
 change its DID: give one along with `--recovery-key`, to each of the two. Afterwards
 delete the older copies, look at `solarpds app-password store.db <did> list` for
-what you did not make, and sign in to the apps anew. A [did:web](#a-didweb) is left as it
-is by this. For another signing key its account has to move to another server, be
-[deleted here](#from-one-solar-pds-to-another), and come back: one that comes back to a
-store which still has it gets its old key again, the one that somebody else has. What was
-in the store, spaces and all, has been read, and nothing takes that back. [If a copy or
-the card is lost](power.md#if-a-copy-or-the-card-is-lost) says what each part of it was
-good for.
+what you did not make, and sign in to the apps anew. What was in the store, spaces and
+all, has been read, and nothing takes that back. [If a copy or the card is
+lost](power.md#if-a-copy-or-the-card-is-lost) says what each part of it was good for.
+
+A [did:web](#a-didweb) is left as it is by this. For another signing key `solarpds plc key
+<key-file>` makes one, its owner publishes the document with that in it, and then
+`solarpds identity store.db <document> --any-key` and `solarpds signing-key store.db <did>
+<key-file>` have it in use here. Another key for spaces takes a move to another server,
+being [deleted here](#from-one-solar-pds-to-another), and coming back: who comes back to a
+store which still has the account gets the old keys again. On a store that has only such
+accounts the command changes nothing at all.
 
 ### another recovery key
 

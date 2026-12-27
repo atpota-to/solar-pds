@@ -7,6 +7,7 @@ use crate::operation::{Before, Here};
 use crate::write::append_event;
 use crate::{Account, Error, Store};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
+use solarpds_drisl::Cid;
 use solarpds_repo::Event;
 
 /// The status a deactivated account has, as `#account` events and
@@ -133,6 +134,11 @@ pub(crate) fn deactivate_in(
         "UPDATE account SET status = ?2 WHERE id = ?1",
         (id, DEACTIVATED),
     )?;
+    // What an import kept was in use since, and may be nowhere else by now. That there was one is
+    // still known, and not which.
+    if crate::chain::known(tx, did)?.import.is_some() {
+        crate::chain::imported(tx, did, &Cid::of_raw(&[]))?;
+    }
     let event = Event::Account {
         did,
         active: false,

@@ -850,7 +850,8 @@ impl MoveIn<'_> {
 
     /// Sees that nothing is lost if the repo here is replaced by the one from the old
     /// server, which was written to later: something may have been written here alone,
-    /// as by an app that did not know that the account had left.
+    /// as by an app that did not know that the account had left, or have been at a server
+    /// that is gone.
     fn nothing_only_here(&self, posts: &Posts<'_>, now: Stand) -> Result<(), String> {
         let did = &posts.account.did;
         let looked = posts.only_ever_here(now).map_err(|why| {
@@ -866,10 +867,11 @@ impl MoveIn<'_> {
         };
         Err(format!(
             "some of {did}'s records here are not at {}, or not like this, and are not known to \
-             have been at any other server: {names}. Moving in puts the repo from there in the \
-             place of the one here, and they would be lost if they were only ever here. If a \
-             copy of the store was put back, they may also have been deleted or changed there \
-             since. `solarpds export {} {did} <file.car>` keeps a copy of what is here, and \
+             have been there: {names}. Moving in puts the repo from there in the place of the one \
+             here, and no other server may have them. If they were there once, as after a move by \
+             another program or before a copy of this store was put back, they were deleted or \
+             changed there since. \
+             `solarpds export {} {did} <file.car>` keeps a copy of what is here, and \
              --replace-posts has the one from there take its place",
             self.from,
             typed(self.store)

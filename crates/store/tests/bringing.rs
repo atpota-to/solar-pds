@@ -12,7 +12,7 @@ mod common;
 
 use common::{Repo, TempDir, record_bytes};
 use solarpds_drisl::Cid;
-use solarpds_repo::{Curve, SigningKey};
+use solarpds_repo::{Curve, PublicKey, SigningKey};
 use solarpds_store::{
     Account, DoorId, Error, ImportError, ImportOptions, RecordWrite, Seen, Store, Terms,
 };
@@ -30,10 +30,19 @@ const OPTIONS: ImportOptions<'_> = ImportOptions {
     deactivated: true,
 };
 
-/// What the DID says: the server that it names, if it names one.
-fn seen(server: Option<&str>) -> Seen {
-    let document = solarpds_drisl::from_json(format!(r#"{{"id":"{DID}"}}"#).as_bytes());
-    Seen::of_document(&document.unwrap(), server, None).unwrap()
+/// What the DID says: the server that it names, and the key as a `did:key`, if it names any.
+fn seen(server: Option<&str>, key: Option<&str>) -> Seen {
+    let method = key.map(|key| {
+        let key = key.trim_start_matches("did:key:");
+        format!(
+            r##"{{"id":"{DID}#atproto","type":"Multikey","controller":"{DID}",
+                "publicKeyMultibase":"{key}"}}"##
+        )
+    });
+    let methods = method.unwrap_or_default();
+    let document = format!(r#"{{"id":"{DID}","verificationMethod":[{methods}]}}"#);
+    let document = solarpds_drisl::from_json(document.as_bytes()).unwrap();
+    Seen::of_document(&document, server, None).unwrap()
 }
 
 /// Opens the door in, or has the one that is open go on, with or without leave to replace
@@ -50,7 +59,11 @@ fn door(store: &Store, replace_posts: bool) -> DoorId {
         most: solarpds_store::DOOR_BYTES,
     };
     let known = store.known(DID).unwrap().chain;
-    let seen = seen(known.as_ref().and_then(|chain| chain.server()));
+    let known = known.as_ref();
+    let seen = seen(
+        known.and_then(|chain| chain.server()),
+        known.and_then(|chain| chain.signing_key()),
+    );
     let before = store.before(DID).unwrap();
     let opened = store.open_door(&before, &seen, terms, None, false, NOW);
     opened.unwrap().0.id
@@ -170,7 +183,7 @@ fn a_repo_that_would_lose_something_is_refused_and_says_what() {
 fn names(store: &Store, server: &str) {
     let before = store.before(DID).unwrap();
     store
-        .looked(&before, &seen(Some(server)), None, NOW)
+        .looked(&before, &seen(Some(server), None), None, NOW)
         .unwrap();
 }
 
@@ -232,6 +245,36 @@ fn an_account_that_comes_home_is_not_asked_about_what_was_deleted_where_it_was()
     assert_eq!((done.records, done.gone), (2, 1));
 }
 
+/// A copy from while the account was away is put back after it has come home. The DID names this
+/// server by then, and not the one that had all that is here.
+#[test]
+fn a_copy_that_was_put_back_is_not_asked_about_what_was_deleted_where_it_was() {
+    let dir = TempDir::new("bringing-copy");
+    let mut store = Store::open(&dir.file("s.db")).unwrap();
+    let here = was_here(&mut store);
+    let less = changed(&here, &["app.bsky.feed.post/one"], &[], NOW + 30);
+    let who = account(&store);
+    let ours = store.signing_key_public(&who).unwrap().unwrap();
+    let other = SigningKey::from_bytes(Curve::K256, &[8; 32]).unwrap();
+    let names = |store: &Store, key: &PublicKey| {
+        let seen = seen(Some("https://here.test"), Some(&key.to_did_key()));
+        let before = store.before(DID).unwrap();
+        store.looked(&before, &seen, None, NOW).unwrap();
+    };
+    let is_refused = |done| matches!(done, Err(ImportError::OnlyHere { records: 1, .. }));
+    names(&store, &ours);
+    // It is not known to have been anywhere.
+    assert!(is_refused(bring(&mut store, &less)));
+    let there = "https://there.test";
+    store.sending_elsewhere(&who, there).unwrap();
+    store.arrived_elsewhere(&who, there).unwrap();
+    // With another key it is another server, wherever that is.
+    names(&store, &other.public());
+    assert!(is_refused(bring(&mut store, &less)));
+    names(&store, &ours);
+    assert_eq!(bring(&mut store, &less).unwrap(), 2);
+}
+
 /// The door is looked at as the repo is put in its place, and not only before it was read.
 #[test]
 fn nothing_comes_through_a_door_that_was_closed_meanwhile() {
@@ -289,6 +332,38 @@ fn what_an_import_kept_gives_way_to_a_later_one_and_to_no_older_one() {
         Err(ImportError::OnlyHere { records: 1, .. })
     ));
     assert_eq!(account(&store).commit, second.commit_cid);
+}
+
+/// The account came with a repo that its key here has signed, as from a server that signs nothing
+/// anew, was active here and wrote nothing before it went on. What is here is no waiting copy any
+/// more: it may be the last one.
+#[test]
+fn what_an_import_kept_is_not_given_away_once_the_account_was_active() {
+    let dir = TempDir::new("bringing-was-active");
+    let mut store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &common::key(), NOW).unwrap();
+    store.deactivate(DID, NOW).unwrap();
+    let first = Repo::build(DID, 20, 1);
+    let micros = first.commit.rev.timestamp_micros();
+    assert_eq!(bring(&mut store, &first).unwrap(), 21);
+    let ours = common::key().public().to_did_key();
+    let here = seen(Some("https://here.test"), Some(&ours));
+    let before = store.before(DID).unwrap();
+    store.looked(&before, &here, None, NOW).unwrap();
+    store.activate(DID, micros + 1).unwrap();
+    let who = account(&store);
+    assert_eq!(who.commit, first.commit_cid);
+    store.deactivate(DID, micros + 2).unwrap();
+    names(&store, "https://third.test");
+    let gone = "app.bsky.actor.profile/self";
+    let less = changed(&first, &[gone], &[], micros + 3);
+    let done = bring(&mut store, &less);
+    assert!(matches!(
+        done,
+        Err(ImportError::OnlyHere { records: 1, .. })
+    ));
+    // That a repo was brought is known all the same.
+    assert!(store.known(DID).unwrap().import.is_some());
 }
 
 #[test]
