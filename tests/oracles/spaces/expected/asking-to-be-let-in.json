@@ -1,0 +1,349 @@
+{
+ "a space of members": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "a member": {
+  "status": 200
+ },
+ "a delegation token": {
+  "begins": "now",
+  "header": {
+   "alg": "ES256K",
+   "kid": "#atproto",
+   "typ": "atproto-space-delegation+jwt"
+  },
+  "lasts": 60,
+  "payload": {
+   "aud": "<alice>#atproto_pds",
+   "iss": "<bob>",
+   "jti": "string",
+   "sub": "at:space/<alice>/test.solar.room/club"
+  }
+ },
+ "a delegation token for a space nobody has": {
+  "begins": "now",
+  "header": {
+   "alg": "ES256K",
+   "kid": "#atproto",
+   "typ": "atproto-space-delegation+jwt"
+  },
+  "lasts": 60,
+  "payload": {
+   "aud": "did:web:other.test#atproto_pds",
+   "iss": "<bob>",
+   "jti": "string",
+   "sub": "at:space/did:web:other.test/test.solar.room/none"
+  }
+ },
+ "the member": {
+  "begins": "now",
+  "header": {
+   "alg": "ES256K",
+   "kid": "#atproto",
+   "typ": "atproto-space-credential+jwt"
+  },
+  "lasts": 600,
+  "payload": {
+   "cnf": {
+    "kid": "<key 1>"
+   },
+   "iss": "<alice>",
+   "jti": "string",
+   "sub": "at:space/<alice>/test.solar.room/club"
+  },
+  "rest": [
+   "credential"
+  ]
+ },
+ "the authority, before anybody wrote": [
+  "credential"
+ ],
+ "the authority, once she wrote": [
+  "credential",
+  "spaceRev"
+ ],
+ "nobody": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "the same token twice": {
+  "first": 200,
+  "second": {
+   "error": "InvalidDelegationToken",
+   "message": "delegation token has already been used"
+  }
+ },
+ "a session along with it, which is not looked at": 200,
+ "a key of the other curve": {
+  "error": "InvalidRequest",
+  "message": "credentialKey must be a P-256 did:key",
+  "status": 400
+ },
+ "a key that is none": {
+  "error": "InvalidRequest",
+  "message": "credentialKey must be a P-256 did:key",
+  "status": 400
+ },
+ "a space that is not there": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "a space of an authority that is not here": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "a token for another space": {
+  "error": "InvalidDelegationToken",
+  "message": "Delegation token subject does not match requested space",
+  "status": 400
+ },
+ "one by a member with a server of her own": 200,
+ "one for another audience": {
+  "error": "InvalidDelegationToken",
+  "message": "delegation token audience does not match the space authority",
+  "status": 400
+ },
+ "one for the authority without its service": {
+  "error": "InvalidDelegationToken",
+  "message": "delegation token audience does not match the space authority",
+  "status": 400
+ },
+ "one without an audience": {
+  "error": "InvalidDelegationToken",
+  "message": "missing token \"aud\"",
+  "status": 400
+ },
+ "one of another type": {
+  "error": "InvalidDelegationToken",
+  "message": "wrong token type: expected \"atproto-space-delegation+jwt\", got \"JWT\"",
+  "status": 400
+ },
+ "one by another key": {
+  "error": "InvalidDelegationToken",
+  "message": "wrong token \"kid\": expected \"#atproto\", got \"#other\"",
+  "status": 400
+ },
+ "one that has ended": {
+  "error": "InvalidDelegationToken",
+  "message": "token expired",
+  "status": 400
+ },
+ "one from a time to come": {
+  "body": {
+   "credential": "<token>",
+   "spaceRev": "<tid 1>"
+  },
+  "status": 200
+ },
+ "one without a number": {
+  "error": "InvalidDelegationToken",
+  "message": "a delegation token requires a \"jti\"",
+  "status": 400
+ },
+ "one by what is no DID": {
+  "error": "InvalidDelegationToken",
+  "message": "Invalid delegation token: Poorly formatted DID: erin",
+  "status": 400
+ },
+ "one by a DID nobody has": {
+  "error": "InvalidDelegationToken",
+  "message": "Invalid delegation token: fetch failed",
+  "status": 400
+ },
+ "one by a DID the directory does not have": {
+  "error": "InvalidDelegationToken",
+  "message": "could not resolve DID: <did 1>",
+  "status": 400
+ },
+ "one by another member, but signed by her": {
+  "error": "InvalidDelegationToken",
+  "message": "invalid token signature",
+  "status": 400
+ },
+ "one for what is no space": {
+  "error": "InvalidDelegationToken",
+  "message": "space token subject is not a space URI: club",
+  "status": 400
+ },
+ "one that ended a moment ago": {
+  "body": {
+   "credential": "<token>",
+   "spaceRev": "<tid 1>"
+  },
+  "status": 200
+ },
+ "one that lasts ten minutes": 200,
+ "one that lasts a year": {
+  "body": {
+   "credential": "<token>",
+   "spaceRev": "<tid 1>"
+  },
+  "status": 200
+ },
+ "one with nothing in it": {
+  "error": "InvalidDelegationToken",
+  "message": "malformed token: expected 3 parts",
+  "status": 400
+ },
+ "a space credential in its place": {
+  "error": "InvalidDelegationToken",
+  "message": "wrong token type: expected \"atproto-space-delegation+jwt\", got \"atproto-space-credential+jwt\"",
+  "status": 400
+ },
+ "one by somebody who is no member": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "a space for one app": {
+  "status": 200
+ },
+ "without an attestation": {
+  "error": "AppNotAuthorized",
+  "message": "Application not authorized for this space",
+  "status": 400
+ },
+ "a stranger without one": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "with one": 200,
+ "with one, twice": {
+  "first": 200,
+  "second": {
+   "error": "InvalidClientAttestation",
+   "message": "Client attestation for \"<known-app>\" has already been used"
+  }
+ },
+ "by another app": {
+  "error": "AppNotAuthorized",
+  "message": "Application not authorized for this space",
+  "status": 400
+ },
+ "for another audience": {
+  "error": "InvalidClientAttestation",
+  "message": "Invalid client attestation for \"<known-app>\"",
+  "status": 400
+ },
+ "signed by the key of another app": {
+  "error": "InvalidClientAttestation",
+  "message": "Invalid client attestation for \"<known-app>\"",
+  "status": 400
+ },
+ "by a key it does not have": {
+  "error": "InvalidClientAttestation",
+  "message": "Invalid client attestation for \"<known-app>\"",
+  "status": 400
+ },
+ "by an app nobody finds": {
+  "error": "InvalidClientAttestation",
+  "message": "Could not resolve client metadata for \"https://nowhere.apps.internal/client.json\"",
+  "status": 400
+ },
+ "that has nothing in it": {
+  "error": "InvalidClientAttestation",
+  "message": "Malformed client attestation: malformed token: expected 3 parts",
+  "status": 400
+ },
+ "a wrong one where none is needed": {
+  "error": "InvalidClientAttestation",
+  "message": "Malformed client attestation: malformed token: expected 3 parts",
+  "status": 400
+ },
+ "open to read: nobody": 200,
+ "open to read: a stranger": 200,
+ "open to read: a member": 200,
+ "open to write only: nobody": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "open to write only: a stranger": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "open to write only: a member": 200,
+ "open to read, by one app: nobody": {
+  "error": "AppNotAuthorized",
+  "message": "Application not authorized for this space",
+  "status": 400
+ },
+ "open to read, by one app: a stranger": {
+  "error": "AppNotAuthorized",
+  "message": "Application not authorized for this space",
+  "status": 400
+ },
+ "open to read, by one app: a member": {
+  "error": "AppNotAuthorized",
+  "message": "Application not authorized for this space",
+  "status": 400
+ },
+ "open to no app: nobody": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "open to no app: a stranger": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "open to no app: a member": {
+  "error": "AppNotAuthorized",
+  "message": "Application not authorized for this space",
+  "status": 400
+ },
+ "personal: nobody": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "personal: a stranger": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "personal: a member": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "the authority sleeps": {
+  "error": "RepoDeactivated",
+  "message": "Repo has been deactivated: <alice>",
+  "status": 400
+ },
+ "a space that is deleted, for a member": {
+  "error": "SpaceDeleted",
+  "message": "Space has been deleted",
+  "status": 400
+ },
+ "a space that is deleted, for nobody": {
+  "error": "SpaceDeleted",
+  "message": "Space has been deleted",
+  "status": 400
+ },
+ "a space that is deleted, with a token that is none": {
+  "error": "SpaceDeleted",
+  "message": "Space has been deleted",
+  "status": 400
+ },
+ "a personal space that is deleted, for its owner": {
+  "error": "SpaceDeleted",
+  "message": "Space has been deleted",
+  "status": 400
+ },
+ "a personal space that is deleted, for nobody": {
+  "error": "SpaceDeleted",
+  "message": "Space has been deleted",
+  "status": 400
+ }
+}

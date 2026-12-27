@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Measures the running server: memory, wake-ups, and whether memory stays put.
 
-    tools/measure-server.py [--binary PATH] [--records N] [--idle SECONDS] [--metrics]
+    tools/measure-server.py [--binary PATH] [--store PATH] [--records N] [--idle SECONDS]
+                            [--crawl] [--metrics]
 
 Starts `solarpds serve` on a store holding one made-up repo (20,000 records
 unless told otherwise) and puts it through a fixed routine on this machine's
@@ -27,11 +28,35 @@ otherwise, because the static builds are what run on a board and the C
 library they carry has its own allocator. tools/build-static.sh x86_64 makes
 it. The numbers are for x86-64; ARM will differ a little.
 
+The server is started from a copy of the program that has just been dropped
+from the kernel's memory, as after a boot. How many of a program's pages are
+mapped depends on how its file came to be in memory, and one that the linker or
+`cp` has just written gives totals some 500 KiB away from the same one read from
+the disk. The copy is in the temporary folder. If that is a disk in memory
+(TMPDIR says where it is), nothing can be dropped and the totals are higher.
+Those of up to 5e56bf4 were measured without this, and are 350 to 450 KiB
+higher than they would be with it. What the server allocated is the same.
+
+The server here goes by a name in `.test`, and one that does looks at nobody's
+identity. One with a real name does so as it starts and once a day. More of the
+program's pages are in memory then, some 60 to 110 KiB where the directory was on
+this machine and spoke plain HTTP. What the server allocated is the same, and it
+wakes no oftener.
+
+With --store the repo is added to a copy of that store, to see what a server
+does that has more to look after, such as spaces and somebody to tell of them.
+
+With --crawl the server is told to ask a relay to read it, which is a stand-in
+here that says yes. Once it has, the thread that asked must not wake either
+while nobody writes.
+
 With --metrics it also prints `METRIC <name> <value>` lines for budget.py.
 """
 
 import http.client
+import http.server
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -67,6 +92,16 @@ def status(pid):
     return out
 
 
+def dropped(program, folder):
+    """A copy of a program in a folder, with none of it in the kernel's memory."""
+    copy = shutil.copy(program, folder)
+    with open(copy, "rb") as f:
+        # What is not on the disk yet cannot be dropped.
+        os.fsync(f.fileno())
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+    return copy
+
+
 def switches(pid):
     """Voluntary and involuntary context switches so far, for each thread."""
     counts = {}
@@ -80,6 +115,22 @@ def switches(pid):
         except OSError:
             pass
     return counts
+
+
+class Relay(http.server.BaseHTTPRequestHandler):
+    """A relay that says yes to whoever asks it."""
+
+    asked = threading.Event()
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["content-length"]))
+        self.send_response(200)
+        self.send_header("content-length", "0")
+        self.end_headers()
+        self.asked.set()
+
+    def log_message(self, *_said):
+        pass
 
 
 def main():
@@ -97,16 +148,25 @@ def main():
         key = next(line.split()[1] for line in made.splitlines() if line.startswith("key "))
         checked = run([repocheck, car, "--key", key])
         did = next(line.split()[1] for line in checked.splitlines() if line.strip().startswith("did "))
+        if given := option("--store", None):
+            shutil.copy(given, store)
         run([solarpds, "import", store, car, "--did", did, "--key", key])
         car_bytes = os.path.getsize(car)
 
+        crawl = []
+        if "--crawl" in sys.argv:
+            relay = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Relay)
+            threading.Thread(target=relay.serve_forever, daemon=True).start()
+            crawl = ["--crawl", f"http://127.0.0.1:{relay.server_port}"]
         server = subprocess.Popen(
-            [solarpds, "serve", store, "--hostname", "pds.test", "--listen", "127.0.0.1:0"],
+            [dropped(solarpds, tmp), "serve", store, "--hostname", "pds.test", "--listen", "127.0.0.1:0", *crawl],
             stdout=subprocess.PIPE, text=True,
         )
         try:
             host, port = server.stdout.readline().strip().removeprefix("listening on ").rsplit(":", 1)
             pid = server.pid
+            if crawl and not Relay.asked.wait(60):
+                sys.exit("measure-server.py: the relay was not asked")
 
             def get(conn, path):
                 conn.request("GET", path)

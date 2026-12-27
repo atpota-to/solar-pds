@@ -120,10 +120,15 @@ fn the_state_shown_and_set() {
     assert_eq!(text(&shown).trim(), "awake: writes open");
     let set = solarpds(&dir, &["power", "s.db", "thrifty", "--battery", "30"]);
     assert!(set.status.success(), "{}", text(&set));
+    let said = text(&set);
+    let (state_of, reading) = said.split_once('\n').unwrap();
     assert!(
-        text(&set).starts_with("thrifty: writes open, battery 30%, since "),
-        "{}",
-        text(&set)
+        state_of.starts_with("thrifty: writes open, since "),
+        "{said}"
+    );
+    assert!(
+        reading.starts_with("battery 30%, read just now ("),
+        "{said}"
     );
     // Neither a state the commands below set, nor a charge past full.
     for args in [
@@ -175,6 +180,42 @@ fn winding_down_and_waking() {
     assert_eq!(state(&dir), PowerState::Awake);
 }
 
+/// To open a pipe is to wait for whoever writes in it, and a supervisor would wait for
+/// this command until the battery is empty.
+#[test]
+#[cfg(unix)]
+fn a_pipe_in_the_place_of_its_lock_is_named_and_not_waited_for() {
+    let dir = TempDir::new("wind-down-pipe");
+    store_with_account(&dir, now_micros());
+    let pipe = dir.file("s.db.wind-down");
+    let made = Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    for command in ["wind-down", "wake"] {
+        let mut child = program()
+            .current_dir(&dir.0)
+            .args([command, "s.db"])
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let began = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if began.elapsed() > std::time::Duration::from_secs(10) {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("{command} waits for the pipe");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let ran = child.wait_with_output().unwrap();
+        assert_eq!(ran.status.code(), Some(1));
+        let said = String::from_utf8(ran.stderr).unwrap();
+        assert!(
+            said.ends_with("s.db.wind-down: it is not a plain file\n"),
+            "{said}"
+        );
+    }
+}
+
 #[test]
 fn a_clock_behind_the_newest_commit_keeps_writes_closed() {
     let dir = TempDir::new("cli-power-clock");
@@ -184,11 +225,58 @@ fn a_clock_behind_the_newest_commit_keeps_writes_closed() {
     let woken = solarpds(&dir, &["wake", "s.db"]);
     assert!(!woken.status.success(), "{}", text(&woken));
     assert!(
-        text(&woken).contains("earlier than the newest commit or event here"),
+        text(&woken)
+            .contains("earlier than the newest time here, a commit's, an event's or a space's"),
         "{}",
         text(&woken)
     );
     assert_eq!(state(&dir), PowerState::Waking);
+}
+
+/// What is in spaces has revisions by the same clock, which nobody would see
+/// from the commits and the events: a clock behind those is as wrong.
+#[test]
+fn a_clock_behind_what_is_in_spaces_keeps_writes_closed() {
+    use solarpds_store::space::SpaceWrite;
+    let dir = TempDir::new("cli-power-clock-spaces");
+    let (now, ahead) = (now_micros(), now_micros() + 3_600_000_000);
+    store_with_account(&dir, now - 1_000_000);
+    let uri = format!("at:space/{DID}/com.example.room/diary");
+    let write = |rkey: &str, at: u64| {
+        let store = Store::open_existing(&dir.file("s.db")).unwrap();
+        let account = store.account(DID).unwrap().unwrap();
+        let space = solarpds_syntax::SpaceRef::new(&uri).unwrap();
+        let policy = br#"{"$type":"com.atproto.personalspace.policy"}"#;
+        let policy = solarpds_drisl::from_json(policy).unwrap();
+        let policy = solarpds_space::Policy::read(&policy).unwrap();
+        if store.hosted_space(space).unwrap().is_none() {
+            store.space_create(&account, space, &policy, at).unwrap();
+        }
+        let mut record = Vec::new();
+        let value = solarpds_drisl::from_json(br#"{"$type":"com.example.note"}"#).unwrap();
+        assert!(value.encode(&mut record));
+        let path = format!("com.example.note/{rkey}");
+        let write = SpaceWrite::Put {
+            path: solarpds_syntax::RepoPath::new(&path).unwrap(),
+            record: &record,
+        };
+        let done = store.space_write(&account, space, &[write], at).unwrap();
+        done.unwrap().rev.timestamp_micros()
+    };
+    write("a", now);
+    let woken = solarpds(&dir, &["wake", "s.db"]);
+    assert!(woken.status.success(), "{}", text(&woken));
+
+    write("b", ahead);
+    let woken = solarpds(&dir, &["wake", "s.db"]);
+    assert!(!woken.status.success(), "{}", text(&woken));
+    let said = text(&woken);
+    assert!(said.contains(&solarpds_repo::datetime(ahead)), "{said}");
+    assert_eq!(state(&dir), PowerState::Waking);
+    let woken = solarpds(&dir, &["wake", "s.db", "--trust-clock"]);
+    assert!(woken.status.success(), "{}", text(&woken));
+    assert_eq!(state(&dir), PowerState::Awake);
+    assert!(write("c", now_micros()) > ahead);
 }
 
 #[test]
@@ -266,4 +354,43 @@ fn serve_waking_closes_writes_before_it_listens() {
     assert_eq!(state(&dir), PowerState::Awake);
     server.kill().unwrap();
     let _ = server.wait();
+}
+
+/// Started again in the boot that writes were opened in, as after a crash, it has
+/// nothing to close and waits for nobody: an import may have the store for a while.
+#[test]
+fn serve_waking_with_writes_open_starts_beside_another_write() {
+    let dir = TempDir::new("cli-power-serve-beside-a-write");
+    store_with_account(&dir, now_micros());
+    let first_line = || {
+        let mut server = program()
+            .current_dir(&dir.0)
+            .args(["serve", "s.db", "--hostname", "pds.test"])
+            .args(["--listen", "127.0.0.1:0", "--waking"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        let mut out = std::io::BufReader::new(server.stdout.take().unwrap());
+        std::io::BufRead::read_line(&mut out, &mut line).unwrap();
+        server.kill().unwrap();
+        let _ = server.wait();
+        line.starts_with("listening on ")
+    };
+    assert!(first_line());
+    let woken = solarpds(&dir, &["wake", "s.db"]);
+    assert!(woken.status.success(), "{}", text(&woken));
+
+    // Its look at the power is under the write lock, and takes as long as the server.
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let started = std::cell::Cell::new(false);
+    let look = |_: &solarpds_store::Power| {
+        started.set(first_line());
+        false
+    };
+    store
+        .set_power_when(look, PowerState::Awake, None, now_micros())
+        .unwrap();
+    assert!(started.get());
+    assert_eq!(store.power().unwrap().state, PowerState::Awake);
 }

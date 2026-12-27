@@ -1,0 +1,17 @@
+# Runs /usr/local/bin/solarpds-reading, which says what is read. Started by the timer.
+
+[Unit]
+Description=Tells Solar PDS how the battery is
+PartOf=solarpds.service
+
+[Service]
+Type=oneshot
+User=solarpds
+# What hangs is ended, or the timer would never start another. The five minutes are a gap.
+TimeoutStartSec=60
+ExecStart=/usr/local/bin/solarpds-reading
+# What it complains of is logged, and that it ran is not: 576 lines a day.
+StandardOutput=null
+StandardError=journal
+SyslogLevel=notice
+LogLevelMax=notice

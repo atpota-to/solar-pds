@@ -7,22 +7,31 @@ cuts out.
 
 > **Early.** The protocol core is written and tested: identifiers, the binary
 > encoding, the repo tree, signed commits and CAR files. Repos can be imported
-> into a store, read and exported, and `solarpds serve` answers the calls
-> that need no signing in, blobs and handles included, and serves the
-> firehose. The owner makes accounts from the command line, and an account
-> signs in with an app password to post, upload and keep its preferences,
-> and what the Bluesky app asks of the AppView, the chat service and feed
-> generators is passed on as the account. That has been tested with the
-> reference's client library against stand-in services, not yet with the
-> app itself. Accounts can be made with a new `did:plc`, and moved in from
-> another PDS and back out; that has been done with the reference PDS and
-> PLC directory on one machine, not over the internet. It builds for 64-bit and
-> 32-bit ARM and passes its tests there under emulation. Nothing has run on
-> a board. [`docs/core.md`](docs/core.md), [`docs/store.md`](docs/store.md) and
-> [`docs/server.md`](docs/server.md) and [`docs/identity.md`](docs/identity.md) say what is built, how it is checked and
-> what it costs; [`docs/targets.md`](docs/targets.md) says where it builds
-> and how far it is from fitting an ESP32-S3. [`docs/trying-it.md`](docs/trying-it.md)
-> has the steps for trying it with the Bluesky app, not yet run end to end.
+> into a store, read and exported, and `solarpds serve` answers the calls that
+> need no signing in, blobs and handles included, and serves the firehose. The
+> owner makes accounts from the command line, and an account signs in with an
+> app password to post, upload and keep its preferences, and what the Bluesky
+> app asks of the AppView, the chat service and feed generators is passed on
+> as the account. Apps that use OAuth sign in on a page of the server's own.
+> They can also keep things in spaces, atproto's permissioned data: what is
+> written there is for the members of the space and not for everybody. All of
+> that has been tested with the reference's client libraries against stand-in
+> services, not yet with a real app. Accounts can be made with a new
+> `did:plc`, moved in from another PDS, on to another Solar PDS and back out,
+> and had back with a key of the owner's after a machine has died; that has been
+> done with the reference PDS and PLC directory on one machine, not over the
+> internet. [`docs/moving.md`](docs/moving.md) has what to type. Writes can be
+> closed before the power goes and opened once it is back. It builds for 64-bit
+> and 32-bit ARM and is tested there under emulation. Nothing has run on a board.
+> [`docs/core.md`](docs/core.md),
+> [`docs/store.md`](docs/store.md), [`docs/server.md`](docs/server.md),
+> [`docs/spaces.md`](docs/spaces.md) and
+> [`docs/identity.md`](docs/identity.md) say what is built, how it is checked
+> and what it costs; [`docs/targets.md`](docs/targets.md) says where it builds
+> and how far it is from fitting an ESP32-S3.
+> [`docs/trying-it.md`](docs/trying-it.md) has the steps for putting it on a
+> machine and trying it with the Bluesky app, followed so far in a closed
+> network and not on the internet.
 
 The name comes from the first setup we're tuning for: a Raspberry Pi Zero 2 W on
 a 10–20 W solar panel and a ~75 Wh battery. The software shouldn't depend on
@@ -36,14 +45,23 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/feasibility.md`](docs/feasibility.md) | The first plan, written for solar: the power budget, the hardware, five power states, what a single-user PDS has to implement, and a roadmap |
 | [`docs/plan.html`](docs/plan.html) | The same plan as a page, with a battery simulator. Download it and open it in a browser |
 | [`docs/build-plan.md`](docs/build-plan.md) | The first plan for the server itself (November 2026): what goes in the base and what is a module, how it is laid out, how it stays asleep, how it gets tested, and in what order to build it |
-| [`docs/core.md`](docs/core.md) | Where the code stands: what the core does, the outside answers it is tested against, what a commit costs on real repos, what building it turned up, and what is still unknown |
+| [`docs/core.md`](docs/core.md) | The core, as it was when it was built first (30 November 2026): what it does, the outside answers it is tested against, what a commit costs on real repos, what building it turned up, and what was still unknown |
 | [`docs/store.md`](docs/store.md) | Storage: how a repo is imported into one SQLite file and exported again with flat memory, what that costs on seven real repos, and what is not done |
 | [`docs/server.md`](docs/server.md) | The server: what it answers, the firehose, what it refuses and why, its limits, how it is tested, what it costs at rest and under load, and what building it turned up |
-| [`docs/power.md`](docs/power.md) | The solar part, as far as the server goes: the power states, writes closed from winding down until the wake checklist has passed, the status endpoint, and what is not built |
+| [`docs/power.md`](docs/power.md) | The solar part, as far as the server goes: the power states, writes closed from winding down until the wake checklist has passed, the readings of the battery and who sees them, copies of the store, the status endpoint, and what is not built |
+| [`docs/battery.md`](docs/battery.md) | Reading a battery: a helper that has an Anker SOLIX power station tell the server how it is, over Bluetooth, and a script for anything else. No such station and no Raspberry Pi 5 has run it yet, and the page has what to try first |
+| [`docs/oauth.md`](docs/oauth.md) | Signing in to apps with OAuth: how to use it, what the page shows, how a session works, where it differs from the reference and why, and what is not done |
+| [`docs/spaces.md`](docs/spaces.md) | Spaces, atproto's permissioned data: who can read what is written in one, how to turn them on, the two parts this server plays, where it differs from the reference, what they cost, and what is not done |
+| [`docs/identity.md`](docs/identity.md) | An account's DID and keys: making one, the key for spaces, how an account moves in and out and is had back, and what is not done |
+| [`docs/trying-it.md`](docs/trying-it.md) | The steps from an empty machine to an account in the Bluesky app and in an app that uses OAuth: the name and the certificate, the account, the service, the relay, and how to keep it running |
+| [`docs/moving.md`](docs/moving.md) | What to type to bring an account here, to go from one Solar PDS to another, to leave, and to have an account back after a machine has died or somebody has its key |
 | [`docs/targets.md`](docs/targets.md) | Where it builds and what was checked there: ARM under emulation, the static binaries and their size, the heap and stack the store needs at small cache sizes, and what the measurements say about an ESP32-S3 |
-| [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. `http`, which reads requests and writes responses and needs none either. Then `store`, which puts repos in a SQLite file, `server`, which answers requests from it, and `cli`, the `solarpds` command |
+| [`deploy/solarpds.service`](deploy/solarpds.service) | The systemd service that starts the server at boot and keeps it running |
+| [`tools/battery/`](tools/battery) | That helper, in Python, with its units for systemd, the script for others, and the stand-in for a station that it is tested against |
+| [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. `http`, which reads requests and writes responses, `lexicon`, which checks records, `oauth`, the rules of signing in to apps, and `space`, those of spaces, need none either. Then `store`, which puts repos in a SQLite file, `fetch`, which asks other servers, `server`, which answers requests, and `cli`, the `solarpds` command |
 | [`tools/`](tools), [`probes/`](probes), [`budgets.toml`](budgets.toml) | `repocheck` verifies and measures real repo exports; the footprint probe and the budget script keep size, memory and idle wake-ups from creeping up, and CI fails a change that pushes one over |
-| [`tests/vectors`](tests/vectors) | A pinned copy of the official atproto interop test files |
+| [`tests/vectors`](tests/vectors) | A pinned copy of the official atproto interop test files, and what the reference answers about OAuth and spaces |
+| [`tests/oracles`](tests/oracles) | Other implementations, the reference PDS among them, run beside this one so that the answers can be compared |
 | [`docs/anatomy.html`](docs/anatomy.html) | The report and the plan as a page. Click through every part of a PDS to see what it does and where it lands in our build, and filter the comparison of 18 implementations. Download it and open it in a browser |
 | [`docs/woke-gay-data-center.md`](docs/woke-gay-data-center.md) | A brainstorm for a bigger sibling: a home or community server with a small app store. It shares this PDS's power states and front door, and runs the PDS as its first app |
 | [`research/`](research/) | Research reports to refer back to. [What a PDS does, and what ours can leave out](research/pds-anatomy-and-implementations.md) (November 2026) explains how a PDS works, sorts its parts into needed and optional, and compares 18 implementations; the scripts behind its measurements are in [`research/measurements`](research/measurements), along with two later ones: [our size beside the other implementations](research/measurements/implementations), and [threads against tokio for the listener](research/measurements/http-layer). [Low-power small language models](research/low-power-small-language-models.md) (November 2026) covers what it takes to run a small model on a few watts or off solar, and who has tried |
@@ -63,8 +81,10 @@ is the option of a smaller board, and better use of the power it has:
 - **Small enough for small boards.** A Pi Zero 2 W has 512 MB of memory and
   idles at about 0.6 W. The longer-term dare is an ESP32-S3 with 8 MB of PSRAM,
   at an estimated third of that.
-- **One binary, one SQLite file, blobs on disk.** A backup or an update is a
-  file copy.
+- **One binary, one SQLite file, blobs on disk.** An
+  [update](docs/trying-it.md#keeping-it-running) is a file copy, and a
+  [backup](docs/power.md#making-a-copy) is a copy of the store and of the folder
+  its blobs are in.
 - **Heavy work waits for spare power.** Backups, repo exports and other big jobs
   run when power is plentiful: whenever they're due on wall power, and on solar
   only once the battery is full and the panel is still producing.
@@ -73,10 +93,12 @@ is the option of a smaller board, and better use of the power it has:
   back it checks the clock first, then asks relays to reconnect so they replay
   what they missed.
 - **A handful of accounts, nothing extra.** The owner creates each one from a
-  CLI. No sign-ups, invite codes, email or moderation queue.
+  CLI, or brings one from another server. No sign-ups, invite codes, email or
+  moderation queue.
 - **A small base, with modules.** The base is everything needed to exist on the
-  network and use the Bluesky app. OAuth, account migration, power awareness and
-  the rest are modules chosen when the binary is built.
+  network and use the Bluesky app. OAuth, account migration, power awareness,
+  spaces and the rest are meant to be modules chosen when the binary is built.
+  So far there is one build, with all of them in.
 
 ## any power source
 
@@ -84,7 +106,9 @@ This part is a first sketch. The PDS core doesn't know about panels or
 batteries. A small power-source adapter reports what it can (on wall power or
 not, how full the battery is, whether it's charging), and a policy turns that
 into one of the five power states from the study: awake, thrifty, winding down,
-asleep and waking.
+asleep and waking. So far there is the command that takes a report, `solarpds
+power`, and the pages that show it to the owner. Nothing acts on one yet: there
+is no policy.
 
 | setup | how the PDS hears about its power | what changes |
 | --- | --- | --- |
@@ -92,7 +116,7 @@ asleep and waking.
 | solar and battery | a power board or supervisor microcontroller with a fuel gauge | all five states, a wide gap between the sleep and wake thresholds, and waking only while the panel is charging |
 | UPS | [Network UPS Tools](https://networkupstools.org/), which reports whether the UPS is on battery and how much charge is left | thrifty on battery, winding down at low battery, awake again when wall power returns |
 | battery pack | a power board that reports charge, since most USB power banks don't tell the computer how full they are | thrifty, then winding down as the charge falls |
-| anything else | a local hook: a file, a socket or a CLI command (not decided) | whatever that setup reports |
+| anything else | a command, [`solarpds power`](docs/power.md#readings-of-the-battery-and-the-panel), run by whatever can read it, or through a socket by what is trusted with less | whatever that setup reports |
 
 Thresholds belong to the setup, not the code. The study's numbers (thrifty below
 35%, winding down at 15%, waking above 45% while charging) are tuned for a
@@ -120,13 +144,11 @@ and wall power ask less of it.
 ## roadmap
 
 Adapted from the study, which has the effort guesses for each phase. The
-[build plan](docs/build-plan.md) breaks phases 0 to 3 into eight smaller steps,
-each with a check that says when it is done. Step 1 of those, the protocol
-core, is built, and so is step 2, the read-only server. Step 3, writes and
-the firehose, is built; no running relay has read its firehose yet. Step 4,
-the Bluesky app, is begun: signing in, writes and uploads work with the
-reference's own client library. Step 0, measuring on the hardware, has not
-started.
+[build plan](docs/build-plan.md) breaks phases 0 to 3 into smaller steps, each
+with a check that says when it is done, and says how far each has got. The
+software for all of them is built, apart from the front door and whatever is
+to read the battery or the UPS. What is left of the checks needs a board, a
+phone or the internet. Step 0, measuring on the hardware, has not started.
 
 0. **Measure.** A Pi Zero 2 W, a power board, a USB meter and
    [Cocoon](https://github.com/haileyok/cocoon) with a throwaway account. Done
@@ -138,8 +160,12 @@ started.
 2. **Power awareness.** Power states, write gating, the wake checklist, crawl
    requests on wake, a status endpoint, and the front door with its napping
    reply. Solar first, then wall power and a UPS. Account migration in and out
-   lands here too.
+   lands here too, and is [built](docs/moving.md), though not yet tried with a real
+   server or directory.
 3. **OAuth.** A full authorization server, so OAuth-only apps can sign in.
+   Built, and not yet tried with an app on the internet: see
+   [`docs/oauth.md`](docs/oauth.md). [Spaces](docs/spaces.md), which the study
+   did not plan for, stand on it and are built to the same point.
 4. **The box.** Enclosure, power board, Wi-Fi setup from a phone, a recovery
    card, over-the-air updates.
 
@@ -150,9 +176,9 @@ handling HTTPS.
 
 - **The name.** Solar PDS for now, as a placeholder. The crates are called
   `solarpds-*` and are not published, so a rename is a search and replace.
-- **`did:plc` or `did:web` for new accounts**, whether OAuth is in the default
-  build, and what to do about Spaces. The [build plan](docs/build-plan.md) lists
-  these under "still to decide".
+- **`did:plc` or `did:web` for new accounts**, and whether OAuth and spaces are
+  in every build. The [build plan](docs/build-plan.md) lists these under "still
+  to decide".
 - **Which power sources follow solar.** Wall power costs almost nothing to
   support. A UPS through Network UPS Tools looks like the next easiest.
 
@@ -166,11 +192,14 @@ The toolchain is pinned in `rust-toolchain.toml`, and `rustup` installs it on
 first use.
 
 ```sh
-cargo test --workspace
+tools/run-tests.py --workspace   # as cargo test does, several at once
 python3 tools/check-vectors.py
 python3 tools/budget.py
 tools/compare-reference.sh    # needs Node; compares with the reference implementation
 ```
+
+The other `tools/compare-*.sh` do the same for the server, OAuth, spaces, moving
+and the rest: [`tests/oracles`](tests/oracles) says what each asks.
 
 ## license
 

@@ -1,0 +1,112 @@
+{
+ "a space": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "nobody yet": {
+  "body": {
+   "repos": []
+  },
+  "status": 200
+ },
+ "two of them": {
+  "body": {
+   "cursor": "<tid 1>",
+   "repos": [
+    {
+     "$type": "com.atproto.space.defs#repoWrite",
+     "data": {
+      "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+     },
+     "repo": "<alice>",
+     "repoRev": "<tid 2>",
+     "spaceRev": "<tid 3>"
+    },
+    {
+     "$type": "com.atproto.space.defs#repoWrite",
+     "data": {
+      "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+     },
+     "repo": "<bob>",
+     "repoRev": "<tid 4>",
+     "spaceRev": "<tid 1>"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "one to a page": [
+  {
+   "cursor": true,
+   "repos": [
+    "<alice>"
+   ]
+  },
+  {
+   "cursor": true,
+   "repos": [
+    "<bob>"
+   ]
+  },
+  {
+   "cursor": null,
+   "repos": []
+  }
+ ],
+ "from a cursor that is none": {
+  "body": {
+   "repos": []
+  },
+  "status": 200
+ },
+ "for another audience": {
+  "error": "BadSpaceAudience",
+  "message": "space audience does not match the request",
+  "status": 401
+ },
+ "of another space": {
+  "error": "InvalidCredential",
+  "message": "Credential is not scoped to this space",
+  "status": 400
+ },
+ "at a server that is not its host": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "one writes again and is last": [
+  "<bob>",
+  "<alice>"
+ ],
+ "one is taken out": [
+  {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "b4cjwE3syhBHUQEJ07BgRX2BcTgmImbdHsxqnCm7dWs"
+   },
+   "repo": "<alice>",
+   "repoRev": "<tid 1>",
+   "spaceRev": "<tid 2>"
+  },
+  {
+   "$type": "com.atproto.space.defs#repoRemoved",
+   "repo": "<bob>",
+   "spaceRev": "<tid 3>"
+  }
+ ],
+ "one who never wrote": {
+  "status": 200
+ },
+ "out of a space that is not there": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "out of another's space": {
+  "error": "NotAuthorized",
+  "message": "Not the space authority",
+  "status": 400
+ }
+}

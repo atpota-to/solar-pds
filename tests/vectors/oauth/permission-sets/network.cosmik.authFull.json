@@ -1,0 +1,35 @@
+{
+  "uri": "at://did:plc:b2p6rujcgpenbtcjposmjuc3/com.atproto.lexicon.schema/network.cosmik.authFull",
+  "cid": "bafyreih7odvyqzqq3vi3iewxcww7njqd7zdshjra4qza5iuia4yuagczru",
+  "value": {
+    "$type": "com.atproto.lexicon.schema",
+    "defs": {
+      "main": {
+        "detail": "Full access to Semble features.",
+        "detail:langs": {},
+        "permissions": [
+          {
+            "action": [
+              "create",
+              "update",
+              "delete"
+            ],
+            "collection": [
+              "network.cosmik.card",
+              "network.cosmik.collection",
+              "network.cosmik.collectionLink",
+              "network.cosmik.collectionLinkRemoval"
+            ],
+            "resource": "repo",
+            "type": "permission"
+          }
+        ],
+        "title": "Semble",
+        "title:langs": {},
+        "type": "permission-set"
+      }
+    },
+    "id": "network.cosmik.authFull",
+    "lexicon": 1
+  }
+}

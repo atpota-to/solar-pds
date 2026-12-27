@@ -17,6 +17,7 @@ mod common;
 use common::{Repo, TempDir};
 use solarpds_repo::{CarReader, Commit};
 use solarpds_syntax::Tid;
+use solarpds_testkit::plc::{Directory, json};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -250,6 +251,37 @@ fn a_failed_export_does_not_touch_what_was_there() {
     assert!(CarReader::new(&std::fs::read(dir.file("precious.car")).unwrap()).is_ok());
 }
 
+/// What goes wrong only once a file is open says which file it is as well.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_that_fails_half_way_is_named() {
+    let dir = TempDir::new("half-way");
+    std::fs::write(dir.file("repo.car"), Repo::build(DID, 1000, 1).car()).unwrap();
+    let done = solarpds(&dir, &["import", "s.db", "repo.car"]);
+    assert!(done.status.success(), "{}", text(&done));
+    std::fs::create_dir(dir.file("folder")).unwrap();
+    let done = solarpds(&dir, &["import", "s.db", "folder"]);
+    assert_eq!(
+        text(&done),
+        "solarpds: folder: file: Is a directory (os error 21)\n"
+    );
+
+    // A file may not pass 64 KiB here, and the repo does: it stands in for a full disk.
+    let done = Command::new("sh")
+        .current_dir(&dir.0)
+        .args(["-c", "trap '' XFSZ; ulimit -f 128; exec \"$@\"", "sh"])
+        .args(solarpds_testkit::run::words(env!("CARGO_BIN_EXE_solarpds")))
+        .args(["export", "s.db", DID, "out.car"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        text(&done),
+        "solarpds: out.car: file: File too large (os error 27)\n"
+    );
+    assert_eq!(done.status.code(), Some(1));
+    assert_eq!(files(&dir), ["folder", "repo.car", "s.db"]);
+}
+
 #[test]
 fn only_import_creates_a_store() {
     let dir = TempDir::new("create");
@@ -273,7 +305,7 @@ fn only_import_creates_a_store() {
     assert_eq!(files(&dir), Vec::<String>::new());
     // No arguments, and a command that does not exist.
     assert!(!solarpds(&dir, &[]).status.success());
-    assert!(text(&solarpds(&dir, &["frobnicate"])).contains("usage"));
+    assert!(text(&solarpds(&dir, &["frobnicate"])).contains("no command"));
 }
 
 #[test]
@@ -478,7 +510,13 @@ fn an_account_is_made_and_written_to() {
         ],
     );
     assert!(created.status.success(), "{}", text(&created));
-    assert!(text(&created).contains("event 4"), "{}", text(&created));
+    // Events are numbered by the clock, and only ever upwards.
+    let event = |said: &str| -> i64 {
+        let number = said.trim().rsplit_once("event ").unwrap().1;
+        number.parse().unwrap()
+    };
+    let first = event(&text(&created));
+    assert!(first > 1_700_000_000_000_000, "{}", text(&created));
     // With no record key, one is made from the clock.
     let keyless = solarpds(
         &dir,
@@ -538,7 +576,8 @@ fn an_account_is_made_and_written_to() {
             "edited.json",
         ],
     );
-    assert!(text(&edited).contains("event 6"), "{}", text(&edited));
+    assert!(event(&text(&edited)) > event(&text(&keyless)));
+    assert!(event(&text(&keyless)) > first);
     let deleted = solarpds(
         &dir,
         &[
@@ -869,83 +908,13 @@ fn a_new_plc_account_from_the_command_line() {
     assert!(text(&wrong).contains(&did), "{}", text(&wrong));
 }
 
-/// A PLC directory on this machine that keeps the operations sent to it,
-/// or refuses them all, and gives each DID's back at `/<did>/log`. The
-/// directory itself is `tools/compare-plc.sh`'s to check against.
-/// The operations a stand-in directory was sent, by DID.
-type Sent = std::sync::Arc<std::sync::Mutex<Vec<(String, serde_json::Value)>>>;
-
-fn stand_in_directory(accept: bool) -> (String, Sent) {
-    use std::io::{Read, Write};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let kept = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let ops = kept.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
-            let mut got = Vec::new();
-            let mut piece = [0u8; 4096];
-            let end = loop {
-                if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
-                    break at;
-                }
-                let n = stream.read(&mut piece).unwrap();
-                assert!(n > 0);
-                got.extend_from_slice(&piece[..n]);
-            };
-            let head = String::from_utf8(got[..end].to_vec()).unwrap();
-            let length: usize = head
-                .lines()
-                .find_map(|l| {
-                    l.to_ascii_lowercase()
-                        .strip_prefix("content-length:")
-                        .map(|v| v.trim().parse().unwrap())
-                })
-                .unwrap_or(0);
-            let mut body = got[end + 4..].to_vec();
-            while body.len() < length {
-                let n = stream.read(&mut piece).unwrap();
-                body.extend_from_slice(&piece[..n]);
-            }
-            let mut words = head.split(' ');
-            let (method, path) = (words.next().unwrap(), words.next().unwrap());
-            let (status, answer) = match (method, path.strip_suffix("/log")) {
-                ("POST", _) if accept => {
-                    let op: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                    ops.lock().unwrap().push((path[1..].to_owned(), op));
-                    ("200 OK", String::new())
-                }
-                ("POST", _) => ("400 Bad Request", r#"{"message":"no"}"#.to_owned()),
-                ("GET", Some(did)) => {
-                    let log: Vec<serde_json::Value> = ops
-                        .lock()
-                        .unwrap()
-                        .iter()
-                        .filter(|(d, _)| d == &did[1..])
-                        .map(|(_, op)| op.clone())
-                        .collect();
-                    ("200 OK", serde_json::to_string(&log).unwrap())
-                }
-                _ => ("404 Not Found", String::new()),
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}",
-                answer.len()
-            );
-        }
-    });
-    (url, kept)
-}
-
 /// An account made with a new did:plc: its first operation goes to the
 /// directory, signed with the store's rotation key, and the account is
 /// made only once the directory gives the operation back.
 #[test]
 fn an_account_with_a_new_did_plc() {
     let dir = TempDir::new("cli-new-plc");
-    let (url, kept) = stand_in_directory(true);
+    let directory = Directory::start();
     let made = solarpds(
         &dir,
         &[
@@ -956,13 +925,14 @@ fn an_account_with_a_new_did_plc() {
             "--hostname",
             "pds.example.com",
             "--plc",
-            &url,
+            &directory.url,
         ],
     );
     assert!(made.status.success(), "{}", text(&made));
-    let sent = kept.lock().unwrap().clone();
+    let sent = directory.ledger().all().to_vec();
     assert_eq!(sent.len(), 1);
-    let (did, op) = &sent[0];
+    let did = &sent[0].did;
+    let op: serde_json::Value = serde_json::from_slice(&json(&sent[0].op)).unwrap();
     assert!(text(&made).contains(did.as_str()), "{}", text(&made));
     assert_eq!(
         op["alsoKnownAs"],
@@ -981,6 +951,23 @@ fn an_account_with_a_new_did_plc() {
         Some(rotation)
     );
     assert!(text(&made).contains(rotation), "{}", text(&made));
+    // The key its repos in spaces are read with, a P-256 one of its own, is in
+    // the same operation, and the store keeps the half of it that is secret.
+    let kem = op["verificationMethods"]["atproto_kem"].as_str().unwrap();
+    assert!(kem.starts_with("did:key:zDn"), "{kem}");
+    assert_ne!(op["verificationMethods"]["atproto"].as_str(), Some(kem));
+    assert_ne!(rotation, kem);
+    {
+        let store = solarpds_store::Store::open_existing(&dir.0.join("s.db")).unwrap();
+        let account = store.account(did).unwrap().unwrap();
+        assert!(store.spaces_on(&account).unwrap());
+        assert!(!store.has_spaces().unwrap());
+        let held = store.kem_key(&account).unwrap().unwrap();
+        let held = solarpds_repo::SigningKey::from_bytes(solarpds_repo::Curve::P256, &held)
+            .unwrap()
+            .public();
+        assert_eq!(held.to_did_key(), kem);
+    }
     // The account, with its handle and document.
     let listed = solarpds(&dir, &["accounts", "s.db"]);
     assert!(
@@ -1000,18 +987,18 @@ fn an_account_with_a_new_did_plc() {
             "--hostname",
             "pds.example.com",
             "--plc",
-            &url,
+            &directory.url,
         ],
     );
     assert!(second.status.success(), "{}", text(&second));
     assert!(!text(&second).contains("TXT"), "{}", text(&second));
     assert!(text(&made).contains("TXT"), "{}", text(&made));
-    let sent = kept.lock().unwrap().clone();
-    assert_eq!(sent[1].1["rotationKeys"][0].as_str(), Some(rotation));
+    let theirs = directory.ledger().all()[1].did.clone();
+    assert_eq!(directory.state(&theirs).rotation_keys, [rotation]);
 
-    // A directory that refuses: no account is made.
-    let (refusing, _) = stand_in_directory(false);
-    let refused = solarpds(
+    // No directory there: no account is made. One that refuses is tested beside
+    // `src/creating.rs`, as a refusal is only believed after some seconds.
+    let failed = solarpds(
         &dir,
         &[
             "create-account",
@@ -1021,11 +1008,95 @@ fn an_account_with_a_new_did_plc() {
             "--hostname",
             "pds.example.com",
             "--plc",
-            &refusing,
+            "http://127.0.0.1:1",
         ],
     );
-    assert!(!refused.status.success());
-    assert!(text(&refused).contains("refused"), "{}", text(&refused));
+    assert!(!failed.status.success());
+    assert!(
+        text(&failed).contains("Nothing was published"),
+        "{}",
+        text(&failed)
+    );
     let listed = solarpds(&dir, &["accounts", "other.db"]);
     assert!(!text(&listed).contains("did:plc"), "{}", text(&listed));
+}
+
+/// Whoever slips is shown what is wrong and how that one command is given, and whoever asks
+/// for help has it where it can be read a page at a time.
+#[test]
+fn a_command_that_was_given_wrong_is_answered_with_its_own_lines() {
+    let dir = TempDir::new("usage");
+    let said = |args: &[&str]| {
+        let output = solarpds(&dir, args);
+        let out = String::from_utf8(output.stdout).unwrap();
+        (
+            output.status.success(),
+            out,
+            String::from_utf8(output.stderr).unwrap(),
+        )
+    };
+    let (well, out, error) = said(&["move-in", "s.db", "--tokn", "x"]);
+    assert!(!well && out.is_empty());
+    let mut lines = error.lines();
+    assert_eq!(lines.next(), Some("solarpds: there is no --tokn here"));
+    assert!(error.contains("solarpds move-in <store>"), "{error}");
+    assert!(!error.contains("solarpds move-out"), "{error}");
+    let (_, _, error) = said(&["spaces", "list"]);
+    assert!(error.contains("solarpds spaces list <store>"), "{error}");
+    assert!(!error.contains("solarpds import"), "{error}");
+    let (_, _, error) = said(&["frobnicate"]);
+    assert!(error.contains("there is no command frobnicate"), "{error}");
+
+    for (args, has, has_not) in [
+        (&["help"][..], "solarpds import", "nothing"),
+        (&["--help"], "solarpds let-in", "nothing"),
+        (&["help", "let-in"], "solarpds let-in", "solarpds import"),
+        (&["let-in", "--help"], "solarpds let-in", "solarpds import"),
+    ] {
+        let (well, out, error) = said(args);
+        assert!(well && error.is_empty(), "{args:?}: {error}");
+        assert!(out.contains(has) && !out.contains(has_not), "{out}");
+    }
+    assert!(files(&dir).is_empty());
+}
+
+/// Two commands take a handle, and so people give one to the others.
+#[test]
+fn a_handle_in_the_place_of_a_did_is_answered_with_where_the_did_is() {
+    let (dir, _) = with_store("handle-for-did");
+    for args in [
+        &["password", "s.db", "ann.test"][..],
+        &["export", "s.db", "ann.test", "a.car"],
+        &["app-password", "s.db", "ann.test", "list"],
+        &["birth-date", "s.db", "ann.test"],
+        &["delete-account", "s.db", "ann.test"],
+        &["plc", "change", "s.db", "ann.test", "--handle", "b.test"],
+        &["renew", "s.db", "ann.test"],
+        &[
+            "move-out",
+            "s.db",
+            "ann.test",
+            "--to",
+            "https://b.test",
+            "--password",
+            "x",
+        ],
+        &[
+            "bring-posts",
+            "s.db",
+            "ann.test",
+            "--from",
+            "https://b.test",
+            "--password",
+            "x",
+        ],
+    ] {
+        let said = solarpds(&dir, args);
+        assert!(!said.status.success());
+        assert!(
+            text(&said).contains("`solarpds accounts <store>` shows"),
+            "{args:?}: {}",
+            text(&said)
+        );
+    }
 }

@@ -17,7 +17,11 @@
 //! `MAX_EVENTS_KEPT` (20,000), inside the write transaction.
 //!
 //! The test fills the log with 20,000 ordinary-sized events, once stamped a
-//! day back and once a year ahead, and times the same commits on each.
+//! day back and once a year ahead, and times the same commits on each. It goes
+//! by the quickest commit on each: whatever else the machine is doing makes
+//! some of them slower, and none quicker than its work. Trimming looks at 1,024
+//! rows of a run at most now, which takes about as long as the rest of a commit in
+//! a test build. The whole run took thirty times as long.
 
 #![allow(
     clippy::unwrap_used,
@@ -63,8 +67,8 @@ fn write(store: &Store, n: u64, clock: u64) {
         .unwrap();
 }
 
-/// The time `COMMITS` commits take at `NOW` with the log full of events
-/// stamped at `stamp`, and how many rows the trimming query steps over.
+/// The time the quickest of `COMMITS` commits takes at `NOW` with the log full
+/// of events stamped at `stamp`, and how many rows the trimming query steps over.
 fn commits_with_log_at(name: &str, stamp: u64) -> (Duration, i64) {
     let dir = TempDir::new(name);
     let path = dir.file("s.db");
@@ -105,29 +109,27 @@ fn commits_with_log_at(name: &str, stamp: u64) -> (Duration, i64) {
     let walked = after.map_or(EVENTS, |a| a - first);
     drop(conn);
 
-    let began = Instant::now();
-    for n in 0..COMMITS {
-        write(&store, n, NOW + n * 1_000_000);
-    }
-    (began.elapsed(), walked)
+    let quickest = (0..COMMITS)
+        .map(|n| {
+            let began = Instant::now();
+            write(&store, n, NOW + n * 1_000_000);
+            began.elapsed()
+        })
+        .min();
+    (quickest.unwrap(), walked)
 }
 
 #[test]
 fn trimming_costs_a_bounded_amount_per_commit() {
     let (normal, _) = commits_with_log_at("rev6-trim-normal", NOW - DAY);
     let (far, walked) = commits_with_log_at("rev6-trim-far-ahead", NOW + 365 * DAY);
-    let per = |d: Duration| d / COMMITS as u32;
     println!(
-        "per commit: log a day old {:?}; log a year ahead {:?}; the far-ahead query \
-         steps over {walked} rows before the first event it can use",
-        per(normal),
-        per(far)
+        "per commit: log a day old {normal:?}; log a year ahead {far:?}; the far-ahead query \
+         steps over {walked} rows before the first event it can use"
     );
     assert!(
-        per(far) < 2 * per(normal),
-        "with the log stamped a year ahead each commit takes {:?}, against {:?} with the same \
-         log stamped a day back: trimming walks {walked} rows of the event log a commit",
-        per(far),
-        per(normal)
+        far < 8 * normal,
+        "with the log stamped a year ahead a commit takes {far:?}, against {normal:?} with the \
+         same log stamped a day back: trimming walks {walked} rows of the event log a commit"
     );
 }

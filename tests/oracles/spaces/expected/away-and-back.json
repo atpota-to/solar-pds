@@ -1,0 +1,41 @@
+{
+ "a space": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "a member": {
+  "status": 200
+ },
+ "a syncer": 200,
+ "the host is away while the member writes": [
+  200,
+  200,
+  200
+ ],
+ "it is back, and has not heard": [],
+ "it hears of the last write by itself": {
+  "data": {
+   "$bytes": "rVOaMjJgQtb4ylwRYOGIvAcsV+weNdXwYM/5pbzw5Mc"
+  },
+  "repo": "<bob>"
+ },
+ "and the syncer with it": {
+  "$type": "com.atproto.space.defs#repoWrite",
+  "data": {
+   "$bytes": "rVOaMjJgQtb4ylwRYOGIvAcsV+weNdXwYM/5pbzw5Mc"
+  },
+  "repo": "<bob>"
+ },
+ "the space is deleted while the syncer is away": {
+  "status": 200
+ },
+ "it is told once it is back": {
+  "space": "at:space/<alice>/test.solar.room/club",
+  "token": "ours",
+  "update": {
+   "$type": "com.atproto.space.notifySpaceUpdate#spaceDeleted"
+  }
+ }
+}

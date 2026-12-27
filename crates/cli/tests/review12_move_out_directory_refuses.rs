@@ -26,9 +26,9 @@
 mod common;
 
 use common::TempDir;
-use solarpds_drisl::Value;
 use solarpds_repo::{CarReader, Curve, SigningKey};
 use solarpds_store::Store;
+use solarpds_testkit::plc::{Answer, Directory, How, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -123,50 +123,26 @@ fn stand_in(listener: TcpListener, handler: Handler) -> String {
     url
 }
 
-fn json_of(value: &Value) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    assert!(value.encode(&mut bytes));
-    let mut out = Vec::new();
-    solarpds_drisl::to_json(&bytes, &mut out).unwrap();
-    out
-}
-
 fn ok_json(body: String) -> (u16, &'static str, Vec<u8>) {
     (200, "application/json", body.into_bytes())
 }
 
-/// A PLC directory: keeps what is sent, gives back `/<did>/log`. With
-/// `refuse_later`, every operation after the first is refused with a 429,
-/// as a directory that is overloaded answers. (The review had a 503; a 503
-/// may come from a proxy that passed the operation on, and is taken since
-/// as no answer, review14_proxy_503.rs.)
+/// A PLC directory. With `refuse_later`, an operation that names another server is refused
+/// with a 429, as a directory that is overloaded answers. The one that takes that back is
+/// taken by then: only so is it known that nothing moved. (The review had a 503; a 503 may come
+/// from a proxy that passed the operation on, and is taken since as no answer,
+/// review14_proxy_503.rs.)
 fn directory(refuse_later: bool) -> String {
-    let log: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    stand_in(
-        listener,
-        Arc::new(move |req: &Req| {
-            let did = req.path.trim_start_matches('/').trim_end_matches("/log");
-            if req.method == "POST" && refuse_later && !log.lock().unwrap().is_empty() {
-                return (429, "text/plain", b"try again later".to_vec());
-            }
-            if req.method == "POST" {
-                log.lock().unwrap().push((
-                    did.to_owned(),
-                    solarpds_drisl::from_json(&req.body).unwrap(),
-                ));
-                return ok_json(String::new());
-            }
-            let ops: Vec<Value> = log
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|(d, _)| d == did)
-                .map(|(_, op)| op.clone())
-                .collect();
-            ok_json(String::from_utf8(json_of(&Value::Array(ops))).unwrap())
-        }),
-    )
+    let directory = Directory::start_with(move |there, asked| {
+        let later = asked.is_post() && refuse_later && !there.log(asked.did()).is_empty();
+        match later
+            && !String::from_utf8_lossy(&json(&asked.op())).contains("https://pds.solar.test")
+        {
+            true => How::Says(Answer::refusal(429, "try again later")),
+            false => How::Usual,
+        }
+    });
+    directory.url
 }
 
 /// The new PDS. When the repo arrives, `during` runs, if given. Returns
@@ -322,6 +298,7 @@ fn move_out(dir: &TempDir, write_during: bool, refuse_repo: bool, refuse_op: boo
         &dir.0,
         &[
             "move-out",
+            "--yes",
             "s.db",
             &did,
             "--to",

@@ -3,7 +3,10 @@
 //! syntax vectors. Where the two disagree, the difference is said where the
 //! format is checked.
 
-use solarpds_syntax::{AtIdentifier, Did, Handle, Nsid, RecordKey, Tid};
+use alloc::collections::BTreeSet;
+use solarpds_syntax::{
+    AtIdentifier, Did, Handle, Nsid, RecordKey, SpaceRef, Tid, space_record_uri,
+};
 
 /// Whether `s` is in the named format. An unknown format is no constraint.
 pub fn check(format: &str, s: &str) -> bool {
@@ -19,6 +22,9 @@ pub fn check(format: &str, s: &str) -> bool {
         "language" => language(s),
         "tid" => Tid::parse(s).is_ok(),
         "record-key" => RecordKey::new(s).is_ok(),
+        // The reference lets a fragment through here, and then refuses the
+        // value where it is used.
+        "space-ref" => SpaceRef::new(s).is_ok(),
         _ => true,
     }
 }
@@ -139,7 +145,9 @@ pub fn uri(s: &str) -> bool {
 
 /// An AT URI, strictly, as record validation has it: `at://`, a DID or a
 /// handle, then perhaps a collection's NSID and a record key; no query, no
-/// trailing slash; a fragment only as a JSON pointer.
+/// trailing slash; a fragment only as a JSON pointer. Or, with the same rule
+/// for a fragment, the name of a space or of a record in one, which starts with
+/// `at:space/` and has only DIDs in it.
 pub fn at_uri(s: &str) -> bool {
     if s.len() > 8192
         || !s
@@ -148,12 +156,9 @@ pub fn at_uri(s: &str) -> bool {
     {
         return false;
     }
-    let Some(rest) = s.strip_prefix("at://") else {
-        return false;
-    };
-    let (path, fragment) = match rest.split_once('#') {
+    let (path, fragment) = match s.split_once('#') {
         Some((path, fragment)) => (path, Some(fragment)),
-        None => (rest, None),
+        None => (s, None),
     };
     if path.contains('?') {
         return false;
@@ -166,6 +171,12 @@ pub fn at_uri(s: &str) -> bool {
     {
         return false;
     }
+    if path.starts_with("at:space/") {
+        return SpaceRef::new(path).is_ok() || space_record_uri(path).is_some();
+    }
+    let Some(path) = path.strip_prefix("at://") else {
+        return false;
+    };
     let mut parts = path.split('/');
     let authority = parts.next().unwrap_or_default();
     if AtIdentifier::new(authority).is_err() {
@@ -293,7 +304,10 @@ pub fn language(s: &str) -> bool {
     {
         i += 1;
     }
-    let mut variants: alloc::vec::Vec<alloc::string::String> = alloc::vec::Vec::new();
+    // A set, not a list: a record may be two megabytes, and nothing says how
+    // long a tag in it may be. Compared with all those before it, each of a
+    // few hundred thousand variants would keep the server busy for minutes.
+    let mut variants: BTreeSet<[u8; 8]> = BTreeSet::new();
     while let Some(t) = tags.get(i) {
         let variant = alnum(t, 5, 8)
             || (t.len() == 4
@@ -302,11 +316,15 @@ pub fn language(s: &str) -> bool {
         if !variant {
             break;
         }
-        let lower = t.to_ascii_lowercase();
-        if variants.contains(&lower) {
+        // A variant has at most eight letters and digits, so none of these
+        // zeros is part of one.
+        let mut lower = [0; 8];
+        for (to, from) in lower.iter_mut().zip(t.bytes()) {
+            *to = from.to_ascii_lowercase();
+        }
+        if !variants.insert(lower) {
             return false;
         }
-        variants.push(lower);
         i += 1;
     }
     let mut singletons: alloc::vec::Vec<u8> = alloc::vec::Vec::new();

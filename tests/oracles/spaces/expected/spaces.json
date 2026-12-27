@@ -1,0 +1,287 @@
+{
+ "no spaces": {
+  "body": {
+   "spaces": []
+  },
+  "status": 200
+ },
+ "a personal space": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/one"
+  },
+  "status": 200
+ },
+ "the same again": {
+  "error": "SpaceAlreadyExists",
+  "message": "Space already exists",
+  "status": 400
+ },
+ "one without a key": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/<tid 1>"
+  },
+  "status": 200
+ },
+ "one with a key that is none": {
+  "error": "InvalidRequest",
+  "message": "Invalid record key (got \"no/key\") at $.skey",
+  "status": 400
+ },
+ "one of a type that is none": {
+  "error": "InvalidRequest",
+  "message": "Invalid NSID (got \"room\") at $.spaceType",
+  "status": 400
+ },
+ "one with a policy nobody has": {
+  "error": "UnsupportedPolicy",
+  "message": "Unsupported policy: test.solar.policy",
+  "status": 400
+ },
+ "one with a policy without its type": {
+  "error": "InvalidRequest",
+  "message": "Expected an object which includes the \"$type\" property value type (got {}) at $.policy",
+  "status": 400
+ },
+ "one managed by an app that is no service": {
+  "error": "InvalidRequest",
+  "message": "managingApp must be a did#serviceId reference, got: did:web:app.test",
+  "status": 400
+ },
+ "one managed by no app": {
+  "error": "InvalidRequest",
+  "message": "Missing required key \"managingApp\" at $.policy",
+  "status": 400
+ },
+ "one with a policy that says a word where it should say yes or no": {
+  "error": "InvalidRequest",
+  "message": "Expected boolean value type (got \"yes\") at $.policy.publicRead",
+  "status": 400
+ },
+ "one with something more in its policy": {
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": false,
+   "publicWrite": false,
+   "publishMembers": false,
+   "publishPolicy": false
+  },
+  "space": "at:space/<me>/test.solar.room/more"
+ },
+ "one managed by an app": {
+  "policy": {
+   "$type": "com.atproto.managedspace.policy",
+   "managingApp": "did:web:app.test#manager",
+   "publishPolicy": false
+  },
+  "space": "at:space/<me>/test.solar.room/managed"
+ },
+ "one for members": {
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "allowedApps": [
+    "https://app.test/client.json"
+   ],
+   "publicRead": false,
+   "publicWrite": false,
+   "publishMembers": false,
+   "publishPolicy": false
+  },
+  "space": "at:space/<me>/test.solar.room/members"
+ },
+ "looking at a personal one": {
+  "body": {
+   "policy": {
+    "$type": "com.atproto.personalspace.policy"
+   },
+   "space": "at:space/<me>/test.solar.room/one"
+  },
+  "status": 200
+ },
+ "looking at one that is not there": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "looking at another's": {
+  "error": "NotAuthorized",
+  "message": "Not the space authority",
+  "status": 400
+ },
+ "changing a policy": {
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": true,
+   "publicWrite": false,
+   "publishMembers": false,
+   "publishPolicy": false
+  },
+  "space": "at:space/<me>/test.solar.room/one"
+ },
+ "changing it again, with what is left out as it was made": {
+  "policy": {
+   "$type": "com.atproto.memberspace.policy",
+   "publicRead": false,
+   "publicWrite": true,
+   "publishMembers": false,
+   "publishPolicy": false
+  },
+  "space": "at:space/<me>/test.solar.room/one"
+ },
+ "changing one that is not there": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "changing another's": {
+  "error": "NotAuthorized",
+  "message": "Not the space authority",
+  "status": 400
+ },
+ "changing to a policy nobody has": {
+  "error": "UnsupportedPolicy",
+  "message": "Unsupported policy: test.solar.policy",
+  "status": 400
+ },
+ "changing another's to a policy nobody has": {
+  "error": "NotAuthorized",
+  "message": "Not the space authority",
+  "status": 400
+ },
+ "changing one that is not there to a policy nobody has": {
+  "error": "UnsupportedPolicy",
+  "message": "Unsupported policy: test.solar.policy",
+  "status": 400
+ },
+ "all my spaces": {
+  "spaces": [
+   {
+    "space": "at:space/<me>/test.solar.room/managed"
+   },
+   {
+    "space": "at:space/<me>/test.solar.room/members"
+   },
+   {
+    "space": "at:space/<me>/test.solar.room/more"
+   },
+   {
+    "space": "at:space/<me>/test.solar.room/one"
+   }
+  ]
+ },
+ "those I wrote in say so": [
+  {
+   "data": {
+    "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+   },
+   "repoRev": "<tid 1>",
+   "space": "at:space/<me>/test.solar.room/one",
+   "spaceRev": "<tid 2>"
+  },
+  {
+   "data": {
+    "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+   },
+   "repoRev": "<tid 3>",
+   "space": "at:space/did:web:other.test/test.solar.room/one"
+  }
+ ],
+ "those of one authority": {
+  "spaces": [
+   {
+    "data": {
+     "$bytes": "a133aTQHOSfKoHMMgNgzSiqwSpk1j6HrlKnl/C8pHsc"
+    },
+    "repoRev": "<tid 1>",
+    "space": "at:space/did:web:other.test/test.solar.room/one"
+   }
+  ]
+ },
+ "those of one type": {
+  "spaces": []
+ },
+ "those of an authority nobody is": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.listSpaces params: Invalid DID (got \"nonsense\")",
+  "status": 400
+ },
+ "two to a page": [
+  {
+   "cursor": true,
+   "spaces": 2
+  },
+  {
+   "cursor": true,
+   "spaces": 2
+  },
+  {
+   "cursor": true,
+   "spaces": 2
+  },
+  {
+   "cursor": null,
+   "spaces": 0
+  }
+ ],
+ "from a cursor that is none": {
+  "error": "InvalidCursor",
+  "message": "Malformed cursor",
+  "status": 400
+ },
+ "a hundred and one to a page": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.listSpaces params: integer too big (maximum 100, got 101)",
+  "status": 400
+ },
+ "deleting one": {
+  "status": 200
+ },
+ "deleting it again": {
+  "status": 200
+ },
+ "deleting one that never was": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "deleting another's": {
+  "error": "NotAuthorized",
+  "message": "Not the space authority",
+  "status": 400
+ },
+ "looking at it": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "it is in the list no more": false,
+ "what I wrote in it is gone": {
+  "error": "RecordNotFound",
+  "message": "Could not locate record: at:space/<me>/test.solar.room/one/<me>/test.solar.note/one",
+  "status": 400
+ },
+ "its commit": {
+  "error": "RepoNotFound",
+  "message": "Could not find repo for space: at:space/<me>/test.solar.room/one",
+  "status": 400
+ },
+ "writing in it": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "a credential for it": {
+  "error": "SpaceDeleted",
+  "message": "Space has been deleted",
+  "status": 400
+ },
+ "making it again": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/one"
+  },
+  "status": 200
+ },
+ "it is empty": {
+  "records": []
+ },
+ "writing in it now": 200
+}

@@ -1,0 +1,32 @@
+{
+  "uri": "at://did:plc:4v4y5r3lwsbtmsxhile2ljac/com.atproto.lexicon.schema/app.bsky.authManageFeedDeclarations",
+  "cid": "bafyreid6nhglngq5qf4aiwt6q73zc6kx3p537o7d62snzx5rcgpfxvofmy",
+  "value": {
+    "id": "app.bsky.authManageFeedDeclarations",
+    "defs": {
+      "main": {
+        "type": "permission-set",
+        "title": "Manage Hosted Feeds",
+        "detail": "Configure feed generator declaration records.",
+        "title:lang": {},
+        "detail:lang": {},
+        "permissions": [
+          {
+            "type": "permission",
+            "action": [
+              "create",
+              "update",
+              "delete"
+            ],
+            "resource": "repo",
+            "collection": [
+              "app.bsky.feed.generator"
+            ]
+          }
+        ]
+      }
+    },
+    "$type": "com.atproto.lexicon.schema",
+    "lexicon": 1
+  }
+}

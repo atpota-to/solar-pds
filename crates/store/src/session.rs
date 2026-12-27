@@ -4,24 +4,57 @@
 //! An account signs in with an app password, made from the command line.
 //! Each is 80 random bits, which nobody can guess even with the store in
 //! hand, so it is kept as a SHA-256 and needs no slow hash: a password a
-//! person chose would, and comes with OAuth.
+//! person chose would, and there are none. The password that approves an app
+//! on this server's own page is the account password, in `oauth.rs`.
 
 use crate::{Account, Error, Store, account_row};
-use rusqlite::{OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use solarpds_drisl::sha256;
-use solarpds_repo::{Curve, SigningKey};
-use std::io::Read;
 
 /// How app passwords are written: lowercase base32, as the reference's are.
 const BASE32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
-/// Random bytes from the operating system.
-pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
+/// How many app passwords an account may have at once. The page that makes them is open
+/// to whoever has the account password, and the list of them is read as a whole.
+pub const MAX_APP_PASSWORDS: u32 = 100;
+
+/// Random bytes from the operating system, for whatever nobody may guess: every key,
+/// password and token that is made here or in the server.
+///
+/// By the system's call and not from `/dev/urandom`: just after the machine has
+/// started, an older kernel gives bytes from that file before it has gathered anything
+/// to make them of, where the call waits for it.
+pub fn random<const N: usize>() -> Result<[u8; N], Error> {
     let mut out = [0u8; N];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut out))
-        .map_err(Error::from)?;
+    fill_random(&mut out)?;
     Ok(out)
+}
+
+/// The same for as many bytes as there is room for.
+pub(crate) fn fill_random(out: &mut [u8]) -> Result<(), Error> {
+    Ok(getrandom::getrandom(out).map_err(std::io::Error::from)?)
+}
+
+/// Random bits as base32 letters with a dash after every `group` of them:
+/// how every password made here is written. Bits short of a whole letter at
+/// the end are left out.
+pub(crate) fn base32_groups(bits: &[u8], group: usize) -> String {
+    let mut letters = String::new();
+    let mut acc: u32 = 0;
+    let mut have = 0;
+    for byte in bits {
+        acc = (acc << 8) | u32::from(*byte);
+        have += 8;
+        while have >= 5 {
+            have -= 5;
+            let index = ((acc >> have) & 31) as usize;
+            if letters.len() % (group + 1) == group {
+                letters.push('-');
+            }
+            letters.push(char::from(BASE32.get(index).copied().unwrap_or(b'a')));
+        }
+    }
+    letters
 }
 
 /// An app password, as listed: never the password itself.
@@ -39,6 +72,19 @@ pub struct AppPassword {
     pub token_key: String,
 }
 
+/// The sessions that an app password has open: those that can still be refreshed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasswordSessions {
+    /// The app password's name.
+    pub name: String,
+    /// How many there are.
+    pub sessions: u32,
+    /// When the last of them ends unless it is refreshed before, in microseconds since
+    /// 1970. A session is given the same time at each refresh, so this less that is when
+    /// one was last refreshed or opened.
+    pub expires: u64,
+}
+
 /// A refresh token that was used: who it was for, and the token that
 /// replaces it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,7 +99,9 @@ pub struct Refreshed {
     pub next_id: String,
 }
 
-fn app_password_hash(did: &str, password: &str) -> [u8; 32] {
+/// What is kept of a password: the DID goes in with it, so that the same
+/// password on two accounts would not show.
+pub(crate) fn password_hash(did: &str, password: &str) -> [u8; 32] {
     let mut input = Vec::with_capacity(did.len() + 1 + password.len());
     input.extend_from_slice(did.as_bytes());
     input.push(b':');
@@ -70,7 +118,8 @@ fn app_password_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AppPassword> {
     })
 }
 
-fn micros(value: u64) -> Result<i64, Error> {
+/// A time as the tables keep it.
+pub(crate) fn micros(value: u64) -> Result<i64, Error> {
     i64::try_from(value).map_err(|_| Error::Corrupt("a time out of range"))
 }
 
@@ -88,23 +137,21 @@ fn session_of(id: &str) -> &str {
 
 impl Store {
     /// The secret by this name, made the first time it is asked for: 32
-    /// random bytes that never leave the store.
+    /// random bytes that never leave the store. With the ones that a server asks for
+    /// as it starts, anybody could sign in to every account.
+    ///
+    /// Refused if the store's files can be read by other users.
     pub fn secret(&self, name: &str) -> Result<[u8; 32], Error> {
-        let read = |store: &Store| -> Result<Option<Vec<u8>>, Error> {
-            Ok(store
-                .conn
-                .prepare_cached("SELECT value FROM secret WHERE name = ?1")?
-                .query_row([name], |row| row.get(0))
-                .optional()?)
-        };
-        let value = match read(self)? {
+        self.check_private()?;
+        let value = match crate::row::value(&self.conn, name)? {
             Some(value) => value,
             None => {
                 // Two processes may make one at once; the first kept wins.
                 self.conn
                     .prepare_cached("INSERT OR IGNORE INTO secret (name, value) VALUES (?1, ?2)")?
                     .execute((name, random::<32>()?.as_slice()))?;
-                read(self)?.ok_or(Error::Corrupt("a secret was not kept"))?
+                crate::row::value(&self.conn, name)?
+                    .ok_or(Error::Corrupt("a secret was not kept"))?
             }
         };
         value
@@ -112,21 +159,25 @@ impl Store {
             .map_err(|_| Error::Corrupt("a secret is not 32 bytes"))
     }
 
-    /// The key this server signs `did:plc` operations with, for the accounts
-    /// whose DIDs list it among their rotation keys: one for the whole store,
-    /// made the first time it is asked for, as the reference keeps one for
-    /// the whole server. Whoever has it can move those accounts anywhere.
+    /// Lets go of the secrets that a server asks for as it starts, so that it makes others
+    /// the next time. Whoever has a copy of this store could sign in to every account with
+    /// the ones before. What was signed with them is no good after that, and a server that
+    /// is running goes by them until it ends.
     ///
-    /// Refused if the store's files can be read by other users.
-    pub fn plc_rotation_key(&self) -> Result<SigningKey, Error> {
-        self.check_private()?;
-        let bytes = self.secret("plc-rotation")?;
-        SigningKey::from_bytes(Curve::K256, &bytes)
-            .map_err(|_| Error::Corrupt("the PLC rotation key is not a key"))
+    /// Refused while writes are closed.
+    pub fn new_secrets(&self) -> Result<(), Error> {
+        let tx = self.changing()?;
+        tx.execute(
+            "DELETE FROM secret WHERE name IN ('session', 'oauth', 'moving')",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Makes an app password for the account and returns it: the only time
-    /// it is ever seen. A name may be used once per account.
+    /// it is ever seen. A name may be used once per account, and an account may have a
+    /// hundred.
     pub fn create_app_password(
         &self,
         account: &Account,
@@ -139,42 +190,35 @@ impl Store {
         }
         self.check_private()?;
         // 80 random bits, sixteen base32 letters in four groups.
-        let bits = random::<10>()?;
-        let mut letters = String::with_capacity(19);
-        let mut acc: u32 = 0;
-        let mut have = 0;
-        for byte in bits {
-            acc = (acc << 8) | u32::from(byte);
-            have += 8;
-            while have >= 5 {
-                have -= 5;
-                let index = ((acc >> have) & 31) as usize;
-                if letters.len() % 5 == 4 {
-                    letters.push('-');
-                }
-                letters.push(char::from(BASE32.get(index).copied().unwrap_or(b'a')));
-            }
-        }
+        let letters = base32_groups(&random::<10>()?, 4);
         let token_key: String = random::<16>()?.iter().map(|b| format!("{b:02x}")).collect();
         let added = self
             .conn
             .prepare_cached(
+                // Counted here, so that no two at once can both be the last.
                 "INSERT OR IGNORE INTO app_password
                  (account, name, hash, privileged, created, token_key)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6
+                 WHERE (SELECT count(*) FROM app_password WHERE account = ?1) < ?7",
             )?
             .execute((
                 account.id,
                 name,
-                app_password_hash(&account.did, &letters).as_slice(),
+                password_hash(&account.did, &letters).as_slice(),
                 privileged,
                 micros(now_micros)?,
                 token_key,
+                MAX_APP_PASSWORDS,
             ))?;
-        if added == 0 {
-            return Err(Error::NameTaken(name.to_owned()));
+        if added > 0 {
+            return Ok(letters);
         }
-        Ok(letters)
+        let is_taken = self.app_passwords(account)?.iter().any(|p| p.name == name);
+        Err(if is_taken {
+            Error::NameTaken(name.to_owned())
+        } else {
+            Error::TooMany
+        })
     }
 
     /// The account's app passwords, oldest first.
@@ -193,7 +237,7 @@ impl Store {
         account: &Account,
         password: &str,
     ) -> Result<Option<AppPassword>, Error> {
-        let hash = app_password_hash(&account.did, &password.to_ascii_lowercase());
+        let hash = password_hash(&account.did, &password.to_ascii_lowercase());
         Ok(self
             .conn
             .prepare_cached(
@@ -236,14 +280,60 @@ impl Store {
     /// Takes an app password away, and every session opened with it.
     /// Returns whether there was one.
     pub fn revoke_app_password(&self, account: &Account, name: &str) -> Result<bool, Error> {
-        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
-        let gone = tx
-            .prepare_cached("DELETE FROM app_password WHERE account = ?1 AND name = ?2")?
+        self.ending(|tx| {
+            let gone = tx
+                .prepare_cached("DELETE FROM app_password WHERE account = ?1 AND name = ?2")?
+                .execute((account.id, name))?;
+            tx.prepare_cached(
+                "DELETE FROM refresh_token WHERE account = ?1 AND app_password = ?2",
+            )?
             .execute((account.id, name))?;
-        tx.prepare_cached("DELETE FROM refresh_token WHERE account = ?1 AND app_password = ?2")?
-            .execute((account.id, name))?;
-        tx.commit()?;
-        Ok(gone > 0)
+            Ok(gone > 0)
+        })
+    }
+
+    /// The same for the one that was made at this time, in microseconds since 1970: a name
+    /// may have characters that nobody can type or see. Gives back its name, or `None` if
+    /// there is none.
+    pub fn revoke_app_password_made(
+        &self,
+        account: &Account,
+        created: u64,
+    ) -> Result<Option<String>, Error> {
+        // One, if a clock that stood still ever gave two the same time.
+        let mut all = self.app_passwords(account)?.into_iter();
+        let Some(one) = all.find(|one| one.created == created) else {
+            return Ok(None);
+        };
+        // If somebody else has taken it away by now, there is none.
+        let was_there = self.revoke_app_password(account, &one.name)?;
+        Ok(was_there.then_some(one.name))
+    }
+
+    /// The sessions that are open with each of the account's app passwords, by name. One
+    /// that has none is not there.
+    pub fn app_password_sessions(
+        &self,
+        account: &Account,
+        now_micros: u64,
+    ) -> Result<Vec<PasswordSessions>, Error> {
+        // A token that was used is still there for its grace, and the one that took its
+        // place is the session.
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT app_password, count(*), max(expires) FROM refresh_token
+             WHERE account = ?1 AND next_id IS NULL AND expires > ?2
+             GROUP BY app_password",
+        )?;
+        let mut rows = stmt.query((account.id, micros(now_micros)?))?;
+        let mut sessions = Vec::new();
+        while let Some(row) = rows.next()? {
+            sessions.push(PasswordSessions {
+                name: row.get(0)?,
+                sessions: row.get(1)?,
+                expires: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+            });
+        }
+        Ok(sessions)
     }
 
     /// Keeps a refresh token that has been given out, and clears away the
@@ -407,11 +497,57 @@ impl Store {
 
     /// Saves the account's preferences for the app, as canonical DRISL.
     pub fn set_preferences(&self, account: &Account, bytes: &[u8]) -> Result<(), Error> {
+        self.put_preferences(account, bytes, false)
+    }
+
+    /// Changes the account's preferences for the app. `change` is given those
+    /// that are kept, as canonical DRISL, or nothing where none are, and says
+    /// what is kept in their place. Nobody else changes them in between: an app
+    /// that saves its settings and the command that sets a birth date each leave
+    /// what the other wrote. It is not asked while writes are closed.
+    pub fn change_preferences<E: From<Error>>(
+        &self,
+        account: &Account,
+        change: impl FnOnce(Option<&[u8]>) -> Result<Vec<u8>, E>,
+    ) -> Result<(), E> {
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
+            .map_err(Error::from)?;
+        crate::power::open_for_writes(&tx)?;
+        crate::still::takes_writes(&tx, &account.did, None)?;
+        let kept = self.preferences(account)?;
+        write_preferences(&tx, account.id, &change(kept.as_deref())?)?;
+        tx.commit().map_err(Error::from)?;
+        Ok(())
+    }
+
+    /// Saves the preferences that another server has, for an account that is brought from
+    /// there. That there is a server which has them is kept: see
+    /// [`Elsewhere::given`](crate::Elsewhere::given).
+    pub fn bring_preferences(&self, account: &Account, bytes: &[u8]) -> Result<(), Error> {
+        self.put_preferences(account, bytes, true)
+    }
+
+    fn put_preferences(
+        &self,
+        account: &Account,
+        bytes: &[u8],
+        are_brought: bool,
+    ) -> Result<(), Error> {
         let tx = rusqlite::Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         crate::power::open_for_writes(&tx)?;
-        tx.prepare_cached("INSERT OR REPLACE INTO preference (account, bytes) VALUES (?1, ?2)")?
-            .execute((account.id, bytes))?;
+        crate::still::takes_writes(&tx, &account.did, None)?;
+        write_preferences(&tx, account.id, bytes)?;
+        if are_brought {
+            crate::elsewhere::given_preferences(&tx, account.id, bytes)?;
+        }
         tx.commit()?;
         Ok(())
     }
+}
+
+/// Puts `bytes` in the place of the preferences an account has.
+fn write_preferences(conn: &Connection, account: i64, bytes: &[u8]) -> Result<(), Error> {
+    conn.prepare_cached("INSERT OR REPLACE INTO preference (account, bytes) VALUES (?1, ?2)")?
+        .execute((account, bytes))?;
+    Ok(())
 }

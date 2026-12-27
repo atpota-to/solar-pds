@@ -1,0 +1,781 @@
+{
+ "judged_by": "@atproto/oauth-provider 0.30.1, jose 5.10.0",
+ "now": 1798000000,
+ "client_id": "https://app.example/client-metadata.json",
+ "issuer": "https://pds.example",
+ "key_sets": {
+  "plain": {
+   "keys": [
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "one",
+     "alg": "ES256",
+     "use": "sig"
+    },
+    {
+     "kty": "EC",
+     "x": "_s-WnozEQyugq2lpYjHuxeRgnG0z0UWpNWytyGV_Y0U",
+     "y": "kkCSsLS-iKtIflVAPLeEdkgoGUKcZHoqF657Htq3aNA",
+     "crv": "P-256",
+     "kid": "two"
+    }
+   ]
+  },
+  "mixed": {
+   "keys": [
+    1,
+    null,
+    {},
+    "key",
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256"
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": ""
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": 1
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "private",
+     "d": "ejFKfS6sSkaHvVJINgTZa3vyL7Ur3AgeI5RS9WfzhJk"
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "for encryption",
+     "use": "enc"
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "use null",
+     "use": null
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "another alg",
+     "alg": "ES384"
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "ops sign",
+     "key_ops": [
+      "sign"
+     ]
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "ops empty",
+     "key_ops": []
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "ops text",
+     "key_ops": "verify"
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "crv": "P-256",
+     "kid": "no y"
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "ops verify",
+     "key_ops": [
+      "verify"
+     ]
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "ops encrypt and verify",
+     "key_ops": [
+      "encrypt",
+      "verify"
+     ]
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "ops sign and verify",
+     "key_ops": [
+      "sign",
+      "verify"
+     ]
+    },
+    {
+     "kty": "RSA",
+     "n": "11PdjcrOLGr8Inih4KHlLqcrDGnJOoanh1cAlY23Nufw5Bpw8rE_PGc7aCoBoyKNdlCoA2WIxpSdlqWRbqfwc4M1pD2L8lboOKz4L861gtzsmxCu10ZWml9KyKMfrM81AufxE2AAmuFaWDPG4UcRPgaCU6VGgsOMlVAAIqKJMJIE1zAZG86ezrVZDiuHxX9kCxl9yjRThfV5IYSaTX38svPDiWl-ctfec62Oy5szE42DkH07lhfNm5SG0Gw1RePy4WzJfbfxS1bvxLFKFSA4yT3COnfKjWhCXSZAwNJmvZGhTImBuUk4o_KN_FIoZQMKc4A5tOTiplU6OL8d_V2W0w",
+     "e": "AQAB",
+     "kid": "rsa"
+    },
+    {
+     "kty": "EC",
+     "x": "uJXkYIiXsi0H9VwfkWRE8Ph_L6zT6Wuwuid17MxyEC8",
+     "y": "yOg7EZ-Y3QXgJpMxSsrYeTROFpjzUFAK-K4OeRpk-T4",
+     "crv": "secp256k1",
+     "kid": "k256"
+    },
+    {
+     "kty": "EC",
+     "x": "Sk0nU4R_y9PxwMJfjW6Nw73sqXwH_eJpmJpDN_N-LcJMb4T6WucVbTBz7cdLG5vA",
+     "y": "fWW68jo6YRwSQuBscrlZzpwylEONOw7Du5LcHxAj3NLDFD544SeW3lGft1z7A1Zf",
+     "crv": "P-384",
+     "kid": "p384"
+    },
+    {
+     "kty": "RSA",
+     "n": "11PdjcrOLGr8Inih4KHlLqcrDGnJOoanh1cAlY23Nufw5Bpw8rE_PGc7aCoBoyKNdlCoA2WIxpSdlqWRbqfwc4M1pD2L8lboOKz4L861gtzsmxCu10ZWml9KyKMfrM81AufxE2AAmuFaWDPG4UcRPgaCU6VGgsOMlVAAIqKJMJIE1zAZG86ezrVZDiuHxX9kCxl9yjRThfV5IYSaTX38svPDiWl-ctfec62Oy5szE42DkH07lhfNm5SG0Gw1RePy4WzJfbfxS1bvxLFKFSA4yT3COnfKjWhCXSZAwNJmvZGhTImBuUk4o_KN_FIoZQMKc4A5tOTiplU6OL8d_V2W0w",
+     "e": "AQAB",
+     "kid": "shared"
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "shared",
+     "exp": 1
+    },
+    {
+     "kty": "EC",
+     "x": "fXTFQysA9_XY9cGMjK9FdUFbKKfk7HryBUzPQjktI6c",
+     "y": "UlH15CS3vErGA-Q9vH0Ax2J1BjCDqRxOaecBUk5liUE",
+     "crv": "P-256",
+     "kid": "twice"
+    },
+    {
+     "kty": "EC",
+     "x": "_s-WnozEQyugq2lpYjHuxeRgnG0z0UWpNWytyGV_Y0U",
+     "y": "kkCSsLS-iKtIflVAPLeEdkgoGUKcZHoqF657Htq3aNA",
+     "crv": "P-256",
+     "kid": "twice"
+    }
+   ]
+  },
+  "empty": {
+   "keys": []
+  }
+ },
+ "assertions": [
+  {
+   "name": "good",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.pvt49gmmZo9z-K-k-kh1afyWi7nSdHFFDppJPXMYEkXjn2DC9Y1xIqoiZuIC7SWbydOm3cYHsY36U0ptTWp4OQ",
+   "answer": {
+    "kid": "one",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "good, by the second key",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6InR3byJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.s_LS9wBiwYx_en907wFeeZsjjHe4SqO6H8oovo7CvV3BAiYUcRLWCWfijcGhu4EVOSUvQF7djuj7y1knniNChw",
+   "answer": {
+    "kid": "two",
+    "jti": "one",
+    "jkt": "s9Hv0mbxfcHUUGdeelSsYGPw1xrswID1LeqJE6nSSQk"
+   }
+  },
+  {
+   "name": "no exp",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDB9.WuoN3ZBWoI1OaaXob9EkePNCzUFz7z1I-ndVWCXjvCKC8mzwB90BCacZnCPpaXZj4EETOCxqxKp5yybmrmUmHg",
+   "answer": {
+    "kid": "one",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "aud a list with the issuer in it",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6WyJodHRwczovL290aGVyLmV4YW1wbGUiLCJodHRwczovL3Bkcy5leGFtcGxlIl0sImp0aSI6Im9uZSIsImlhdCI6MTc5ODAwMDAwMCwiZXhwIjoxNzk4MDAwMDYwfQ.7cZ0OeLaOUMGmDOzifkdWxEgIo_oqAELtY7GwFd-FEqi82HskT1U_tA88Aq5j18ilvfmQZcaL6sNRpEeFMYcxg",
+   "answer": {
+    "kid": "one",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "aud a list of others",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6WyJodHRwczovL290aGVyLmV4YW1wbGUiLDFdLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.4GmvkAy5UcsJFbrTqu7VM3ge7owltWo4otGo_o7Jr6lOGY42wo1X5OMc7BJB7470HcmKC98cj5BjYnFLhQHWEA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: unexpected \"aud\" claim value"
+   }
+  },
+  {
+   "name": "aud the token endpoint",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUvb2F1dGgvdG9rZW4iLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.mA0afOEl8FsifKaFYovt6AZ_zGMYKoFWIIew0VejQFePezrw3uOzxJ94UTm34EBE-x6wMWpFXNf2-p2bGhZVcA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: unexpected \"aud\" claim value"
+   }
+  },
+  {
+   "name": "aud the issuer with a slash",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUvIiwianRpIjoib25lIiwiaWF0IjoxNzk4MDAwMDAwLCJleHAiOjE3OTgwMDAwNjB9.LI603uX3mjwQD7vu6p9rvbD2WCXJ3rrfl-ZaGF1TrE77JofEcsBDBnFVl0evi2sSxnKODuFR0g79QEDp-Ljk0A",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: unexpected \"aud\" claim value"
+   }
+  },
+  {
+   "name": "another type",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:saml2-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.0g78ojL7YBV4_YAg2nFdMReB6EjhWoZaGJN4aYVMUYz92QWn0YbPzAlkvVzHH6kwenZcuBKWPBKTjPZxGUeVUQ",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Unsupported client_assertion_type \"urn:ietf:params:oauth:client-assertion-type:saml2-bearer\""
+   }
+  },
+  {
+   "name": "no kid",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.KzB5jyTJr6oQara1mhjEt0QwrXsM4LTpSaan0biQO7ormkxTVGwhk1lGshbjWpa06nvKv9m69p0nKb-35fWJ7Q",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: multiple matching keys found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "kid empty",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6IiJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.X0dNwxZDcm2l2DMbWmRe_MMyOkteLNMzxUt-wfZB0yD9S8-ac6YYn7H4v_kHc5qZ_uMdHrv3GCuWQjlIRbyffA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "kid of no key",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6InRocmVlIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.k3Je7eivtkrUtq6mdDxSZ9X2FxNhs_6UdL9rtWgjNPVBoe0lIjHN-QrOCTk_xwgeIs6XvgPyO1FLNUPM9gcghg",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "kid of the other key",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6InR3byJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.8mTf-yY1xAuwJ72TJHXIuQr-qrXoQY0sZ4ykCF3BViWMWkG-SoF8rtpkbXkWL63YexCK9GmsYXkhpYijxQTzwQ",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: signature verification failed"
+   }
+  },
+  {
+   "name": "no keys",
+   "set": "empty",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.N--bHvdWDAflfaGf62LkHkd3D0213mZAFUJ51H9yZrM6C9WPhdo-uBOUR3SGSsHKCYHURsf2PHvs58WNnuW-GA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "alg none",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJub25lIiwia2lkIjoib25lIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: Unsupported \"alg\" value for a JSON Web Key Set"
+   }
+  },
+  {
+   "name": "alg HS256 with the key as the secret",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJIUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.ofFRnJMIBKWEoKoB3LeLh47JT-Jqz0j9l72t65mxi9U",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: Unsupported \"alg\" value for a JSON Web Key Set"
+   }
+  },
+  {
+   "name": "crit",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSIsImNyaXQiOlsiZXhwIl19.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.Oi8wwJBfOKgEeFy0C7NuJCRgN7UQkZJ5hnEs5kXgvgL82UA8Fomufd20XWC2VUqwf-mGaNOZ0oK5ClusoZCELA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: Extension Header Parameter \"exp\" is not recognized"
+   }
+  },
+  {
+   "name": "a typ of any kind",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSIsInR5cCI6ImFueXRoaW5nIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.hE2nntfJJREtEPcSweEEwrfI1_0fzTDzM31rzdmrwkc_CaFX_mCM-R-AmTYWjXFpBl-lYA86_dUDrX4Hf7oJbQ",
+   "answer": {
+    "kid": "one",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "two parts",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: Invalid Compact JWS"
+   }
+  },
+  {
+   "name": "no iss",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJzdWIiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiaHR0cHM6Ly9wZHMuZXhhbXBsZSIsImp0aSI6Im9uZSIsImlhdCI6MTc5ODAwMDAwMCwiZXhwIjoxNzk4MDAwMDYwfQ.6DRKM38EW5lxz72lGTnYcbgOMQpsWx8386qqnX4MAdStHosk7oZpiNvIaB7B-6M0lmoEGSD-2iCmB3BTjwdxVQ",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: missing required \"iss\" claim"
+   }
+  },
+  {
+   "name": "no sub",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiaHR0cHM6Ly9wZHMuZXhhbXBsZSIsImp0aSI6Im9uZSIsImlhdCI6MTc5ODAwMDAwMCwiZXhwIjoxNzk4MDAwMDYwfQ.5sMCNY4rRKIf19I82nATB3yeeR2I-oRWPCjtJ6ZpGiPdW0C58KupL2a1RH97QCBp9E4dtmohB3ywBDopfOJtlQ",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: missing required \"sub\" claim"
+   }
+  },
+  {
+   "name": "no aud",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImp0aSI6Im9uZSIsImlhdCI6MTc5ODAwMDAwMCwiZXhwIjoxNzk4MDAwMDYwfQ.H1NUW7a8aD9FbT9rP0-B9zmbKOLxVUF8hrHylTTIrQ3iU25wP9dZXSRx7X5xTUQska11c2uYUvS84IqXQMC-rw",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: missing required \"aud\" claim"
+   }
+  },
+  {
+   "name": "no jti",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.MG3_NGF82PQJhLquD2KkFtXrDwIsgDxtNfmB-G4boplkbZNUuxmb0P3gPpg8EYHCK_FMehZa6dc3oiLAtAm_Zw",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: missing required \"jti\" claim"
+   }
+  },
+  {
+   "name": "no iat",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJleHAiOjE3OTgwMDAwNjB9.7Kz567AsWr709Urpddrid37TjL_f_zx1WD6vflxOGNOL3L0SRjPzx3uW2SGj-hjlYPVzoEdqg3n1b9IFCL4lvA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: missing required \"iat\" claim"
+   }
+  },
+  {
+   "name": "iss another client",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL290aGVyLmV4YW1wbGUvY2xpZW50LW1ldGFkYXRhLmpzb24iLCJzdWIiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiaHR0cHM6Ly9wZHMuZXhhbXBsZSIsImp0aSI6Im9uZSIsImlhdCI6MTc5ODAwMDAwMCwiZXhwIjoxNzk4MDAwMDYwfQ.-_fXd_nb3DyjznUrjR5fkCFzLFsXQOAN9UTlNrG87iFQfbgGPaztgYd25j5XTv85EsH_bAAZUIbfwjSn6QXcsA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: unexpected \"iss\" claim value"
+   }
+  },
+  {
+   "name": "sub another client",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9vdGhlci5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwiYXVkIjoiaHR0cHM6Ly9wZHMuZXhhbXBsZSIsImp0aSI6Im9uZSIsImlhdCI6MTc5ODAwMDAwMCwiZXhwIjoxNzk4MDAwMDYwfQ.tF4gAVPRoZxxa74R0UE7GyQCA3w3KlbKrUhcv9OthMdPQgZkLVSrUsiDmdfe4_SRLQBTOmxxVo5jOFOdbTvK7g",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: unexpected \"sub\" claim value"
+   }
+  },
+  {
+   "name": "jti a number",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOjEsImlhdCI6MTc5ODAwMDAwMCwiZXhwIjoxNzk4MDAwMDYwfQ.XzFZnMsCdXHfkuvxE3UaEkhhOgZoD3eQH0D0ktrsWFnqpvvyJ8KxIx6AWSPi_1mq7sRu42d22qcmOo2_tYvhMg",
+   "answer": {
+    "kid": "one",
+    "jti": 1,
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "jti empty",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiIiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.W-4exN33QR4nQjbpmsy5uH1CghiR7sutidEzyIJuCRfm-Qje5c1zWnCSSHcbOQ0zWHNNpEDsiT_KVh7yy27nLg",
+   "answer": {
+    "kid": "one",
+    "jti": "",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "iat 60 seconds old",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTc5OTk5NDB9.lxsY_SoimK_dqFKbP4CgiGtDVw9GcdcVRBGl_uSSMBQXO7Ipi3e_bfrzVYbcXBLNPU1j54HmdN1T2Z3QeEGECw",
+   "answer": {
+    "kid": "one",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "iat 61 seconds old",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTc5OTk5Mzl9.XBa_QZRXXAF6-N-bjDzTLwYyGZXTRg28Y9QfRUZ4Tw6yiAiNxBc-suFL5piyhHV_7mBCY9Zz6TTDlVQ-Wbw1Cw",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: \"iat\" claim timestamp check failed (too far in the past)"
+   }
+  },
+  {
+   "name": "iat 1 second ahead",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDEsImV4cCI6MTc5ODAwMDA2MH0.1WuV3juABlA06WqgfBEAnj344tIi6j-Nj3b-vB8frKSZWqraQrRVjQH4btXsXB2Z3Js6s5eutLkWUP9f7Uwnkg",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: \"iat\" claim timestamp check failed (it should be in the past)"
+   }
+  },
+  {
+   "name": "iat 30 seconds ahead",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMzAsImV4cCI6MTc5ODAwMDA2MH0.csMsrEY9io-P1AV2s0a8_SNjg9OikDglm39r1G0xcKW3jg3QnStn49m0RnHHtjtgOVTxpi_ER7wcit4p0HTuXQ",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: \"iat\" claim timestamp check failed (it should be in the past)"
+   }
+  },
+  {
+   "name": "iat 31 seconds ahead",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMzEsImV4cCI6MTc5ODAwMDA2MH0.zhq8T1Kb5ny3DRO28VNd5Bicc_pQ5-rwgmubGQVfkq40UhJ82smJYgneBE1T3jauktq6GyJrO_-zkBhba2qQeQ",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: \"iat\" claim timestamp check failed (it should be in the past)"
+   }
+  },
+  {
+   "name": "iat text",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOiIxNzk4MDAwMDAwIiwiZXhwIjoxNzk4MDAwMDYwfQ.v-1BQpRffzUV8EEToQPsX72GhFPgpRi4adgW9ni8lmltnbxLhLY9OGBO0I5PapHaVMCNKJh2iEtrPuQ4QU3YSg",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: \"iat\" claim must be a number"
+   }
+  },
+  {
+   "name": "exp now",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDAwMH0.wUSRzpT8uNxy9C0q4QN2Jl-xKPKzvCae3OAuwc5nuSTOE26PZ4HP8BAaPyQKnbSsh-eb4OcvT7DJmzpneKwHNA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: \"exp\" claim timestamp check failed"
+   }
+  },
+  {
+   "name": "exp in a second",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDAwMX0.FX20dZjmhSfJSmsDY-8qEanTJkm4qrOksJN367vLLlVgBuC7RAFx_-EvrzGGpjv-Rr-yOD7O17kPq-fW1YQIrw",
+   "answer": {
+    "kid": "one",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "exp text",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6Im5ldmVyIn0.C9hff8So3rc0ieeOyE_ouZqTpoLVKMoXpcy-ZLXj8nO-r7XcX2j2sv5uwszY1aMOT8eMAZVxxX8r-ZcuX_ZzEA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: \"exp\" claim must be a number"
+   }
+  },
+  {
+   "name": "exp in three years",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTg5MjYwODAwMH0.So3DA2KZLuJoCEYHLIE7qrNUufah8dVa9GLYKYzspuZyVXi7ipIbmgtRridvo_4yV51BndDK6nVgIv3Exo3GpA",
+   "answer": {
+    "kid": "one",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "nbf now",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwibmJmIjoxNzk4MDAwMDAwfQ.PR30Qy_0PCQQrolmtoXNrcmTB4pM3LE4jHLzdNJ4nKrGVRzYMMDlNmYzFxbdeHjQmdtFqIzb7OJ7O7Tq_Byo7g",
+   "answer": {
+    "kid": "one",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "nbf 30 seconds ahead",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwibmJmIjoxNzk4MDAwMDMwfQ.ZsQXQfNUO3W_BIKgIV1dxMYiCzhOSmyF5QMbVVbJc7VBhaS1rTPdH3ed6Pj87ELXjZb6bwti_BCCT3OfvTE_6A",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: \"nbf\" claim timestamp check failed"
+   }
+  },
+  {
+   "name": "nbf 31 seconds ahead",
+   "set": "plain",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9uZSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MCwibmJmIjoxNzk4MDAwMDMxfQ.3uxbNiRX6Oqd4YIYZ_4O6TZMJZyQYQmCeReq0kzvjkl2-z2mWAGZqZFT71OPWGgoAtpCqZ6Dlrquvz42-INdhA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: \"nbf\" claim timestamp check failed"
+   }
+  },
+  {
+   "name": "mixed set, key \"private\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6InByaXZhdGUifQ.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.7UM_AaiOzQBUOLEAbo08tGwV2ksgCb7yZjnc7wC5v7tT4FGM1mE1fYlWxnlYVqdvpLJ-Ua76hlU5X5bWu1bUKA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "mixed set, key \"for encryption\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImZvciBlbmNyeXB0aW9uIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.OfnQyE57DLlkVpcp6lA1TrUGuMuOztnFdp-IIJbj7sTgbmS33IRE4vJFKjMj_3Gn2FMXjo6l2OXZEhj7x8VGVA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "mixed set, key \"use null\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6InVzZSBudWxsIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.C9GbMbJCxTbbviEWfACR8OQyzxgkSmRUpw4uB9Nefl551Y3hWer3JrOScGccOVDQt_0Rv5S4IlUcrFGTHiWa-w",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "mixed set, key \"another alg\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImFub3RoZXIgYWxnIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.RCfsDrhgRzBvSSA3ZXs0p0miAYzLuDLfUmz_mzWj7S_kTXCfYPxlZA_Yxzi1NJK_C2V2KuDU93VolM8yHksMQA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "mixed set, key \"ops sign\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9wcyBzaWduIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.FMsEu3oOImnhW_VnTk70bmOCt2mvdx7DwBqzrdj_PjEOVuLrD1nS7m0PHfPKs-rNtcpArbPmkriw7rwurURSHQ",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "mixed set, key \"ops empty\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9wcyBlbXB0eSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.ISeklHTt0LUzFBEzn9zyzaCUdDPOoSyT0TOqO3XhNNocAZ9MJv_Yo1CZcyVIgpAg_8IWvBWyctW8N8UVA64faA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "mixed set, key \"ops text\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9wcyB0ZXh0In0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.xcGX3_W10WFpWAMc7mX8JRK327W-MX335RRm5Xkr9yhuXghPN5S-HIPukPirkdMPumTFQ_ec7Klgr9-QfU10Pg",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "mixed set, key \"no y\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im5vIHkifQ.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.pR2EUugnpl2rkwYfHruPX2fscRbN1Bj5UBPtEl7ybJ_IZ3phjnVaO9bHnQ1C0Z8UQheFbr-PgMty1zy29JGTiA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "mixed set, key \"ops verify\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9wcyB2ZXJpZnkifQ.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.qhYJl3SSlzssX0YBXIx82zj-P8QRt6TpyOt8_AGsl1jWBXsMVwuSTZbLXt05xkIVDNlo8n_8mi68b967iZ3VXA",
+   "answer": {
+    "kid": "ops verify",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "mixed set, key \"ops encrypt and verify\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9wcyBlbmNyeXB0IGFuZCB2ZXJpZnkifQ.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.L3j7EazY3wTSFuuilHZKeo_rl7oc6oYiTk65aUCj29FU173WCpfrztcY_mZSmAvuAp2wUXGzVNHVyL-_HKpe7Q",
+   "answer": {
+    "kid": "ops encrypt and verify",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "mixed set, key \"ops sign and verify\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9wcyBzaWduIGFuZCB2ZXJpZnkifQ.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.VRPn2QKpTI24HccJNHx8Cjbzxg-6jIfHB9fQ2Mii1xsAsdwp6ofIFsoywE2zH6pP2tXFHLR6Rjj87YV07PyHkg",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "mixed set, key \"rsa\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6InJzYSJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.Pxo3tf2G9a2W1BWzlkBSyyVeiAFbaQlrR9WmQ7ttJlli4gDQDdRtgfl_lBQGg8IppG4p4y9QN-FDjwRCHGLKMg",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: no applicable key found in the JSON Web Key Set"
+   }
+  },
+  {
+   "name": "mixed set, key \"k256\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NksiLCJraWQiOiJrMjU2In0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.t9SUpWZ9IxF3gRywA1JLxMYYnCRPrYpZjNa4lksxwZ4epZ2eYg7vuUbVZjJnlprf9NnBgBzmFwO2AGezSGjGzQ",
+   "answer": {
+    "kid": "k256",
+    "jti": "one",
+    "jkt": "q_1CTyluH5Cs7o3ayea6AEp4Ih03zuPkEU7UtXHDFoE"
+   }
+  },
+  {
+   "name": "mixed set, key \"p384\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzM4NCIsImtpZCI6InAzODQifQ.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.5EZr_MyeeRXVu9j_G4mwxOa95kwfiVItxs4STyBr3mzxKHxwOkqShrqFDVQEKKBwPmPwiTKTYLUVyaetGtxiia2bqvU1AjEDvgkq5tdw78_HztwlRoTGu_6CFIxaiejr",
+   "answer": {
+    "kid": "p384",
+    "jti": "one",
+    "jkt": "3ONL0arj6-loE3M2hvDFBiTGhZx1cDCL2lBOeHDrk9Q"
+   }
+  },
+  {
+   "name": "mixed set, key \"shared\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6InNoYXJlZCJ9.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.B3t5sTG_nc8yrqFpo33E7vtqxWDgukLPYqhsxEL3cSffWeqaNF6RBMIiPrCCGAEi89V2uedwNQXvpx_E4pfi1g",
+   "answer": {
+    "kid": "shared",
+    "jti": "one",
+    "jkt": "SD_0pdEQAKWlsaYcvN0asXJNpE8huBF-jc0m8RJy1gg"
+   }
+  },
+  {
+   "name": "mixed set, key \"twice\"",
+   "set": "mixed",
+   "type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+   "assertion": "eyJhbGciOiJFUzI1NiIsImtpZCI6InR3aWNlIn0.eyJpc3MiOiJodHRwczovL2FwcC5leGFtcGxlL2NsaWVudC1tZXRhZGF0YS5qc29uIiwic3ViIjoiaHR0cHM6Ly9hcHAuZXhhbXBsZS9jbGllbnQtbWV0YWRhdGEuanNvbiIsImF1ZCI6Imh0dHBzOi8vcGRzLmV4YW1wbGUiLCJqdGkiOiJvbmUiLCJpYXQiOjE3OTgwMDAwMDAsImV4cCI6MTc5ODAwMDA2MH0.cXKv-uFP--BFt6r-o7tRkZWgkVPKnrH0Brsj0x_Cv4m1TSYeWu9-BonFyycuprgM_HBqjn3Qi1YjfmutIyZSRA",
+   "answer": {
+    "error": "invalid_client",
+    "description": "Validation of \"client_assertion\" failed: multiple matching keys found in the JSON Web Key Set"
+   }
+  }
+ ]
+}

@@ -7,32 +7,81 @@
 //! solarpds record <store> <did> <collection> <record key>
 //! solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
 //! solarpds blobs <store> <did> <file>... [--mime <type>]
-//! solarpds create-account <store> <did> [--key <key-file>]
+//! solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
 //! solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>]
-//!                         [--recovery-key <did:key>]...
+//!                         [--recovery-key <did:key>]... [--any-handle]
+//! solarpds create-account <store> --forget <did>
 //! solarpds signing-key <store> <did> <key-file> [--any-key]
 //! solarpds write <store> <did> create <collection> [<record key>] <record.json>
 //! solarpds write <store> <did> update <collection> <record key> <record.json>
 //! solarpds write <store> <did> delete <collection> <record key>
 //! solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
-//!                [--service <did#service>=<url>]... [--waking]
+//!                [--service <did#service>=<url>]... [--plc <url>] [--waking]
 //! solarpds request-crawl <relay> --hostname <name>
+//! solarpds number-past <store> <event>
+//! solarpds renew <store> <did> [--trust-clock]
 //! solarpds app-password <store> <did> create <name> [--privileged]
 //! solarpds app-password <store> <did> list
 //! solarpds app-password <store> <did> revoke <name>
-//! solarpds activate <store> <did>
+//! solarpds password <store> <did> [--keep-sessions]
+//! solarpds password <store> <did> remove
+//! solarpds sessions <store> <did> list
+//! solarpds sessions <store> <did> revoke <id>
+//! solarpds sessions <store> <did> revoke-all
+//! solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
+//! solarpds activate <store> <did> [--without-asking] [--plc <url>]
 //! solarpds deactivate <store> <did>
-//! solarpds power <store> [awake|thrifty] [--battery <percent>]
+//! solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
+//! solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
+//!                [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
+//! solarpds power <store> -
+//! solarpds owner <store> [<handle or DID> | --nobody]
 //! solarpds wind-down <store> [--retry-after <seconds>]
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
 //!                  --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-//!                  [--leave-missing-blobs]
+//!                  [--leave-missing-blobs] [--replace-posts] [--without-spaces]
+//!                  [--leave-space <space>]... [--replace-space <space>]... [--allow-http]
 //! solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
-//!                   [--email <email>] [--invite <code>] [--plc <url>]
+//!                   [--email <email>] [--invite <code>] [--plc <url>] [--replace-posts]
+//!                   [--replace-preferences | --leave-preferences] [--without-spaces]
+//!                   [--leave-space <space>]... [--replace-space <space>]...
+//!                   [--let-go <space>]... [--leave-missing-blobs] [--address-in-did <url>]
+//!                   [--allow-http] [--yes]
+//! solarpds move-out <store> <did> --close [--forget]
+//! solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
+//!                      [--allow-http]
+//! solarpds let-in <store> <did or handle> --hostname <name> [--handle <handle>]
+//!                 [--recovery-key <did:key>]... [--hours <n>] [--most <GB>]
+//!                 [--leave-missing-blobs] [--replace-posts] [--plc <url>] [--new-pass]
+//! solarpds let-in <store> <did or handle> --close
+//! solarpds let-out <store> <did or handle> --to <pds url> [--address-in-did <url>]
+//!                  [--handle <handle>] [--drop-key <did:key>]... [--hours <n>]
+//!                  [--leave-missing-blobs] [--plc <url>] [--new-pass] [--code] [--yes]
+//! solarpds let-out <store> <did or handle> --code
+//! solarpds let-out <store> <did or handle> --close [--forget]
 //! solarpds plc check <did> <log.json|->
 //! solarpds plc genesis <key-file> --handle <handle> --pds <url>
 //!                      [--signing-key <did:key>] [--rotation-key <did:key>]...
+//!                      [--spaces-key <key-file>]
+//! solarpds plc key <key-file>
+//! solarpds plc look <store> [<did>] [--plc <url>]
+//! solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
+//!                     [--recovery-key <did:key>]... [--drop-key <did:key>]...
+//!                     [--new-keys [--send | --no-copy]] [--without-recovery-key]
+//!                     [--key <key-file>] [--yes] [--plc <url>]
+//! solarpds plc change <store> [<did>] --close [--forget] [--key <key-file>]
+//!                     [--plc <url>]
+//! solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
+//!                  [--repo <file.car>] [--empty-repo] [--blobs <folder>]
+//!                  [--recovery-key <did:key>]... [--yes] [--plc <url>]
+//! solarpds spaces on <store> <did> [--plc <url>]
+//! solarpds spaces list <store> [<did>]
+//! solarpds spaces export <store> <did> <space> <out.star>
+//! solarpds spaces import <store> <did> <space> <in.star> [--replace]
+//! solarpds spaces check <store>
+//! solarpds spaces renew <store> [--trust-clock]
+//! solarpds help [<command>]
 //! ```
 //!
 //! `import` takes a repo export from any PDS and stores it as a new account,
@@ -45,9 +94,11 @@
 //! `identity` gives an account its DID document, as the PLC directory or the
 //! account's own web server serves it, and with it the account's handle: the
 //! first `at://` name the document gives, unless `--handle` says otherwise.
-//! The server has no way yet to look either up for itself. The document's
-//! `#atproto` key must verify the repo's current commit, which shows the two
-//! belong together; `--any-key` skips that, for a key that has since changed.
+//! The server looks up other people's documents by itself. An account here is
+//! given its own, so that what the store has of it never hangs on an answer
+//! from outside. The document's `#atproto` key must verify the repo's current
+//! commit, which shows the two belong together; `--any-key` skips that, for a
+//! key that has since changed.
 //!
 //! `blobs` takes in the files of blobs the account's records refer to, such
 //! as those fetched from its old server with `com.atproto.sync.getBlob`. A
@@ -59,15 +110,26 @@
 //!
 //! `create-account` makes an account with an empty repo and a new signing
 //! key, or the one in `--key`'s file, which the store keeps, and prints the
-//! key's public half for the account's DID document. Given `--handle` and
+//! key's public half for the account's DID document. It makes a second key,
+//! or takes the one in `--spaces-key`'s file, which the account's repos in
+//! spaces are read with, and prints that as well: the document has to name it
+//! as `#atproto_kem`. Given `--handle` and
 //! `--hostname` instead of a DID, it makes a new `did:plc` for the account:
 //! its first operation names the handle, this server at
-//! `https://<hostname>` and the new signing key, and lists as rotation keys
+//! `https://<hostname>`, the new signing key and the key for spaces, and lists
+//! as rotation keys
 //! any `--recovery-key`s, the most powerful first, and then the store's own,
 //! which signs it. The operation is sent to the PLC directory, `--plc` or
 //! `https://plc.directory`, and read back and checked before the account is
 //! made with its document. Whoever holds a recovery key can take the account
-//! back from this server; with none, only the store's key can move it. A store is made readable by its owner alone, and
+//! back from this server; with none, only the store's key can move it. The keys
+//! and the operation are in the store before anything is sent, so the same
+//! command goes on with the same DID after a run that was cut short; `--forget`
+//! gives up one that was begun. A handle that leads to somebody already, as
+//! other servers see it, is refused before anything is made; `--any-handle`
+//! skips that. See docs/identity.md.
+//!
+//! A store is made readable by its owner alone, and
 //! a key is not put in one that others can read. `signing-key` gives the
 //! store the key of an imported account, read from a file of 64 hexadecimal
 //! digits, with `p256:` in front for a P-256 key, so that it can be written
@@ -82,14 +144,28 @@
 //! path is too long for one, the events go out the next time each
 //! subscriber's client sends anything: a relay pings every 30 seconds.
 //!
-//! Only `import` and `create-account` create a store. The other commands
-//! need one that exists.
+//! Only `import`, `create-account`, `let-in`, `move-in` and `recover` create a store. The
+//! other commands need one that exists.
 //!
 //! `deactivate` deactivates an account, as when it has moved away: its repo
 //! stays, it takes no writes, and its repo is not served; relays are told.
-//! `activate` makes it active again, or for the first time, as when it has
-//! moved in, once its DID document names the key the store signs with;
-//! relays are told it is active, who it is and where its repo stands.
+//! `activate` makes it active again, or for the first time, once its DID names
+//! the key the store signs with, which it asks for; relays are told it is
+//! active, who it is and where its repo stands. `--without-asking` goes by the
+//! DID document that the store has.
+//!
+//! `delete-account` takes an account that is not active, and all that is kept of it, out of
+//! the store for good. It refuses while a door is open for the account or an operation of
+//! its DID is on its way, which `--forget` lets go of; and while the DID names the account
+//! here, or nobody can say, unless `--still-named-here`. It shows what goes, and where else
+//! that is as far as the store knows, and asks for a yes. A run that was cut off is gone on
+//! with by the same command. The PLC directory that is asked is the one that the server on
+//! this store went by last, unless `--plc` names one.
+//!
+//! `accounts` lists the accounts, each with whether it is active and how it stands: an open
+//! door, an operation on its way, why nothing can be written to it, and what the server
+//! found when it last looked at its DID. After them come DIDs that somebody is let in as,
+//! and accounts that were deleted.
 //!
 //! `move-in` moves an account here from another PDS, in two runs. The
 //! first signs in there with the account's password (a full one, not an
@@ -99,15 +175,72 @@
 //! and the code, checks nothing has been written there since, has the other
 //! server sign the PLC operation that names this server at
 //! `https://<hostname>`, this store's rotation key after any
-//! `--recovery-key`s, and the new signing key; checks it; sends it to the
-//! PLC directory; activates the account here and deactivates it there.
+//! `--recovery-key`s, and the new signing key; checks it; keeps it and sends it to the
+//! PLC directory; and once that has it the account is active here, and is deactivated there.
 //! `move-out` moves an account from here to another PDS: it makes the
 //! account there with a token signed by the account's key (or signs in, if
-//! the account is there already, as when moving back), sends the repo, the
-//! blobs it asks for and the preferences, signs the PLC operation it
-//! recommends with this store's rotation key, keeping any other rotation
-//! keys ahead of its own, activates the account there and deactivates it
-//! here. Only `did:plc` accounts move.
+//! the account is there already, as when moving back), sends the repo and the
+//! blobs it asks for while the account is in use here, then has nothing written to
+//! it for as long as it sends what has come since, the preferences and what the account has
+//! in spaces. It names what the other server would have the DID say that it does not say
+//! now, and signs that with this store's rotation key, whose place the other server's take:
+//! the keys above it stay. From then on the account is inactive here, and it is activated
+//! there once the directory has the operation.
+//!
+//! Whatever stops either of them, the same command goes on from there. An operation is in
+//! the store before it is sent, and the same one is sent until it is known what became of
+//! it. `move-out` with `--close` takes it back, with `--forget` also where the directory
+//! takes nothing. An account whose DID is a `did:web` moves when its owner publishes the
+//! document that the command prints, and the same command finishes then.
+//!
+//! A server is asked with TLS, but on this machine or a home network; `--allow-http` is for
+//! one that is elsewhere and has none. `move-out` checks that the other server names the
+//! address that it was given with `--to`, or the one of `--address-in-did` if it goes by
+//! another, and stops if blobs are missing here, unless `--leave-missing-blobs` is given.
+//!
+//! The repo that is sent takes the place of the one the account may have at the
+//! other server from before. If posts or other public records were written there
+//! since both had the same, or it cannot be told whether they were, `move-out`
+//! stops before it changes anything and names them. `bring-posts` fetches here what
+//! was written there, into an account that is active here; what was deleted there, or
+//! changed at both, it names and leaves. Where nothing is known of that server, it
+//! brings what is only there with `--all` alone, since that may have been deleted
+//! here. `--replace-posts` moves without looking. The preferences go along if they were
+//! changed here and not there, and stay if it is the other way round; changed at both,
+//! they are asked about, and `--replace-preferences` or `--leave-preferences` answers.
+//! `move-in` stops if the repo here is newer than the one there, which
+//! `--replace-posts` has it replace all the same.
+//!
+//! `let-in` and `let-out` have the running server do the same with a tool of others,
+//! over the network: with goat, PDS MOOver, or the `move-out` of another Solar PDS. Each
+//! opens a door for one account, one way and a time, 24 hours unless `--hours` says
+//! otherwise and seven days at most, and prints a pass that opens it, once. Until then
+//! nobody can have the server do any of it, whatever they are signed in with. The same
+//! command on a door that is open changes what is named, `--new-pass` makes another
+//! pass, and `--close` closes it. If a tool was given an operation at a door out by
+//! then, `--close` has the directory take another in its place, and with `--forget` as
+//! well it is let go of where that cannot be had: whoever has it can still send it.
+//! `let-in` needs no account here yet. `let-out` needs a rotation key in the DID that is
+//! the owner's own and stands above this server's, since whoever has the pass and the
+//! code that `--code` prints has the account; from the first time that somebody signs in
+//! with the pass, nothing can be written to the account until it has gone or the door is
+//! closed. It takes nothing along of what the account has in spaces, as `move-out` does.
+//!
+//! What the account has in spaces moves with it both ways: the policy and the
+//! members of those that are its own, its repo in each, and the blobs those
+//! name. If some of it cannot be brought, the move stops before anything is
+//! final, and names it. `--without-spaces` leaves all of it where it is. A
+//! server from before spaces has none, and cannot be given any. `move-in` gives
+//! the account a key of its own here for what it writes in spaces, in the place
+//! of the old server's. If the server it goes to has something of one of its
+//! spaces from before, and that and what the other has have both been changed
+//! since they were the same, either command changes neither and names the space.
+//! `--replace-space` then has what the server that it leaves has take the place
+//! of what the other has, also where that is nothing, and `--leave-space` leaves
+//! that one space as it is at both. `move-out` lets go here of the account's own
+//! spaces once the new server has them, and of one that it does not have only if
+//! `--let-go` names it. What the account wrote stays in the store all the same,
+//! where nobody is served it.
 //!
 //! `plc check` checks a `did:plc`'s operations, as the PLC directory's
 //! `https://plc.directory/<did>/log` gives them, from a file or standard
@@ -118,7 +251,47 @@
 //! sends nothing: the operation goes to the directory as a POST to
 //! `https://plc.directory/<did>`. Its rotation keys are the `--rotation-key`s
 //! given, most powerful first, then the signing file's; the repo's key is
-//! `--signing-key`, or the file's.
+//! `--signing-key`, or the file's. `--spaces-key` has it name a key for spaces
+//! as well, the one in that file, which is made if it is not there. Give the
+//! same file to `create-account`.
+//!
+//! `plc key` makes a rotation key for whoever has an account: the secret half goes to a
+//! new file, and the public half, which `--recovery-key` takes, is printed, as it is again
+//! for a file that has one. `plc look`
+//! shows what a DID says of an account here, whose each of its rotation keys is as far as
+//! the store knows, and what was done with it lately and can still be undone. It changes
+//! nothing. `plc change` changes the DID of one account here, or of all: to another name
+//! of this server, to another handle, and to other rotation keys. `--new-keys` is for a
+//! store of which somebody else may have a copy. It makes new keys and sends nothing, so
+//! that the store can be copied first, and with `--send` puts them in the place of the old
+//! ones. `--close` takes back what is on its way.
+//!
+//! `recover` has an account here that is somewhere else by its DID, with a rotation key of
+//! its owner's: from a server that is no more, or from somebody who took it. It undoes what
+//! was done with the DID as far as a key that ranks high enough can within 72 hours, takes
+//! the repo from a file and what is in `--blobs`, and makes the account active. On a
+//! machine that has no store yet it makes one.
+//!
+//! `spaces` is about spaces, where apps keep what is not public. `spaces on`
+//! switches them on for an account that was made without: it makes the key that
+//! others read the account's repos in spaces with, has the account's `did:plc`
+//! name it, and keeps the new DID document. It changes nothing else of the DID,
+//! nothing at all if it has been done, and nothing for an account whose DID says
+//! that it lives on another server. Where this server cannot change the DID, as
+//! that of a `did:web`, it prints what its owner has to publish.
+//!
+//! `spaces list` shows each account, or one, with the spaces it has written in
+//! or is the authority of, and who has still to be told of what. `spaces export`
+//! writes what one account has in one space to a file, which only the file's
+//! owner can read, and `spaces import` takes such a file in; what is there
+//! already it replaces only if `--replace` says so. `spaces check` works out
+//! again everything that is kept beside the records and says what does not
+//! agree. It ends with 0 if everything is whole, 1 if anything is damaged, and
+//! 2 if nothing is and blobs are missing. `spaces renew` is for a store that has
+//! been put back from a copy. What had been written since the copy was made may
+//! have been read by others, who from then on take nothing older. It gives
+//! everything in spaces a new revision by the clock, which has to be right, and
+//! does so once `--trust-clock` says that somebody has looked at it.
 //!
 //! `app-password` makes, lists and revokes the passwords an account signs
 //! in to apps with, such as the Bluesky app. A new one is printed once and
@@ -126,12 +299,64 @@
 //! should, such as reading direct messages. Revoking one signs out every
 //! session opened with it.
 //!
+//! `password` makes the account's password, in place of the one before, and
+//! prints it once and never again. It is for this server's own pages, and
+//! nothing else takes it: the one that approves an app which signs in
+//! without asking for a password, and the one that shows the apps approved.
+//! Whoever has it can approve any app, so making a new one, or taking it
+//! away with `remove`, signs out every app approved before;
+//! `--keep-sessions` leaves them signed in. `sessions` lists the apps signed
+//! in that way, each with its id, the address that names it, when it signed
+//! in and was last refreshed, and the permissions it asked for, and signs
+//! out one of them or all. App passwords and what they sign in are apart
+//! from both. After putting back an older copy of a store, make a new
+//! password: the copy has the one from then, and the apps signed in then.
+//!
+//! `birth-date` keeps the birth date of whoever has the account, or takes it
+//! out with `remove`, and shows what is kept if it is given neither. No app can
+//! set it here, since none is signed in with the account's main password. Apps
+//! are told only whether they are 13, 16 and 18 or older, which the server works
+//! out each time.
+//!
+//! `power` keeps what is read of a battery and a panel, for something that runs it
+//! every few minutes. The watts are the mean since the reading before, or over `--for`
+//! seconds. What a reading leaves out is not known, but for what the battery holds and
+//! how far the clock on the wall is from UTC, which stay as they were last given. With `-`
+//! it takes the same flags from standard input, no state, nothing else, and no more than
+//! one reading a minute, and says nothing if all is well: for something that may tell how
+//! the battery is and no more. With nothing to keep or set it shows how things are.
+//! Nothing acts on a reading. See docs/power.md.
+//!
+//! `owner` names the account whose pages show those figures and how the box is, or with
+//! `--nobody` takes the name off. Nobody has them until then.
+//!
 //! `request-crawl` asks a relay, by its host name, to read this server's
 //! firehose: one HTTPS request, after which the relay keeps coming back of
 //! its own accord. `--hostname` is this server's name, as with `serve`.
-//! `serve --crawl <relay>` asks each relay named once it is listening, and
-//! twice more, a minute and ten minutes later, if the first try fails, as
-//! when the network is not up yet at boot.
+//! After a longer break it does not, and has to be asked again. `serve
+//! --crawl <relay>` sees to that: it asks each relay named once it is
+//! listening, and again when something has been written, though not within
+//! twenty minutes of an ask that went well, and once more twenty minutes after
+//! that. One that cannot be asked or says no is asked again after a minute,
+//! then ten, then every hour until it says yes, and sooner when something is
+//! written. While writes are closed nothing is asked. It says on standard
+//! error when a relay was asked the first time or after a failure, and the
+//! failures, though not each time the same.
+//!
+//! `number-past` has the next event on the firehose numbered past `<event>`. It
+//! is for a relay that has read an event of that number here, while the clock
+//! was ahead, and is turned away since the store is a new one or was put back
+//! from a copy: the line in the server's log about it has the number. The relay
+//! reads on from there once it is asked again. Numbers only go up, so there is
+//! no way back, and it is for nobody but a relay that one has asked. It may be
+//! run while the server runs.
+//!
+//! `renew` is for an account that was written to while the clock was ahead. The
+//! revisions of its repo go on from there, and relays refuse them until that
+//! time has come. It gives the repo one by the clock, which has to be right by
+//! then, and tells the relays to read the repo as it is. It changes nothing if
+//! the revision is not ahead, and may be run while the server runs. `serve` says
+//! so at its start if an account needs it.
 //!
 //! `serve` answers HTTP requests for what is in the store until it is
 //! stopped. It speaks plain HTTP and expects something in front of it to
@@ -145,6 +370,18 @@
 //! by the name clients give it: `did:web:api.bsky.app#bsky_appview=https://
 //! api.bsky.app` is what is used when nothing is said.
 //!
+//! Who somebody elsewhere is, the server reads in the PLC directory: for spaces, and
+//! for the lists of permissions that apps name. `--plc` gives another than
+//! `https://plc.directory`, as for trying things out: an `https://` address, or
+//! `http://` on this machine only. What strangers name is asked for at public
+//! addresses alone, whatever is said here.
+//!
+//! What nobody could take back is shown first, and asked about: by `delete-account`, by
+//! `move-out` where no key of the owner's ranks above the store's, and by `recover` and `plc
+//! change` where a key or a repo goes. So is what somebody else did with a DID before `plc
+//! change`, `move-out` or `let-out` go on top of it. `--yes` gives the answer beforehand, for a
+//! script.
+//!
 //! With `SOLARPDS_PEAK_MEMORY` set in the environment, each command ends by
 //! printing the most memory the process had resident at once and how many
 //! bytes it sent to storage.
@@ -153,20 +390,35 @@
 //! pages, in KiB. The default is 2048. It is here for measuring how small
 //! the store can run; it will move into the server's settings.
 
+mod accounts;
+mod activating;
+mod birth_date;
+mod creating;
+mod deleting;
+mod letting;
 mod moving;
+mod number_past;
+mod owner;
+mod plc;
 mod power;
+mod recovering;
+mod renew;
+mod settling;
+mod spaces;
+mod usage;
 
 use solarpds_drisl::{Value, from_json};
-use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data, plc};
-use solarpds_server::{App, Config, Limits, plc_directory};
-use solarpds_store::{BlobAdded, ImportOptions, RecordWrite, Store};
+use solarpds_repo::token::{base64url, from_base64url};
+use solarpds_repo::{Commit, Curve, PublicKey, SigningKey, atproto_key, check_data};
+use solarpds_server::{App, Config, Crawl, Failed, Limits};
+use solarpds_store::{Account, BlobAdded, ImportOptions, RecordWrite, SessionId, Store};
 use solarpds_syntax::{Handle, Tid};
 use std::fs::File;
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufWriter, ErrorKind, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const USAGE: &str = "usage:
   solarpds import <store> <repo.car> [--did <did>] [--key <multikey>] [--any-revision]
@@ -175,32 +427,81 @@ const USAGE: &str = "usage:
   solarpds record <store> <did> <collection> <record key>
   solarpds identity <store> <did-document.json> [--handle <handle>] [--any-key]
   solarpds blobs <store> <did> <file>... [--mime <type>]
-  solarpds create-account <store> <did> [--key <key-file>]
+  solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
   solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>]
-                          [--recovery-key <did:key>]...
+                          [--recovery-key <did:key>]... [--any-handle]
+  solarpds create-account <store> --forget <did>
   solarpds signing-key <store> <did> <key-file> [--any-key]
   solarpds write <store> <did> create <collection> [<record key>] <record.json>
   solarpds write <store> <did> update <collection> <record key> <record.json>
   solarpds write <store> <did> delete <collection> <record key>
   solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
-                 [--service <did#service>=<url>]... [--waking]
+                 [--service <did#service>=<url>]... [--plc <url>] [--waking]
   solarpds request-crawl <relay> --hostname <name>
+  solarpds number-past <store> <event>
+  solarpds renew <store> <did> [--trust-clock]
   solarpds app-password <store> <did> create <name> [--privileged]
   solarpds app-password <store> <did> list
   solarpds app-password <store> <did> revoke <name>
-  solarpds activate <store> <did>
+  solarpds password <store> <did> [--keep-sessions]
+  solarpds password <store> <did> remove
+  solarpds sessions <store> <did> list
+  solarpds sessions <store> <did> revoke <id>
+  solarpds sessions <store> <did> revoke-all
+  solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
+  solarpds activate <store> <did> [--without-asking] [--plc <url>]
   solarpds deactivate <store> <did>
-  solarpds power <store> [awake|thrifty] [--battery <percent>]
+  solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
+  solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
+                 [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
+  solarpds power <store> -
+  solarpds owner <store> [<handle or DID> | --nobody]
   solarpds wind-down <store> [--retry-after <seconds>]
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
                    --hostname <name> [--plc <url>] [--recovery-key <did:key>]... [--token <code>]
-                   [--leave-missing-blobs]
+                   [--leave-missing-blobs] [--replace-posts] [--without-spaces]
+                   [--leave-space <space>]... [--replace-space <space>]... [--allow-http]
   solarpds move-out <store> <did> --to <pds url> --password <password|-> [--handle <handle>]
-                    [--email <email>] [--invite <code>] [--plc <url>]
+                    [--email <email>] [--invite <code>] [--plc <url>] [--replace-posts]
+                    [--replace-preferences | --leave-preferences] [--without-spaces]
+                    [--leave-space <space>]... [--replace-space <space>]...
+                    [--let-go <space>]... [--leave-missing-blobs] [--address-in-did <url>]
+                    [--allow-http] [--yes]
+  solarpds move-out <store> <did> --close [--forget]
+  solarpds bring-posts <store> <did> --from <pds url> --password <password|-> [--all]
+                       [--allow-http]
+  solarpds let-in <store> <did or handle> --hostname <name> [--handle <handle>]
+                  [--recovery-key <did:key>]... [--hours <n>] [--most <GB>]
+                  [--leave-missing-blobs] [--replace-posts] [--plc <url>] [--new-pass]
+  solarpds let-in <store> <did or handle> --close
+  solarpds let-out <store> <did or handle> --to <pds url> [--address-in-did <url>]
+                   [--handle <handle>] [--drop-key <did:key>]... [--hours <n>]
+                   [--leave-missing-blobs] [--plc <url>] [--new-pass] [--code] [--yes]
+  solarpds let-out <store> <did or handle> --code
+  solarpds let-out <store> <did or handle> --close [--forget]
   solarpds plc check <did> <log.json|->
   solarpds plc genesis <key-file> --handle <handle> --pds <url>
-                       [--signing-key <did:key>] [--rotation-key <did:key>]...";
+                       [--signing-key <did:key>] [--rotation-key <did:key>]...
+                       [--spaces-key <key-file>]
+  solarpds plc key <key-file>
+  solarpds plc look <store> [<did>] [--plc <url>]
+  solarpds plc change <store> [<did>] [--hostname <name>] [--handle <handle>]
+                      [--recovery-key <did:key>]... [--drop-key <did:key>]...
+                      [--new-keys [--send | --no-copy]] [--without-recovery-key]
+                      [--key <key-file>] [--yes] [--plc <url>]
+  solarpds plc change <store> [<did>] --close [--forget] [--key <key-file>]
+                      [--plc <url>]
+  solarpds recover <store> <did> --hostname <name> [--key <key-file>] [--handle <handle>]
+                   [--repo <file.car>] [--empty-repo] [--blobs <folder>]
+                   [--recovery-key <did:key>]... [--yes] [--plc <url>]
+  solarpds spaces on <store> <did> [--plc <url>]
+  solarpds spaces list <store> [<did>]
+  solarpds spaces export <store> <did> <space> <out.star>
+  solarpds spaces import <store> <did> <space> <in.star> [--replace]
+  solarpds spaces check <store>
+  solarpds spaces renew <store> [--trust-clock]
+  solarpds help [<command>]";
 
 /// The largest record `write` takes, as JSON.
 const MAX_RECORD_JSON: u64 = 2 * 1024 * 1024;
@@ -215,12 +516,50 @@ const CLOCK_LEEWAY_MICROS: u64 = 5 * 60 * 1_000_000;
 /// taken from the environment.
 fn open(path: &str, create: bool) -> Result<Store, String> {
     let path = Path::new(path);
-    let mut store = if create {
+    with_cache(if create {
         Store::open(path)
     } else {
         Store::open_existing(path)
+    })
+}
+
+/// A store that a command has open to end or take away something. On a full disk it may
+/// use the room that the server has kept for that, and says at its end, however that is,
+/// that it did.
+struct ToEnd(Store);
+
+/// Opens the store for such a command.
+fn open_to_end(path: &str) -> Result<ToEnd, String> {
+    with_cache(Store::open_to_end(Path::new(path))).map(ToEnd)
+}
+
+impl std::ops::Deref for ToEnd {
+    type Target = Store;
+
+    fn deref(&self) -> &Store {
+        &self.0
     }
-    .map_err(|e| e.to_string())?;
+}
+
+impl Drop for ToEnd {
+    fn drop(&mut self) {
+        if let Some(left) = self.spare_left() {
+            println!(
+                "the disk is full. Of the {} MiB in {}.spare that are kept free for this {} are \
+                 left. See what fills it and make room. If more than one app may be at it, \
+                 `solarpds wind-down` closes writes for all of them. The server keeps as much \
+                 free again when it is next started",
+                solarpds_store::SPARE_BYTES >> 20,
+                self.path().display(),
+                left >> 20
+            );
+        }
+    }
+}
+
+/// A store that has just been opened, with the cache that was asked for.
+fn with_cache(opened: Result<Store, solarpds_store::Error>) -> Result<Store, String> {
+    let mut store = opened.map_err(|e| e.to_string())?;
     if let Some(value) = std::env::var_os("SOLARPDS_CACHE_KIB") {
         let kib = value
             .to_str()
@@ -274,6 +613,7 @@ fn import(args: &[String]) -> Result<(), String> {
     let options = ImportOptions {
         expect_did: did,
         key: key.as_ref(),
+        keys_before: &[],
         latest_rev_micros,
         deactivated: false,
     };
@@ -284,7 +624,7 @@ fn import(args: &[String]) -> Result<(), String> {
                 "{e}. The repo's revision is ahead of this machine's clock; \
              check the clock, or pass --any-revision"
             ),
-            other => other.to_string(),
+            other => format!("{car}: {other}"),
         })?;
     println!(
         "imported {}: {} records, {} tree nodes, revision {}",
@@ -302,6 +642,10 @@ fn import(args: &[String]) -> Result<(), String> {
     if key.is_none() {
         println!("the commit's signature was not checked (no --key)");
     }
+    println!(
+        "the account is active here from now on: a server that runs with this store serves it, \
+         whatever its DID names"
+    );
     Ok(())
 }
 
@@ -310,9 +654,7 @@ fn export(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     let store = open(store, false)?;
-    if store.account(did).map_err(|e| e.to_string())?.is_none() {
-        return Err(format!("no account {did} in that store"));
-    }
+    account_of(&store, did)?;
     // Write beside the target and move it into place at the end, so a failed
     // export never leaves half a file, and never empties a file that was
     // already there.
@@ -320,7 +662,15 @@ fn export(args: &[String]) -> Result<(), String> {
     let mut partial = target.clone().into_os_string();
     partial.push(format!(".partial-{}", std::process::id()));
     let partial = PathBuf::from(partial);
-    let file = File::create_new(&partial).map_err(|e| format!("{}: {e}", partial.display()))?;
+    let file = File::create_new(&partial).map_err(|e| {
+        let whose = match e.kind() {
+            ErrorKind::PermissionDenied => {
+                ". It has to be in a folder that the user can write to whom this runs as"
+            }
+            _ => "",
+        };
+        format!("{}: {e}{whose}", partial.display())
+    })?;
     let written = (|| {
         let mut writer = BufWriter::new(file);
         let report = store
@@ -334,7 +684,7 @@ fn export(args: &[String]) -> Result<(), String> {
         Ok(report) => report,
         Err(e) => {
             let _ = std::fs::remove_file(&partial);
-            return Err(e);
+            return Err(format!("{out}: {e}"));
         }
     };
     if let Err(e) = std::fs::rename(&partial, &target) {
@@ -348,33 +698,13 @@ fn export(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn accounts(args: &[String]) -> Result<(), String> {
-    let [store] = args else {
-        return Err(USAGE.into());
-    };
-    let store = open(store, false)?;
-    for did in store.account_dids().map_err(|e| e.to_string())? {
-        if let Some(account) = store.account(&did).map_err(|e| e.to_string())? {
-            let handle = account.handle.as_deref().unwrap_or("(no handle)");
-            println!(
-                "{did}  {handle}  revision {}  commit {}",
-                account.rev, account.commit
-            );
-        }
-    }
-    Ok(())
-}
-
 /// Prints one record the way `com.atproto.repo.getRecord` answers.
 fn record(args: &[String]) -> Result<(), String> {
     let [store, did, collection, rkey] = args else {
         return Err(USAGE.into());
     };
     let store = open(store, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or("no account with that DID")?;
+    let account = account_of(&store, did)?;
     let record = store
         .record(&account, collection, rkey)
         .map_err(|e| e.to_string())?
@@ -418,10 +748,7 @@ fn identity(args: &[String]) -> Result<(), String> {
         return Err(format!("{file}: a DID document needs an id"));
     };
     let store = open(store, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let account = account_of(&store, did)?;
 
     let given = match doc.get("alsoKnownAs") {
         Some(Value::Array(names)) => names.iter().find_map(|name| match name {
@@ -468,13 +795,21 @@ fn identity(args: &[String]) -> Result<(), String> {
             "the document does not give that handle, so describeRepo will say it is not correct"
         );
     }
+    if store.spaces_on(&account).map_err(|e| e.to_string())? {
+        println!("its spaces are on");
+    } else {
+        println!(
+            "its spaces are not on: `solarpds spaces on` does what is missing, or says what the \
+             document has to name"
+        );
+    }
     Ok(())
 }
 
 /// The MIME type a file's name suggests, for the kinds of blob records
 /// usually refer to.
-fn mime_from_name(file: &str) -> Option<&'static str> {
-    let extension = Path::new(file).extension()?.to_str()?.to_ascii_lowercase();
+fn mime_from_name(file: &Path) -> Option<&'static str> {
+    let extension = file.extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
@@ -485,6 +820,22 @@ fn mime_from_name(file: &str) -> Option<&'static str> {
     })
 }
 
+/// Takes in a file for an account as a blob of this kind, or of the one that its name or what
+/// is in it says.
+fn add_file(
+    store: &Store,
+    account: &Account,
+    file: &Path,
+    mime: Option<&str>,
+) -> Result<BlobAdded, String> {
+    let mut input = File::open(file).map_err(|e| e.to_string())?;
+    let added = match mime.or_else(|| mime_from_name(file)) {
+        Some(mime) => store.upload_blob(account, &mut input, mime, now_micros()?),
+        None => store.add_blob(account, &mut input),
+    };
+    added.map_err(|e| e.to_string())
+}
+
 /// Takes in blob files for an account.
 fn blobs(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
@@ -493,6 +844,8 @@ fn blobs(args: &[String]) -> Result<(), String> {
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--mime" => mime = Some(rest.next().ok_or("--mime needs a value")?.as_str()),
+            // A file that is called so has `./` before it.
+            flag if flag.starts_with("--") => return Err(USAGE.into()),
             _ => plain.push(arg.as_str()),
         }
     }
@@ -503,28 +856,14 @@ fn blobs(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     }
     let store = open(store, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
-    let now = now_micros()?;
+    let account = account_of(&store, did)?;
     let mut failed = 0;
     for file in files {
-        let added = File::open(file)
-            .map_err(|e| e.to_string())
-            .and_then(|mut f| {
-                match mime.or_else(|| mime_from_name(file)) {
-                    Some(mime) => store.upload_blob(&account, &mut f, mime, now),
-                    None => store.add_blob(&account, &mut f),
-                }
-                .map_err(|e| e.to_string())
-            });
-        match added {
+        match add_file(&store, &account, Path::new(file), mime) {
             Ok(BlobAdded::Added(info)) => {
                 let referred = store
-                    .blob(&account, &info.cid)
-                    .map_err(|e| e.to_string())?
-                    .is_some();
+                    .blob_needed(&account, &info.cid)
+                    .map_err(|e| e.to_string())?;
                 let note = if referred {
                     ""
                 } else {
@@ -555,289 +894,115 @@ fn now_micros() -> Result<u64, String> {
     Ok(u64::try_from(now.as_micros()).unwrap_or(u64::MAX))
 }
 
-/// Makes an account with an empty repo and a new key.
-/// A new secp256k1 key: 32 bytes from the operating system's own source of
-/// randomness; a value that is not a valid key is drawn again.
-fn new_signing_key() -> Result<SigningKey, String> {
+/// A new key: 32 bytes from the operating system's own source of randomness;
+/// a value that is not a valid key is drawn again.
+fn draw_key<T>(key: impl Fn(&[u8; 32]) -> Option<T>) -> Result<T, String> {
     (0..8)
-        .find_map(|_| {
-            let mut secret = [0u8; 32];
-            File::open("/dev/urandom")
-                .and_then(|mut f| f.read_exact(&mut secret))
-                .ok()?;
-            SigningKey::from_bytes(Curve::K256, &secret).ok()
-        })
-        .ok_or_else(|| "no key could be made: /dev/urandom could not be read".into())
+        .find_map(|_| key(&solarpds_store::random().ok()?))
+        .ok_or_else(|| "no key could be made: the system gives no random bytes".into())
 }
 
-/// `create-account` with a new `did:plc`: made here, its first operation
-/// signed with the store's rotation key and sent to the PLC directory, and
-/// read back from it before the account is made.
-fn create_plc_account(args: &[String]) -> Result<(), String> {
+/// A new secp256k1 key to sign a repo with.
+fn new_signing_key() -> Result<SigningKey, String> {
+    draw_key(|secret| SigningKey::from_bytes(Curve::K256, secret).ok())
+}
+
+/// A new P-256 key for an account's `#atproto_kem`, which its repos in spaces
+/// are read with: the secret half, and the public one for its DID document.
+/// Never the key its repo is signed with: the two are used in different ways,
+/// and one must not weaken the other.
+fn new_kem_key() -> Result<([u8; 32], PublicKey), String> {
+    draw_key(|secret| {
+        let key = SigningKey::from_bytes(Curve::P256, secret).ok()?;
+        Some((*secret, key.public()))
+    })
+}
+
+/// Makes an account with an empty repo and a new key: for the DID that is given, or
+/// with a new one for a handle.
+fn create_account(args: &[String]) -> Result<(), String> {
+    if args.iter().any(|a| a == "--handle" || a == "--forget") {
+        return creating::create(args);
+    }
     let mut plain = Vec::new();
-    let (mut handle, mut hostname, mut directory) = (None, None, plc_directory::DEFAULT);
-    let mut recovery = Vec::new();
+    let (mut key, mut spaces_key) = (None, None);
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         match arg.as_str() {
-            "--handle" => handle = Some(rest.next().ok_or("--handle needs a handle")?),
-            "--hostname" => hostname = Some(rest.next().ok_or("--hostname needs a value")?),
-            "--plc" => directory = rest.next().ok_or("--plc needs a URL")?,
-            "--recovery-key" => {
-                recovery.push(rest.next().ok_or("--recovery-key needs a did:key")?.clone())
+            "--key" => key = Some(rest.next().ok_or("--key needs a key file")?),
+            "--spaces-key" => {
+                spaces_key = Some(rest.next().ok_or("--spaces-key needs a key file")?);
             }
             _ => plain.push(arg.as_str()),
         }
     }
-    let ([store], Some(handle), Some(hostname)) = (plain.as_slice(), handle, hostname) else {
+    let [store, did] = plain.as_slice() else {
         return Err(USAGE.into());
     };
-    let handle = Handle::new(handle)
-        .map_err(|_| format!("{handle:?} is not a handle"))?
-        .as_str()
-        .to_ascii_lowercase();
-    check_hostname(hostname)?;
-    for key in &recovery {
-        PublicKey::from_did_key(key).map_err(|_| format!("{key:?} is not a did:key"))?;
-    }
-    let store = open(store, true)?;
-    // No DID has an account here yet, so any holder is another account.
-    moving::handle_free(&store, Some(&handle), "")?;
-    // And writes open, so that nothing is published while they are closed.
-    moving::writes_open(&store)?;
-    let rotation = store.plc_rotation_key().map_err(|e| e.to_string())?;
-    let signing = new_signing_key()?;
-    // The owner's own recovery keys come first, the more powerful: with one
-    // of them the account can be taken back from this server.
-    let mut rotation_keys = recovery;
-    rotation_keys.push(rotation.public().to_did_key());
-    let state = plc::State::new(
-        rotation_keys,
-        &signing.public(),
-        &handle,
-        &format!("https://{hostname}"),
-    );
-    let op =
-        plc::sign(&state.operation(None), &rotation).ok_or("the operation could not be signed")?;
-    let did = plc::did_for_genesis(&op).ok_or("the operation could not be written")?;
-    plc_directory::submit(directory, &did, &op)?;
-    // Believed only once the directory gives it back, checked.
-    let (kept, _) = plc_directory::state(directory, &did)?;
-    if kept.as_ref() != Some(&state) {
-        return Err(format!(
-            "the PLC directory took {did}'s first operation, and gives back something else"
-        ));
-    }
-    let mut doc = Vec::new();
-    if !plc::document(&did, &state).encode(&mut doc) {
-        return Err("the DID document could not be written".into());
-    }
-    // Published: kept whatever the power state, as a wind-down while the
-    // directory answered would otherwise leave the DID's key nowhere.
-    store
-        .keep_published_account(&did, &signing, Some(&handle), &doc, now_micros()?)
-        .map_err(|e| e.to_string())?;
-    println!("created {did}, hosted at https://{hostname}, with the handle {handle}");
-    println!("signing key did:key:{}", signing.public().to_multikey());
-    println!("rotation key {}", rotation.public().to_did_key());
-    if handle != *hostname {
-        println!(
-            "for the handle to resolve, its domain needs a DNS TXT record: \
-             _atproto.{handle} \"did={did}\""
-        );
-    }
-    Ok(())
-}
-
-fn create_account(args: &[String]) -> Result<(), String> {
-    if args.iter().any(|a| a == "--handle") {
-        return create_plc_account(args);
-    }
-    let (store, did, key) = match args {
-        [store, did] => (store, did, new_signing_key()?),
-        [store, did, flag, file] if flag == "--key" => (store, did, read_key_file(file)?),
-        _ => return Err(USAGE.into()),
+    let key = match key {
+        Some(file) => plc::read_key_file(file)?,
+        None => new_signing_key()?,
     };
+    let (kem, kem_public) = match spaces_key {
+        Some(file) => read_spaces_key(file)?,
+        None => new_kem_key()?,
+    };
+    if kem_public == key.public() {
+        return Err(SAME_KEY.into());
+    }
     let store = open(store, true)?;
     let made = store
-        .create_account(did, &key, now_micros()?)
+        .create_account_with_kem(did, &key, &kem, now_micros()?)
         .map_err(|e| e.to_string())?;
     println!("created {did}, revision {}", made.rev);
     println!("signing key did:key:{}", key.public().to_multikey());
+    println!("key for spaces {}", kem_public.to_did_key());
+    println!(
+        "its DID document has to name the first as #atproto, and the second as #atproto_kem for \
+         its spaces to be on; give the store the document with `solarpds identity`"
+    );
     Ok(())
 }
 
-/// Reads a private key from a file: 64 hexadecimal digits, with `p256:` in
-/// front for a P-256 key, and `k256:` or nothing for secp256k1.
-fn read_key_file(file: &str) -> Result<SigningKey, String> {
-    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
-    let text = text.trim();
-    let (curve, hex) = match text.strip_prefix("p256:") {
-        Some(hex) => (Curve::P256, hex),
-        None => (Curve::K256, text.strip_prefix("k256:").unwrap_or(text)),
-    };
-    let secret: Option<Vec<u8>> = (hex.len() == 64)
-        .then(|| {
-            (0..32)
-                .map(|i| {
-                    hex.get(2 * i..2 * i + 2)
-                        .and_then(|b| u8::from_str_radix(b, 16).ok())
-                })
-                .collect()
-        })
-        .flatten();
-    secret
-        .and_then(|secret| SigningKey::from_bytes(curve, &secret).ok())
-        .ok_or_else(|| format!("{file}: not a key: 64 hexadecimal digits, after p256: for P-256"))
+/// What is said of one key given for two uses.
+const SAME_KEY: &str = "the key for spaces has to be another than the one that signs: the two are \
+                        used in different ways, and one must not weaken the other";
+
+/// Reads the key an account's repos in spaces are read with from a key file:
+/// its secret half, and the public one for the DID document.
+fn read_spaces_key(file: &str) -> Result<([u8; 32], PublicKey), String> {
+    let key = plc::read_key_file(file)?;
+    if key.curve() != Curve::P256 {
+        return Err(format!(
+            "{file}: a key for spaces is a P-256 key: p256: and 64 hexadecimal digits"
+        ));
+    }
+    Ok((key.to_bytes(), key.public()))
 }
 
-/// The largest list of a DID's operations taken. Each is about a kilobyte.
-const MAX_PLC_LOG: u64 = 1024 * 1024;
-
-/// The `plc` command: a `did:plc`'s operations made and checked.
-fn plc(args: &[String]) -> Result<(), String> {
-    match args.split_first() {
-        Some((command, rest)) if command == "check" => plc_check(rest),
-        Some((command, rest)) if command == "genesis" => plc_genesis(rest),
-        _ => Err(USAGE.into()),
+/// The same, making the key and the file if there is no such file. Only its
+/// owner can read it, and it is on the disk before anything names the key.
+fn read_or_make_spaces_key(file: &str) -> Result<([u8; 32], PublicKey), String> {
+    let (secret, public) = new_kem_key()?;
+    let hex: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+    match plc::new_secret_file(file, &format!("p256:{hex}")) {
+        Ok(()) => Ok((secret, public)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => read_spaces_key(file),
+        Err(e) => Err(format!("{file}: {e}")),
     }
 }
 
-/// Checks a DID's operations, as the PLC directory's `/<did>/log` gives
-/// them, and prints the DID document the last one makes.
-fn plc_check(args: &[String]) -> Result<(), String> {
-    let [did, file] = args else {
+/// The `deactivate` command.
+fn deactivate(args: &[String]) -> Result<(), String> {
+    let [path, did] = args else {
         return Err(USAGE.into());
     };
-    let mut bytes = Vec::new();
-    let read = if file == "-" {
-        std::io::stdin()
-            .take(MAX_PLC_LOG + 1)
-            .read_to_end(&mut bytes)
-    } else {
-        File::open(file).and_then(|f| f.take(MAX_PLC_LOG + 1).read_to_end(&mut bytes))
-    };
-    read.map_err(|e| format!("{file}: {e}"))?;
-    if bytes.len() as u64 > MAX_PLC_LOG {
-        return Err(format!("{file}: larger than {MAX_PLC_LOG} bytes"));
-    }
-    let log = match from_json(&bytes).map_err(|e| format!("{file}: {e}"))? {
-        Value::Array(ops) => ops,
-        _ => return Err(format!("{file}: not a list of operations")),
-    };
-    let state = plc::check_log(did, &log).map_err(|e| format!("{did}: {e}"))?;
-    let Some(state) = state else {
-        return Err(format!("{did} has been tombstoned: it is no more"));
-    };
-    let mut doc = Vec::new();
-    if !plc::document(did, &state).encode(&mut doc) {
-        return Err("the document could not be written".into());
-    }
-    let mut json = Vec::new();
-    solarpds_drisl::to_json(&doc, &mut json).map_err(|e| e.to_string())?;
-    let mut out = std::io::stdout().lock();
-    out.write_all(&json)
-        .and_then(|()| out.write_all(b"\n"))
-        .map_err(|e| e.to_string())
-}
-
-/// Makes a DID's genesis operation, signed with the key in `key-file`, and
-/// prints the DID and the operation, ready for the PLC directory.
-fn plc_genesis(args: &[String]) -> Result<(), String> {
-    let mut plain = Vec::new();
-    let (mut handle, mut pds, mut signing) = (None, None, None);
-    let mut rotation = Vec::new();
-    let mut rest = args.iter();
-    while let Some(arg) = rest.next() {
-        match arg.as_str() {
-            "--handle" => handle = Some(rest.next().ok_or("--handle needs a handle")?),
-            "--pds" => pds = Some(rest.next().ok_or("--pds needs a URL")?),
-            "--signing-key" => signing = Some(rest.next().ok_or("--signing-key needs a did:key")?),
-            "--rotation-key" => {
-                rotation.push(rest.next().ok_or("--rotation-key needs a did:key")?.clone())
-            }
-            _ => plain.push(arg.as_str()),
-        }
-    }
-    let ([file], Some(handle), Some(pds)) = (plain.as_slice(), handle, pds) else {
-        return Err(USAGE.into());
-    };
-    Handle::new(handle).map_err(|_| format!("{handle:?} is not a handle"))?;
-    let key = read_key_file(file)?;
-    for named in &rotation {
-        PublicKey::from_did_key(named).map_err(|_| format!("{named:?} is not a did:key"))?;
-    }
-    // The keys named first are the more powerful, as a person's own
-    // recovery key should be; the one signing comes after them.
-    let own = key.public().to_did_key();
-    if !rotation.contains(&own) {
-        rotation.push(own);
-    }
-    let signing_key = match signing {
-        Some(named) => {
-            PublicKey::from_did_key(named).map_err(|_| format!("{named:?} is not a did:key"))?
-        }
-        None => key.public(),
-    };
-    let state = plc::State::new(rotation, &signing_key, handle, pds);
-    let op = plc::sign(&state.operation(None), &key).ok_or("the operation could not be signed")?;
-    let did = plc::did_for_genesis(&op).ok_or("the operation could not be written")?;
-    let mut bytes = Vec::new();
-    if !op.encode(&mut bytes) {
-        return Err("the operation could not be written".into());
-    }
-    let mut json = Vec::new();
-    solarpds_drisl::to_json(&bytes, &mut json).map_err(|e| e.to_string())?;
-    let mut out = std::io::stdout().lock();
-    writeln!(
-        out,
-        "{{\"did\":\"{did}\",\"operation\":{}}}",
-        String::from_utf8_lossy(&json)
-    )
-    .map_err(|e| e.to_string())
-}
-
-/// The `activate` and `deactivate` commands.
-fn set_active(args: &[String], active: bool) -> Result<(), String> {
-    let [store, did] = args else {
-        return Err(USAGE.into());
-    };
-    let store = open(store, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
-    if active {
-        // Relays check what the repo is signed with against the DID
-        // document; one that names another key would refuse it.
-        let signing = store
-            .signing_key_public(&account)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| format!("the store holds no signing key for {did}"))?;
-        let doc = store
-            .did_doc(&account)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| {
-                format!("the store has no DID document for {did}: give it one with identity first")
-            })?;
-        let named = Value::decode(&doc).ok().and_then(|doc| atproto_key(&doc));
-        if named.as_ref() != Some(&signing) {
-            return Err(format!(
-                "{did}'s DID document does not name the key the store signs with, \
-                 did:key:{}; relays would refuse its repo",
-                signing.to_multikey()
-            ));
-        }
-        store
-            .activate(did, now_micros()?)
-            .map_err(|e| e.to_string())?;
-        println!("{did} is active");
-    } else {
-        store
-            .deactivate(did, now_micros()?)
-            .map_err(|e| e.to_string())?;
-        println!("{did} is deactivated: its repo stays, and takes no writes");
-    }
+    let store = open_to_end(path)?;
+    account_of(&store, did)?;
+    store
+        .deactivate(did, now_micros()?)
+        .map_err(|e| e.to_string())?;
+    println!("{did} is deactivated: its repo stays, and takes no writes");
     Ok(())
 }
 
@@ -848,12 +1013,9 @@ fn signing_key(args: &[String]) -> Result<(), String> {
     let [store, did, file] = plain.as_slice() else {
         return Err(USAGE.into());
     };
-    let key = read_key_file(file)?;
+    let key = plc::read_key_file(file)?;
     let store = open(store, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let account = account_of(&store, did)?;
     if !any_key && let Some(doc) = store.did_doc(&account).map_err(|e| e.to_string())? {
         let named = Value::decode(&doc)
             .ok()
@@ -962,10 +1124,12 @@ fn write(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Serves the store over HTTP until the process is stopped.
 /// Asks a relay to read this server's firehose. `relay` is a host name, or
-/// a URL for one reached otherwise, as in tests.
-fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
+/// a URL for one reached otherwise, as in tests. It gives up after a minute, so
+/// that a relay which sends a byte now and then keeps nobody waiting: not the other
+/// relays, which are asked after it, and not whoever runs a command.
+fn request_crawl(relay: &str, hostname: &str) -> Result<(), Failed> {
+    let failed = |why, answered| Failed { why, answered };
     let relay_base = relay.trim_end_matches('/');
     let base = if relay_base.contains("://") {
         relay_base.to_owned()
@@ -973,20 +1137,24 @@ fn request_crawl(relay: &str, hostname: &str) -> Result<(), String> {
         format!("https://{relay_base}")
     };
     // A plain domain name needs no escaping in JSON.
-    check_hostname(hostname)?;
+    check_hostname(hostname).map_err(|why| failed(why, false))?;
     let body = format!("{{\"hostname\":\"{hostname}\"}}");
     let answer = solarpds_fetch::request(
         "POST",
         &format!("{base}/xrpc/com.atproto.sync.requestCrawl"),
         &[("content-type", "application/json")],
         body.as_bytes(),
-        &solarpds_fetch::Limits::default(),
+        &solarpds_fetch::Limits {
+            deadline: Some(Instant::now() + Duration::from_secs(60)),
+            ..Default::default()
+        },
     )
-    .map_err(|e| format!("{relay}: {e}"))?;
-    if answer.status != 200 {
-        let said = String::from_utf8_lossy(&answer.body);
-        let said: String = said.chars().take(300).collect();
-        return Err(format!("{relay}: {} {said}", answer.status));
+    .map_err(|e| failed(format!("{relay}: {e}"), false))?;
+    // Any success will do: `serve --crawl` asks until there is one, and what a
+    // relay answers is nothing but that.
+    if !(200..300).contains(&answer.status) {
+        let said = solarpds_fetch::printable(&answer.body, 300);
+        return Err(failed(format!("{relay}: {} {said}", answer.status), true));
     }
     Ok(())
 }
@@ -1003,11 +1171,11 @@ fn app_password(args: &[String]) -> Result<(), String> {
         [store, did, rest @ ..] => (*store, *did, rest),
         _ => return Err(USAGE.into()),
     };
-    let store = open(store, false)?;
-    let account = store
-        .account(did)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("no account {did} in that store"))?;
+    let store = match rest {
+        ["revoke", _] => open_to_end(store)?,
+        _ => ToEnd(open(store, false)?),
+    };
+    let account = account_of(&store, did)?;
     match rest {
         ["create", name] => {
             let password = store
@@ -1042,6 +1210,133 @@ fn app_password(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The account with this DID, or what to say if the store has none.
+fn account_of(store: &Store, did: &str) -> Result<Account, String> {
+    let account = store.account(did).map_err(|e| e.to_string())?;
+    account.ok_or_else(|| no_account(did))
+}
+
+/// What to say to whoever names an account that a store does not have: many type the handle,
+/// which two of the commands take.
+fn no_account(did: &str) -> String {
+    let hint = match did.starts_with("did:") {
+        true => "",
+        false => ". This wants the DID, did:…, which `solarpds accounts <store>` shows",
+    };
+    format!("no account {did} in that store{hint}")
+}
+
+/// The `password` command.
+fn password(args: &[String]) -> Result<(), String> {
+    let keep_sessions = args.iter().any(|a| a == "--keep-sessions");
+    let plain: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| *a != "--keep-sessions")
+        .collect();
+    match plain.as_slice() {
+        [store, did] => {
+            let store = open_to_end(store)?;
+            let account = account_of(&store, did)?;
+            let password = store
+                .set_account_password(&account, keep_sessions, now_micros()?)
+                .map_err(|e| e.to_string())?;
+            println!("account password for {did}: {password}");
+            println!(
+                "it is shown this once, and approves apps on this server's own page; \
+                 an app that asks for a password itself is given an app password"
+            );
+            if keep_sessions {
+                println!("apps approved before stay signed in");
+            } else {
+                println!("apps approved before are signed out");
+            }
+            // They are made with it as well, on this server's own page.
+            if !store
+                .app_passwords(&account)
+                .map_err(|e| e.to_string())?
+                .is_empty()
+            {
+                println!(
+                    "app passwords go on: revoke those you do not know, if somebody else had the \
+                     old password"
+                );
+            }
+        }
+        [store, did, "remove"] if !keep_sessions => {
+            let store = open_to_end(store)?;
+            let account = account_of(&store, did)?;
+            if !store
+                .remove_account_password(&account)
+                .map_err(|e| e.to_string())?
+            {
+                return Err(format!("{did} has no account password"));
+            }
+            println!("removed; no app can be approved, and those approved before are signed out");
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
+/// The `sessions` command.
+fn sessions(args: &[String]) -> Result<(), String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let [store, did, rest @ ..] = args.as_slice() else {
+        return Err(USAGE.into());
+    };
+    match rest {
+        ["list"] => {
+            let store = open(store, false)?;
+            let account = account_of(&store, did)?;
+            let now = store.oauth_now(now_micros()?).map_err(|e| e.to_string())?;
+            store
+                .list_oauth_sessions(&account, now, |session| {
+                    // The app chose what it is called and what it asked for,
+                    // and neither may drive the terminal. They are shown
+                    // whole: the store holds them to a size, and a cut would
+                    // hide what else was asked.
+                    let shown = |text: &str| solarpds_fetch::printable(text.as_bytes(), text.len());
+                    println!("{}  {}", base64url(&session.id), shown(&session.client_id));
+                    println!(
+                        "  signed in {}, last refreshed {}",
+                        solarpds_repo::datetime(session.created),
+                        solarpds_repo::datetime(session.refreshed)
+                    );
+                    println!("  asked for {}", shown(&session.asked));
+                    if session.scope != session.asked {
+                        println!("  was given {}", shown(&session.scope));
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+        }
+        ["revoke", id] => {
+            let named = from_base64url(id)
+                .and_then(|bytes| SessionId::try_from(bytes).ok())
+                .ok_or_else(|| format!("{id:?} is not a session's id: `list` gives them"))?;
+            let store = open_to_end(store)?;
+            let account = account_of(&store, did)?;
+            if !store
+                .end_oauth_session(&account, &named)
+                .map_err(|e| e.to_string())?
+            {
+                return Err(format!("{did} has no session {id}"));
+            }
+            println!("signed out {id}");
+        }
+        ["revoke-all"] => {
+            let store = open_to_end(store)?;
+            let account = account_of(&store, did)?;
+            store
+                .end_oauth_sessions(&account)
+                .map_err(|e| e.to_string())?;
+            println!("every app approved for {did} is signed out");
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
 /// The `request-crawl` command.
 fn request_crawl_command(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
@@ -1057,7 +1352,7 @@ fn request_crawl_command(args: &[String]) -> Result<(), String> {
         return Err(USAGE.into());
     };
     check_hostname(hostname)?;
-    request_crawl(relay, hostname)?;
+    request_crawl(relay, hostname).map_err(|failed| failed.why)?;
     println!("{relay} was asked to read {hostname}");
     Ok(())
 }
@@ -1070,11 +1365,35 @@ fn check_hostname(hostname: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What to say when the server starts of accounts whose spaces are not on, if
+/// there are any that are active: one line, however many there are. It says what
+/// can be done and not what is missing, since everything else works without, and
+/// nobody must take it for an error. Nor does it keep the server from starting
+/// if it cannot be found out.
+fn spaces_off(store: &Store, path: &str) -> Option<String> {
+    let found = store.spaces_off().ok()?;
+    let one = found.one?;
+    Some(if found.off == 1 {
+        format!(
+            "spaces, which some newer apps use, can be switched on with \
+             `solarpds spaces on {path} {one}`"
+        )
+    } else {
+        format!(
+            "spaces, which some newer apps use, can be switched on for {} of {} accounts with \
+             `solarpds spaces on`: `solarpds spaces list {path}` says for which",
+            found.off, found.active
+        )
+    })
+}
+
+/// Serves the store over HTTP until the process is stopped.
 fn serve(args: &[String]) -> Result<(), String> {
     let mut plain = Vec::new();
     let (mut hostname, mut listen) = (None, "127.0.0.1:2583");
     let mut crawl = Vec::new();
     let mut services = Vec::new();
+    let mut plc = None;
     let mut waking = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -1090,26 +1409,47 @@ fn serve(args: &[String]) -> Result<(), String> {
                     .ok_or("--service needs <did#service>=<url>")?;
                 services.push((target, url));
             }
+            "--plc" => plc = Some(rest.next().ok_or("--plc needs a URL")?),
             _ => plain.push(arg.as_str()),
         }
     }
-    let ([store], Some(hostname)) = (plain.as_slice(), hostname) else {
+    let ([path], Some(hostname)) = (plain.as_slice(), hostname) else {
         return Err(USAGE.into());
     };
-    let store = open(store, false)?;
+    let store = open(path, false)?.writable().map_err(|e| e.to_string())?;
+    // Room for whoever has to end something when the disk is full. A server without it
+    // is one all the same.
+    match store.keep_spare() {
+        Ok(true) => {}
+        Ok(false) => note(format_args!(
+            "{path}.spare is not a file of this program's, and is left as it is: on a full disk \
+             nothing will be kept free for signing an app out"
+        )),
+        Err(e) => note(format_args!(
+            "{path}.spare has not all the room that is to be kept free for signing an app out \
+             when the disk is full: {e}"
+        )),
+    }
+    renew::say_ahead(&store, path);
     // On a box with a supervisor, writes stay closed until the wake
     // checklist passes, however the server last stopped: a battery that
     // ran out leaves the store saying awake. A server started again since
     // the checklist passed, in the same boot of the machine, as after a
-    // crash or an upgrade, leaves writes as they are.
-    if waking {
-        let power = store.power().map_err(|e| e.to_string())?;
-        if !(power.state.writes_open() && power.set_this_boot) {
-            store
-                .set_power(solarpds_store::PowerState::Waking, None, now_micros()?)
-                .map_err(|e| e.to_string())?;
-        }
+    // crash or an upgrade, leaves writes as they are. That is looked at first,
+    // since the write lock may be somebody else's for a while, and again under
+    // the lock, since `wake` may open writes between the two.
+    let closed = |p: &solarpds_store::Power| !(p.state.writes_open() && p.set_this_boot);
+    if waking && closed(&store.power().map_err(|e| e.to_string())?) {
+        store
+            .set_power_when(
+                closed,
+                solarpds_store::PowerState::Waking,
+                None,
+                now_micros()?,
+            )
+            .map_err(|e| e.to_string())?;
     }
+    let off = spaces_off(&store, path);
     let mut app = App::new(
         store,
         Config {
@@ -1119,50 +1459,32 @@ fn serve(args: &[String]) -> Result<(), String> {
     for (target, url) in services {
         app.set_service(target, url)?;
     }
+    if let Some(plc) = plc {
+        app.set_plc(plc)?;
+    }
+    if !crawl.is_empty() {
+        let named = hostname.clone();
+        let request = move |relay: &str| request_crawl(relay, &named);
+        app.set_crawl(Crawl::new(hostname, crawl, Box::new(request)));
+    }
     let listener = TcpListener::bind(listen).map_err(|e| format!("{listen}: {e}"))?;
     let address = listener.local_addr().map_err(|e| e.to_string())?;
     println!("listening on {address}");
     // Standard output may be a pipe that someone is waiting on.
     std::io::stdout().flush().map_err(|e| e.to_string())?;
-    if !crawl.is_empty() {
-        let hostname = hostname.clone();
-        // A thread that ends once every relay has been asked, or has been
-        // tried three times: it wakes twice at most, and never once all is
-        // well.
-        let started = std::thread::Builder::new()
-            .name("crawl".into())
-            .stack_size(256 * 1024)
-            .spawn(move || {
-                let mut left = crawl;
-                for wait in [0, 60, 600] {
-                    std::thread::sleep(Duration::from_secs(wait));
-                    left.retain(|relay| match request_crawl(relay, &hostname) {
-                        Ok(()) => {
-                            note(format_args!("{relay} was asked to read {hostname}"));
-                            false
-                        }
-                        Err(e) => {
-                            note(format_args!("asking a relay to read this server: {e}"));
-                            true
-                        }
-                    });
-                    if left.is_empty() {
-                        break;
-                    }
-                }
-            });
-        if let Err(e) = started {
-            note(format_args!("starting a thread: {e}"));
-        }
+    if let Some(off) = off {
+        // Whoever waited for the first line may have gone since.
+        let _ = writeln!(std::io::stdout(), "{off}");
     }
     Err(solarpds_server::serve(listener, app, Limits::default()).to_string())
 }
 
-/// Says something on standard error while the server runs. `eprintln!`
-/// panics if the write fails, as when whatever read the server's errors has
-/// gone, and a panic ends the whole process: a log line is not worth that.
+/// Says something on standard error. `eprintln!` panics if the write fails, as
+/// when whatever read the errors has gone, and a panic ends the whole process:
+/// a line is not worth that. It goes in one piece, since whoever reads only what
+/// comes first should have the reason too.
 fn note(what: std::fmt::Arguments<'_>) {
-    let _ = writeln!(std::io::stderr(), "solarpds: {what}");
+    let _ = std::io::stderr().write_all(format!("solarpds: {what}\n").as_bytes());
 }
 
 /// One number from a `/proc/self` file whose lines look like `name: value`.
@@ -1195,38 +1517,72 @@ fn run() -> ExitCode {
         .skip(1)
         .map(|a| a.into_string())
         .collect();
+    if let Some(usage) = args.as_deref().ok().and_then(usage::asked) {
+        // Whoever reads it may have seen enough before its end.
+        let _ = writeln!(std::io::stdout(), "{usage}");
+        return ExitCode::SUCCESS;
+    }
+    // Whoever got one command wrong is not helped by the lines of all the others.
+    let fails = |why: String| match why == USAGE {
+        true => failed(&usage::misused(args.as_deref().unwrap_or_default())),
+        false => failed(&why),
+    };
+    // Each is called by its address. Called by name they were all made part of this one
+    // function, and every command then held as much of the stack as the hungriest needs.
     let result = match args.as_deref().map(<[String]>::split_first) {
         Err(_) => Err("arguments must be valid UTF-8".into()),
-        Ok(Some((command, rest))) => match command.as_str() {
-            "import" => import(rest),
-            "export" => export(rest),
-            "accounts" => accounts(rest),
-            "record" => record(rest),
-            "identity" => identity(rest),
-            "blobs" => blobs(rest),
-            "create-account" => create_account(rest),
-            "signing-key" => signing_key(rest),
-            "write" => write(rest),
-            "serve" => serve(rest),
-            "request-crawl" => request_crawl_command(rest),
-            "app-password" => app_password(rest),
-            "plc" => plc(rest),
-            "move-in" => moving::move_in(rest),
-            "move-out" => moving::move_out(rest),
-            "activate" => set_active(rest, true),
-            "deactivate" => set_active(rest, false),
-            "power" => power::power(rest),
-            "wind-down" => power::wind_down(rest),
-            "wake" => power::wake(rest),
-            _ => Err(USAGE.into()),
-        },
+        Ok(Some((command, rest))) => {
+            let command: fn(&[String]) -> Result<(), String> = match command.as_str() {
+                "import" => import,
+                "export" => export,
+                "accounts" => accounts::accounts,
+                "record" => record,
+                "identity" => identity,
+                "blobs" => blobs,
+                "create-account" => create_account,
+                "signing-key" => signing_key,
+                "write" => write,
+                "serve" => serve,
+                "request-crawl" => request_crawl_command,
+                "number-past" => number_past::number_past,
+                "renew" => renew::renew,
+                "app-password" => app_password,
+                "password" => password,
+                "sessions" => sessions,
+                "birth-date" => birth_date::birth_date,
+                "plc" => plc::plc,
+                "recover" => recovering::recover,
+                "spaces" => return spaces::spaces(rest).unwrap_or_else(fails),
+                "move-in" => moving::move_in,
+                "move-out" => moving::move_out,
+                "bring-posts" => moving::bring_posts,
+                "let-in" => letting::let_in,
+                "let-out" => letting::let_out,
+                "activate" => activating::activate,
+                "deactivate" => deactivate,
+                "delete-account" => deleting::delete_account,
+                "power" => power::power,
+                "owner" => owner::owner,
+                "wind-down" => power::wind_down,
+                "wake" => power::wake,
+                _ => |_| Err(USAGE.into()),
+            };
+            command(rest)
+        }
         Ok(None) => Err(USAGE.into()),
     };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("solarpds: {message}");
-            ExitCode::FAILURE
-        }
-    }
+    result.map_or_else(fails, |()| ExitCode::SUCCESS)
 }
+
+/// Says why a command came to nothing.
+fn failed(why: &str) -> ExitCode {
+    note(format_args!("{why}"));
+    ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod request_crawl_tests;
+/// A folder for a store, as the tests of the store have it.
+#[cfg(test)]
+#[path = "../../store/tests/common/mod.rs"]
+mod store_common;

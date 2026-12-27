@@ -2,8 +2,36 @@
 //! testing upgrades. One step for each version, newest first; a new version
 //! of the schema adds its own step here.
 
-/// What each version added, undone: the first entry takes version 10 to 9.
-const STEPS: [(i64, &str); 9] = [
+/// What each version added, undone: the first entry takes version 16 to 15.
+const STEPS: [(i64, &str); 15] = [
+    (16, ""),
+    (
+        15,
+        "DROP TABLE box_owner; DROP TABLE power_sum;
+         ALTER TABLE power DROP COLUMN read; ALTER TABLE power DROP COLUMN read_boot;
+         ALTER TABLE power DROP COLUMN sun; ALTER TABLE power DROP COLUMN draw;
+         ALTER TABLE power DROP COLUMN capacity; ALTER TABLE power DROP COLUMN zone;",
+    ),
+    (
+        14,
+        "DROP TRIGGER event_bytes_come; DROP TRIGGER event_bytes_go;
+         DROP TRIGGER event_bytes_change;
+         DELETE FROM sqlite_sequence WHERE name = 'event_bytes';",
+    ),
+    (
+        13,
+        "DROP TRIGGER event_comes; DROP TRIGGER event_goes;
+         DELETE FROM sqlite_sequence WHERE name IN ('event_trimmed', 'event_kept');",
+    ),
+    (
+        12,
+        "DROP TRIGGER blob_is_held; DROP TABLE module; DROP TABLE blob_hold;
+         DROP TABLE account_key;",
+    ),
+    (
+        11,
+        "DROP TABLE account_password; DROP TABLE oauth_session; DROP TABLE oauth_challenge;",
+    ),
     (10, "DROP TABLE power;"),
     (
         9,

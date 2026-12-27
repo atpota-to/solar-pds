@@ -14,6 +14,7 @@
 //! - [`Encoder`] and [`Value`]: writing, and an owned tree for convenience.
 //! - [`to_json`]: the JSON form atproto's HTTP API uses, written straight
 //!   from the encoded bytes, and [`from_json`] to read it back.
+//!   [`from_plain_json`] reads JSON of others, in which that form means nothing.
 //!
 //! Nothing here needs an operating system. The only dependency is `sha2`.
 #![no_std]
@@ -31,6 +32,6 @@ pub mod varint;
 pub use cid::{Cid, CidError, CidHasher, Codec, sha256};
 pub use decode::{Decoder, Error, ErrorKind, Item, Link, MAX_DEPTH, MAX_LINK_LEN, validate};
 pub use encode::Encoder;
-pub use from_json::{JsonError, JsonErrorKind, from_json};
+pub use from_json::{JsonError, JsonErrorKind, from_json, from_plain_json};
 pub use json::{json_string, to_json};
 pub use value::{Key, Map, Value};

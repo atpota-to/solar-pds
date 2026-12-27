@@ -3,6 +3,9 @@
 use solarpds_drisl::{Cid, Key, Map, Value};
 use std::path::PathBuf;
 
+pub mod plc;
+pub mod run;
+
 /// The vendored copy of the official atproto interop test files.
 pub fn vectors_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/vectors/atproto-interop-tests")

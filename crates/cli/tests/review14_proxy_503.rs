@@ -29,15 +29,15 @@
 mod common;
 
 use common::TempDir;
-use solarpds_drisl::Value;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::Store;
+use solarpds_testkit::plc::{Answer, Directory, How, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process::{Command, Output};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::Duration;
 
 fn program() -> Command {
     match std::env::var("SOLARPDS_TEST_RUNNER") {
@@ -71,8 +71,8 @@ struct Req {
 
 /// An answer, or none: the connection closed with nothing sent, as one
 /// that breaks after the request went out.
-type Answer = Option<(u16, &'static str, Vec<u8>)>;
-type Handler = Arc<dyn Fn(&Req) -> Answer + Send + Sync>;
+type Reply = Option<(u16, &'static str, Vec<u8>)>;
+type Handler = Arc<dyn Fn(&Req) -> Reply + Send + Sync>;
 
 fn stand_in(listener: TcpListener, handler: Handler) -> String {
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -129,22 +129,14 @@ fn stand_in(listener: TcpListener, handler: Handler) -> String {
     url
 }
 
-fn json_of(value: &Value) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    assert!(value.encode(&mut bytes));
-    let mut out = Vec::new();
-    solarpds_drisl::to_json(&bytes, &mut out).unwrap();
-    out
-}
-
-fn ok_json(body: String) -> Answer {
+fn ok_json(body: String) -> Reply {
     Some((200, "application/json", body.into_bytes()))
 }
 
 /// How the directory meets the move's operation (every operation after the
 /// genesis).
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Directory {
+enum Mode {
     /// Refuses it with a 400, as the directory does an operation it will
     /// not take.
     Refuses,
@@ -156,60 +148,31 @@ enum Directory {
 
 const LATER: Duration = Duration::from_millis(2500);
 
-/// A PLC directory as `mode` says. Returns its URL and the operations it
-/// keeps, with when each is to be seen.
-fn directory(mode: Directory) -> (String, Arc<Mutex<Vec<(String, Value, Instant)>>>) {
-    let log: Arc<Mutex<Vec<(String, Value, Instant)>>> = Arc::new(Mutex::new(Vec::new()));
-    let kept = log.clone();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = stand_in(
-        listener,
-        Arc::new(move |req: &Req| {
-            let did = req
-                .path
-                .trim_start_matches('/')
-                .trim_end_matches("/log")
-                .to_owned();
-            if req.method == "POST" {
-                let op = solarpds_drisl::from_json(&req.body).unwrap();
-                let genesis = log.lock().unwrap().is_empty();
-                if genesis {
-                    log.lock().unwrap().push((did, op, Instant::now()));
-                    return ok_json(String::new());
+/// A PLC directory as `mode` says.
+fn directory(mode: Mode) -> Directory {
+    Directory::start_with(move |there, asked| {
+        if !asked.is_post() || there.log(asked.did()).is_empty() {
+            return How::Usual;
+        }
+        // The one that makes sure that nothing moves is a good one.
+        let names = json(&asked.op());
+        if mode == Mode::Refuses
+            && String::from_utf8_lossy(&names).contains("https://pds.solar.test")
+        {
+            return How::Usual;
+        }
+        How::Says(match mode {
+            Mode::Refuses => Answer::refusal(400, "Invalid operation"),
+            Mode::BusyAfterPassingOn => {
+                there.take_later(asked, LATER);
+                Answer {
+                    status: 503,
+                    kind: "text/html",
+                    body: b"<h1>Error 503 first byte timeout</h1>".to_vec(),
                 }
-                let busy = (
-                    503,
-                    "text/html",
-                    b"<h1>Error 503 first byte timeout</h1>".to_vec(),
-                );
-                return match mode {
-                    Directory::Refuses => Some((
-                        400,
-                        "application/json",
-                        br#"{"message":"Invalid operation"}"#.to_vec(),
-                    )),
-                    Directory::BusyAfterPassingOn => {
-                        let log = log.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(LATER);
-                            log.lock().unwrap().push((did, op, Instant::now()));
-                        });
-                        Some(busy)
-                    }
-                };
             }
-            let now = Instant::now();
-            let ops: Vec<Value> = log
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|(d, _, seen)| *d == did && *seen <= now)
-                .map(|(_, op, _)| op.clone())
-                .collect();
-            ok_json(String::from_utf8(json_of(&Value::Array(ops))).unwrap())
-        }),
-    );
-    (url, kept)
+        })
+    })
 }
 
 /// The new PDS, which takes everything.
@@ -264,8 +227,8 @@ struct Moved {
     wrote: Output,
 }
 
-fn move_out(dir: &TempDir, mode: Directory) -> Moved {
-    let (plc_url, log) = directory(mode);
+fn move_out(dir: &TempDir, mode: Mode) -> Moved {
+    let plc_url = directory(mode).url;
     let made = solarpds_in(
         &dir.0,
         &[
@@ -291,6 +254,7 @@ fn move_out(dir: &TempDir, mode: Directory) -> Moved {
         &dir.0,
         &[
             "move-out",
+            "--yes",
             "s.db",
             &did,
             "--to",
@@ -303,13 +267,6 @@ fn move_out(dir: &TempDir, mode: Directory) -> Moved {
     );
     // Whatever the directory is going to keep, kept and to be seen.
     std::thread::sleep(LATER + Duration::from_millis(500));
-    assert!(
-        log.lock()
-            .unwrap()
-            .iter()
-            .all(|(_, _, seen)| *seen <= Instant::now()),
-        "the directory is still busy"
-    );
     std::fs::write(
         dir.file("after.json"),
         r#"{"$type":"app.bsky.feed.post","text":"written after the move-out","createdAt":"2026-12-01T00:00:00.000Z"}"#,
@@ -345,8 +302,8 @@ fn move_out(dir: &TempDir, mode: Directory) -> Moved {
     }
 }
 
+/// Whether the run saw the operation land or did not wait for it is the same.
 fn assert_not_split(moved: &Moved) {
-    assert!(!moved.output.status.success(), "{}", text(&moved.output));
     assert_ne!(
         moved.endpoint, "https://pds.solar.test",
         "the directory took the operation in the end"
@@ -368,7 +325,7 @@ fn assert_not_split(moved: &Moved) {
 #[test]
 fn an_operation_that_lands_after_a_503_from_a_front_that_passed_it_on_leaves_the_account_split() {
     let dir = TempDir::new("review14-move-out-503-passed-on");
-    let moved = move_out(&dir, Directory::BusyAfterPassingOn);
+    let moved = move_out(&dir, Mode::BusyAfterPassingOn);
     assert_not_split(&moved);
 }
 
@@ -377,7 +334,7 @@ fn an_operation_the_directory_refuses_with_a_400_leaves_the_account_active_here(
     // The control: refused for good, the directory still names this server,
     // and the account is active here again, as a4b4901 intends.
     let dir = TempDir::new("review14-move-out-400");
-    let moved = move_out(&dir, Directory::Refuses);
+    let moved = move_out(&dir, Mode::Refuses);
     assert!(!moved.output.status.success(), "{}", text(&moved.output));
     assert_eq!(moved.endpoint, "https://pds.solar.test");
     assert!(moved.active_here, "{}", text(&moved.output));

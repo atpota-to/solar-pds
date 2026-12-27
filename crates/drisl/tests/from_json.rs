@@ -9,7 +9,9 @@
 )]
 
 use solarpds_drisl::Map;
-use solarpds_drisl::{Cid, JsonErrorKind, Key, MAX_DEPTH, Value, from_json, to_json, validate};
+use solarpds_drisl::{
+    Cid, JsonErrorKind, Key, MAX_DEPTH, Value, from_json, from_plain_json, to_json, validate,
+};
 use solarpds_testkit::{Rng, json_to_value};
 
 fn ok(json: &str) -> Value {
@@ -212,6 +214,30 @@ fn links_and_bytes() {
     }
     // A key that only looks like one of them is an ordinary key.
     assert!(matches!(ok(r#"{"$linked":"x"}"#), Value::Map(_)));
+}
+
+/// What is plain JSON and not atproto's has no links and no bytes, and what is no text in
+/// UTF-8 is read as what stands for it there.
+#[test]
+fn plain_json_has_only_what_json_has() {
+    let plain = |json: &str| from_plain_json(json.as_bytes()).unwrap();
+    for json in [r#"{"$link":"did:key:z"}"#, r#"{"$bytes":"AQID"}"#] {
+        assert!(matches!(plain(json), Value::Map(_)), "{json}");
+    }
+    for (json, text) in [
+        (r#""\ud83d""#, "\u{fffd}"),
+        (r#""\ude00x""#, "\u{fffd}x"),
+        (r#""\ud83dx""#, "\u{fffd}x"),
+        (r#""\ud83d\u0041""#, "\u{fffd}A"),
+        (r#""\ud83d\ud83d\ude00""#, "\u{fffd}\u{1f600}"),
+        (r#""\ud83d\ude00""#, "\u{1f600}"),
+    ] {
+        assert_eq!(plain(json), Value::Text(text.into()), "{json}");
+    }
+    // In all else it is as strict.
+    for json in [r#"{"a":1,"a":2}"#, r#""\ud83d\u00g0""#, "1.5", "{} {}"] {
+        assert!(from_plain_json(json.as_bytes()).is_err(), "{json}");
+    }
 }
 
 fn random_value(rng: &mut Rng, depth: usize) -> Value {

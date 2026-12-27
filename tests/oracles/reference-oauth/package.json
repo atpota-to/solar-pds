@@ -1,0 +1,16 @@
+{
+  "name": "solarpds-reference-oauth",
+  "private": true,
+  "description": "Signs in to Solar PDS with Bluesky's own OAuth client libraries, in Node and in a browser. Test use only.",
+  "type": "module",
+  "dependencies": {
+    "@atproto/api": "0.34.2",
+    "@atproto/crypto": "0.5.9",
+    "@atproto/jwk-jose": "0.3.0",
+    "@atproto/oauth-client-browser": "0.6.1",
+    "@atproto/oauth-client-node": "0.6.1",
+    "@atproto/repo": "0.13.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.63.0"
+  }
+}

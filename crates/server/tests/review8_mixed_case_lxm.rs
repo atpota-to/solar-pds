@@ -85,6 +85,9 @@ fn get_service_auth_in_another_case_is_refused_too() {
     }
 }
 
+/// Refused as every method about an account is that this server has not, since
+/// that became the rule. It was 400 `InvalidToken`, as in the reference, when
+/// only the methods on its list were refused.
 #[test]
 fn protected_methods_in_another_case_are_still_refused() {
     let appview = Stand::start(Arc::new(echo));
@@ -110,7 +113,7 @@ fn protected_methods_in_another_case_are_still_refused() {
         let seen = appview.seen();
         assert_eq!(
             reply.error(),
-            (400, "InvalidToken".into()),
+            (501, "MethodNotImplemented".into()),
             "{nsid} was passed on with a token for {}",
             seen.last()
                 .map(|s| s.claims()["lxm"].to_string())

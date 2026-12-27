@@ -1,23 +1,42 @@
-//! Identifier syntax for atproto: DIDs, handles, NSIDs, record keys, TIDs and
-//! repo paths.
+//! Identifier syntax for atproto: DIDs, handles, NSIDs, record keys, TIDs,
+//! repo paths, and the names of spaces and of records in them.
 //!
 //! Every type here is a checked view over a string the caller already holds.
 //! Nothing allocates, and nothing needs an operating system.
 //!
 //! The rules come from the atproto specifications at
 //! <https://atproto.com/specs/atp> and are tested against the official
-//! interop files in `tests/vectors/atproto-interop-tests/syntax`.
+//! interop files in `tests/vectors/atproto-interop-tests/syntax`. The names of
+//! spaces are held to what the reference makes of them, in
+//! `tests/vectors/spaces/uris.json`.
 //!
-//! Not covered here, because the base server never parses them: AT URIs,
+//! [`is_unseen`] is for text that is no identifier and is shown to somebody.
+//!
+//! Not covered here, because the base server never parses them: `at://` URIs,
 //! datetimes, language tags, generic URIs and the loose `cid` string format.
 //! Those belong with Lexicon validation.
 #![no_std]
 
+mod space;
 mod tid;
 
+pub use space::{MAX_SPACE_REF_LEN, SpaceRef, space_record_uri};
 pub use tid::Tid;
 
 use core::fmt;
+
+/// Whether a character is not seen itself, or changes how those after it are shown: a control
+/// character, which a terminal can take for a command, one that ends a line in another way,
+/// one that is drawn as nothing, or one that turns text around. With one of them a name or an
+/// address can look like another.
+pub fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
+            | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+}
 
 /// Why a string is not a valid identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -356,6 +375,18 @@ display_as_str!(Did, Handle, Nsid, RecordKey, AtIdentifier, RepoPath);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_nobody_sees_is_known_and_what_people_write_is_let_be() {
+        // Ends a line, drives a terminal, ends a line in another way, turns the text around,
+        // is drawn as nothing, and a tag that no eye finds.
+        for c in "\n\u{1b}\u{9b}\u{2028}\u{202e}\u{2066}\u{200b}\u{feff}\u{3164}\u{e0041}".chars() {
+            assert!(is_unseen(c), "{c:?}");
+        }
+        for c in "a \u{e9}\u{5d0}\u{627}\u{65e5}\u{1f600}".chars() {
+            assert!(!is_unseen(c), "{c:?}");
+        }
+    }
 
     #[test]
     fn did_parts() {

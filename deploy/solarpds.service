@@ -1,0 +1,105 @@
+# Keeps a Solar PDS running under systemd: starts it at boot, and starts it
+# again if it ends. docs/trying-it.md has the steps around it, and what to
+# type.
+#
+# The name in ExecStart has to become the server's own, the one that the outside
+# world reaches it by.
+#
+# The server runs as a user of its own, `solarpds`, which has to be there. So
+# do the commands on its store that are run by hand, or files of theirs that
+# the server cannot open end up beside its own:
+#
+#   sudo -u solarpds solarpds accounts /var/lib/solarpds/store.db
+
+[Unit]
+Description=Solar PDS, a personal data server for atproto
+Documentation=https://github.com/atpota-to/solar-pds
+# What is written here is dated and numbered by the clock, so the server comes
+# after whatever sets it. On most machines nothing waits for that unless it is
+# told to: docs/trying-it.md, "the program, its user and the clock".
+#
+# The first thing the server does is to have a relay look at it over the
+# internet, so the proxy in front has to be there by then. A machine without
+# Caddy takes no notice of the name.
+Wants=network-online.target
+After=network-online.target time-sync.target caddy.service
+# Never given up on, however often it had to be started again.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/solarpds serve /var/lib/solarpds/store.db --hostname pds.example.com --listen 127.0.0.1:583 --crawl bsky.network
+# The proxy hands every password to whoever listens at that address. With a port from
+# 1024 on that can be anybody who has a login here, as soon as the server is started
+# again. Below that it takes this leave, which a login does not bring with it.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+# The leave is good for this port and for no other. Where the program asks a name
+# server, any port does. A kernel that cannot see to this lets it be.
+SocketBindDeny=any
+SocketBindAllow=tcp:583
+SocketBindAllow=udp
+# `systemctl start` says so if the program is not there or cannot be run.
+Type=exec
+User=solarpds
+Group=solarpds
+# /var/lib/solarpds, which nobody else can look into.
+StateDirectory=solarpds
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/solarpds
+# However it ended, unless it was stopped with systemctl. Being killed loses
+# nothing: every write is on the disk before it is answered.
+Restart=always
+RestartSec=5
+
+# What the server has no use for is closed to it, so that a fault in it opens
+# as little as can be. systemd 249 knows all of these; an older one says which it
+# does not know, and goes on without. ProcSubset=pid would be too much: the server
+# reads what the kernel calls this boot, /proc/sys/kernel/random/boot_id. And
+# PrivateUsers=yes would take back the leave for the port.
+NoNewPrivileges=yes
+# It writes in its own folder and nowhere else. If the folder of its pictures is a
+# link to another disk, or the store is on one, that place has to be named:
+# ReadWritePaths=/mnt/disk/pictures.
+ProtectSystem=strict
+ProtectHome=yes
+# What it writes is for nobody else to read, and it leaves no picture of its memory,
+# which has the keys in it, should it fall over.
+UMask=0077
+LimitCORE=0
+RemoveIPC=yes
+# The copy from before an update, and what is put aside to go back to it, which
+# docs/trying-it.md has made. All of the keys are in both.
+InaccessiblePaths=-/var/lib/solarpds.before -/var/lib/solarpds.newer
+# It runs no other program, nor a file that it wrote itself: the folders that it may
+# write in have to be named one by one. Those in the second line are the C library's.
+# If the program is kept somewhere else, that has to be named there.
+NoExecPaths=/ /var/lib/solarpds /tmp /var/tmp -/dev/shm
+ExecPaths=/usr/local/bin/solarpds /usr/lib -/usr/lib64 -/lib -/lib64
+# SQLite sorts what is large in files under /var/tmp.
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+# The last is how the C library asks which addresses the machine has.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+# A rented machine often has an address, 169.254.169.254, that tells whoever asks from
+# it what it was set up with. Take the # away to close that, unless /etc/resolv.conf
+# names a server that begins with 169.254 or fe80: the server asks that one for names.
+#IPAddressDeny=link-local multicast
+
+[Install]
+WantedBy=multi-user.target

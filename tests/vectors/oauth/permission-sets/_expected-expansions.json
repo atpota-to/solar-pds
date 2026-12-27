@@ -1,0 +1,290 @@
+{
+ "about": "IncludeScope.toScopes() of @atproto/oauth-scopes 0.6.0 run on the real permission sets in this folder. Not from the spec text. Before issuing a token the provider also resolves authority=self to the DID and fills default space collections; that step is not applied here.",
+ "cases": [
+  {
+   "set": "app.bsky.authCreatePosts",
+   "scope": "include:app.bsky.authCreatePosts",
+   "normalized": "include:app.bsky.authCreatePosts",
+   "permissionsInSet": 2,
+   "scopes": [
+    "repo?collection=app.bsky.feed.post&collection=app.bsky.feed.postgate&collection=app.bsky.feed.threadgate&action=create"
+   ]
+  },
+  {
+   "set": "app.bsky.authCreatePosts",
+   "scope": "include:app.bsky.authCreatePosts?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+   "normalized": "include:app.bsky.authCreatePosts?aud=did:web:api.bsky.app%23bsky_appview",
+   "permissionsInSet": 2,
+   "scopes": [
+    "rpc?lxm=app.bsky.video.abortUpload&lxm=app.bsky.video.finishUpload&lxm=app.bsky.video.getJobStatus&lxm=app.bsky.video.getUploadLimits&lxm=app.bsky.video.getUploadStatus&lxm=app.bsky.video.startUpload&lxm=app.bsky.video.uploadPart&lxm=app.bsky.video.uploadVideo&aud=did:web:api.bsky.app%23bsky_appview",
+    "repo?collection=app.bsky.feed.post&collection=app.bsky.feed.postgate&collection=app.bsky.feed.threadgate&action=create"
+   ]
+  },
+  {
+   "set": "app.bsky.authDeleteContent",
+   "scope": "include:app.bsky.authDeleteContent",
+   "normalized": "include:app.bsky.authDeleteContent",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo?collection=app.bsky.feed.like&collection=app.bsky.feed.post&collection=app.bsky.feed.postgate&collection=app.bsky.feed.repost&collection=app.bsky.feed.threadgate&action=delete"
+   ]
+  },
+  {
+   "set": "app.bsky.authDeleteContent",
+   "scope": "include:app.bsky.authDeleteContent?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+   "normalized": "include:app.bsky.authDeleteContent?aud=did:web:api.bsky.app%23bsky_appview",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo?collection=app.bsky.feed.like&collection=app.bsky.feed.post&collection=app.bsky.feed.postgate&collection=app.bsky.feed.repost&collection=app.bsky.feed.threadgate&action=delete"
+   ]
+  },
+  {
+   "set": "app.bsky.authFullApp",
+   "scope": "include:app.bsky.authFullApp",
+   "normalized": "include:app.bsky.authFullApp",
+   "permissionsInSet": 2,
+   "scopes": [
+    "repo?collection=app.bsky.actor.contentVisibilityDeclaration&collection=app.bsky.actor.link&collection=app.bsky.actor.profile&collection=app.bsky.actor.status&collection=app.bsky.feed.like&collection=app.bsky.feed.post&collection=app.bsky.feed.postgate&collection=app.bsky.feed.repost&collection=app.bsky.feed.threadgate&collection=app.bsky.graph.block&collection=app.bsky.graph.follow&collection=app.bsky.graph.list&collection=app.bsky.graph.listblock&collection=app.bsky.graph.listitem&collection=app.bsky.graph.referencelistoptout&collection=app.bsky.graph.starterpack&collection=app.bsky.graph.verification&collection=app.bsky.notification.declaration"
+   ]
+  },
+  {
+   "set": "app.bsky.authFullApp",
+   "scope": "include:app.bsky.authFullApp?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+   "normalized": "include:app.bsky.authFullApp?aud=did:web:api.bsky.app%23bsky_appview",
+   "permissionsInSet": 2,
+   "scopes": [
+    "rpc?lxm=app.bsky.actor.getPreferences&lxm=app.bsky.actor.getProfile&lxm=app.bsky.actor.getProfiles&lxm=app.bsky.actor.getSuggestions&lxm=app.bsky.actor.putPreferences&lxm=app.bsky.actor.searchActors&lxm=app.bsky.actor.searchActorsTypeahead&lxm=app.bsky.ageassurance.begin&lxm=app.bsky.ageassurance.getConfig&lxm=app.bsky.ageassurance.getState&lxm=app.bsky.bookmark.createBookmark&lxm=app.bsky.bookmark.deleteBookmark&lxm=app.bsky.bookmark.getBookmarks&lxm=app.bsky.contact.dismissMatch&lxm=app.bsky.contact.getMatches&lxm=app.bsky.contact.getSyncStatus&lxm=app.bsky.contact.importContacts&lxm=app.bsky.contact.removeData&lxm=app.bsky.contact.startPhoneVerification&lxm=app.bsky.contact.verifyPhone&lxm=app.bsky.draft.createDraft&lxm=app.bsky.draft.deleteDraft&lxm=app.bsky.draft.getDrafts&lxm=app.bsky.draft.updateDraft&lxm=app.bsky.embed.getEmbedExternalView&lxm=app.bsky.feed.describeFeedGenerator&lxm=app.bsky.feed.getActorFeeds&lxm=app.bsky.feed.getActorLikes&lxm=app.bsky.feed.getAuthorFeed&lxm=app.bsky.feed.getFeed&lxm=app.bsky.feed.getFeedGenerator&lxm=app.bsky.feed.getFeedGenerators&lxm=app.bsky.feed.getFeedSkeleton&lxm=app.bsky.feed.getLikes&lxm=app.bsky.feed.getListFeed&lxm=app.bsky.feed.getPostThread&lxm=app.bsky.feed.getPosts&lxm=app.bsky.feed.getQuotes&lxm=app.bsky.feed.getRepostedBy&lxm=app.bsky.feed.getSuggestedFeeds&lxm=app.bsky.feed.getTimeline&lxm=app.bsky.feed.searchPosts&lxm=app.bsky.feed.searchPostsV2&lxm=app.bsky.feed.searchTopics&lxm=app.bsky.feed.sendInteractions&lxm=app.bsky.graph.getActorStarterPacks&lxm=app.bsky.graph.getBlocks&lxm=app.bsky.graph.getFollowers&lxm=app.bsky.graph.getFollows&lxm=app.bsky.graph.getKnownFollowers&lxm=app.bsky.graph.getList&lxm=app.bsky.graph.getListBlocks&lxm=app.bsky.graph.getListMutes&lxm=app.bsky.graph.getLists&lxm=app.bsky.graph.getListsWithMembership&lxm=app.bsky.graph.getMutes&lxm=app.bsky.graph.getRelationships&lxm=app.bsky.graph.getStarterPack&lxm=app.bsky.graph.getStarterPacks&lxm=app.bsky.graph.getStarterPacksWithMembership&lxm=app.bsky.graph.getSuggestedFollowsByActor&lxm=app.bsky.graph.muteActor&lxm=app.bsky.graph.muteActorList&lxm=app.bsky.graph.muteThread&lxm=app.bsky.graph.searchStarterPacks&lxm=app.bsky.graph.searchStarterPacksV2&lxm=app.bsky.graph.unmuteActor&lxm=app.bsky.graph.unmuteActorList&lxm=app.bsky.graph.unmuteThread&lxm=app.bsky.labeler.getServices&lxm=app.bsky.notification.getGroupedNotifications&lxm=app.bsky.notification.getPreferences&lxm=app.bsky.notification.getUnreadCount&lxm=app.bsky.notification.listActivitySubscriptions&lxm=app.bsky.notification.listNotifications&lxm=app.bsky.notification.putActivitySubscription&lxm=app.bsky.notification.putPreferences&lxm=app.bsky.notification.putPreferencesV2&lxm=app.bsky.notification.registerPush&lxm=app.bsky.notification.unregisterPush&lxm=app.bsky.notification.updateSeen&lxm=app.bsky.unspecced.getAgeAssuranceState&lxm=app.bsky.unspecced.getConfig&lxm=app.bsky.unspecced.getOnboardingSuggestedStarterPacks&lxm=app.bsky.unspecced.getPopularFeedGenerators&lxm=app.bsky.unspecced.getPostThreadOtherV2&lxm=app.bsky.unspecced.getPostThreadV2&lxm=app.bsky.unspecced.getSuggestedFeeds&lxm=app.bsky.unspecced.getSuggestedFeedsSkeleton&lxm=app.bsky.unspecced.getSuggestedOnboardingUsers&lxm=app.bsky.unspecced.getSuggestedStarterPacks&lxm=app.bsky.unspecced.getSuggestedStarterPacksSkeleton&lxm=app.bsky.unspecced.getSuggestedUsers&lxm=app.bsky.unspecced.getSuggestedUsersForDiscover&lxm=app.bsky.unspecced.getSuggestedUsersForExplore&lxm=app.bsky.unspecced.getSuggestedUsersForSeeMore&lxm=app.bsky.unspecced.getSuggestedUsersSkeleton&lxm=app.bsky.unspecced.getSuggestionsSkeleton&lxm=app.bsky.unspecced.getTaggedSuggestions&lxm=app.bsky.unspecced.getTrendingTopics&lxm=app.bsky.unspecced.getTrends&lxm=app.bsky.unspecced.getTrendsSkeleton&lxm=app.bsky.unspecced.initAgeAssurance&lxm=app.bsky.unspecced.searchActorsSkeleton&lxm=app.bsky.unspecced.searchPostsSkeleton&lxm=app.bsky.unspecced.searchStarterPacksSkeleton&lxm=app.bsky.video.abortUpload&lxm=app.bsky.video.finishUpload&lxm=app.bsky.video.getJobStatus&lxm=app.bsky.video.getUploadLimits&lxm=app.bsky.video.getUploadStatus&lxm=app.bsky.video.startUpload&lxm=app.bsky.video.uploadPart&lxm=app.bsky.video.uploadVideo&aud=did:web:api.bsky.app%23bsky_appview",
+    "repo?collection=app.bsky.actor.contentVisibilityDeclaration&collection=app.bsky.actor.link&collection=app.bsky.actor.profile&collection=app.bsky.actor.status&collection=app.bsky.feed.like&collection=app.bsky.feed.post&collection=app.bsky.feed.postgate&collection=app.bsky.feed.repost&collection=app.bsky.feed.threadgate&collection=app.bsky.graph.block&collection=app.bsky.graph.follow&collection=app.bsky.graph.list&collection=app.bsky.graph.listblock&collection=app.bsky.graph.listitem&collection=app.bsky.graph.referencelistoptout&collection=app.bsky.graph.starterpack&collection=app.bsky.graph.verification&collection=app.bsky.notification.declaration"
+   ]
+  },
+  {
+   "set": "app.bsky.authManageFeedDeclarations",
+   "scope": "include:app.bsky.authManageFeedDeclarations",
+   "normalized": "include:app.bsky.authManageFeedDeclarations",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo:app.bsky.feed.generator"
+   ]
+  },
+  {
+   "set": "app.bsky.authManageFeedDeclarations",
+   "scope": "include:app.bsky.authManageFeedDeclarations?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+   "normalized": "include:app.bsky.authManageFeedDeclarations?aud=did:web:api.bsky.app%23bsky_appview",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo:app.bsky.feed.generator"
+   ]
+  },
+  {
+   "set": "app.bsky.authManageLabelerService",
+   "scope": "include:app.bsky.authManageLabelerService",
+   "normalized": "include:app.bsky.authManageLabelerService",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo:app.bsky.labeler.service"
+   ]
+  },
+  {
+   "set": "app.bsky.authManageLabelerService",
+   "scope": "include:app.bsky.authManageLabelerService?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+   "normalized": "include:app.bsky.authManageLabelerService?aud=did:web:api.bsky.app%23bsky_appview",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo:app.bsky.labeler.service"
+   ]
+  },
+  {
+   "set": "app.bsky.authManageModeration",
+   "scope": "include:app.bsky.authManageModeration",
+   "normalized": "include:app.bsky.authManageModeration",
+   "permissionsInSet": 2,
+   "scopes": [
+    "repo?collection=app.bsky.graph.block&collection=app.bsky.graph.listblock"
+   ]
+  },
+  {
+   "set": "app.bsky.authManageModeration",
+   "scope": "include:app.bsky.authManageModeration?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+   "normalized": "include:app.bsky.authManageModeration?aud=did:web:api.bsky.app%23bsky_appview",
+   "permissionsInSet": 2,
+   "scopes": [
+    "rpc?lxm=app.bsky.actor.getPreferences&lxm=app.bsky.actor.putPreferences&lxm=app.bsky.graph.muteActor&lxm=app.bsky.graph.muteActorList&lxm=app.bsky.graph.muteThread&lxm=app.bsky.graph.unmuteActor&lxm=app.bsky.graph.unmuteActorList&lxm=app.bsky.graph.unmuteThread&aud=did:web:api.bsky.app%23bsky_appview",
+    "repo?collection=app.bsky.graph.block&collection=app.bsky.graph.listblock"
+   ]
+  },
+  {
+   "set": "app.bsky.authManageNotifications",
+   "scope": "include:app.bsky.authManageNotifications",
+   "normalized": "include:app.bsky.authManageNotifications",
+   "permissionsInSet": 1,
+   "scopes": []
+  },
+  {
+   "set": "app.bsky.authManageNotifications",
+   "scope": "include:app.bsky.authManageNotifications?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+   "normalized": "include:app.bsky.authManageNotifications?aud=did:web:api.bsky.app%23bsky_appview",
+   "permissionsInSet": 1,
+   "scopes": [
+    "rpc?lxm=app.bsky.notification.getGroupedNotifications&lxm=app.bsky.notification.getPreferences&lxm=app.bsky.notification.getUnreadCount&lxm=app.bsky.notification.listActivitySubscriptions&lxm=app.bsky.notification.listNotifications&lxm=app.bsky.notification.putActivitySubscription&lxm=app.bsky.notification.putPreferences&lxm=app.bsky.notification.putPreferencesV2&lxm=app.bsky.notification.registerPush&lxm=app.bsky.notification.unregisterPush&lxm=app.bsky.notification.updateSeen&aud=did:web:api.bsky.app%23bsky_appview"
+   ]
+  },
+  {
+   "set": "app.bsky.authManageProfile",
+   "scope": "include:app.bsky.authManageProfile",
+   "normalized": "include:app.bsky.authManageProfile",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo?collection=app.bsky.actor.link&collection=app.bsky.actor.profile&collection=app.bsky.actor.status&collection=app.bsky.notification.declaration"
+   ]
+  },
+  {
+   "set": "app.bsky.authManageProfile",
+   "scope": "include:app.bsky.authManageProfile?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+   "normalized": "include:app.bsky.authManageProfile?aud=did:web:api.bsky.app%23bsky_appview",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo?collection=app.bsky.actor.link&collection=app.bsky.actor.profile&collection=app.bsky.actor.status&collection=app.bsky.notification.declaration"
+   ]
+  },
+  {
+   "set": "app.bsky.authViewAll",
+   "scope": "include:app.bsky.authViewAll",
+   "normalized": "include:app.bsky.authViewAll",
+   "permissionsInSet": 1,
+   "scopes": []
+  },
+  {
+   "set": "app.bsky.authViewAll",
+   "scope": "include:app.bsky.authViewAll?aud=did%3Aweb%3Aapi.bsky.app%23bsky_appview",
+   "normalized": "include:app.bsky.authViewAll?aud=did:web:api.bsky.app%23bsky_appview",
+   "permissionsInSet": 1,
+   "scopes": [
+    "rpc?lxm=app.bsky.actor.getPreferences&lxm=app.bsky.actor.getProfile&lxm=app.bsky.actor.getProfiles&lxm=app.bsky.actor.getSuggestions&lxm=app.bsky.actor.searchActors&lxm=app.bsky.actor.searchActorsTypeahead&lxm=app.bsky.ageassurance.getConfig&lxm=app.bsky.ageassurance.getState&lxm=app.bsky.bookmark.getBookmarks&lxm=app.bsky.embed.getEmbedExternalView&lxm=app.bsky.feed.describeFeedGenerator&lxm=app.bsky.feed.getActorFeeds&lxm=app.bsky.feed.getActorLikes&lxm=app.bsky.feed.getAuthorFeed&lxm=app.bsky.feed.getFeed&lxm=app.bsky.feed.getFeedGenerator&lxm=app.bsky.feed.getFeedGenerators&lxm=app.bsky.feed.getFeedSkeleton&lxm=app.bsky.feed.getLikes&lxm=app.bsky.feed.getListFeed&lxm=app.bsky.feed.getPostThread&lxm=app.bsky.feed.getPosts&lxm=app.bsky.feed.getQuotes&lxm=app.bsky.feed.getRepostedBy&lxm=app.bsky.feed.getSuggestedFeeds&lxm=app.bsky.feed.getTimeline&lxm=app.bsky.feed.searchPosts&lxm=app.bsky.feed.searchPostsV2&lxm=app.bsky.feed.searchTopics&lxm=app.bsky.graph.getActorStarterPacks&lxm=app.bsky.graph.getBlocks&lxm=app.bsky.graph.getFollowers&lxm=app.bsky.graph.getFollows&lxm=app.bsky.graph.getKnownFollowers&lxm=app.bsky.graph.getList&lxm=app.bsky.graph.getListBlocks&lxm=app.bsky.graph.getListMutes&lxm=app.bsky.graph.getLists&lxm=app.bsky.graph.getListsWithMembership&lxm=app.bsky.graph.getMutes&lxm=app.bsky.graph.getRelationships&lxm=app.bsky.graph.getStarterPack&lxm=app.bsky.graph.getStarterPacks&lxm=app.bsky.graph.getStarterPacksWithMembership&lxm=app.bsky.graph.getSuggestedFollowsByActor&lxm=app.bsky.graph.searchStarterPacks&lxm=app.bsky.graph.searchStarterPacksV2&lxm=app.bsky.labeler.getServices&lxm=app.bsky.notification.getGroupedNotifications&lxm=app.bsky.notification.getPreferences&lxm=app.bsky.notification.getUnreadCount&lxm=app.bsky.notification.listActivitySubscriptions&lxm=app.bsky.notification.listNotifications&lxm=app.bsky.notification.updateSeen&lxm=app.bsky.unspecced.getAgeAssuranceState&lxm=app.bsky.unspecced.getConfig&lxm=app.bsky.unspecced.getOnboardingSuggestedStarterPacks&lxm=app.bsky.unspecced.getPopularFeedGenerators&lxm=app.bsky.unspecced.getPostThreadOtherV2&lxm=app.bsky.unspecced.getPostThreadV2&lxm=app.bsky.unspecced.getSuggestedFeeds&lxm=app.bsky.unspecced.getSuggestedFeedsSkeleton&lxm=app.bsky.unspecced.getSuggestedOnboardingUsers&lxm=app.bsky.unspecced.getSuggestedStarterPacks&lxm=app.bsky.unspecced.getSuggestedStarterPacksSkeleton&lxm=app.bsky.unspecced.getSuggestedUsers&lxm=app.bsky.unspecced.getSuggestedUsersForDiscover&lxm=app.bsky.unspecced.getSuggestedUsersForExplore&lxm=app.bsky.unspecced.getSuggestedUsersForSeeMore&lxm=app.bsky.unspecced.getSuggestedUsersSkeleton&lxm=app.bsky.unspecced.getSuggestionsSkeleton&lxm=app.bsky.unspecced.getTaggedSuggestions&lxm=app.bsky.unspecced.getTrendingTopics&lxm=app.bsky.unspecced.getTrends&lxm=app.bsky.unspecced.getTrendsSkeleton&lxm=app.bsky.unspecced.searchActorsSkeleton&lxm=app.bsky.unspecced.searchPostsSkeleton&lxm=app.bsky.unspecced.searchStarterPacksSkeleton&lxm=app.bsky.video.getUploadLimits&aud=did:web:api.bsky.app%23bsky_appview"
+   ]
+  },
+  {
+   "set": "chat.bsky.authFullChatClient",
+   "scope": "include:chat.bsky.authFullChatClient",
+   "normalized": "include:chat.bsky.authFullChatClient",
+   "permissionsInSet": 2,
+   "scopes": [
+    "repo:chat.bsky.actor.declaration"
+   ]
+  },
+  {
+   "set": "chat.bsky.authFullChatClient",
+   "scope": "include:chat.bsky.authFullChatClient?aud=did%3Aweb%3Aapi.bsky.chat%23bsky_chat",
+   "normalized": "include:chat.bsky.authFullChatClient?aud=did:web:api.bsky.chat%23bsky_chat",
+   "permissionsInSet": 2,
+   "scopes": [
+    "rpc?lxm=chat.bsky.actor.deleteAccount&lxm=chat.bsky.actor.exportAccountData&lxm=chat.bsky.actor.getStatus&lxm=chat.bsky.convo.acceptConvo&lxm=chat.bsky.convo.addReaction&lxm=chat.bsky.convo.deleteMessageForSelf&lxm=chat.bsky.convo.getConvo&lxm=chat.bsky.convo.getConvoAvailability&lxm=chat.bsky.convo.getConvoForMembers&lxm=chat.bsky.convo.getConvoMembers&lxm=chat.bsky.convo.getLog&lxm=chat.bsky.convo.getMessages&lxm=chat.bsky.convo.getUnreadCounts&lxm=chat.bsky.convo.leaveConvo&lxm=chat.bsky.convo.listConvoRequests&lxm=chat.bsky.convo.listConvos&lxm=chat.bsky.convo.lockConvo&lxm=chat.bsky.convo.muteConvo&lxm=chat.bsky.convo.removeReaction&lxm=chat.bsky.convo.sendMessage&lxm=chat.bsky.convo.sendMessageBatch&lxm=chat.bsky.convo.unlockConvo&lxm=chat.bsky.convo.unmuteConvo&lxm=chat.bsky.convo.updateAllRead&lxm=chat.bsky.convo.updateRead&lxm=chat.bsky.group.addMembers&lxm=chat.bsky.group.approveJoinRequest&lxm=chat.bsky.group.createGroup&lxm=chat.bsky.group.createJoinLink&lxm=chat.bsky.group.disableJoinLink&lxm=chat.bsky.group.editGroup&lxm=chat.bsky.group.editJoinLink&lxm=chat.bsky.group.enableJoinLink&lxm=chat.bsky.group.getJoinLinkPreviews&lxm=chat.bsky.group.listJoinRequests&lxm=chat.bsky.group.listMutualGroups&lxm=chat.bsky.group.rejectJoinRequest&lxm=chat.bsky.group.removeMembers&lxm=chat.bsky.group.requestJoin&lxm=chat.bsky.group.updateJoinRequestsRead&lxm=chat.bsky.group.withdrawJoinRequest&lxm=chat.bsky.notification.getPreferences&lxm=chat.bsky.notification.putPreferences&aud=did:web:api.bsky.chat%23bsky_chat",
+    "repo:chat.bsky.actor.declaration"
+   ]
+  },
+  {
+   "set": "community.blacksky.authSpaces",
+   "scope": "include:community.blacksky.authSpaces",
+   "normalized": "include:community.blacksky.authSpaces",
+   "permissionsInSet": 3,
+   "scopes": [
+    "space:community.blacksky.feed?authority=*&collection=app.bsky.feed.like&collection=app.bsky.feed.post&collection=app.bsky.feed.postgate&collection=app.bsky.feed.repost&collection=app.bsky.feed.threadgate&collection=com.atproto.label.record",
+    "space:community.blacksky.audience?collection=app.bsky.feed.like&collection=app.bsky.feed.post&collection=app.bsky.feed.postgate&collection=app.bsky.feed.repost&collection=app.bsky.feed.threadgate&collection=com.atproto.label.record&collection=community.blacksky.audience.apps&manage=create&manage=update&manage=delete",
+    "space:community.blacksky.audience?authority=*&collection=app.bsky.feed.like&collection=app.bsky.feed.post&collection=app.bsky.feed.repost"
+   ]
+  },
+  {
+   "set": "network.cosmik.authFull",
+   "scope": "include:network.cosmik.authFull",
+   "normalized": "include:network.cosmik.authFull",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo?collection=network.cosmik.card&collection=network.cosmik.collection&collection=network.cosmik.collectionLink&collection=network.cosmik.collectionLinkRemoval"
+   ]
+  },
+  {
+   "set": "org.atgrp.authModerate",
+   "scope": "include:org.atgrp.authModerate",
+   "normalized": "include:org.atgrp.authModerate",
+   "permissionsInSet": 4,
+   "scopes": [
+    "space:org.atgrp.meta?skey=self&collection=com.atproto.label.record",
+    "space:org.atgrp.members?skey=self&collection=com.atproto.label.record",
+    "space:org.atgrp.members?skey=self&collection=org.atgrp.membership&action=read&action=delete",
+    "rpc?lxm=org.atgrp.mod.querySubjectHistory&lxm=org.atgrp.mod.querySubjects&lxm=org.atgrp.mod.updateSubject&aud=*"
+   ]
+  },
+  {
+   "set": "org.atgrp.authParticipate",
+   "scope": "include:org.atgrp.authParticipate",
+   "normalized": "include:org.atgrp.authParticipate",
+   "permissionsInSet": 4,
+   "scopes": [
+    "space:org.atgrp.meta?authority=*&skey=self&action=read",
+    "space:org.atgrp.members?authority=*&skey=self&collection=org.atgrp.confirmation",
+    "space:org.atgrp.inbox?skey=self&action=read&manage=create",
+    "rpc?lxm=org.atgrp.cancelJoinRequest&lxm=org.atgrp.leaveGroup&lxm=org.atgrp.mod.querySelfHistory&lxm=org.atgrp.mod.submitAppeal&lxm=org.atgrp.mod.submitReport&lxm=org.atgrp.requestJoin&aud=*"
+   ]
+  },
+  {
+   "set": "place.stream.authFull",
+   "scope": "include:place.stream.authFull",
+   "normalized": "include:place.stream.authFull",
+   "permissionsInSet": 2,
+   "scopes": [
+    "repo?collection=place.stream.access.grant&collection=place.stream.access.policy&collection=place.stream.badge.def&collection=place.stream.badge.issuance&collection=place.stream.beta.invite&collection=place.stream.beta.request&collection=place.stream.broadcast.origin&collection=place.stream.broadcast.syndication&collection=place.stream.chat.access&collection=place.stream.chat.gate&collection=place.stream.chat.message&collection=place.stream.chat.pinnedRecord&collection=place.stream.chat.profile&collection=place.stream.ingest.audioRendition&collection=place.stream.ingest.videoRendition&collection=place.stream.key&collection=place.stream.like&collection=place.stream.live.recommendations&collection=place.stream.live.teleport&collection=place.stream.live.viewerCount&collection=place.stream.livestream&collection=place.stream.media.origin&collection=place.stream.media.track&collection=place.stream.media.viewCount&collection=place.stream.metadata.configuration&collection=place.stream.moderation.permission&collection=place.stream.multistream.target&collection=place.stream.segment&collection=place.stream.server.settings&collection=place.stream.video&collection=place.stream.vod.comment&collection=place.stream.vod.draftVideo&collection=place.stream.vod.gate",
+    "space:place.stream.space.personal?collection=place.stream.multistream.target&manage=create"
+   ]
+  },
+  {
+   "set": "pub.leaflet.authFullPermissions",
+   "scope": "include:pub.leaflet.authFullPermissions",
+   "normalized": "include:pub.leaflet.authFullPermissions",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo?collection=pub.leaflet.comment&collection=pub.leaflet.document&collection=pub.leaflet.graph.recommendations&collection=pub.leaflet.graph.subscription&collection=pub.leaflet.interactions.answer&collection=pub.leaflet.interactions.commentAuthorModeration&collection=pub.leaflet.interactions.question&collection=pub.leaflet.interactions.questionVisibility&collection=pub.leaflet.interactions.recommend&collection=pub.leaflet.interactions.reply&collection=pub.leaflet.interactions.replyVisibility&collection=pub.leaflet.poll.definition&collection=pub.leaflet.poll.vote&collection=pub.leaflet.publication&collection=pub.leaflet.publicationPage"
+   ]
+  },
+  {
+   "set": "site.standard.authFull",
+   "scope": "include:site.standard.authFull",
+   "normalized": "include:site.standard.authFull",
+   "permissionsInSet": 1,
+   "scopes": [
+    "repo?collection=site.standard.document&collection=site.standard.graph.recommend&collection=site.standard.graph.subscription&collection=site.standard.publication"
+   ]
+  },
+  {
+   "set": "social.grain.authFull",
+   "scope": "include:social.grain.authFull",
+   "normalized": "include:social.grain.authFull",
+   "permissionsInSet": 9,
+   "scopes": [
+    "repo?collection=social.grain.actor.profile&collection=social.grain.comment&collection=social.grain.favorite&collection=social.grain.gallery&collection=social.grain.gallery.item&collection=social.grain.graph.block&collection=social.grain.graph.follow&collection=social.grain.group.submission&collection=social.grain.photo&collection=social.grain.photo.exif&collection=social.grain.story&collection=social.grain.zine",
+    "space:social.grain.group.pool?authority=*&collection=social.grain.comment&collection=social.grain.favorite&collection=social.grain.gallery&collection=social.grain.gallery.item&collection=social.grain.photo&collection=social.grain.photo.exif&action=read_self&action=create&action=update&action=delete",
+    "space:social.grain.chat.convo?authority=*&collection=social.grain.chat.message&collection=social.grain.chat.reaction&action=create&action=update&action=delete",
+    "space:social.grain.chat.convo?collection=social.grain.chat.message&collection=social.grain.chat.reaction&action=create&action=update&action=delete&manage=create&manage=update&manage=delete",
+    "space:social.grain.actor.private?collection=social.grain.gallery&collection=social.grain.gallery.item&collection=social.grain.photo&collection=social.grain.photo.exif&collection=social.grain.story&action=read_self&action=create&action=update&action=delete&manage=create&manage=update&manage=delete",
+    "space:social.grain.actor.private?authority=*&collection=social.grain.comment&collection=social.grain.favorite&collection=social.grain.gallery&collection=social.grain.gallery.item&collection=social.grain.photo&collection=social.grain.photo.exif&collection=social.grain.story&action=read_self&action=create&action=update&action=delete",
+    "space:social.grain.closeFriends?collection=social.grain.story&action=read_self&action=create&action=update&action=delete&manage=create&manage=update&manage=delete",
+    "space:social.grain.closeFriends?authority=*&collection=social.grain.comment&collection=social.grain.favorite&collection=social.grain.story&action=read_self&action=create&action=update&action=delete"
+   ]
+  },
+  {
+   "set": "social.grain.authFull",
+   "scope": "include:social.grain.authFull?aud=did%3Aweb%3Agrain.social%23grain_appview",
+   "normalized": "include:social.grain.authFull?aud=did:web:grain.social%23grain_appview",
+   "permissionsInSet": 9,
+   "scopes": [
+    "repo?collection=social.grain.actor.profile&collection=social.grain.comment&collection=social.grain.favorite&collection=social.grain.gallery&collection=social.grain.gallery.item&collection=social.grain.graph.block&collection=social.grain.graph.follow&collection=social.grain.group.submission&collection=social.grain.photo&collection=social.grain.photo.exif&collection=social.grain.story&collection=social.grain.zine",
+    "space:social.grain.group.pool?authority=*&collection=social.grain.comment&collection=social.grain.favorite&collection=social.grain.gallery&collection=social.grain.gallery.item&collection=social.grain.photo&collection=social.grain.photo.exif&action=read_self&action=create&action=update&action=delete",
+    "space:social.grain.chat.convo?authority=*&collection=social.grain.chat.message&collection=social.grain.chat.reaction&action=create&action=update&action=delete",
+    "space:social.grain.chat.convo?collection=social.grain.chat.message&collection=social.grain.chat.reaction&action=create&action=update&action=delete&manage=create&manage=update&manage=delete",
+    "space:social.grain.actor.private?collection=social.grain.gallery&collection=social.grain.gallery.item&collection=social.grain.photo&collection=social.grain.photo.exif&collection=social.grain.story&action=read_self&action=create&action=update&action=delete&manage=create&manage=update&manage=delete",
+    "space:social.grain.actor.private?authority=*&collection=social.grain.comment&collection=social.grain.favorite&collection=social.grain.gallery&collection=social.grain.gallery.item&collection=social.grain.photo&collection=social.grain.photo.exif&collection=social.grain.story&action=read_self&action=create&action=update&action=delete",
+    "space:social.grain.closeFriends?collection=social.grain.story&action=read_self&action=create&action=update&action=delete&manage=create&manage=update&manage=delete",
+    "space:social.grain.closeFriends?authority=*&collection=social.grain.comment&collection=social.grain.favorite&collection=social.grain.story&action=read_self&action=create&action=update&action=delete",
+    "rpc?lxm=social.grain.actor.editPinnedFeeds&lxm=social.grain.actor.getFavorites&lxm=social.grain.actor.getPreferences&lxm=social.grain.actor.getProfile&lxm=social.grain.actor.getSuggestedFollows&lxm=social.grain.actor.putPreferences&lxm=social.grain.actor.searchActors&lxm=social.grain.actor.searchActorsTypeahead&lxm=social.grain.actor.setPreference&lxm=social.grain.admin.getUsage&lxm=social.grain.admin.queryIndex&lxm=social.grain.chat.getConvoAvailability&lxm=social.grain.chat.getMessages&lxm=social.grain.chat.getShareTargets&lxm=social.grain.chat.getStoryReply&lxm=social.grain.chat.getUnreadCount&lxm=social.grain.chat.leaveConvo&lxm=social.grain.chat.listConvos&lxm=social.grain.chat.muteConvo&lxm=social.grain.chat.unmuteConvo&lxm=social.grain.chat.updateRead&lxm=social.grain.comment.getThread&lxm=social.grain.feed.describeFeeds&lxm=social.grain.feed.getFeed&lxm=social.grain.feed.sendInteractions&lxm=social.grain.gallery.deleteGallery&lxm=social.grain.gallery.getCameras&lxm=social.grain.gallery.getCrossPost&lxm=social.grain.gallery.getDeletionPlan&lxm=social.grain.gallery.getFavorites&lxm=social.grain.gallery.getGalleries&lxm=social.grain.gallery.getGallery&lxm=social.grain.gallery.getLocations&lxm=social.grain.gallery.getMovePlan&lxm=social.grain.gallery.searchGalleries&lxm=social.grain.getLog&lxm=social.grain.graph.denyFollowRequest&lxm=social.grain.graph.getBlocks&lxm=social.grain.graph.getCloseFriends&lxm=social.grain.graph.getFollowRequests&lxm=social.grain.graph.getFollowers&lxm=social.grain.graph.getFollowersToKeep&lxm=social.grain.graph.getFollowing&lxm=social.grain.graph.getKnownFollowers&lxm=social.grain.graph.getMutes&lxm=social.grain.graph.muteActor&lxm=social.grain.graph.unmuteActor&lxm=social.grain.group.dismissInvite&lxm=social.grain.group.getForumPosts&lxm=social.grain.group.getFounderAdmission&lxm=social.grain.group.getFounderEligibility&lxm=social.grain.group.getMembers&lxm=social.grain.group.getPoolDeletionPlan&lxm=social.grain.group.getRules&lxm=social.grain.group.listGroups&lxm=social.grain.group.muteGroup&lxm=social.grain.group.refreshStanding&lxm=social.grain.group.setGalleryMode&lxm=social.grain.moderation.describeLabels&lxm=social.grain.moderation.getStanding&lxm=social.grain.moderation.listActions&lxm=social.grain.moderation.listReports&lxm=social.grain.notification.getUnreadCount&lxm=social.grain.notification.listNotifications&lxm=social.grain.notification.registerPush&lxm=social.grain.notification.unregisterPush&lxm=social.grain.notification.updateSeen&lxm=social.grain.repo.applyWrites&lxm=social.grain.repo.createRecord&lxm=social.grain.repo.deleteRecord&lxm=social.grain.repo.putRecord&lxm=social.grain.repo.uploadBlob&lxm=social.grain.server.deleteAccount&lxm=social.grain.server.getAccountDeletionPlan&lxm=social.grain.server.getSitemap&lxm=social.grain.server.getSpaceSupport&lxm=social.grain.story.getArchive&lxm=social.grain.story.getAuthors&lxm=social.grain.story.getStories&lxm=social.grain.story.getStory&lxm=social.grain.story.markViewed&lxm=social.grain.sync.indexRecords&lxm=social.grain.sync.refreshRecords&lxm=social.grain.unspecced.deleteAccount&lxm=social.grain.unspecced.deleteGallery&lxm=social.grain.unspecced.describePhoto&lxm=social.grain.unspecced.getActorFavorites&lxm=social.grain.unspecced.getActorProfile&lxm=social.grain.unspecced.getBlocks&lxm=social.grain.unspecced.getCameras&lxm=social.grain.unspecced.getCommentThread&lxm=social.grain.unspecced.getFollowers&lxm=social.grain.unspecced.getFollowing&lxm=social.grain.unspecced.getGallery&lxm=social.grain.unspecced.getGalleryFavorites&lxm=social.grain.unspecced.getKnownFollowers&lxm=social.grain.unspecced.getLocations&lxm=social.grain.unspecced.getMutes&lxm=social.grain.unspecced.getNotifications&lxm=social.grain.unspecced.getSitemap&lxm=social.grain.unspecced.getStories&lxm=social.grain.unspecced.getStory&lxm=social.grain.unspecced.getStoryArchive&lxm=social.grain.unspecced.getStoryAuthors&lxm=social.grain.unspecced.getSuggestedFollows&lxm=social.grain.unspecced.getYearInReview&lxm=social.grain.unspecced.markStoriesViewed&lxm=social.grain.unspecced.searchActorsTypeahead&lxm=social.grain.unspecced.searchGalleries&lxm=social.grain.unspecced.searchProfiles&lxm=social.grain.unspecced.shareYearInReview&lxm=social.grain.zine.getZine&lxm=social.grain.zine.getZines&aud=did:web:grain.social%23grain_appview"
+   ]
+  }
+ ]
+}

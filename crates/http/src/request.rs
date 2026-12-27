@@ -113,6 +113,22 @@ impl<'a> Request<'a> {
             .map(|(_, value)| value)
     }
 
+    /// The values of every header with this name, in order and with a comma
+    /// between, as a list spread over several lines is to be read. `None`
+    /// if there is none.
+    pub fn header_joined(&self, name: &str) -> Option<alloc::string::String> {
+        let mut lines = self
+            .headers()
+            .filter(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value);
+        let mut all = alloc::string::String::from(lines.next()?);
+        for line in lines {
+            all.push_str(", ");
+            all.push_str(line);
+        }
+        Some(all)
+    }
+
     /// Whether a body follows the head.
     pub fn has_body(&self) -> bool {
         !matches!(self.body, Body::None | Body::Length(0))

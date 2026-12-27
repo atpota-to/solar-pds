@@ -1,0 +1,44 @@
+{
+  "uri": "at://did:plc:btxrwcaeyodrap5mnjw2fvmz/com.atproto.lexicon.schema/pub.leaflet.authFullPermissions",
+  "cid": "bafyreicorsrlbyarpxtpspfqgetnje5r5ggsngvbmkfqoreubjij233sjy",
+  "value": {
+    "$type": "com.atproto.lexicon.schema",
+    "defs": {
+      "main": {
+        "detail": "Manage creating and updating leaflet documents and publications and all interactions on them.",
+        "permissions": [
+          {
+            "action": [
+              "create",
+              "update",
+              "delete"
+            ],
+            "collection": [
+              "pub.leaflet.document",
+              "pub.leaflet.publication",
+              "pub.leaflet.comment",
+              "pub.leaflet.poll.definition",
+              "pub.leaflet.poll.vote",
+              "pub.leaflet.graph.subscription",
+              "pub.leaflet.graph.recommendations",
+              "pub.leaflet.interactions.recommend",
+              "pub.leaflet.interactions.reply",
+              "pub.leaflet.interactions.replyVisibility",
+              "pub.leaflet.interactions.commentAuthorModeration",
+              "pub.leaflet.interactions.question",
+              "pub.leaflet.interactions.questionVisibility",
+              "pub.leaflet.interactions.answer",
+              "pub.leaflet.publicationPage"
+            ],
+            "resource": "repo",
+            "type": "permission"
+          }
+        ],
+        "title": "Full Leaflet Permissions",
+        "type": "permission-set"
+      }
+    },
+    "id": "pub.leaflet.authFullPermissions",
+    "lexicon": 1
+  }
+}

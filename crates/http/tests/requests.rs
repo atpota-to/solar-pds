@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use solarpds_http::{Body, MAX_HEADERS, Request, RequestError, parse};
-use solarpds_testkit::Rng;
+use solarpds_testkit::{Rng, read_json_vector};
 
 const MAX: usize = 8192;
 
@@ -397,4 +397,44 @@ fn damaged_requests() {
         accepted > 5_000 && refused > 5_000 && waiting > 500,
         "{accepted} {refused} {waiting}"
     );
+}
+
+/// The reference's PDS reads its headers through Node, and what it signs or
+/// checks a signature over is what Node made of them.
+#[test]
+fn a_header_on_several_lines_is_read_as_node_reads_it() {
+    let (mut read, mut refused) = (0, 0);
+    for case in read_json_vector("../spaces/http-joining.json")["cases"]
+        .as_array()
+        .unwrap()
+    {
+        let name = case["name"].as_str().unwrap();
+        let lines = case["lines"].as_array().unwrap();
+        // Each letter is one byte.
+        let mut bytes = b"GET / HTTP/1.1\r\nHost: x\r\n".to_vec();
+        for line in lines {
+            bytes.extend(line.as_str().unwrap().chars().map(|c| c as u8));
+            bytes.extend(b"\r\n");
+        }
+        bytes.extend(b"\r\n");
+        if case["reaches_handler"] != true {
+            err(&bytes);
+            refused += 1;
+            continue;
+        }
+        let (request, _) = ok(&bytes);
+        let (header, _) = lines[0].as_str().unwrap().split_once(':').unwrap();
+        // Node keeps the first Authorization, and has a list of the others.
+        let ours = if header == "Authorization" {
+            request.header(header).map(str::to_owned)
+        } else {
+            request.header_joined(header)
+        };
+        let theirs = case["value"].as_str().unwrap();
+        let theirs = theirs.chars().map(|c| c as u8).collect::<Vec<_>>();
+        assert_eq!(ours.unwrap().as_bytes(), theirs, "{name}");
+        assert_eq!(request.header_joined("signature-inputs"), None);
+        read += 1;
+    }
+    assert_eq!((read, refused), (11, 1));
 }

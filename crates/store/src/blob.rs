@@ -6,6 +6,12 @@
 //! referred to and not be here: an imported repo brings its records and not
 //! its blobs, which come afterwards.
 //!
+//! Those are the public records. Something else that needs a blob says so with
+//! a hold on it, in a table of its own: the blob is then kept, and taken in,
+//! as one a record refers to is, and is not served to everybody. What a hold
+//! says of the blob is what somebody wrote in a space, which nobody has
+//! checked, so it never decides what an upload is.
+//!
 //! A blob can also be here before any record refers to it, as for a new
 //! post: the image goes first and the record after. One that no record has
 //! taken up within [`KEEP_UNUSED_MICROS`] is removed the next time the store
@@ -37,8 +43,8 @@ pub const KEEP_UNUSED_MICROS: u64 = 60 * 60 * 1_000_000;
 pub struct BlobInfo {
     /// Its CID.
     pub cid: Cid,
-    /// Its MIME type: what the records that refer to it give, or, before
-    /// any does, what it was taken in as.
+    /// Its MIME type: what the public records that referred to it when it was
+    /// taken in give, or, if none did, what it was taken in as.
     pub mime: String,
     /// Its size in bytes.
     pub size: u64,
@@ -60,9 +66,11 @@ pub enum BlobAdded {
 pub enum BlobError {
     /// The store failed, or the file could not be written.
     Store(Error),
+    /// What was offered could not be read to its end.
+    Input(std::io::Error),
     /// No record in the account refers to a blob with these bytes.
     NotReferenced(Cid),
-    /// A record gives the blob a different size from the bytes offered.
+    /// A public record gives the blob a different size from the bytes offered.
     WrongSize {
         /// The blob's CID.
         cid: Cid,
@@ -79,6 +87,7 @@ impl fmt::Display for BlobError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             BlobError::Store(e) => write!(f, "{e}"),
+            BlobError::Input(e) => write!(f, "file: {e}"),
             BlobError::NotReferenced(cid) => write!(
                 f,
                 "no record in the repo refers to {cid}, and no MIME type was given to keep it for one"
@@ -162,11 +171,22 @@ pub(crate) fn find_references(conn: &Connection) -> Result<(), Error> {
 /// holds a lock on its scratch file, so one that can be locked here is no
 /// longer being written. The lock is the kernel's, so this holds for
 /// processes in other containers too, whatever their process numbers.
-pub(crate) fn clear_stale(root: &Path) {
+///
+/// The folders are closed to others on the way, where they are not: see
+/// [`make_dir`]. `store` is the store's file.
+pub(crate) fn clear_stale(root: &Path, store: &Path) {
     let Ok(accounts) = fs::read_dir(root) else {
         return;
     };
+    #[cfg(unix)]
+    let owner = fs::metadata(store).map(|meta| std::os::unix::fs::MetadataExt::uid(&meta));
+    #[cfg(not(unix))]
+    let _ = store;
     for account in accounts.flatten() {
+        #[cfg(unix)]
+        if let Ok(owner) = owner {
+            close_dir(&account, owner);
+        }
         let Ok(files) = fs::read_dir(account.path()) else {
             continue;
         };
@@ -175,7 +195,9 @@ pub(crate) fn clear_stale(root: &Path) {
                 .file_name()
                 .to_str()
                 .is_some_and(|name| name.starts_with(".incoming-"));
-            if !scratch {
+            // Opening a pipe waits for whoever writes into it, and whoever the server
+            // runs as could put one here.
+            if !scratch || !file.file_type().is_ok_and(|kind| kind.is_file()) {
                 continue;
             }
             // A file that cannot be opened or locked is left as it is.
@@ -185,6 +207,115 @@ pub(crate) fn clear_stale(root: &Path) {
                 let _ = fs::remove_file(file.path());
             }
         }
+    }
+}
+
+/// Makes a folder that blobs are kept in, if it is not there, for its owner
+/// alone. What people keep in spaces is among them, and the folder is what
+/// keeps it from everybody else on the machine: nobody else gets to a file in
+/// it, whatever that file's own mode. The files are therefore made as any
+/// other.
+///
+/// A command may be run as root on the store of a server that runs as somebody
+/// else, who has to be able to read what it brings. So a folder that it makes is
+/// given to whoever has the store's file, `store`, and each file that it makes
+/// in one too: see [`give`]. One that is there already stays whose it is.
+fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    match builder.create(dir) {
+        Ok(()) => {}
+        // It is there, or is a link to one that is, on a larger disk say.
+        Err(_) if dir.is_dir() => return Ok(()),
+        Err(e) => return Err(e),
+    }
+    // Not what a link leads to, should one have been put in its place.
+    if let Ok(made) = File::open(dir)
+        && still_named(&made, dir)
+    {
+        give(&made, store);
+    }
+    Ok(())
+}
+
+/// Refuses an account's folder, `dir`, that is a link to a folder which is not
+/// the store owner's, where this process does not run as the owner. The owner
+/// can put a link there to any folder of root's, and a command that is run as
+/// root would make a file in it for them, of bytes that others chose. A server
+/// that runs as the owner goes through any link: it can do no more than they can.
+///
+/// Whose the link is does not matter. One that root made can lead by way of a
+/// folder of the owner's, who can have it lead elsewhere from there. That it helps
+/// as well to give them the folder is not said to whoever is refused: where the
+/// owner chose the folder, that is what they are after.
+///
+/// Who this process runs as is what `/proc` says. Where there is none, nothing
+/// is refused. A link that is put there after this look is not seen.
+fn not_led_away(dir: &Path, store: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if fs::symlink_metadata(dir)?.is_symlink()
+            && let Ok(this) = fs::metadata("/proc/self")
+        {
+            let owner = fs::metadata(store)?.uid();
+            if this.uid() != owner && fs::metadata(dir)?.uid() != owner {
+                return Err(std::io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    format!(
+                        "{} is a link to a folder that is not the store owner's, so only they \
+                         may put files there through it: run this as whoever has the store",
+                        dir.display()
+                    ),
+                ));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (dir, store);
+    Ok(())
+}
+
+/// Gives a file or a folder that was made just now to whoever has the store's
+/// file, `store`, as SQLite does with the files it makes beside it. Where that
+/// cannot be, it stays with whoever made it.
+pub(crate) fn give(made: &File, store: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, fchown};
+        if let (Ok(meta), Ok(store)) = (made.metadata(), fs::metadata(store))
+            && meta.uid() != store.uid()
+        {
+            let _ = fchown(made, Some(store.uid()), Some(store.gid()));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (made, store);
+}
+
+/// Closes an account's folder that was made before [`make_dir`] made them
+/// closed. One that is not the store's owner's is left as it is, since the
+/// server might then not get in itself, and so is whatever else is kept beside
+/// them. It is as good as can be had: a disk that keeps no modes keeps no store
+/// from being opened.
+#[cfg(unix)]
+fn close_dir(entry: &fs::DirEntry, owner: u32) {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let open = |meta: &fs::Metadata| {
+        meta.is_dir() && meta.uid() == owner && meta.permissions().mode() & 0o077 != 0
+    };
+    let account = entry.file_name().as_encoded_bytes().starts_with(b"did");
+    // A link is not followed. What is changed is what was opened, looked at
+    // once more, and not whatever has the name by then.
+    if account
+        && entry.metadata().is_ok_and(|meta| open(&meta))
+        && let Ok(dir) = File::open(entry.path())
+        && let Ok(meta) = dir.metadata()
+        && open(&meta)
+    {
+        let closed = meta.permissions().mode() & 0o7700;
+        let _ = dir.set_permissions(fs::Permissions::from_mode(closed));
     }
 }
 
@@ -221,7 +352,7 @@ impl Intake {
                 Ok(0) => return Ok(()),
                 Ok(n) => n,
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) => return Err(Error::from(e).into()),
+                Err(e) => return Err(BlobError::Input(e)),
             };
             let piece = chunk.get(..n).unwrap_or_default();
             self.size += n as u64;
@@ -236,6 +367,19 @@ impl Intake {
     /// How many bytes have been taken.
     pub fn size(&self) -> u64 {
         self.size
+    }
+
+    /// What they are called, once [`Intake::settle`] has worked it out.
+    pub fn cid(&self) -> Option<&Cid> {
+        self.settled.as_ref().map(|settled| &settled.cid)
+    }
+
+    /// Whether the very same bytes were in place already, whole, when [`Intake::settle`]
+    /// looked: then they take no more room.
+    pub fn is_here(&self) -> bool {
+        self.settled
+            .as_ref()
+            .is_some_and(|settled| settled.whole_here)
     }
 
     /// Readies what has been taken for [`Store::finish_blob`]: works out its
@@ -301,12 +445,18 @@ fn file_holds(path: &Path, cid: &Cid, size: u64) -> bool {
     hasher.finish(Codec::Raw) == *cid
 }
 
-/// Whether `path` still names the open `file`.
+/// Whether an upload of this MIME type says what the bytes are. The one that a
+/// file has whose sender gave none does not, and nor does what stands for any.
+fn says_what_it_is(mime: &str) -> bool {
+    !matches!(mime, "application/octet-stream" | "*/*")
+}
+
+/// Whether `path` still names the open `file`, and not a link to it.
 fn still_named(file: &File, path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        match (file.metadata(), fs::metadata(path)) {
+        match (file.metadata(), fs::symlink_metadata(path)) {
             (Ok(held), Ok(named)) => (held.dev(), held.ino()) == (named.dev(), named.ino()),
             _ => false,
         }
@@ -335,12 +485,17 @@ impl Store {
     /// begin with a dot, so it is one safe name in a directory, unless it is
     /// longer than a file name may be, as a `did:web` can be: then the name
     /// is its hash.
-    fn blob_dir(&self, account: &Account) -> PathBuf {
-        if account.did.len() <= 200 {
-            return self.blob_root().join(&account.did);
+    pub(crate) fn blob_dir(&self, account: &Account) -> PathBuf {
+        self.blob_dir_of(&account.did)
+    }
+
+    /// The same for the account that a DID has or had.
+    pub(crate) fn blob_dir_of(&self, did: &str) -> PathBuf {
+        if did.len() <= 200 {
+            return self.blob_root().join(did);
         }
         let mut name = String::from("did-");
-        for byte in solarpds_drisl::sha256(account.did.as_bytes()) {
+        for byte in solarpds_drisl::sha256(did.as_bytes()) {
             name.push_str(&format!("{byte:02x}"));
         }
         self.blob_root().join(name)
@@ -421,14 +576,15 @@ impl Store {
         Ok(out)
     }
 
-    /// Takes in a blob that a record in the account refers to, as after an
-    /// import.
+    /// Takes in a blob that a record in the account refers to, or that is
+    /// held for one in a space, as after an import.
     ///
     /// The bytes are written to a scratch file and hashed as they arrive,
-    /// and kept only if some record refers to their CID and no record gives
-    /// it a different size. The file is on disk before the store says the
-    /// blob is here, so a power cut can leave a stray file and never a
-    /// missing one.
+    /// and kept only if some record refers to their CID and no public record
+    /// gives it a different size. The MIME type is that of the first public
+    /// record, or else the one it is held as. The file is on disk before the
+    /// store says the blob is here, so a power cut can leave a stray file and
+    /// never a missing one.
     pub fn add_blob(
         &self,
         account: &Account,
@@ -440,12 +596,15 @@ impl Store {
     /// Takes in a blob for a record about to be written, as a client
     /// uploads an image before the post that shows it.
     ///
-    /// If a record already refers to the blob, this is [`Store::add_blob`],
-    /// and the record's MIME type wins over `mime`. Otherwise the blob is
-    /// kept as `mime` and not served; a record that refers to it within
-    /// [`KEEP_UNUSED_MICROS`] of `now_micros`, with the same MIME type and
-    /// size, makes it the record's. Taking the same bytes in again starts
-    /// the time again.
+    /// If a public record already refers to the blob, this is
+    /// [`Store::add_blob`], and the record's MIME type wins over `mime`. If it
+    /// is only held for a record in a space, `mime` wins, unless it says no
+    /// more than that these are bytes. Otherwise the blob is kept as `mime` and
+    /// not served; a record that refers to it within [`KEEP_UNUSED_MICROS`] of
+    /// `now_micros`, with the same MIME type and size, makes it the record's.
+    /// Taking the same bytes in again starts the time again.
+    ///
+    /// One that is here already, for a record or a hold, stays what it is.
     pub fn upload_blob(
         &self,
         account: &Account,
@@ -475,7 +634,9 @@ impl Store {
     pub fn begin_blob(&self, account: &Account) -> Result<Intake, BlobError> {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let dir = self.blob_dir(account);
-        fs::create_dir_all(&dir).map_err(Error::from)?;
+        make_dir(&self.blob_root(), &self.path).map_err(Error::from)?;
+        make_dir(&dir, &self.path).map_err(Error::from)?;
+        not_led_away(&dir, &self.path).map_err(Error::from)?;
         // The scratch file is locked until it has its own name, so that
         // another process opening the store does not take it for one left
         // behind. That process may have removed it in the moment before it
@@ -505,6 +666,7 @@ impl Store {
                     Err(e) => return Err(Error::from(e).into()),
                 };
                 let scratch = Scratch { path, keep: false };
+                give(&file, &self.path);
                 file.lock().map_err(Error::from)?;
                 if still_named(&file, &scratch.path) || attempts >= 8 {
                     break (scratch, file);
@@ -544,25 +706,39 @@ impl Store {
             return Err(Error::Corrupt("an upload was not settled").into());
         };
 
-        // What the records say about it. Each reference with a size must
-        // agree with the bytes.
+        // What the records say about it, the public ones first and then what
+        // a module holds it for.
         let mut stmt = self.conn.prepare_cached(
-            "SELECT mime, size FROM record_blob WHERE account = ?1 AND cid = ?2
-             ORDER BY collection, rkey",
+            "SELECT mime, size, held FROM (
+               SELECT 0 AS held, collection, rkey, mime, size FROM record_blob
+               WHERE account = ?1 AND cid = ?2
+               UNION ALL
+               SELECT 1, module, '', mime, size FROM blob_hold
+               WHERE account = ?1 AND cid = ?2)
+             ORDER BY held, collection, rkey",
         )?;
-        let refs: Vec<(String, Option<i64>)> = stmt
+        let refs: Vec<(String, Option<i64>, bool)> = stmt
             .query_map((account.id, cid.as_bytes().as_slice()), |row| {
-                Ok((row.get(0)?, row.get(1)?))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })?
             .collect::<Result<_, _>>()?;
         let (mime, added) = match (refs.first(), unreferenced) {
-            (Some((mime, _)), _) => (mime.clone(), None),
+            // Any app that may write in one space can say there what it likes
+            // of a file, one that is not here included, and what another app
+            // uploads is not to depend on that.
+            (Some((_, _, true)), Some((mime, _))) if says_what_it_is(mime) => {
+                (mime.to_owned(), None)
+            }
+            (Some((mime, _, _)), _) => (mime.clone(), None),
             (None, Some((mime, now))) => (mime.to_owned(), Some(now)),
             (None, None) => return Err(BlobError::NotReferenced(cid)),
         };
+        // Each public reference with a size must agree with the bytes. That a
+        // hold does not is for the same reason nothing against them.
         if let Some(expected) = refs
             .iter()
-            .filter_map(|(_, size)| *size)
+            .filter(|(_, _, held)| !held)
+            .filter_map(|(_, size, _)| *size)
             .find(|expected| u64::try_from(*expected).ok() != Some(size))
         {
             return Err(BlobError::WrongSize {
@@ -585,8 +761,13 @@ impl Store {
             && fs::metadata(&info.path)
                 .map(|m| m.len() == size)
                 .unwrap_or(false);
-        if self.blob(account, &cid)?.is_some() && whole {
-            return Ok(BlobAdded::AlreadyHere(info));
+        if whole
+            && !refs.is_empty()
+            && let Some((mime, _)) = self.blob_held(account, &cid)?
+        {
+            // As what it is here, which the next record that shows it has to
+            // give.
+            return Ok(BlobAdded::AlreadyHere(BlobInfo { mime, ..info }));
         }
 
         let size = i64::try_from(size).map_err(|_| BlobError::TooLarge)?;
@@ -615,6 +796,18 @@ impl Store {
         tx.commit()?;
         drop(file);
         Ok(BlobAdded::Added(info))
+    }
+
+    /// Whether a record in the account refers to a blob with this CID, one in
+    /// a space included, here or not. One that is needed is not let go.
+    pub fn blob_needed(&self, account: &Account, cid: &Cid) -> Result<bool, Error> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM record_blob WHERE account = ?1 AND cid = ?2)
+                     OR EXISTS (SELECT 1 FROM blob_hold WHERE account = ?1 AND cid = ?2)",
+            )?
+            .query_row((account.id, cid.as_bytes().as_slice()), |row| row.get(0))?)
     }
 
     /// The MIME type and size of a blob that is here, whether or not a
@@ -647,6 +840,21 @@ impl Store {
         Ok(usize::try_from(n).unwrap_or(0))
     }
 
+    /// How many of those are not here. Whoever brings a repo says what its records refer to,
+    /// which may be millions: they are counted without any of them being held.
+    pub fn missing_blob_count(&self, account: &Account) -> Result<usize, Error> {
+        let n: i64 = self
+            .conn
+            .prepare_cached(
+                "SELECT count(DISTINCT r.cid) FROM record_blob r
+                 WHERE r.account = ?1
+                   AND NOT EXISTS (SELECT 1 FROM blob b
+                                   WHERE b.account = r.account AND b.cid = r.cid)",
+            )?
+            .query_row([account.id], |row| row.get(0))?;
+        Ok(usize::try_from(n).unwrap_or(0))
+    }
+
     /// The blobs records in the account refer to that are not here, in
     /// order of CID: what a move must still copy.
     pub fn missing_blobs(&self, account: &Account) -> Result<Vec<Cid>, Error> {
@@ -667,8 +875,33 @@ impl Store {
         Ok(out)
     }
 
-    /// The bytes of the account's blobs that no record refers to: uploads
-    /// not yet taken up, and those left behind.
+    /// Up to `limit` of the same, from just past `after`, each with the path of one
+    /// record that refers to it: for a tool that has another server's list of them.
+    pub fn missing_blobs_after(
+        &self,
+        account: &Account,
+        after: Option<&Cid>,
+        limit: u32,
+    ) -> Result<Vec<(Cid, String)>, Error> {
+        // An empty value sorts before every CID.
+        let after: &[u8] = after.map_or(&[], |cid| cid.as_bytes().as_slice());
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT r.cid, min(r.collection || '/' || r.rkey) FROM record_blob r
+             WHERE r.account = ?1 AND r.cid > ?2
+               AND NOT EXISTS (SELECT 1 FROM blob b WHERE b.account = r.account AND b.cid = r.cid)
+             GROUP BY r.cid ORDER BY r.cid LIMIT ?3",
+        )?;
+        let mut rows = stmt.query((account.id, after, limit))?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            let bytes = row.get_ref(0)?.as_blob().map_err(rusqlite::Error::from)?;
+            out.push((crate::cid_column(bytes)?, row.get(1)?));
+        }
+        Ok(out)
+    }
+
+    /// The bytes of the account's blobs that no record refers to and nothing
+    /// holds: uploads not yet taken up, and those left behind.
     pub fn unused_blob_bytes(&self, account: &Account) -> Result<u64, Error> {
         let total: i64 = self
             .conn
@@ -676,14 +909,16 @@ impl Store {
                 "SELECT coalesce(sum(b.size), 0) FROM blob b
                  WHERE b.account = ?1
                    AND NOT EXISTS (SELECT 1 FROM record_blob r
-                                   WHERE r.account = b.account AND r.cid = b.cid)",
+                                   WHERE r.account = b.account AND r.cid = b.cid)
+                   AND NOT EXISTS (SELECT 1 FROM blob_hold h
+                                   WHERE h.account = b.account AND h.cid = b.cid)",
             )?
             .query_row([account.id], |row| row.get(0))?;
         Ok(u64::try_from(total).unwrap_or(0))
     }
 
-    /// Removes the blobs that no record refers to and that were taken in
-    /// longer ago than [`KEEP_UNUSED_MICROS`] before `now_micros`, files
+    /// Removes the blobs that no record refers to and nothing holds, and that
+    /// were taken in longer ago than [`KEEP_UNUSED_MICROS`] before `now_micros`, files
     /// and all, and returns how many. Blobs taken in before the time was
     /// kept count as old.
     pub fn clear_unused_blobs(&self, now_micros: u64) -> Result<usize, Error> {
@@ -722,6 +957,8 @@ impl Store {
                  WHERE (b.added IS NULL OR b.added < ?1)
                    AND NOT EXISTS (SELECT 1 FROM record_blob r
                                    WHERE r.account = b.account AND r.cid = b.cid)
+                   AND NOT EXISTS (SELECT 1 FROM blob_hold h
+                                   WHERE h.account = b.account AND h.cid = b.cid)
                    AND NOT EXISTS (SELECT 1 FROM power WHERE id = 1
                                    AND (state IN ('winding-down', 'waking', 'asleep')
                                         OR (?2 AND (boot IS NULL OR boot IS NOT ?3))))",
@@ -751,7 +988,9 @@ impl Store {
                     "DELETE FROM blob WHERE account = ?2 AND cid = ?3
                        AND (added IS NULL OR added < ?1)
                        AND NOT EXISTS (SELECT 1 FROM record_blob r
-                                       WHERE r.account = ?2 AND r.cid = ?3)",
+                                       WHERE r.account = ?2 AND r.cid = ?3)
+                       AND NOT EXISTS (SELECT 1 FROM blob_hold h
+                                       WHERE h.account = ?2 AND h.cid = ?3)",
                 )?
                 .execute((cutoff, account.id, cid.as_bytes().as_slice()))?;
             if removed > 0 {

@@ -1,14 +1,23 @@
 //! One request in, one response out.
 
-mod procedure;
+pub(crate) mod auth;
+pub(crate) mod budget;
+mod own;
+pub(crate) mod procedure;
 mod proxy;
 
-pub(crate) use procedure::{Auth, Call, Needs, Takes, begin_upload, body_refused, finish_upload};
+pub(crate) use auth::{Auth, Credentials, Grant, Needs, Proved, auth_failure, missing};
+use budget::{Budget, Left};
+pub(crate) use own::not_here;
+pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload, upload_failed};
 pub(crate) use proxy::{
-    FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, feed_generator,
-    not_passed_back, passed_back, proxy_call,
+    FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, check_address,
+    feed_generator, not_passed_back, passed_back, proxy_call, service_token,
 };
 
+use crate::crawl::Crawl;
+use crate::moving::{self, Doors, Turn};
+use crate::oauth::{self, Directory, Memory, Outside};
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
@@ -18,7 +27,8 @@ use solarpds_store::{Account, Export, PowerState, Store};
 use solarpds_syntax::{AtIdentifier, Did, Handle, Nsid, RecordKey, Tid};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// What the server has to be told.
 #[derive(Debug, Clone)]
@@ -46,15 +56,35 @@ pub struct App {
     /// The lexicons records are checked against as they are written, found
     /// in the program's text when the first record is.
     catalog: std::cell::OnceCell<solarpds_lexicon::Catalog>,
+    /// What signing in with OAuth keeps in memory, which connections use
+    /// with the store free.
+    oauth: Arc<Memory>,
+    /// What each account has written of what it may in an hour and a day.
+    budget: Budget,
+    /// What is remembered of doors that accounts move through.
+    pub(crate) doors: Arc<Doors>,
+    /// The relays to ask to read this server, until it starts and does.
+    crawl: Option<Crawl>,
+    /// Until when one of them may be on its way: see
+    /// [`expected`](crate::crawl::expected). Never, where there is none.
+    pub(crate) expected_until: Duration,
+    /// Whether a write was refused because the clock is held for ahead, since a relay
+    /// was last asked. It is asked for that as for a write that was made, since its
+    /// answer says what time it is, and there may be nobody else to say that the clock
+    /// is right.
+    pub(crate) refused_for_clock: std::cell::Cell<bool>,
 }
 
-/// Where firehose subscribers wait for news.
+/// Where firehose subscribers wait for news, and the thread that asks relays
+/// to read this server.
 ///
 /// A count goes up each time there may be new events; a subscriber that has
 /// seen every event waits for it to change, with no timeout, so a quiet
-/// firehose costs nothing. Whoever commits a write in this process moves it
-/// on, and so does any frame a subscriber's client sends, which is how
-/// events written by another process, such as the command line, are found.
+/// firehose costs nothing. The thread that asks relays waits for the same, but
+/// no longer than until the next one is due, if one is. Whoever commits a write
+/// in this process moves the count on, and so does any frame a subscriber's
+/// client sends, which is how events written by another process, such as the
+/// command line, are found.
 #[derive(Debug, Default)]
 pub struct Events {
     count: Mutex<u64>,
@@ -62,7 +92,7 @@ pub struct Events {
 }
 
 impl Events {
-    /// Says there may be new events, waking every subscriber.
+    /// Says there may be new events, waking all who wait.
     pub fn poke(&self) {
         let mut count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
         *count = count.wrapping_add(1);
@@ -85,6 +115,17 @@ impl Events {
             .unwrap_or_else(PoisonError::into_inner);
         *count
     }
+
+    /// Waits until the count is no longer `seen`, or for as long as `most`,
+    /// if that is given. It may be over a moment early.
+    pub(crate) fn wait_for(&self, seen: u64, most: Option<Duration>) {
+        let count = self.count.lock().unwrap_or_else(PoisonError::into_inner);
+        let same = |count: &mut u64| *count == seen;
+        match most {
+            Some(most) => drop(self.changed.wait_timeout_while(count, most, same)),
+            None => drop(self.changed.wait_while(count, same)),
+        }
+    }
 }
 
 impl App {
@@ -103,6 +144,13 @@ impl App {
         let secret = store
             .secret("session")
             .map_err(|e| format!("the store's secret: {e}"))?;
+        let kept = store
+            .secret("oauth")
+            .map_err(|e| format!("the store's secret: {e}"))?;
+        let moving = store
+            .secret("moving")
+            .map_err(|e| format!("the store's secret: {e}"))?;
+        let oauth = Memory::new(&config.hostname, &kept, &oauth::random::<32>()?);
         Ok(App {
             store,
             did,
@@ -114,6 +162,12 @@ impl App {
                 .collect(),
             cleared: std::cell::Cell::new(std::time::Instant::now()),
             catalog: std::cell::OnceCell::new(),
+            oauth: Arc::new(oauth),
+            budget: Budget::default(),
+            doors: Arc::new(Doors::new(moving)),
+            crawl: None,
+            expected_until: Duration::ZERO,
+            refused_for_clock: std::cell::Cell::default(),
         })
     }
 
@@ -131,6 +185,52 @@ impl App {
         Ok(())
     }
 
+    /// Gives the address of the PLC directory that the documents of DIDs are asked of, in
+    /// place of `https://plc.directory`. It is the owner's word, and the only address
+    /// this server reads a document at that need not be public: what strangers name is
+    /// asked for as before. Fails if it is not of the right shape. To be called before
+    /// the server starts.
+    pub fn set_plc(&mut self, url: &str) -> Result<(), String> {
+        let directory = Directory::given(url)?;
+        let memory = Arc::get_mut(&mut self.oauth).ok_or("the server has started already")?;
+        memory.directory = directory;
+        Ok(())
+    }
+
+    /// Has relays asked to read this server while it runs, from when it
+    /// starts. To be called before that; with none, nothing is asked.
+    pub fn set_crawl(&mut self, crawl: Crawl) {
+        // One that has lost this server dials it by itself, and may be here
+        // before the first ask, which waits until writes are open.
+        self.expected_until = Duration::MAX;
+        self.crawl = Some(crawl);
+    }
+
+    /// The relays to ask, for the thread that asks them: once, and then no
+    /// more.
+    pub(crate) fn take_crawl(&mut self) -> Option<Crawl> {
+        self.crawl.take()
+    }
+
+    /// Puts something else in the place of the network that clients'
+    /// documents and permission sets are fetched from, as a test does. To be
+    /// called before the server starts: `false`, and nothing is changed,
+    /// once it has.
+    pub fn set_outside(&mut self, outside: Box<dyn Outside>) -> bool {
+        match Arc::get_mut(&mut self.oauth) {
+            Some(memory) => {
+                memory.outside = outside;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// What signing in with OAuth keeps in memory.
+    pub(crate) fn oauth(&self) -> &Arc<Memory> {
+        &self.oauth
+    }
+
     /// The address of a service requests are passed on to.
     fn service(&self, target: &str) -> Option<&str> {
         self.services
@@ -139,9 +239,24 @@ impl App {
             .map(|(_, url)| url.as_str())
     }
 
+    /// Whether requests can be passed on to a service of this name.
+    pub(crate) fn knows_service(&self, target: &str) -> bool {
+        self.service(target).is_some()
+    }
+
     /// The store.
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// What each account may still write.
+    pub(crate) fn budget(&self) -> &Budget {
+        &self.budget
+    }
+
+    /// The server's own DID.
+    pub(crate) fn did(&self) -> &str {
+        &self.did
     }
 
     /// Where firehose subscribers wait.
@@ -157,9 +272,19 @@ pub enum Body {
     Bytes(Vec<u8>),
     /// A repo export, to be taken from the store a piece at a time with
     /// [`Store::export_next`] and sent as it comes.
-    Repo(Export),
+    Repo(Box<Export>),
     /// A blob: its file, to be read and sent as it comes, and its size.
     Blob(std::path::PathBuf, u64),
+    /// A file that is open already, to be sent from its beginning as it is
+    /// read, and how much of it there is. An archive that was made for an
+    /// answer is such a file: it has no name by then, so nothing is left of it
+    /// once it has been sent, or if the server stops. Several answers can have
+    /// one between them, and so it is read by place and not from where it
+    /// stands.
+    File(Arc<std::fs::File>, u64),
+    /// How long the body would be, where only the head of the answer is wanted
+    /// and making the rest of it would cost something.
+    Length(u64),
     /// The answer to a firehose subscription's handshake. The connection
     /// becomes a WebSocket that is sent events after `cursor`, or from now
     /// on if there is none.
@@ -169,6 +294,8 @@ pub enum Body {
         /// Every `X-Forwarded-For` header, joined in order with commas:
         /// the addresses the proxies in front give, the nearest last.
         forwarded_for: Option<String>,
+        /// What the client calls itself, for the log.
+        user_agent: Option<String>,
     },
 }
 
@@ -184,7 +311,8 @@ pub struct Response {
     pub body: Body,
 }
 
-/// Appends the head of a response to `out`, framed as `length` says.
+/// Appends the head of a response to `out`, framed as `length` says. On every
+/// one is that its type is not to be guessed at.
 ///
 /// `date` is the time in seconds since 1970, if it is known. Returns
 /// `false`, writing nothing, if a header cannot be written, which no
@@ -200,6 +328,7 @@ pub fn write_response_head(
         .headers
         .iter()
         .map(|(name, value)| (*name, value.as_ref()))
+        .chain([("x-content-type-options", "nosniff")])
         .collect();
     write_head(
         out,
@@ -237,38 +366,102 @@ pub fn write_whole_response(
     true
 }
 
-const JSON: &str = "application/json";
+pub(crate) const JSON: &str = "application/json";
 const CAR: &str = "application/vnd.ipld.car";
 const TEXT: &str = "text/plain; charset=utf-8";
 
 /// The most a listing's body may grow to before it stops adding records.
 /// A page may hold fewer records than were asked for; it may not hold an
 /// unbounded amount of memory.
-const MAX_LIST_BYTES: usize = 1024 * 1024;
+pub(crate) const MAX_LIST_BYTES: usize = 1024 * 1024;
 
-/// A request that cannot be answered, in the shape XRPC reports errors.
-struct Failure {
-    status: u16,
-    error: &'static str,
-    message: Cow<'static, str>,
+/// The room a listing's body is given to begin with. Only what is written to
+/// takes up memory. A body that grew into its size by doubling would leave
+/// the allocator with a spare buffer of each size on the way, 60 KiB in all;
+/// a piece as large as this one it maps by itself and gives straight back.
+const LIST_ROOM: usize = 128 * 1024;
+
+/// The body of a listing, begun with `start`.
+pub(crate) fn listing(start: &[u8]) -> Vec<u8> {
+    let mut body = Vec::with_capacity(LIST_ROOM);
+    body.extend_from_slice(start);
+    body
 }
 
-type Handled = Result<Response, Failure>;
+/// A request that cannot be answered. Nearly every function here can end in one and makes
+/// room for it, so it is one pointer.
+#[derive(Debug, Clone)]
+pub(crate) struct Failure(Box<Refusal>);
 
-fn invalid(message: impl Into<Cow<'static, str>>) -> Failure {
-    Failure {
-        status: 400,
-        error: "InvalidRequest",
-        message: message.into(),
+/// What it says, in the shape XRPC reports errors.
+#[derive(Debug, Clone)]
+pub(crate) struct Refusal {
+    /// The status code.
+    pub status: u16,
+    /// The name of what is wrong, for a program to read.
+    pub error: &'static str,
+    /// What is wrong, for a person.
+    pub message: Cow<'static, str>,
+    /// In how many seconds to come back, where that is known.
+    wait: Option<u64>,
+    /// What the account has left to write, where that is counted.
+    left: Option<Left>,
+}
+
+impl std::ops::Deref for Failure {
+    type Target = Refusal;
+
+    fn deref(&self) -> &Refusal {
+        &self.0
     }
 }
 
-fn named(error: &'static str, message: String) -> Failure {
-    Failure {
-        status: 400,
-        error,
-        message: message.into(),
+impl Failure {
+    /// A failure with this status, name and message.
+    pub(crate) fn new(
+        status: u16,
+        error: &'static str,
+        message: impl Into<Cow<'static, str>>,
+    ) -> Failure {
+        Failure(Box::new(Refusal {
+            status,
+            error,
+            message: message.into(),
+            wait: None,
+            left: None,
+        }))
     }
+
+    /// The same, saying in how many seconds to come back.
+    pub(crate) fn after(mut self, secs: u64) -> Failure {
+        self.0.wait = Some(secs);
+        self
+    }
+
+    /// Whether a write that failed so may have met writes closed. A full disk has the same
+    /// status, and is something else.
+    pub(crate) fn may_be_closed(&self) -> bool {
+        self.status == 503 && self.error == "ServiceUnavailable"
+    }
+
+    /// The same, saying what the account has left to write.
+    pub(crate) fn having(mut self, left: Left) -> Failure {
+        self.0.left = Some(left);
+        self
+    }
+}
+
+/// What comes of a request.
+pub(crate) type Handled = Result<Response, Failure>;
+
+/// A request that is not one this can make anything of.
+pub(crate) fn invalid(message: impl Into<Cow<'static, str>>) -> Failure {
+    Failure::new(400, "InvalidRequest", message)
+}
+
+/// A refusal the method's lexicon has a name for.
+pub(crate) fn named(error: &'static str, message: String) -> Failure {
+    Failure::new(400, error, message)
 }
 
 /// Writes a line to the log, which is standard error.
@@ -281,34 +474,117 @@ pub(crate) fn log(what: std::fmt::Arguments<'_>) {
     let _ = writeln!(std::io::stderr(), "solarpds: {what}");
 }
 
+/// A failure as the response it is sent as. The three an app is told when
+/// its proof or its token is no good come with the header it reads them
+/// from: a client library makes a new proof, or refreshes, only if that
+/// header names the fault.
+pub(crate) fn failed(failure: &Failure) -> Response {
+    let mut response = refusal(failure.status, failure.error, &failure.message);
+    if failure.status == 401
+        && matches!(
+            failure.error,
+            "use_dpop_nonce" | "invalid_dpop_proof" | "invalid_token"
+        )
+    {
+        response.headers.push((
+            "www-authenticate",
+            oauth::challenge(failure.error, &failure.message).into(),
+        ));
+    }
+    let usual = (failure.status == 429).then_some(60);
+    if let Some(wait) = failure.wait.or(usual) {
+        let wait = wait.to_string().into();
+        response.headers.push(("retry-after", wait));
+    }
+    if let Some(left) = &failure.left {
+        left.say(&mut response);
+    }
+    response
+}
+
 /// Something went wrong on this side. The details go to the log and not to
 /// the client.
-fn internal(what: impl std::fmt::Display) -> Failure {
+pub(crate) fn internal(what: impl std::fmt::Display) -> Failure {
     log(format_args!("{what}"));
-    Failure {
-        status: 500,
-        error: "InternalServerError",
-        message: "Internal Server Error".into(),
-    }
+    Failure::new(500, "InternalServerError", "Internal Server Error")
+}
+
+/// How long whoever wants to write is asked to wait, in seconds, where nobody knows how
+/// long it takes until the account takes writes again.
+const NO_WRITES_SECS: u64 = 300;
+
+/// What somebody is told of a refusal of the store's, if `e` is one: nothing is wrong here
+/// then, and nothing of it goes to the log.
+fn refused(e: &solarpds_store::Error) -> Option<Failure> {
+    use solarpds_store::Error;
+    let busy = |secs| Failure::new(503, "ServiceUnavailable", e.to_string()).after(secs);
+    Some(match e {
+        // A write that met writes closed after it passed the gate at
+        // its head, as one whose body was still coming when the server
+        // began to wind down. Whoever has the store says for how long: see
+        // [`writes_closed`].
+        Error::WritesClosed => busy(NO_WRITES_SECS),
+        // The account is on its way to another server, or its identity is there. It
+        // is not said that it is not here: it may be again in a minute, as when the
+        // owner closes the door. So nobody is sent away for longer than an hour.
+        Error::NoWrites(no) => busy(no.until.map_or(NO_WRITES_SECS, |until| {
+            let micros = until.saturating_sub(oauth::unix_micros());
+            // Never at once, whatever this machine's clock says.
+            micros.div_ceil(1_000_000).clamp(1, 3600)
+        })),
+        // Closed while something came in through it.
+        Error::NoDoor => Failure::new(400, "InvalidToken", e.to_string()),
+        Error::DoorFull => Failure::new(413, "PayloadTooLarge", e.to_string()),
+        // An identity that is on its way, which only a door has anybody go on with.
+        Error::Moved | Error::Behind => busy(30),
+        Error::OnItsWay(_)
+        | Error::BadOperation
+        | Error::OtherKey
+        | Error::StillNamed
+        | Error::WrongCode => invalid(e.to_string()),
+        // Another program is writing to it, such as an import from the command line, which
+        // ends.
+        _ if e.is_busy() => Failure::new(
+            503,
+            "ServiceUnavailable",
+            "Something else has had this server's store for too long. Try again shortly.",
+        )
+        .after(5),
+        _ => return None,
+    })
 }
 
 impl From<solarpds_store::Error> for Failure {
     fn from(e: solarpds_store::Error) -> Self {
-        match e {
-            // A write that met writes closed after it passed the gate at
-            // its head, as one whose body was still coming when the server
-            // began to wind down.
-            solarpds_store::Error::WritesClosed => Failure {
-                status: 503,
-                error: "ServiceUnavailable",
-                message: e.to_string().into(),
-            },
-            e => internal(e),
-        }
+        refused(&e).unwrap_or_else(|| went_wrong(&e, e.is_full()))
     }
 }
 
-fn with(status: u16, content_type: &'static str, body: Vec<u8>) -> Response {
+/// The answer to what is wrong on this side: with the store, or with its disk if that is
+/// full. The log has what it was.
+fn went_wrong(what: &dyn std::fmt::Display, is_full: bool) -> Failure {
+    let failure = internal(what);
+    if is_full { no_room() } else { failure }
+}
+
+/// The answer when the disk is full. Not that something is wrong with the server or what
+/// it was sent: there is no room, and the owner can make some. A client of the reference
+/// knows this status by this name.
+///
+/// It says to come back in a minute. Each try takes points off what the account may write
+/// in an hour, so an app that tried every second would have used them up by the time that
+/// there is room.
+fn no_room() -> Failure {
+    let refused = Failure::new(
+        503,
+        "NotEnoughResources",
+        "This server has no room left on its disk.",
+    );
+    refused.after(60)
+}
+
+/// An answer with this status, type and body, which any page may read.
+pub(crate) fn with(status: u16, content_type: &'static str, body: Vec<u8>) -> Response {
     Response {
         status,
         headers: vec![
@@ -318,6 +594,15 @@ fn with(status: u16, content_type: &'static str, body: Vec<u8>) -> Response {
         ],
         body: Body::Bytes(body),
     }
+}
+
+/// Says on an answer that it was given to somebody signed in and is for them
+/// alone: a cache on the way must not keep it, nor a browser on its disk.
+pub(crate) fn private(response: &mut Response) {
+    let headers = &mut response.headers;
+    headers.retain(|(there, _)| *there != "cache-control");
+    headers.push(("cache-control", "private, no-store".into()));
+    oauth::add(headers, "vary", "Authorization");
 }
 
 fn error_body(error: &str, message: &str) -> Vec<u8> {
@@ -338,13 +623,13 @@ pub fn refusal(status: u16, error: &str, message: &str) -> Response {
 
 /// The parameters of a request, and the DID of the account whose access
 /// token came with it, if one did and it is good.
-struct Params<'a>(&'a str, Option<String>);
+pub(crate) struct Params<'a>(pub &'a str, pub Option<String>);
 
 impl<'a> Params<'a> {
     /// A parameter's value, if it has one. An empty value is the same as
     /// none, as the reference implementation reads it: a client that always
     /// writes `cursor=` into its URL means the first page.
-    fn optional(&self, name: &str) -> Result<Option<Cow<'a, str>>, Failure> {
+    pub(crate) fn optional(&self, name: &str) -> Result<Option<Cow<'a, str>>, Failure> {
         single(self.0, name)
             .map(|value| value.filter(|v| !v.is_empty()))
             .map_err(|e| match e {
@@ -353,12 +638,21 @@ impl<'a> Params<'a> {
             })
     }
 
-    fn required(&self, name: &str) -> Result<Cow<'a, str>, Failure> {
+    /// A parameter's value, which the request must give.
+    pub(crate) fn required(&self, name: &str) -> Result<Cow<'a, str>, Failure> {
         self.optional(name)?
             .ok_or_else(|| invalid(format!("the request needs a {name} parameter")))
     }
 
-    fn integer(&self, name: &str, min: u64, max: u64, default: u64) -> Result<u64, Failure> {
+    /// A whole number no less than `min` and no more than `max`, or
+    /// `default` if none is given.
+    pub(crate) fn integer(
+        &self,
+        name: &str,
+        min: u64,
+        max: u64,
+        default: u64,
+    ) -> Result<u64, Failure> {
         let Some(text) = self.optional(name)? else {
             return Ok(default);
         };
@@ -378,7 +672,8 @@ impl<'a> Params<'a> {
         Ok(value)
     }
 
-    fn boolean(&self, name: &str) -> Result<bool, Failure> {
+    /// Yes or no, and no if neither is given.
+    pub(crate) fn boolean(&self, name: &str) -> Result<bool, Failure> {
         match self.optional(name)?.as_deref() {
             None | Some("false") => Ok(false),
             Some("true") => Ok(true),
@@ -464,7 +759,9 @@ fn any_repo_by_identifier(
     }))
 }
 
-fn field(out: &mut Vec<u8>, name: &str, value: &str) {
+/// Writes a field of a JSON object, a name and its text, without the comma
+/// before it.
+pub(crate) fn field(out: &mut Vec<u8>, name: &str, value: &str) {
     out.push(b'"');
     out.extend_from_slice(name.as_bytes());
     out.extend_from_slice(b"\":");
@@ -509,7 +806,7 @@ fn get_repo(app: &App, params: &Params<'_>) -> Handled {
     };
     let account = available_repo(app, params, &did)?;
     let mut response = with(200, CAR, Vec::new());
-    response.body = Body::Repo(app.store.export_start(&account, since));
+    response.body = Body::Repo(Box::new(app.store.export_start(&account, since)));
     Ok(response)
 }
 
@@ -613,7 +910,7 @@ fn list_records(app: &App, params: &Params<'_>) -> Handled {
             params.required("repo")?
         )));
     };
-    let mut body = b"{\"records\":[".to_vec();
+    let mut body = listing(b"{\"records\":[");
     let mut last = String::new();
     let mut broken = None;
     // Newest first unless asked otherwise, which with record keys made
@@ -651,8 +948,6 @@ fn list_records(app: &App, params: &Params<'_>) -> Handled {
     Ok(with(200, JSON, body))
 }
 
-/// The handle a DID document gives: the first `at://` name it is also known
-/// as.
 /// A handle hosted here, resolved to its account's DID. Anyone else's is
 /// passed on to the AppView for a signed-in client, as the reference asks
 /// it, and is not found for anyone else.
@@ -669,6 +964,8 @@ fn resolve_handle(app: &App, params: &Params<'_>) -> Handled {
     Ok(with(200, JSON, body))
 }
 
+/// The handle a DID document gives: the first `at://` name it is also known
+/// as.
 fn handle_in_document(doc: &[u8]) -> Option<String> {
     let doc = Value::decode(doc).ok()?;
     let Some(Value::Array(names)) = doc.get("alsoKnownAs") else {
@@ -726,7 +1023,7 @@ fn describe_repo(app: &App, params: &Params<'_>) -> Handled {
 }
 
 /// A MIME type that can be sent as a header as it is, or none.
-fn safe_mime(mime: &str) -> Option<&str> {
+pub(crate) fn safe_mime(mime: &str) -> Option<&str> {
     let ok =
         !mime.is_empty() && mime.len() <= 255 && mime.bytes().all(|b| (b' '..=b'~').contains(&b));
     ok.then_some(mime)
@@ -747,11 +1044,10 @@ fn get_blob(app: &App, params: &Params<'_>) -> Handled {
         headers: vec![
             ("content-type", mime.to_owned().into()),
             ("access-control-allow-origin", "*".into()),
-            // What the reference sends, and why: the browser must not guess
-            // the type, must offer the blob as a download rather than show
-            // it, and must not run anything in it. A blob is whatever the
-            // account's owner uploaded.
-            ("x-content-type-options", "nosniff".into()),
+            // What the reference sends, and why: the browser must offer the
+            // blob as a download rather than show it, and must not run
+            // anything in it, nor guess the type, which it is told with every
+            // answer. A blob is whatever the account's owner uploaded.
             (
                 "content-disposition",
                 format!("attachment; filename=\"{cid}\"").into(),
@@ -839,8 +1135,6 @@ fn get_latest_commit(app: &App, params: &Params<'_>) -> Handled {
     Ok(with(200, JSON, body))
 }
 
-/// One account as the sync calls describe it. Every account here is
-/// active: there is no way yet to make one anything else.
 /// An account's place in `listRepos` (with its head) or its answer to
 /// `getRepoStatus` (without, and with its revision only while it is
 /// active), as the reference gives them.
@@ -877,7 +1171,7 @@ fn list_repos(app: &App, params: &Params<'_>) -> Handled {
     let limit = params.integer("limit", 1, 1000, 500)? as usize;
     let cursor = params.optional("cursor")?;
     let accounts = app.store.accounts_page(cursor.as_deref(), limit)?;
-    let mut body = b"{\"repos\":[".to_vec();
+    let mut body = listing(b"{\"repos\":[");
     for (i, account) in accounts.iter().enumerate() {
         if i > 0 {
             body.push(b',');
@@ -913,29 +1207,33 @@ fn preflight(request: &Request<'_>) -> Response {
     {
         headers.push(("access-control-allow-headers", wanted.to_owned().into()));
     }
-    Response {
+    let mut response = Response {
         status: 204,
         headers,
         body: Body::Bytes(Vec::new()),
+    };
+    if let Some(name) = request.path.strip_prefix("/xrpc/")
+        && crate::space::is_ours(name)
+    {
+        crate::space::dress(name, &mut response);
     }
+    response
 }
 
-/// The power state, for the front door, a status screen, or anyone asking:
-/// the state, whether writes are taken, the battery's charge if the
-/// supervisor gave it, and since when.
+/// The power state, for anyone asking: the state, whether writes are taken, and
+/// since when. Not how the battery is: when it stops being full says when the sun
+/// sets, and so where the box stands. `solarpds power` has it for whoever has the box,
+/// a screen in the house for one.
 fn power_status(app: &App, _: &Params<'_>) -> Handled {
     let power = app.store.power()?;
     let mut body = b"{".to_vec();
     field(&mut body, "state", power.state.name());
     body.extend_from_slice(b",\"writes\":");
-    body.extend_from_slice(if power.state.writes_open() {
+    body.extend_from_slice(if power.state.writes_open() && !crate::clock::is_ahead() {
         b"true"
     } else {
         b"false"
     });
-    if let Some(battery) = power.battery {
-        body.extend_from_slice(format!(",\"battery\":{battery}").as_bytes());
-    }
     if power.since_micros > 0 {
         body.push(b',');
         field(
@@ -948,10 +1246,10 @@ fn power_status(app: &App, _: &Params<'_>) -> Handled {
     Ok(with(200, JSON, body))
 }
 
-/// The refusal of a write while the power state closes writes, before
-/// anything of the request is read: 503, and when to come back. Signing
-/// in, refreshing and signing out are not writes to the repo, and are
-/// taken.
+/// The refusal of a write while the power state closes writes, or the clock is
+/// known to be ahead, before anything of the request is read: 503, and when to
+/// come back. Signing in, refreshing and signing out are not writes to the
+/// repo, and are taken.
 pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
     if matches!(
         nsid,
@@ -968,7 +1266,14 @@ pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
         Err(_) => return None,
     };
     let (message, wait) = match power.state {
-        PowerState::Awake | PowerState::Thrifty => return None,
+        PowerState::Awake | PowerState::Thrifty if !crate::clock::is_ahead() => return None,
+        PowerState::Awake | PowerState::Thrifty => {
+            if !app.refused_for_clock.replace(true) {
+                app.events.poke();
+            }
+            let message = "Writes are closed until this server's clock is right: it is ahead";
+            (message, 300)
+        }
         PowerState::WindingDown => (
             "Writes are closed while the server winds down for want of power",
             3600,
@@ -994,25 +1299,30 @@ fn health(_: &App, _: &Params<'_>) -> Handled {
 
 type Handler = fn(&App, &Params<'_>) -> Handled;
 
-/// The methods this server knows, all of them queries.
+/// The queries that this server answers to everybody.
+pub(crate) static QUERIES: [(&str, Handler); 14] = [
+    ("_health", health),
+    ("_status", power_status),
+    ("com.atproto.server.describeServer", describe_server),
+    ("com.atproto.sync.getRepo", get_repo),
+    ("com.atproto.sync.getRecord", sync_get_record),
+    ("com.atproto.sync.getLatestCommit", get_latest_commit),
+    ("com.atproto.sync.getRepoStatus", get_repo_status),
+    ("com.atproto.sync.listRepos", list_repos),
+    ("com.atproto.sync.getBlob", get_blob),
+    ("com.atproto.sync.listBlobs", list_blobs),
+    ("com.atproto.repo.describeRepo", describe_repo),
+    ("com.atproto.repo.getRecord", get_record),
+    ("com.atproto.repo.listRecords", list_records),
+    ("com.atproto.identity.resolveHandle", resolve_handle),
+];
+
+/// What answers one of them.
 fn handler(nsid: &str) -> Option<Handler> {
-    Some(match nsid {
-        "_health" => health,
-        "_status" => power_status,
-        "com.atproto.server.describeServer" => describe_server,
-        "com.atproto.sync.getRepo" => get_repo,
-        "com.atproto.sync.getRecord" => sync_get_record,
-        "com.atproto.sync.getLatestCommit" => get_latest_commit,
-        "com.atproto.sync.getRepoStatus" => get_repo_status,
-        "com.atproto.sync.listRepos" => list_repos,
-        "com.atproto.sync.getBlob" => get_blob,
-        "com.atproto.sync.listBlobs" => list_blobs,
-        "com.atproto.repo.describeRepo" => describe_repo,
-        "com.atproto.repo.getRecord" => get_record,
-        "com.atproto.repo.listRecords" => list_records,
-        "com.atproto.identity.resolveHandle" => resolve_handle,
-        _ => return None,
-    })
+    QUERIES
+        .iter()
+        .find(|(name, _)| *name == nsid)
+        .map(|(_, handler)| *handler)
 }
 
 /// Whether this server answers a method itself, whatever service a request
@@ -1024,7 +1334,14 @@ fn answered_here(nsid: &str) -> bool {
         || procedure::signed_in_query(nsid).is_some()
 }
 
-fn route(app: &App, request: &Request<'_>) -> Handled {
+/// Answers a request. `turn` is given the turn that a session of a move has for it, to be
+/// held until the answer has been sent.
+fn route(
+    app: &App,
+    request: &Request<'_>,
+    credentials: &Credentials,
+    turn: &mut Option<Turn>,
+) -> Handled {
     if request.method == "OPTIONS" {
         return Ok(preflight(request));
     }
@@ -1046,15 +1363,22 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
                     request.method
                 )));
             }
-            let auth =
-                procedure::authenticate(app, request.header("authorization"), Needs::Access)?
-                    .ok_or_else(|| internal("a token was checked and gave no one"))?;
+            let auth = auth::authenticate(app, nsid, credentials, Needs::Access)?
+                .ok_or_else(|| internal("a token was checked and gave no one"))?;
+            auth.may_ask(nsid, None)?;
+            *turn = auth.turn();
             let params = Params(request.query.unwrap_or_default(), None);
             return app.store.snapshot(|_| query(app, &auth, &params));
         }
         // An unknown name is answered before the method is looked at, so
         // that a client learns the call is not here whichever way it asks.
-        let handler = handler(nsid).ok_or_else(not_implemented)?;
+        let Some(handler) = handler(nsid) else {
+            if Nsid::new(nsid).is_ok() && own::stays_here(nsid) {
+                moving::refuse(app, credentials, nsid)?;
+                return Err(own::not_here(nsid, credentials));
+            }
+            return Err(not_implemented());
+        };
         if !reading {
             return Err(invalid(format!(
                 "Incorrect HTTP method ({}) expected GET",
@@ -1074,13 +1398,16 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
             "com.atproto.sync.getBlob",
             "com.atproto.sync.listBlobs",
         ];
-        let reader = match request.header("authorization") {
-            Some(header) => match procedure::authenticate(app, Some(header), Needs::Access) {
-                Ok(auth) => auth.map(|auth| auth.account.did),
+        let reader = match credentials {
+            Credentials::None => None,
+            _ => match auth::authenticate(app, nsid, credentials, Needs::Access) {
+                Ok(auth) => auth.map(|auth| {
+                    *turn = auth.turn();
+                    auth.account.did
+                }),
                 Err(refused) if CHECKS_TOKEN.contains(&nsid) => return Err(refused),
                 Err(_) => None,
             },
-            None => None,
         };
         // Some answers take several reads (a proof is the commit, the tree
         // and the record), and all of them must be of the same repo.
@@ -1096,18 +1423,35 @@ fn route(app: &App, request: &Request<'_>) -> Handled {
     }
     match request.path {
         "/.well-known/atproto-did" => atproto_did(app, request),
-        "/" => Ok(with(
-            200,
-            TEXT,
-            b"This is an atproto personal data server.\n\nMost of what it serves is under /xrpc/\n"
-                .to_vec(),
-        )),
-        _ => Err(Failure {
-            status: 404,
-            error: "NotFound",
-            message: "Not Found".into(),
-        }),
+        "/" => {
+            let mut door = if takes_a_page(request) {
+                oauth::front_door(app)
+            } else {
+                let says: &[u8] = b"This is an atproto personal data server.\n\nMost of what it \
+                                   serves is under /xrpc/\n";
+                with(200, TEXT, says.to_vec())
+            };
+            oauth::add(&mut door.headers, "vary", "Accept");
+            Ok(door)
+        }
+        // What is asked for there is asked for by a program, or by somebody who writes one
+        // and wants to see what it would get.
+        path if !path.starts_with("/.well-known/")
+            && !path.starts_with("/oauth/")
+            && takes_a_page(request) =>
+        {
+            Ok(oauth::not_found(app))
+        }
+        _ => Err(Failure::new(404, "NotFound", "Not Found")),
     }
+}
+
+/// Whether this comes from a browser that somebody looks at. It says so by asking for HTML
+/// by its name. A program that takes whatever there is does not, and gets no page.
+fn takes_a_page(request: &Request<'_>) -> bool {
+    request
+        .header("accept")
+        .is_some_and(|accept| accept.to_ascii_lowercase().contains("text/html"))
 }
 
 /// The firehose: the WebSocket handshake, answered. What the cursor means
@@ -1172,38 +1516,43 @@ fn subscribe(_: &App, request: &Request<'_>) -> Handled {
         ],
         body: Body::Subscribe {
             cursor,
-            forwarded_for: {
-                let all: Vec<&str> = request
-                    .headers()
-                    .filter(|(name, _)| name.eq_ignore_ascii_case("x-forwarded-for"))
-                    .map(|(_, value)| value)
-                    .collect();
-                (!all.is_empty()).then(|| all.join(","))
-            },
+            forwarded_for: forwarded_for(request),
+            user_agent: request.header("user-agent").map(str::to_owned),
         },
     })
 }
 
-fn not_implemented() -> Failure {
-    Failure {
-        status: 501,
-        error: "MethodNotImplemented",
-        message: "Method Not Implemented".into(),
-    }
+/// Every `X-Forwarded-For` header of a request, joined into one, in which
+/// each proxy on the way has put where the request came to it from.
+pub(crate) fn forwarded_for(request: &Request<'_>) -> Option<String> {
+    let all: Vec<&str> = request
+        .headers()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("x-forwarded-for"))
+        .map(|(_, value)| value)
+        .collect();
+    (!all.is_empty()).then(|| all.join(","))
+}
+
+/// The refusal of a method this server has not.
+pub(crate) fn not_implemented() -> Failure {
+    Failure::new(501, "MethodNotImplemented", "Method Not Implemented")
 }
 
 /// What a procedure needs, if `request` asks for one: what its body is,
 /// which token it must carry, and what of its head is needed later.
-pub(crate) fn procedure_call(request: &Request<'_>) -> Option<(Call, Takes, Needs)> {
+pub(crate) fn procedure_call(
+    request: &Request<'_>,
+    credentials: &Credentials,
+) -> Option<(Call, Takes, Needs)> {
     let nsid = request.path.strip_prefix("/xrpc/")?;
-    if request.method != "POST" {
+    if request.method != "POST" || proxy::preferences_elsewhere(request, credentials, nsid) {
         return None;
     }
     let (takes, needs) = procedure::procedure(nsid)?;
     Some((
         Call {
             nsid: nsid.to_owned(),
-            authorization: request.header("authorization").map(str::to_owned),
+            credentials: credentials.clone(),
             content_type: request.header("content-type").map(str::to_owned),
         },
         takes,
@@ -1211,44 +1560,73 @@ pub(crate) fn procedure_call(request: &Request<'_>) -> Option<(Call, Takes, Need
     ))
 }
 
-/// Checks a procedure's token, before its body is read.
-pub(crate) fn authenticate_call(
-    app: &App,
+/// Checks a procedure's token, before its body is read. `app` takes the
+/// store, and is called more than once: a service token's signature is
+/// checked in between, with the store free.
+pub(crate) fn authenticate_call<'a>(
+    app: &dyn Fn() -> MutexGuard<'a, App>,
     call: &Call,
     needs: Needs,
 ) -> Result<Option<Auth>, Box<Response>> {
-    procedure::authenticate_for(app, call.authorization.as_deref(), needs, &call.nsid)
-        .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
+    auth::authenticate_for(app, call, needs).map_err(|failure| Box::new(failed(&failure)))
 }
 
 /// Checks a request for another service, and makes what it is sent with.
 pub(crate) fn prepare_proxy(app: &App, call: &ProxyCall) -> Result<Prepared, Box<Response>> {
-    proxy::prepare(app, call)
-        .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
+    proxy::prepare(app, call).map_err(|failure| Box::new(failed(&failure)))
 }
 
 /// Adds the service token to a request for another service.
 pub(crate) fn sign_proxy(app: &App, prepared: &mut Prepared) -> Result<(), Box<Response>> {
-    proxy::sign(app, prepared)
-        .map_err(|failure| Box::new(refusal(failure.status, failure.error, &failure.message)))
+    proxy::sign(app, prepared).map_err(|failure| Box::new(failed(&failure)))
 }
 
-/// Answers a procedure whose body is JSON, read whole.
-pub(crate) fn answer_procedure(
-    app: &App,
+/// Answers a procedure whose body is JSON, read whole. `app` takes the store.
+pub(crate) fn answer_procedure<'a>(
+    app: impl FnOnce() -> MutexGuard<'a, App>,
     call: &Call,
     auth: Option<&Auth>,
     body: &[u8],
 ) -> Response {
-    procedure::answer_json(app, call, auth, body)
+    let (turn, read, app) = procedure::read_then(body, app);
+    let response = procedure::answer_json(&app, call, auth, (&read, body.len()));
+    // What was read goes after the store does: to let go of all its pieces
+    // takes as long as to make them. Only then may the next be read.
+    drop(app);
+    drop(read);
+    drop(turn);
+    response
 }
 
 /// Answers one request that has no body to read: a query, a refusal, or
 /// a procedure asked for the wrong way. Procedures with a body are answered
-/// through [`answer_procedure`] once the body has been read. Requests for
+/// through `answer_procedure` once the body has been read. Requests for
 /// another service are the listener's to pass on; here they are answered
 /// as not implemented.
 pub fn respond(app: &App, request: &Request<'_>) -> Response {
-    route(app, request)
-        .unwrap_or_else(|failure| refusal(failure.status, failure.error, &failure.message))
+    let credentials = app.oauth.credentials(request);
+    let (mut response, _) = respond_with(app, request, &credentials);
+    if oauth::brings_proof(request) {
+        app.oauth.mark(&mut response);
+    }
+    response
+}
+
+/// As [`respond`], for a caller that has looked at what the request says
+/// about who sent it already, before it took the store. What comes with the answer is to be
+/// kept until that has been sent.
+pub(crate) fn respond_with(
+    app: &App,
+    request: &Request<'_>,
+    credentials: &Credentials,
+) -> (Response, Option<Turn>) {
+    let mut turn = None;
+    let answer = route(app, request, credentials, &mut turn);
+    let mut response = answer.unwrap_or_else(|failure| failed(&failure));
+    // An owner may read here what nobody else may, by public methods too, so
+    // it goes by whether the request says who sent it.
+    if !matches!(credentials, Credentials::None) {
+        private(&mut response);
+    }
+    (response, turn)
 }

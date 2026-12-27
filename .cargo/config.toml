@@ -1,0 +1,36 @@
+# Settings for every build in this repository, the tests' as well as the
+# release's, so that what is tested is what is run.
+
+[env]
+# The parts of SQLite the store has no use for, left out. The crate that
+# compiles it turns on full-text search, R-trees, `dbstat` and more, whoever
+# asks; together with these they come to 420 KB of the static ARM file, a
+# tenth of it, and each connection keeps a table of the functions they add.
+#
+# `-U` takes back what the crate turned on. The `OMIT` ones are of the kind
+# that only leaves functions out: SQLite's documentation warns that some of
+# the others need its grammar made again, which this does not do. A statement
+# that needs a part left out fails to prepare, so a test would say so.
+#
+# The last is how much memory each connection takes at once when it is opened, to hand out
+# in small pieces: thirty of 1,200 bytes and not forty. What does not fit in it comes from
+# the heap like everything else. The tables have become more, and SQLite keeps what it
+# knows of them on the heap, so this is where the room for that is taken from.
+LIBSQLITE3_FLAGS = """\
+-USQLITE_ENABLE_FTS3 \
+-USQLITE_ENABLE_FTS3_PARENTHESIS \
+-USQLITE_ENABLE_FTS5 \
+-USQLITE_ENABLE_RTREE \
+-USQLITE_ENABLE_DBSTAT_VTAB \
+-USQLITE_ENABLE_STAT4 \
+-USQLITE_ENABLE_LOAD_EXTENSION \
+-USQLITE_ENABLE_COLUMN_METADATA \
+-USQLITE_SOUNDEX \
+-DSQLITE_OMIT_JSON \
+-DSQLITE_OMIT_LOAD_EXTENSION \
+-DSQLITE_OMIT_DATETIME_FUNCS \
+-DSQLITE_OMIT_SHARED_CACHE \
+-DSQLITE_OMIT_PROGRESS_CALLBACK \
+-DSQLITE_OMIT_DEPRECATED \
+-DSQLITE_DEFAULT_LOOKASIDE=1200,30 \
+"""

@@ -1,0 +1,1151 @@
+{
+ "judged_by": "@atproto/oauth-provider 0.30.1, jose 5.10.0",
+ "now_ms": 1798000000500,
+ "nonce_secret": "ZihTqQ2VTm7ynhQLg4gVYbnSm9Q58zCDmkj-n5BUFKM",
+ "proofs": [
+  {
+   "name": "good",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0._RlWdYQqWv9SIG-eINyiIHhEWJ5yj6c-0_HHxVTSOBWz3FFx1tWVyXa2uK0BkIF-lFMJQgW52D5EUkjclzHgQw",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "good at the token endpoint",
+   "method": "POST",
+   "url": "https://pds.example/oauth/token",
+   "access_token": null,
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS9vYXV0aC90b2tlbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIn0.jaThuDnfk5Vwzi7cemP67ovYb6O9ix0VF-FfM7b-1EMVH6JYu9CbybHHQ3HjTvMAYbh6FGd_VwE-GrbDK4qAig",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "no nonce, signature of another key",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImtrVmZzc0hseTg2Unp5Z3NZQy1EZ1ZtaHZOMTBhRDd3VnF5NVMyb1gyT2ciLCJ5IjoiVFpNbE1kdmlwTXNzVnVFX1dCSHJrOXgzeEU1UlB6OG42MUNYQWZ6dk5IcyIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.h975rUxBIe6WVQl6blgZkr1REQe6YCrilcKZhHp1hTSGlB_5MXWGNIfIi-DgSUHg8vEID6SBzXweLzbugKgHUQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: signature verification failed"
+   }
+  },
+  {
+   "name": "no nonce, wrong typ",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiIsImp3ayI6eyJrdHkiOiJFQyIsIngiOiJoT1JuNE9HOElUQjdUQVF3Y0dPOUp1X3Z4am1iNW43LXpqR3JPaUdBRDlFIiwieSI6Ii0xWUlxVFNndnIzUW1qSGtnMjI3LUFtUVJTOEpMd2o4X2xQdnVmeV9lak0iLCJjcnYiOiJQLTI1NiJ9fQ.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.Hyu2HkDxvjlE7K_clFOQSQFn5ICvPnu2kEinz8D4On1HOgBDGfLzawTmNjHJvojiSq0v-vdwXXiZwIvmFXBsMA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: unexpected \"typ\" JWT header value"
+   }
+  },
+  {
+   "name": "no nonce, no iat",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.a-ZP3lxORiU7yeMLvVEz2pQvPF4_HtkKSe0aSaMyFjLVoY457aNBUaQ8poXGpLETiVFe9_KnjtALUlEpl8koEQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: missing required \"iat\" claim"
+   }
+  },
+  {
+   "name": "no nonce, iat an hour old",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk3OTk2NDAwLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.MAqhsfL3y8iMpEirR8yl4A5if_tjoa0xQVcvS6wBVZtseMDxr4k2td0ObjEbp4cEyJVFmtnc-BkS-iDqQ_jA_w",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: \"iat\" claim timestamp check failed (too far in the past)"
+   }
+  },
+  {
+   "name": "no nonce, no jti",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.p_vYrsQwXXAOuy142FTk1Ozg2SWMQ9LJOZKE0TS6IfP-uFYgkeUgIn_Ke6DWgLlG3a-DpN6K_O4Jw_ba4feh4g",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"jti\" missing"
+   }
+  },
+  {
+   "name": "no nonce, wrong htm",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.uV0Af2Asviey1qzJkyeUk7B-XH2MeWaDG-Nsi_X0Vb4EGW6gUA6yL-Jkwzo7B2DhNDd15cIu59Y1R_rS_UpjJg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htm\" mismatch"
+   }
+  },
+  {
+   "name": "no nonce, wrong htu",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS9vYXV0aC90b2tlbiIsImlhdCI6MTc5ODAwMDAwMCwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.4a_1buWKL3ekr73nhkrFzbnNSAs7CT_r1-N-hrq2EaIrtLSzqqmzTsPTCiyCQRjPMwyezEx9ngIiBIaw0xjBjA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "no nonce, wrong ath",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJhdGgiOiIyU21LRU5Hd2MxZzMzRXZZWGF4a0d3ODg3eWVrZmwxVHBVOHZQMXN2el9vIn0.r9p2LJm0YFj8InUsrSByE8K5fu5XVlA9avggf0rL0yrfHR3z6mFcTINUJMSwELvyM5HQmEgWMxHLurBIW3rI8Q",
+   "answer": {
+    "error": "use_dpop_nonce",
+    "description": "Authorization server requires nonce in DPoP proof"
+   }
+  },
+  {
+   "name": "stale nonce, no ath",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6IldYRGtHdGZObzJqZ0RqSUtNYkt5T2w3Q2VVd0x0c0Z6Q3pRSVFiNVEwZVkifQ.3oT8jUbYfnpEKS2aLxSOte63-VL1nt3S1DY9D9xknccdGJg9XSbzzLFfExAFV4hd9MDrcebH4OrUVgdbxYqtVA",
+   "answer": {
+    "error": "use_dpop_nonce",
+    "description": "DPoP \"nonce\" mismatch"
+   }
+  },
+  {
+   "name": "stale nonce, ath at the token endpoint",
+   "method": "POST",
+   "url": "https://pds.example/oauth/token",
+   "access_token": null,
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS9vYXV0aC90b2tlbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJXWERrR3RmTm8yamdEaklLTWJLeU9sN0NlVXdMdHNGekN6UUlRYjVRMGVZIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.wElQmGD9GFlsA45isih4mc5gwaC_IxUKVxboLKk4VYAvDjNIaiZl9zK4rbm7bfUiqo_-SlbhOTCfX2mVXLpMHA",
+   "answer": {
+    "error": "use_dpop_nonce",
+    "description": "DPoP \"nonce\" mismatch"
+   }
+  },
+  {
+   "name": "stale nonce, wrong htu",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS9vYXV0aC90b2tlbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJXWERrR3RmTm8yamdEaklLTWJLeU9sN0NlVXdMdHNGekN6UUlRYjVRMGVZIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.VQL9NSgjH9qnJaEu-T-nTR53Ijpicz9TKFy_Soutw7OK82XJCyhl9K5VQWin5azVpWHsKR1AeiGRFQ64a-W8Pg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "wrong typ, no iat, wrong htm",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiIsImp3ayI6eyJrdHkiOiJFQyIsIngiOiJoT1JuNE9HOElUQjdUQVF3Y0dPOUp1X3Z4am1iNW43LXpqR3JPaUdBRDlFIiwieSI6Ii0xWUlxVFNndnIzUW1qSGtnMjI3LUFtUVJTOEpMd2o4X2xQdnVmeV9lak0iLCJjcnYiOiJQLTI1NiJ9fQ.eyJqdGkiOiJvbmUiLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.4aZL9ZcpkgUFyvDZG1MNrtLAJVMTBMwF0aBHChkABZ2eifi0COhrUHyhwrAz647CJqks1QBhhMJ2gHVCj-xFkA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: unexpected \"typ\" JWT header value"
+   }
+  },
+  {
+   "name": "no jti, wrong htm",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.WvbM5YOtYrg1gSu81ufmJgk7lLh0ij_PUx9laFvbphUPp6irIpQa4lirBnjwvnaCXhbCV7_44_bscSgYc_9Pfg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"jti\" missing"
+   }
+  },
+  {
+   "name": "wrong htm, wrong htu",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJHRVQiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL29hdXRoL3Rva2VuIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.URL28WmGA2SPyT3UCoFh_VGfQm_F9rVMWNb0jEf4SuhgrnOzVB2MpbP0gGV5YK6duBYV5eo-G5xANuzBiLTt0A",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htm\" mismatch"
+   }
+  },
+  {
+   "name": "nonce -2 minutes from now",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6IldYRGtHdGZObzJqZ0RqSUtNYkt5T2w3Q2VVd0x0c0Z6Q3pRSVFiNVEwZVkiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.xLkEFeXL1jMMPKcY7kF_YhpMaFYJjCkU1Uza0FJBFY4oHzaexeV9A3-cBA4oM8lovgZHeDpBCeac6gQfMXchaQ",
+   "answer": {
+    "error": "use_dpop_nonce",
+    "description": "DPoP \"nonce\" mismatch"
+   }
+  },
+  {
+   "name": "nonce -1 minutes from now",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6Im56SzM5cmxkRjRMOG9ONTJnYlVlbGllOTZwV2N1d3VOV3Q4cmo5NE40M00iLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.aXV04jdh5droPo0xpl9AzHqDuSkkrR9lYMsmq_1iKF2dnOjIiV0OtPzdMcZtq1Ux6EP-9FRVecREUV8jJe3RDg",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "nonce 0 minutes from now",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6IlRHVGlzeXpWVWF6a3RPekNCX1RYT1FXY3ZPUEJ0UXpzcTFaNlZoNFd1ZFkiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.ZFPiOr__2Os5Oe4LkE_OYa__kWkvaUzHzWhsGlZpLAVryTcAUkQFa_yb6NIcf6mx46EnvNXxdYoN9R0QPbv27g",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "nonce 1 minutes from now",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.t_kmed-H0AUETNvQwSmeHOfAy1YeNVqKGX9nyZF6WbZV6SZzAYqEiiBqLROuj4m-JH3oeNZPELE96Frq7tjh-g",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "nonce 2 minutes from now",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6ImplVnFfdlQ2YzVjVmlIVWtBWVNYSzhxZDA1Mjc4VmdSdHJLSGdDQ2RrbUUiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.8RBaSVyX7r4NCD52fZomtyG9HzglcJ4BxeIi5aHxIsjmjqPQXJXNh0nzLs-asfczZkY0-5DtpehRzxvUQ7Rw_Q",
+   "answer": {
+    "error": "use_dpop_nonce",
+    "description": "DPoP \"nonce\" mismatch"
+   }
+  },
+  {
+   "name": "nonce empty",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6IiIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.DV_Xnas2cJp3uot2YG2TkUgCG0JSwlW0IyODd39dK_hgNBo3qwv_oypBMokx252Y-1uOMaFCj5PhJKaEBzt8Mw",
+   "answer": {
+    "error": "use_dpop_nonce",
+    "description": "Authorization server requires nonce in DPoP proof"
+   }
+  },
+  {
+   "name": "nonce null",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6bnVsbCwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.ybG0jXJ36tToErkvjUZjcgamFUzsKiBcfq_2gYRb22OkvRb7p0EbKay9XVDlWgN-6c_qjsx6k8gsU2ZgqlGkLQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Invalid DPoP \"nonce\" type"
+   }
+  },
+  {
+   "name": "nonce a number",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6MSwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.COzAz2gWvgteVTLndxWTOMa5GJx198I-58RLfHEuvEWMNlaih6EHWGOInX7daXGaj2urui4GGGGEpgUqFX49IQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Invalid DPoP \"nonce\" type"
+   }
+  },
+  {
+   "name": "nonce with padding",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWM9IiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.l_dp2y-ZadMAtbZ2jfYTEg6JnKawElMel_HBrwaHgu1gs0lo40z7TlbwIUSY_Vastv_A3o3dpB69rNyMMV0A9g",
+   "answer": {
+    "error": "use_dpop_nonce",
+    "description": "DPoP \"nonce\" mismatch"
+   }
+  },
+  {
+   "name": "jti a number",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOjEsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.QcjtxPgw-BdPQPeOT2iPPvEtAciG8wEw7yQXg8qO7XGlEJBtgDjK-dI0EUPVoYgRsbNNhgE_GL2iWhBA05blSw",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"jti\" missing"
+   }
+  },
+  {
+   "name": "a jti of 256 bytes",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiLDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpw6nDqcOpIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.5A0Jnjd9VmW7GJmhLJq9X30JmX3tadvGFFsxkh6JJf_WbUISVBT9NCVdwF6dyN1u1VHFn9snmBqJX-gCJKL6ug",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   }
+  },
+  {
+   "name": "a jti of 257 bytes",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJ4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eCIsImh0bSI6IlBPU1QiLCJodHUiOiJodHRwczovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.M5em1Vq39T3k_eqmCPTcclCS2WFJJ-BNw4VSFKctBdvkBMq0ANQ432rFQOnRiZ5eIyRBToDNxwlSpSL5kerAyA",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "name": "htm in lower case",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJwb3N0IiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.2KXVrcMS9wrfBrhVCL1eW4hNMkvbAAUTEkYkKasOwzs2oE79N9mflnnCLNNrWk8sKZvZRUzvnL9m7uNddiOyZQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htm\" mismatch"
+   }
+  },
+  {
+   "name": "ath null at the token endpoint",
+   "method": "POST",
+   "url": "https://pds.example/oauth/token",
+   "access_token": null,
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS9vYXV0aC90b2tlbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjpudWxsfQ.ZCjPKAJYSXyeaJx1A-mriUw0SAMF4BM6SezU2usRa-oYhY8N4XYpDy6cok-ta_jflBvzTotOmJ3K-AfUM0UcJg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"ath\" claim not allowed"
+   }
+  },
+  {
+   "name": "ath with padding",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrPSJ9.H0-EXMZZ3ES7GkeoCP28HEOf8yqJvTL_dP0iQSWq0uXBWgguIW8Ddy8emQIyPQL8PKzccYof_GRWl_P0GDbotA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"ath\" mismatch"
+   }
+  },
+  {
+   "name": "iat text",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoiMTc5ODAwMDAwMCIsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.j_XoH5n129dIEWpwZm1skZ4CtkJluaz1tVJj_1vrBLba9B-Z2qoXud7eNWdNO1XsrHOZmp52Zcrft9QJPw4u_g",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: \"iat\" claim must be a number"
+   }
+  },
+  {
+   "name": "iat null",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjpudWxsLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.JnMMcZIGJIs0UmmDV3L4xWjQIRPtmoYR7YxtYpbgS1MQalesGvMLt6WGnXePBC_2ZHUAMrV2YU8IaXcygVFKFA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: \"iat\" claim must be a number"
+   }
+  },
+  {
+   "name": "iat with a fraction",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLjI1LCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.Lfxq7OmsAyJKNmgeVvr3J8ybXALi1G01PJZKk1FdkHzJNU_fUKdiygeYWorKmELdZjWLRKhdWAdZbJRp1P8VZw",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "iat with a fraction of zero",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLjAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.huymWMiljKI9X_lWg5mFBu8oH4xBkld3e0Il8fY522fK05YzQz1p2MWBerXiZciFMrl3OOrbGdndzEQg-el1aQ",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "exp long past",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIiwiZXhwIjoxNzk3OTk5ODE5fQ.xEh1dTpCB_ltFCnQq4sAIKqbTtQnx6dXCk_TUzXLWXOwcnJTC0UgB6ZjTGVy7VHb7fCSKZr4edg2T5kFKHDbIg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: \"exp\" claim timestamp check failed"
+   }
+  },
+  {
+   "name": "exp a little past",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIiwiZXhwIjoxNzk3OTk5ODIxfQ.4S_U1QhkvrY7ijFVSpEDooMPIf9SaNX5D_A9fba56UKMjT-XSo-Cy9WgnFCCBLsSN621gEgGcJOqEOHMlIoRQw",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "nbf far ahead",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIiwibmJmIjoxNzk4MDAwMTgxfQ.9bQcAt15qIiNsqBQ4bBkvmi0tBGl75Ha4w2YJG4nIP_FkP_0YsqXJODXeMIEtIHF1qOmc9Mi9Uzzv72RSAevXg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: \"nbf\" claim timestamp check failed"
+   }
+  },
+  {
+   "name": "a claim nobody knows",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIiwiaXNzIjoiaHR0cHM6Ly9wZHMuZXhhbXBsZSIsInN1YiI6eyJhIjpbMSx0cnVlLG51bGxdfX0.YOog5E0dIHrx2nWTI4h1jJ9UlgBLCQ7EhzgaqGJtwr6MfrFWDxPBzCFXbNpLepRvK6443Eyv4D9MN-O4bRfJwA",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "a claim too big for 64 bits",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIiwiYmlnIjoxZSszMH0.155EFjgV-1WEM76BUUWM1Vhhsv3f7hVEb_ZsjUVK-RAWCkr03a3AlykjCVersGiEZZl11YPU3Hn1mhGOoKgt6Q",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "jti given twice",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJ6ZXJvIiwianRpIjoib25lIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.6b4H82fIpa1U7QISPhYoQ6LYVREdU2Hqda9zgrSk7FVEb6qTyPbCqV0v2S7oJer2Mxg0NNicYTZrKBeJJ-MQVQ",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "claims a list",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.W3sianRpIjoib25lIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9XQ.0ucJDucFm3J_yKhI-Ko_cR89mm96X3xaTOJBJCbM5y9jP-6XzCBA3VvsU3vxwLVfmJLce60sIM1gTnHI1LTi7g",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: JWT Claims Set must be a top-level JSON object"
+   }
+  },
+  {
+   "name": "claims not JSON",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.Y2xhaW1z.NlDooZHp1NV_zar-AbEGmTCzk71Y0LoLg7QgpNOPqtXx9yqa7Z4p2f9zaOz1-UqaIkwYS_8DnAJF_9mpgVa-jA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: JWT Claims Set must be a top-level JSON object"
+   }
+  },
+  {
+   "name": "htu in capitals",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiSFRUUFM6Ly9QRFMuRVhBTVBMRS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.q3by3K60b-P8uMgkuSKirviNSVtXSjw4y0rd6Gd8rzLaDNlEhC856cwz5IjHM3lwMTPiNM73S86fKXtqrRh4Gw",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu with port 443",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZTo0NDMveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.fXQCDseTKPBw0zw9ftBlAVWWdZfuiaRuPRJ2kkMwE2WD9FU-zuPLXfjGIJYNADZwLqlFqcRDw9zxleaiTvod7w",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu with a query",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uP2E9L2IiLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.EcpiDaQuRtB_bRZdeRRK2SdX1fvZKzFGM2WBSKx6wFZoYXsBtlYe8xmfWvZS-iUma6ysPyEd8xh3WzX5vw6FZw",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu with a fragment",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uI2E_YiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.YCl_-JJLSswK0ruslaRaxq9tbj4eQ5Zlhkq80ohA79z8atjYNITJsNx9FfxGZPLrV9tpqChQP4xpYiVQv5VeAw",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu with an at sign in the query",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uP2FAYiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.gD_SPHj18i0EnMumFQJpAmgsKifs_AtTPoVhxjHCUjDlhOUwnG7D4Ebgn3FytrA7sZcvCeuIe3XHgDfjc6GExA",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu path in capitals",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS9YUlBDL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.hC_bUG3pPLLVSja_g90tNXc9VcExeojdwoW-JV4fW-_i_PeSNG5AfqcAyTZqTiJZRZlsxnmtSd2NEY1B5QxdcA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu trailing slash",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uLyIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.YUqjV4h8LkfT7KlCLbDeEckG4KLLwlj_BUJc5DXm3Xjtlv3FVcxDWkuiKw0e5Gm7qlk0rCV7qglGT8dkxjc_Kg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu another host",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS5ldmlsLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.7oVgQIp7Zqkco-WXXcYoNjpTv5GZVSW-OyeBmZ_rrmyATubnU4zxDsi7actyZxuK_W9YC_s9MlrWPD09FBdsQQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu a host that ends the same",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9ldmlscGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.zH43Q14zox0FQljRL424dSBIFNuUIdZg9QuGSKqop_SO5-3KWGcJ-lGMP69IIq4nPeELpiG5NbYocihTby0WWQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu another port",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZTo4NDQzL3hycGMvY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.wokh9rkkUcKWJSi8d6njEq6OK5BauwpuaSiHdFh63OuyJP_86OlCRzOZu2oUIDV-KywLLCC0tAVA2bEDt9fDTg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu port 80",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZTo4MC94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.qZJLCyqA5509vKMLXzXex16sxUgEbS3GN8PbBgcW7zHK0IxyCa-w355_fJQg0wJJcV_yVjv1FsR2su4deM9n9w",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu http",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cDovL3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.hhI4BvtN21CG5vv_QyXWlx1HXDIgNrh089HinI5uK5uIb4bunrr-bp2SUS2SIECHjcTXjpWpNYGWjX3VCvFCgQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu http on port 443",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cDovL3Bkcy5leGFtcGxlOjQ0My94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.kRVYJP1Z2eZvZLNX-v-LdkystClOjT63TXERGBKNVBhqAQdaB5ZYXGPNasXzMhR8jQk3-eACEClBuV4EAwvC1g",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu another scheme",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiZnRwOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.PnyW1ZzNCB_Htk4JSEXrXkkXanW6VC8QNFTzqvOJvHmN7d7K0D1Eu_biu0L6TxYgob8ewKimZ_59APzVDPE0nA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" must be http or https"
+   }
+  },
+  {
+   "name": "htu our host as a name",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZUBldmlsLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.-2h1qk99rSoX9Dw-Is6t7cyNMZ0RuUw91NFWv5n8CgLqJ1hmMT7SKN6JwlQyI84S0Z0wvFNGaYWdk40SYkavWQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" must not contain credentials"
+   }
+  },
+  {
+   "name": "htu a name before our host",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9ldmlsLmV4YW1wbGVAcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.9Jxl0Inrv7r6knZmvDmaROXIDX3FUlK2QkqoV-ReMRmXdQk4mmi7bV-pi9pRuHPblcu5ZY8ZaBxQDo76GKsgAA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" must not contain credentials"
+   }
+  },
+  {
+   "name": "htu a name and a password",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9hOmJAcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.kqxUdrjlieszbxqPvIVYLPKP2qCQ57xpWF-h7wCymUbb4Z2fbUNRSUHCpoOT5zVM_S80tGjXyK9vyl7R-MeEtA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" must not contain credentials"
+   }
+  },
+  {
+   "name": "htu the host only",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZSIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.eeNWZD0rOGcA8EqKb_TvQHoZP_eOOqT6CHpoRdFvF-ZmRDjF5T-2zhuPuBPQMd5XPLb1b0oasMk7wTlY0dcSYQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu the path only",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiL3hycGMvY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.3pg3RFxkHsn6yPw6fz588hxGAdM4gTZQnL_orY7rzplawdsJuRD-FdMjuCbN-73b1miMC-sXzjKdTNbt3q4yeg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" is not a valid URL"
+   }
+  },
+  {
+   "name": "htu no scheme",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoicGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.DBe4bYiNjfkAEArj9yILP2KblDURdlEVVRmRP3FUvxjlmOm2KY8c-7CqqscvaLuwzAWOQBEjcXDW7jrj_CQnWw",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" is not a valid URL"
+   }
+  },
+  {
+   "name": "htu an encoded letter",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci4lNjdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.0vk-xNw3RvcNyG8zUcDVptO9i4ZdcQP7lGsac5Nabsd7Hyt0o_WVHXq511kXVkT707o1cnt9UaTnisDngns-tw",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu an encoded slash",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjJTJGY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.rbIVXt2chhxAAyq0HWUZiIUdSeoWCyTNeu0TlI9ka5F_gnYsDEIoI-JShepjz6oDTsRHOsddRbJVtWbnOIL3yw",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu a dot after the host",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS4veHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.OMvnFy41tKaFqRnQwX1S3kzGEA0gKmJ0WdG_YyPLzBbNhrH3GRyemcFZSfu6RI7mOkeUos7a2lq26-ohGU7Xqg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "DPoP \"htu\" mismatch"
+   }
+  },
+  {
+   "name": "htu a number",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoxLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.fVU4Ro4Q2Lh7DSNDLH3-izeuznng8j2fhlyw0ThuDFQmBUf25wKVZJWa61RMIdCIqBJTNl6IL8ykWLQjZL8F2A",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Invalid DPoP \"htu\" type"
+   }
+  },
+  {
+   "name": "htu empty",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.l3RSCGeVS-fQUosO-o7zgIz4Lgmru0otPcnyI7ZYQm3G7ozQ7NjuI8pKKDqd8gup2EJmJPB-DjPTA9k2yYt5rQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Invalid DPoP \"htu\" type"
+   }
+  },
+  {
+   "name": "htu a port left empty",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZToveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.GiEamOhopg2ymMekY4UTQPs2uU6OmnnpVxGapw12u9CEGHv5N9Z6qrGWjJsqySBfQYtwCP0jNpC5uPYDKhWy9g",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu an empty name",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9AcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.2cPLoYOxnuxN1FnPGg1EMp2A47P3c333nrykBlgmm9cXPw21Z6WxJGRiVU8MnmBUiR4IhQBFdYE78KbGD2wfzg",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu a dot segment",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS9hLy4uL3hycGMvY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.NUT_k2NuIOso9wCm0KTb18hB9yDZhCUv1HBcL_PyF3NeTek59RRo-uDpJTdQYM4L9q6s0LKKjBr2gX7ql0UuBg",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu backslashes",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6XFxcXHBkcy5leGFtcGxlXFx4cnBjXFxjb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.fezN47ZaeQvhqqU2miyNmrhHRrkEUnTVpfjU-FNTFQqB70YYE2v2GxpA9xuwoJiuJhpJss-ctt81Rw4Vrk7RNw",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu one slash",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6L3Bkcy5leGFtcGxlL3hycGMvY29tLmF0cHJvdG8uc2VydmVyLmdldFNlc3Npb24iLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.CO4iD-lwNCMBwjS0H3_WBnZb_125dBVPQQKssQKyXorO2kFDhebyL6pzsI6EYWaX5k1VibL_XesiCmwOTu3F8Q",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu spaces round it",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiIGh0dHBzOi8vcGRzLmV4YW1wbGUveHJwYy9jb20uYXRwcm90by5zZXJ2ZXIuZ2V0U2Vzc2lvbiAiLCJpYXQiOjE3OTgwMDAwMDAsIm5vbmNlIjoidGMtb0tBSlZIaDQ5TW1rWVNCVURBOTdTamtfQzN3Q3FwZTZiNzgzcTgtYyIsImF0aCI6IlVrTTJiNDJFNTR1NGhXenVLVl9CM3p5dWxVQTZ2dE5ZakpVdl9ydTJRY2sifQ.uyGn3herv7_LYs2KfpPXg6dHWnPI8dxKruTygUI3FtYGCOllG0shJGAdooVzh04pNa3znc9xc_PIWzJYuiYM6Q",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "htu of the root, no slash",
+   "method": "POST",
+   "url": "https://pds.example/",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZSIsImlhdCI6MTc5ODAwMDAwMCwibm9uY2UiOiJ0Yy1vS0FKVkhoNDlNbWtZU0JVREE5N1Nqa19DM3dDcXBlNmI3ODNxOC1jIiwiYXRoIjoiVWtNMmI0MkU1NHU0aFd6dUtWX0Izenl1bFVBNnZ0TllqSlV2X3J1MlFjayJ9.bVKUFMbfAgERKhHocPFLcMrz7furVKxG_PHBZLHAXSE4NG9XsloVJkUUTf0MaEXinFB5fWuD76iJUeIxYE0PJw",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "a query in the request",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession?a=b",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.tB_h6zBbejoK_M4oPPfnQTAf4kmj-rjmNWcu8Ctzx7DokD3DSUPgtroSGcwFTzPxENpWNAhcUk-ZYySiWFX2gA",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "typ in capitals",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJEUG9QK0pXVCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.jSyU3l4ml9jq5y6MVMipkcw0GVXYJr8Bi-bQ2J9-1ucqDiXb-uQbhFtqBN120U0PV4xmEAbJYz7KCtFhLWQL_Q",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "typ in full",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJhcHBsaWNhdGlvbi9EUE9QK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.W2KINfjo_SVNO8au0XAau_mIdR-6I-P3mmHdMAQ6TX8swsKNRzKH7gJVNORZDiBUXPRecp3S6J_vTd1C69WDnA",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "typ missing",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJhbGciOiJFUzI1NiIsImp3ayI6eyJrdHkiOiJFQyIsIngiOiJoT1JuNE9HOElUQjdUQVF3Y0dPOUp1X3Z4am1iNW43LXpqR3JPaUdBRDlFIiwieSI6Ii0xWUlxVFNndnIzUW1qSGtnMjI3LUFtUVJTOEpMd2o4X2xQdnVmeV9lak0iLCJjcnYiOiJQLTI1NiJ9fQ.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.gY8zdLbQEELYOtb3Dse-eGZfOHTpJHEH03kgQvbRfJjLSADvdOxDlpOQo8oyraaPC1qy69W1cHtrauiyV-EzLQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: unexpected \"typ\" JWT header value"
+   }
+  },
+  {
+   "name": "alg in lower case",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6ImVzMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.sRg_bH-g9kuayofZ6d2Dn_9A5yGeVnPRtyBdIMJAsHounNQREAvLqBt-YHmqh_RJKNdRBaXreNHIYdUTG93BNg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: alg es256 is not supported either by JOSE or your javascript runtime"
+   }
+  },
+  {
+   "name": "alg missing",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImp3ayI6eyJrdHkiOiJFQyIsIngiOiJoT1JuNE9HOElUQjdUQVF3Y0dPOUp1X3Z4am1iNW43LXpqR3JPaUdBRDlFIiwieSI6Ii0xWUlxVFNndnIzUW1qSGtnMjI3LUFtUVJTOEpMd2o4X2xQdnVmeV9lak0iLCJjcnYiOiJQLTI1NiJ9fQ.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.a0omxDMkU8kOy3_dXRVPn3Z8ctRzL9l9OuQ5_PNMS2i9VqP4X0SlQhNzJbUZgekTIVfzslEKaZ5XNDws8rghBg",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: JWS \"alg\" (Algorithm) Header Parameter missing or invalid"
+   }
+  },
+  {
+   "name": "kid, jku and x5c",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In0sImtpZCI6ImsiLCJqa3UiOiJodHRwczovL2V2aWwuZXhhbXBsZS8iLCJ4NWMiOlsiTUlJIl19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.X9OA0H9T6ptRh0WNwLDfQ4sTLtLmqwX3breI9YY6c6RHZthMBmkjCMQTevQUhlme4fIjJgtmb3U1LiJV39gNmQ",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "b64 false",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In0sImI2NCI6ZmFsc2V9.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.9402Z1xHs_jj-J16-3in3NYO6bkKbho6qcT5cka_UZdxwGCycTNinPblcMICSSEA9zitvfCO9lSit2yAPZcTXQ",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "crit empty",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In0sImNyaXQiOltdfQ.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.MYldOMC1_5RIqdPEtvPvBIxQIwjut8pCcq5uMnIDkEBfuztSO_yLsjTC9wMk80zI96KqEC8XKa1SIpKqZ-dyiA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: \"crit\" (Critical) Header Parameter MUST be an array of non-empty strings when present"
+   }
+  },
+  {
+   "name": "crit null",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In0sImNyaXQiOm51bGx9.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.ipq6LIZQRmoq7JfpPOQ8hb6veKIjvw9ly7of8-Xhdv0PUyZwXXz0w5NdE08xasUEXZImsISgOwqOWF5X48HhaA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: \"crit\" (Critical) Header Parameter MUST be an array of non-empty strings when present"
+   }
+  },
+  {
+   "name": "crit b64",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In0sImNyaXQiOlsiYjY0Il0sImI2NCI6dHJ1ZX0.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.gU6Wr8VXdOAsDh4M0P_eRLUDYtCAgbI7njZAxOy_LMSXasbMwW3MucMdTNA8PfiHnLZ672F0Phl2aa6b2MGG_g",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "jwk text",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjoie1wia3R5XCI6XCJFQ1wiLFwieFwiOlwiaE9SbjRPRzhJVEI3VEFRd2NHTzlKdV92eGptYjVuNy16akdyT2lHQUQ5RVwiLFwieVwiOlwiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTVwiLFwiY3J2XCI6XCJQLTI1NlwifSJ9.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.LMg3C8QeyGrYF5SHDEpkhihmgsZTllx-XfRrARHJvuyGyTDLjQL-Z6830xT6apWoLDBMAEndMU4Fv7CgzXVf_g",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: \"jwk\" (JSON Web Key) Header Parameter must be a JSON object"
+   }
+  },
+  {
+   "name": "jwk with alg, use and key_ops of something else",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2IiwiYWxnIjoiUlMyNTYiLCJ1c2UiOiJlbmMiLCJrZXlfb3BzIjpbImRlY3J5cHQiXX19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.fnWRplwms1QPsxZ1vVaVMjyjj77PL2P_C12bkoRCz5h-fEMq_DShSyjWQ2xCbG9ruB0o0dBXjReE_af9CK8pOA",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "jwk with d null",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2IiwiZCI6bnVsbH19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.N6h5BZlCZ28mck9u2jAO6Sq0e1UXmo9moxVZvGGzmSmuysMm26ELj9vpOR7BL68IXR2s0dwCvOwJruRO4ynaow",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "jwk with no y",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJjcnYiOiJQLTI1NiJ9fQ.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0._L1tQt7AnA06dM0fvNfZNfK7OKbXLYc52CYCtj6SOqBrZhKlkP0LC1ewgJ0oazIEzJJO-NvsE-nQCQrSc2G-NA",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof"
+   }
+  },
+  {
+   "name": "jwk with x padded",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUU9IiwieSI6Ii0xWUlxVFNndnIzUW1qSGtnMjI3LUFtUVJTOEpMd2o4X2xQdnVmeV9lak0iLCJjcnYiOiJQLTI1NiJ9fQ.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.fk7xhIDftnEfmaZBKSlCVJDvLpZVK8T1ZfMer2Sj1PKrYQsE04YFpafi6A4ZyP7Ndf4sE2KIYkXxr9lfYGrv3g",
+   "answer": {
+    "jkt": "oRvZdnftFpy-iCZ2TsRn2sCH5vGI__FTJwz9RVqo6Wk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "jwk whose x begins with zero",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6IkFMem5NeVItRTNvQ0EtWEE0N09iQ2VHOVJDYVlGa2VGRlk1ZmVaRnduTTAiLCJ5IjoidkxEQkJBQ25vTk13MEZkQXBCWWphdV9KNXFfS0Z5Z1cwN2dpNmtmZF8wYyIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.K7FQUnDeBqtZKRv7Ek9libTO4q3sB5enOUgURdxQY6E2LQoQJevyIIWuAKYB9a0UyWT4jlgr3TUvFa7WDczk4Q",
+   "answer": {
+    "jkt": "1thR1DeoxDbmRJYj2sk4DfmrNhAL0H8u-KSRk2o1vnQ",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "jwk whose x has its first zero left out",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6InZPY3pKSDRUZWdJRDVjRGpzNXNKNGIxRUpwZ1dSNFVWamw5NWtYQ2N6USIsInkiOiJ2TERCQkFDbm9OTXcwRmRBcEJZamF1X0o1cV9LRnlnVzA3Z2k2a2ZkXzBjIiwiY3J2IjoiUC0yNTYifX0.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.JWtVg50eK1KzIu3gbVy8D1OhvBDoYVyYpxAuOXAexpRjuCtGrN6ksR2aw4dHW_3KzxhhspnyEooZFPkDoOPf4Q",
+   "answer": {
+    "jkt": "zm0IrfYO31vd-i9tvEqwzB0epLmjRNDlSusoRZll7Rg",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "jwk with x and y the other way round",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6Ii0xWUlxVFNndnIzUW1qSGtnMjI3LUFtUVJTOEpMd2o4X2xQdnVmeV9lak0iLCJ5IjoiaE9SbjRPRzhJVEI3VEFRd2NHTzlKdV92eGptYjVuNy16akdyT2lHQUQ5RSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.FP__6y-ThvVtf95A1AGGG0WVAbD1h6xgOjDix3HBKQDnqazm5rZqVfgLQQ_r_VDKNFbXhR3DWq5Drsc3YVd06A",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof"
+   }
+  },
+  {
+   "name": "header a list",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "W3sidHlwIjoiZHBvcCtqd3QiLCJhbGciOiJFUzI1NiIsImp3ayI6eyJrdHkiOiJFQyIsIngiOiJoT1JuNE9HOElUQjdUQVF3Y0dPOUp1X3Z4am1iNW43LXpqR3JPaUdBRDlFIiwieSI6Ii0xWUlxVFNndnIzUW1qSGtnMjI3LUFtUVJTOEpMd2o4X2xQdnVmeV9lak0iLCJjcnYiOiJQLTI1NiJ9fV0.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.zMvvyCyYGmO-m7XlSmOBSg1AEulFncLhVG6thQD8kmeWgRiJOoVe0V111G9hEG2KaG-D9-2lspuZk1OJVQHPdw",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: JWS \"alg\" (Algorithm) Header Parameter missing or invalid"
+   }
+  },
+  {
+   "name": "signature padded",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.2_MOyZfdrbxo2ybZkrTm7MrReg6F2eXUR6pAU8gJJ6DJUYG11hhX1HIAfAqJj_G7-wSYaZ56DvhymInyixMYOg==",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "signature in DER",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.MEUCIQDPASdt2311tGKTZf39t3e_8AlcPHo79FPi8owpNVGYSgIgCt2w3xPqCxOj73VmqTVXIudBjkCn0IvFHEQz5BFyeVQ",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: signature verification failed"
+   }
+  },
+  {
+   "name": "signature cut short",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.eKmwS57rY2-vJfFjm4m_u29OI5bMaaCnKby13tWr4aRTK_vB54b2x-ikqzWjj-UEyouTD1whJh_h49zZDaHq",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: signature verification failed"
+   }
+  },
+  {
+   "name": "signature empty",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: signature verification failed"
+   }
+  },
+  {
+   "name": "two parts",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: Invalid Compact JWS"
+   }
+  },
+  {
+   "name": "four parts",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.Pqdo7h9iOB21kOxlVH44EzPg3zHw0LGxejZrcO7IksUSJWueXEYXtOtbc9wPK1FCGwSIknpbc0LwWHUniMoxEw.",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: Invalid Compact JWS"
+   }
+  },
+  {
+   "name": "two proofs in one header",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.o6jQkPG4ekPZda9gEJNqHJLR7NW2qZDPVgA151VhIBi9tLJg8sUFNEHYS8ICeBQKWRI8cgD5x74qdRleWY6aXw, eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.0WnBEWUSDyHtsHmMuTeo124YIvu5lNpLq_C_i73ycYe7nn7KQbt-fGZnfzAOlDUXci_Hk59cemdNY47oiiiwvw",
+   "answer": {
+    "error": "invalid_dpop_proof",
+    "description": "Failed to verify DPoP proof: Invalid Compact JWS"
+   }
+  },
+  {
+   "name": "header padded",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In0sImtpZCI6ImFiIn0=.eyJqdGkiOiJvbmUiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.weoo1tAfhl_hFRQkpSC0KB_F8HbNWf46_m1NjVyddRvPslGpOPkELsxabKsdI7IJQmDBO_hpwKUyRlik7yEd9w",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "one"
+   }
+  },
+  {
+   "name": "a jti of 9,000 characters",
+   "method": "POST",
+   "url": "https://pds.example/xrpc/com.atproto.server.getSession",
+   "access_token": "an.access.token",
+   "proof": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6ImhPUm40T0c4SVRCN1RBUXdjR085SnVfdnhqbWI1bjctempHck9pR0FEOUUiLCJ5IjoiLTFZSXFUU2d2cjNRbWpIa2cyMjctQW1RUlM4Skx3ajhfbFB2dWZ5X2VqTSIsImNydiI6IlAtMjU2In19.eyJqdGkiOiJ4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgiLCJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cHM6Ly9wZHMuZXhhbXBsZS94cnBjL2NvbS5hdHByb3RvLnNlcnZlci5nZXRTZXNzaW9uIiwiaWF0IjoxNzk4MDAwMDAwLCJub25jZSI6InRjLW9LQUpWSGg0OU1ta1lTQlVEQTk3U2prX0Mzd0NxcGU2Yjc4M3E4LWMiLCJhdGgiOiJVa00yYjQyRTU0dTRoV3p1S1ZfQjN6eXVsVUE2dnROWWpKVXZfcnUyUWNrIn0.0qKUfXKKZMmktsFobrsQWLEEmslXCJRIB2X2b5GnUeBeYEy_hr-d7tPiHb2_flxE612lP20Y-n8STGMMOio5WQ",
+   "answer": {
+    "jkt": "881lqdKdME4kyM1BzPYgoDBnMbbzQSKhyoW8uHuIzyk",
+    "jti": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   }
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+  "uri": "at://did:plc:4v4y5r3lwsbtmsxhile2ljac/com.atproto.lexicon.schema/app.bsky.authManageProfile",
+  "cid": "bafyreigmyej522mei4o3i4li73b7wplldw3mxd6uniz6ru5dgxcx2tmote",
+  "value": {
+    "id": "app.bsky.authManageProfile",
+    "defs": {
+      "main": {
+        "type": "permission-set",
+        "title": "Manage Bluesky Profile",
+        "detail": "Update profile data, as well as status and public chat visibility.",
+        "title:lang": {},
+        "detail:lang": {},
+        "permissions": [
+          {
+            "type": "permission",
+            "action": [
+              "create",
+              "update",
+              "delete"
+            ],
+            "resource": "repo",
+            "collection": [
+              "app.bsky.actor.link",
+              "app.bsky.actor.profile",
+              "app.bsky.actor.status",
+              "app.bsky.notification.declaration"
+            ]
+          }
+        ]
+      }
+    },
+    "$type": "com.atproto.lexicon.schema",
+    "lexicon": 1
+  }
+}

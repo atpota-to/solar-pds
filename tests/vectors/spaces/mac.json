@@ -1,0 +1,983 @@
+{
+ "about": "Accept-Signature as the host parses it (found: false is no request for this profile, which is not an error there); the headers of the answers with their signature bases; and what a syncer accepts. The shared secret is that of keys kemP256 and ephemeralP256, kem.json good[0].",
+ "made_by": "mac.mjs",
+ "reference": "@atproto/space 0.1.3, star 0.1.2, crypto 0.5.9, syntax 0.8.0, structured-headers 1.0.1",
+ "shared_secret": "8a44a3d0462b8627731050caa59f093600587525003f4a2264dae9eb5ec27b89",
+ "kem_private": "4141414141414141414141414141414141414141414141414141414141414141",
+ "commit": {
+  "ver": 1,
+  "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+  "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+  "rev": "3mwcj3b6uak2f",
+  "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=",
+  "data_hex": "ce3509a0760c4572f910e45bbb1708dcce75973cb65bf61b129da04c069445c8"
+ },
+ "record": {
+  "uri": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/3kbcq3p7ad400",
+  "cid": "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq"
+ },
+ "requests": [
+  {
+   "name": "as the reference makes it",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "for a record",
+   "profile": "atproto-space-record",
+   "accept_signature": "mac=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\"",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "no header",
+   "profile": "atproto-space-commit",
+   "accept_signature": null,
+   "accepted": true,
+   "found": false
+  },
+  {
+   "name": "empty header",
+   "profile": "atproto-space-commit",
+   "accept_signature": "",
+   "accepted": true,
+   "found": false
+  },
+  {
+   "name": "the other profile only",
+   "profile": "atproto-space-record",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": true,
+   "found": false
+  },
+  {
+   "name": "both profiles",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\", r=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\"",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "both profiles, for the record",
+   "profile": "atproto-space-record",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\", r=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\"",
+   "accepted": true,
+   "value": {
+    "label": "r",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "a request for another tag that is nonsense for us",
+   "profile": "atproto-space-commit",
+   "accept_signature": "x=(\"@method\" \"@path\");created;keyid=\"k\";tag=\"web\", mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "tag before keyid",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);tag=\"atproto-space-commit\";keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\"",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-commit\";sf);tag=\"atproto-space-commit\";keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "alg named",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";alg=\"hmac-sha256\";tag=\"atproto-space-commit\"",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";alg=\"hmac-sha256\";tag=\"atproto-space-commit\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "extra spaces",
+   "profile": "atproto-space-commit",
+   "accept_signature": "  mac=(  \"atproto-space-commit\";  sf  );  keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";  tag=\"atproto-space-commit\"  ",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "sf=?1",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf=?1);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "odd label",
+   "profile": "atproto-space-commit",
+   "accept_signature": "*a.b-c_1=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": true,
+   "value": {
+    "label": "*a.b-c_1",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "keyid twice, the last one right",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zBad\";keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa",
+    "signatureParams": "(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\""
+   },
+   "found": true,
+   "usable": true
+  },
+  {
+   "name": "label twice: the first is gone",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\", mac=(\"@method\");tag=\"other\"",
+   "accepted": true,
+   "found": false
+  },
+  {
+   "name": "keyid that is a DID but not a key",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:plc:ewvi7nxzyoun6zhxrhs64oiz\";tag=\"atproto-space-commit\"",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+    "signatureParams": "(\"atproto-space-commit\";sf);keyid=\"did:plc:ewvi7nxzyoun6zhxrhs64oiz\";tag=\"atproto-space-commit\""
+   },
+   "found": true,
+   "usable": false,
+   "key_error": "SpaceKemError: invalid KEM key"
+  },
+  {
+   "name": "keyid on K-256",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66\";tag=\"atproto-space-commit\"",
+   "accepted": true,
+   "value": {
+    "label": "mac",
+    "keyShare": "did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66",
+    "signatureParams": "(\"atproto-space-commit\";sf);keyid=\"did:key:zQ3shWvyijpsQ2cCo7d4u9e3jdMgZM8Ry8bxNMSDt8vr7mm66\";tag=\"atproto-space-commit\""
+   },
+   "found": true,
+   "usable": false,
+   "key_error": "SpaceKemError: KEM key must be a P-256 did:key"
+  },
+  {
+   "name": "keyid as a token",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=abc;tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "missing or malformed keyid",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "no keyid",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "missing or malformed keyid",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "keyid is not a DID",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"abc\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "missing or malformed keyid",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "keyid is a bare multikey",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "missing or malformed keyid",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "no tag",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\"",
+   "accepted": true,
+   "found": false
+  },
+  {
+   "name": "tag as a token",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=atproto-space-commit",
+   "accepted": true,
+   "found": false
+  },
+  {
+   "name": "created",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);created=1;keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "unsupported MAC parameter: created",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "created with no value",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);created;keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "unsupported MAC parameter: created",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "expires",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);expires=1;keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "unsupported MAC parameter: expires",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "nonce",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);nonce=\"a\";keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "unsupported MAC parameter: nonce",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "unknown parameter",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\";foo",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "unsupported MAC parameter: foo",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "another alg",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";alg=\"hmac-sha512\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC algorithm must be hmac-sha256",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "alg as a token",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";alg=hmac-sha256;tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC algorithm must be hmac-sha256",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "two with the tag",
+   "profile": "atproto-space-commit",
+   "accept_signature": "a=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\", b=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "more than one MAC requested with tag \"atproto-space-commit\"",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "component without sf",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\");keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "sf=?0",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf=?0);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "component with sf and bs",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf;bs);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "component with key",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";key=\"data\");keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "two components",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf \"@status\");keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "no components",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=();keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "the record header under the commit tag",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "component in upper case",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"Atproto-Space-Commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "component as a token",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(atproto-space-commit;sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC must cover exactly (\"atproto-space-commit\";sf)",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "not an inner list",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=\"atproto-space-commit\";keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": true,
+   "found": false
+  },
+  {
+   "name": "does not parse",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "malformed Accept-Signature header",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "a member that does not parse beside ours",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\", B=1",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "malformed Accept-Signature header",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "comma at the end",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\",",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "malformed Accept-Signature header",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "unquoted keyid with colons (a token)",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa;tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "missing or malformed keyid",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "a date in another member",
+   "profile": "atproto-space-commit",
+   "accept_signature": "x=@1, mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "malformed Accept-Signature header",
+   "code": "InvalidSpaceMac"
+  }
+ ],
+ "responses": [
+  {
+   "name": "commit",
+   "profile": "atproto-space-commit",
+   "accept_signature": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "label": "mac",
+   "signature_params": "(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "base": "\"atproto-space-commit\";sf: ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:\n\"@signature-params\": (\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:UCSzsqZe6uAcMaRCNvgurI0TIdDCYQN60gWjCLxacUs=:"
+   }
+  },
+  {
+   "name": "record",
+   "profile": "atproto-space-record",
+   "accept_signature": "mac=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\"",
+   "label": "mac",
+   "signature_params": "(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\"",
+   "base": "\"atproto-space-record\";sf: uri=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/3kbcq3p7ad400\", cid=\"bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq\"\n\"@signature-params\": (\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\"",
+   "headers": {
+    "atproto-space-record": "uri=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/3kbcq3p7ad400\", cid=\"bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq\"",
+    "signature-input": "mac=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\"",
+    "signature": "mac=:xIZMOhfEv6RPTnkRFux7YMajxzEvkP4i5rfNx/pGw0I=:"
+   }
+  },
+  {
+   "name": "the label and the order asked for are kept, the spaces are not",
+   "profile": "atproto-space-commit",
+   "accept_signature": " q.1=( \"atproto-space-commit\";sf=?1 );tag=\"atproto-space-commit\";  alg=\"hmac-sha256\";keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\"",
+   "label": "q.1",
+   "signature_params": "(\"atproto-space-commit\";sf);tag=\"atproto-space-commit\";alg=\"hmac-sha256\";keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\"",
+   "base": "\"atproto-space-commit\";sf: ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:\n\"@signature-params\": (\"atproto-space-commit\";sf);tag=\"atproto-space-commit\";alg=\"hmac-sha256\";keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\"",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "q.1=(\"atproto-space-commit\";sf);tag=\"atproto-space-commit\";alg=\"hmac-sha256\";keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\"",
+    "signature": "q.1=:Ngtf5rXlaE4vF38m8dSMTgAi3VsTYGDq5HvDyhR/8pM=:"
+   }
+  }
+ ],
+ "commit_checks": [
+  {
+   "name": "as made",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:UCSzsqZe6uAcMaRCNvgurI0TIdDCYQN60gWjCLxacUs=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": true
+  },
+  {
+   "name": "members with other white space between: covered in canonical form",
+   "headers": {
+    "atproto-space-commit": "ver=1  ,\trepo=\"did:plc:aaaabbbbccccddddeeeeffff\"  ,\tspace=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\"  ,\trev=\"3mwcj3b6uak2f\"  ,\tdata=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:UCSzsqZe6uAcMaRCNvgurI0TIdDCYQN60gWjCLxacUs=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": true
+  },
+  {
+   "name": "keys in another order, and so signed",
+   "headers": {
+    "atproto-space-commit": "data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:, rev=\"3mwcj3b6uak2f\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", repo=\"did:plc:aaaabbbbccccddddeeeeffff\", ver=1",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:sUA6/BC6mNSwRx2uTshPDqgz/KSXfpctirulm2I9JIw=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": true
+  },
+  {
+   "name": "an extra key, signed",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:, extra=1",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:Cs33RdYzdEY3KVUG9MgeijxngwuN4buCjBsIF9cOaR4=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": true
+  },
+  {
+   "name": "ver has a parameter, signed",
+   "headers": {
+    "atproto-space-commit": "ver=1;x, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:wRQhvh8+Lcx+ijqKS0ydrUZW941HjN2UrGmu+C4Y4TI=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": true
+  },
+  {
+   "name": "created in the answer, signed",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);created=5;keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:750FUmfDbZGVSOfpx+8Qil9Y9hb3Yr01dXvQqS7djds=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": true
+  },
+  {
+   "name": "no keyid in the answer, signed",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);tag=\"atproto-space-commit\"",
+    "signature": "mac=:ENxXV2K5DHKNqJK/E+LFh7ntuwjj5l008/jcGoGEx6Q=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": true
+  },
+  {
+   "name": "data without padding, signed as written",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:7NAmtguzpNLrc+0R+kzKbYvIct27ZrjapthfNXJmDJ4=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": true
+  },
+  {
+   "name": "keys in another order, signature unchanged",
+   "headers": {
+    "atproto-space-commit": "data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:, rev=\"3mwcj3b6uak2f\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", repo=\"did:plc:aaaabbbbccccddddeeeeffff\", ver=1",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:UCSzsqZe6uAcMaRCNvgurI0TIdDCYQN60gWjCLxacUs=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC does not match",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "another key secret",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:HTWmxndBf+j8vN3J2fAXlNo+4oeb/81kuXseKQ6+9Cw=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC does not match",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "another keyid in the answer",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaemu5viSrXFCjxg3KigUcZ57xLDhgQBHMCJTZtatnsZjM6\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:jBKZuzNHjAYat4nRtssUR/+Sl1LGb4cChREKLanu+jI=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "signature keyid does not match the expected key",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "another alg",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\";alg=\"hmac-sha512\"",
+    "signature": "mac=:Bf02DKEWWHxsAitPK4Ub6iPy54pAlASiVJZDgFKvV3o=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "signature algorithm must be hmac-sha256",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "no covered header",
+   "headers": {
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:UCSzsqZe6uAcMaRCNvgurI0TIdDCYQN60gWjCLxacUs=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "missing or malformed atproto-space-commit header",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "no Signature",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\""
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "missing or malformed signature headers",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "no Signature-Input",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature": "mac=:UCSzsqZe6uAcMaRCNvgurI0TIdDCYQN60gWjCLxacUs=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "missing or malformed signature headers",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "MAC cut to 16 bytes",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:UCSzsqZe6uAcMaRCNvgurA==:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "MAC does not match",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "ver is a string, signed",
+   "headers": {
+    "atproto-space-commit": "ver=\"1\", repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:RltgmRVHdib8c6N3w1hd9PGzlYqFyawmmzxyX5VMqe4=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "commit does not match its MAC",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "ver is 2, signed",
+   "headers": {
+    "atproto-space-commit": "ver=2, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:diqbOmhxUMgiO1nPldfCznTvnZjhjQL6UxLSt45xgzA=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "commit does not match its MAC",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "rev missing, signed",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:jrC0p+n5CFyyq4cpFIQElbQq+TXnd38CmN3R3tTueaI=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "commit does not match its MAC",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "data is a string, signed",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=\"zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=\"",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:mfDdJ+Y1eciIwE7JDM87au4Qh8dSH/8vtC35lnkO0Ow=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "commit does not match its MAC",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "another commit in the body",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:UCSzsqZe6uAcMaRCNvgurI0TIdDCYQN60gWjCLxacUs=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2g",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "commit does not match its MAC",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "repo in other case, signed",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"DID:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:kZMtl3vK2+BVj2ysvFULKKZG2+3hndk8Pzi0taf8hcQ=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "commit does not match its MAC",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "data missing, signed",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\"",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:NIS6P5l8n//x+gVxr99F32+QmcvnmrgtCZsWydmomws=:"
+   },
+   "commit": {
+    "ver": 1,
+    "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "rev": "3mwcj3b6uak2f",
+    "data": "zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg="
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "commit does not match its MAC",
+   "code": "InvalidSpaceMac"
+  }
+ ],
+ "record_checks": [
+  {
+   "name": "as made",
+   "uri": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/3kbcq3p7ad400",
+   "cid": "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq",
+   "headers": {
+    "atproto-space-record": "uri=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/3kbcq3p7ad400\", cid=\"bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq\"",
+    "signature-input": "mac=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\"",
+    "signature": "mac=:xIZMOhfEv6RPTnkRFux7YMajxzEvkP4i5rfNx/pGw0I=:"
+   },
+   "accepted": true
+  },
+  {
+   "name": "another uri",
+   "uri": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/3kbcq3p7ad400x",
+   "cid": "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq",
+   "headers": {
+    "atproto-space-record": "uri=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/3kbcq3p7ad400\", cid=\"bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq\"",
+    "signature-input": "mac=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\"",
+    "signature": "mac=:xIZMOhfEv6RPTnkRFux7YMajxzEvkP4i5rfNx/pGw0I=:"
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "record does not match its MAC",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "another cid",
+   "uri": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/3kbcq3p7ad400",
+   "cid": "bafyreigbtj4x7ip5legnfznufuopl4sg4knzc2cof6duas4b3q2fy6swua",
+   "headers": {
+    "atproto-space-record": "uri=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/3kbcq3p7ad400\", cid=\"bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq\"",
+    "signature-input": "mac=(\"atproto-space-record\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-record\"",
+    "signature": "mac=:xIZMOhfEv6RPTnkRFux7YMajxzEvkP4i5rfNx/pGw0I=:"
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "record does not match its MAC",
+   "code": "InvalidSpaceMac"
+  },
+  {
+   "name": "a commit MAC in its place",
+   "uri": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/3kbcq3p7ad400",
+   "cid": "bafyreiclp443lavogvhj3d2ob2cxbfuscni2k5jk7bebjzg7khl3esabwq",
+   "headers": {
+    "atproto-space-commit": "ver=1, repo=\"did:plc:aaaabbbbccccddddeeeeffff\", space=\"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400\", rev=\"3mwcj3b6uak2f\", data=:zjUJoHYMRXL5EORbuxcI3M51lzy2W/YbEp2gTAaURcg=:",
+    "signature-input": "mac=(\"atproto-space-commit\";sf);keyid=\"did:key:zDnaeapfEgxvSSk7DKHJmxv2dWNP3msb1zdVxJJuq2aLpciDa\";tag=\"atproto-space-commit\"",
+    "signature": "mac=:UCSzsqZe6uAcMaRCNvgurI0TIdDCYQN60gWjCLxacUs=:"
+   },
+   "accepted": false,
+   "error": "SpaceMacError",
+   "message": "missing or malformed signature with tag \"atproto-space-record\"",
+   "code": "InvalidSpaceMac"
+  }
+ ]
+}

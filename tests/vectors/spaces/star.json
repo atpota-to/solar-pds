@@ -1,0 +1,1764 @@
+{
+ "about": "STAR archives in hex: the framing alone, then the two profiles as readRepoStar and readSpaceMetaStar take them. The first 56 framing cases are the fixtures of microcosm.blue/star, MIT or Apache-2.0, copied from packages/star/tests/interop.",
+ "made_by": "star.mjs",
+ "reference": "@atproto/space 0.1.3, star 0.1.2, crypto 0.5.9, syntax 0.8.0, structured-headers 1.0.1",
+ "framing": [
+  {
+   "name": "microcosm interop: minimal: empty-string $type, no pairs",
+   "hex": "2a6c010008a16524747970656000",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706560",
+    "pairs": []
+   }
+  },
+  {
+   "name": "microcosm interop: empty-string $type, one empty-key/empty-val",
+   "hex": "2a6c010008a16524747970656001000000",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706560",
+    "pairs": [
+     [
+      "",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: empty-string $type, two empty-key/empty-val pairs",
+   "hex": "2a6c010008a16524747970656001000001000000",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706560",
+    "pairs": [
+     [
+      "",
+      ""
+     ],
+     [
+      "",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: short non-empty $type, no pairs",
+   "hex": "2a6c01000ba16524747970656361626300",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706563616263",
+    "pairs": []
+   }
+  },
+  {
+   "name": "microcosm interop: non-ascii $type is allowed (if discouraged)",
+   "hex": "2a6c01000ba165247479706563e2988500",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706563e29885",
+    "pairs": []
+   }
+  },
+  {
+   "name": "microcosm interop: non-http-friendly utf-8 $type is allowed (if discouraged)",
+   "hex": "2a6c01000ea1652474797065666120622f220000",
+   "accepted": true,
+   "value": {
+    "meta": "a1652474797065666120622f2200",
+    "pairs": []
+   }
+  },
+  {
+   "name": "microcosm interop: additional meta key, no pairs",
+   "hex": "2a6c010017a2652474797065636162636662616e616e61646c6f616600",
+   "accepted": true,
+   "value": {
+    "meta": "a2652474797065636162636662616e616e61646c6f6166",
+    "pairs": []
+   }
+  },
+  {
+   "name": "microcosm interop: additional meta key with $-prefix, no pairs",
+   "hex": "2a6c010013a26524747970656361626366246f746865720100",
+   "accepted": true,
+   "value": {
+    "meta": "a26524747970656361626366246f7468657201",
+    "pairs": []
+   }
+  },
+  {
+   "name": "microcosm interop: multi-byte meta varint length prefix",
+   "hex": "2a6c01008001a2652474797065606666696c6c6572786f44444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444400",
+   "accepted": true,
+   "value": {
+    "meta": "a2652474797065606666696c6c6572786f444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
+    "pairs": []
+   }
+  },
+  {
+   "name": "microcosm interop: structured meta values are allowed",
+   "hex": "2a6c010010a26361727280652474797065636162630101aa01bb00",
+   "accepted": true,
+   "value": {
+    "meta": "a2636172728065247479706563616263",
+    "pairs": [
+     [
+      "aa",
+      "bb"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: non-empty $type, empty key/nul byte val",
+   "hex": "2a6c01000ba1652474797065636162630100010000",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706563616263",
+    "pairs": [
+     [
+      "",
+      "00"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: non-empty $type, nul byte key/empty val",
+   "hex": "2a6c01000ba1652474797065636162630101000000",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706563616263",
+    "pairs": [
+     [
+      "00",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: biggest single-byte key prefix (=varint 127)",
+   "hex": "2a6c010008a165247479706560017f444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444440000",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706560",
+    "pairs": [
+     [
+      "44444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: smallest two-byte key prefix (=varint 128)",
+   "hex": "2a6c010008a16524747970656001800144444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444440000",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706560",
+    "pairs": [
+     [
+      "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: biggest single-byte val prefix (=varint 127)",
+   "hex": "2a6c010008a16524747970656001007f4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444400",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706560",
+    "pairs": [
+     [
+      "",
+      "44444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: smallest two-byte val prefix (=varint 128)",
+   "hex": "2a6c010008a16524747970656001008001444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444400",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706560",
+    "pairs": [
+     [
+      "",
+      "4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: a few non-empty pairs",
+   "hex": "2a6c01000ba1652474797065636162630101aa01bb0102ccdd02eeff00",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706563616263",
+    "pairs": [
+     [
+      "aa",
+      "bb"
+     ],
+     [
+      "ccdd",
+      "eeff"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: non-sorted key order (format is ordered, not sorted)",
+   "hex": "2a6c01000ba1652474797065636162630101ff000101aa0000",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706563616263",
+    "pairs": [
+     [
+      "ff",
+      ""
+     ],
+     [
+      "aa",
+      ""
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: duplicate non-empty keys are allowed",
+   "hex": "2a6c01000ba1652474797065636162630101aa01bb0101aa01cc00",
+   "accepted": true,
+   "value": {
+    "meta": "a165247479706563616263",
+    "pairs": [
+     [
+      "aa",
+      "bb"
+     ],
+     [
+      "aa",
+      "cc"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "microcosm interop: missing magic (empty)",
+   "hex": "",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid magic bytes"
+  },
+  {
+   "name": "microcosm interop: missing magic",
+   "hex": "08a16524747970656000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid magic bytes"
+  },
+  {
+   "name": "microcosm interop: magic only (meta with $type is required)",
+   "hex": "2a6c0100",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: truncated magic",
+   "hex": "2a6c01",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid magic bytes"
+  },
+  {
+   "name": "microcosm interop: wrong magic (0x01 instead of nul fourth byte)",
+   "hex": "2a6c010108a16524747970656000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid magic bytes"
+  },
+  {
+   "name": "microcosm interop: truncated within meta length prefix",
+   "hex": "2a6c010080",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: zero-sized meta",
+   "hex": "2a6c01000000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid metadata"
+  },
+  {
+   "name": "microcosm interop: non-map meta (int 1)",
+   "hex": "2a6c0100010100",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "metadata must be a map with a $type"
+  },
+  {
+   "name": "microcosm interop: non-map meta (array)",
+   "hex": "2a6c0100018000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "metadata must be a map with a $type"
+  },
+  {
+   "name": "microcosm interop: missing meta $type",
+   "hex": "2a6c010001a000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "metadata must be a map with a $type"
+  },
+  {
+   "name": "microcosm interop: non-string meta $type value",
+   "hex": "2a6c010008a16524747970650100",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "metadata must be a map with a $type"
+  },
+  {
+   "name": "microcosm interop: non-string meta key (invalid drisl)",
+   "hex": "2a6c01000aa201606524747970656000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid metadata"
+  },
+  {
+   "name": "microcosm interop: duplicate meta $type key (invalid drisl)",
+   "hex": "2a6c01000fa2652474797065606524747970656000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid metadata"
+  },
+  {
+   "name": "microcosm interop: non-canonical meta serialization",
+   "hex": "2a6c01000ba265247479706560617e6000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "metadata is not canonical DRISL"
+  },
+  {
+   "name": "microcosm interop: meta with too-short length prefix",
+   "hex": "2a6c010007a16524747970656000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid metadata"
+  },
+  {
+   "name": "microcosm interop: meta with trailing nul padding",
+   "hex": "2a6c010009a1652474797065600000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid metadata"
+  },
+  {
+   "name": "microcosm interop: meta shorter than its length with no padding or data following",
+   "hex": "2a6c010009a165247479706560",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: non-canonical meta length prefix",
+   "hex": "2a6c01008800a16524747970656000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "non-canonical varint"
+  },
+  {
+   "name": "microcosm interop: >9-byte meta length prefix (should reject the varint, not OOM)",
+   "hex": "2a6c010080808080808080808001a16524747970656000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "varint too long"
+  },
+  {
+   "name": "microcosm interop: invalid control byte following meta",
+   "hex": "2a6c010008a16524747970656002000000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid control byte: 2"
+  },
+  {
+   "name": "microcosm interop: missing terminating null byte",
+   "hex": "2a6c010008a165247479706560",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: double terminating null byte",
+   "hex": "2a6c010008a1652474797065600000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected bytes after end of archive"
+  },
+  {
+   "name": "microcosm interop: non-null byte after terminator",
+   "hex": "2a6c010008a1652474797065600001",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected bytes after end of archive"
+  },
+  {
+   "name": "microcosm interop: empty key no value",
+   "hex": "2a6c010008a1652474797065600100",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: truncated before key content",
+   "hex": "2a6c010008a1652474797065600101",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: truncated multi-byte key length prefix",
+   "hex": "2a6c010008a1652474797065600180",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: truncated mid-key content",
+   "hex": "2a6c010008a1652474797065600103aa",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: non-canonical varint zero-length key prefix",
+   "hex": "2a6c010008a1652474797065600180000000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "non-canonical varint"
+  },
+  {
+   "name": "microcosm interop: non-canonical varint zero as terminator",
+   "hex": "2a6c010008a1652474797065608000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid control byte: 128"
+  },
+  {
+   "name": "microcosm interop: non-canonical non-zero-length key prefix",
+   "hex": "2a6c010008a165247479706560018100aa0000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "non-canonical varint"
+  },
+  {
+   "name": "microcosm interop: present key no value",
+   "hex": "2a6c010008a1652474797065600101aa",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: truncated value after length prefix",
+   "hex": "2a6c010008a1652474797065600101aa01",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: truncated multi-byte value length prefix",
+   "hex": "2a6c010008a165247479706560010080",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: truncated mid-value",
+   "hex": "2a6c010008a1652474797065600101aa02bb",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "microcosm interop: non-canonical zero value length prefix",
+   "hex": "2a6c010008a1652474797065600100800000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "non-canonical varint"
+  },
+  {
+   "name": "microcosm interop: non-canonical non-zero-length value prefix",
+   "hex": "2a6c010008a16524747970656001008100bb00",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "non-canonical varint"
+  },
+  {
+   "name": "microcosm interop: invalid control byte after data pair",
+   "hex": "2a6c010008a16524747970656001000002000000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid control byte: 2"
+  },
+  {
+   "name": "one byte at a time is the same",
+   "hex": "2a6c010009a16524747970656178010161010100",
+   "accepted": true,
+   "value": {
+    "meta": "a16524747970656178",
+    "pairs": [
+     [
+      "61",
+      "01"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "nine-byte varint, value 2^56 (longer than the input)",
+   "hex": "2a6c0100808080808080808001",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "key at the limit",
+   "hex": "2a6c010009a1652474797065617801046b6b6b6b010100",
+   "limits": {
+    "maxKeyLength": 4
+   },
+   "accepted": true,
+   "value": {
+    "meta": "a16524747970656178",
+    "pairs": [
+     [
+      "6b6b6b6b",
+      "01"
+     ]
+    ]
+   }
+  },
+  {
+   "name": "key over the limit",
+   "hex": "2a6c010009a1652474797065617801056b6b6b6b6b010100",
+   "limits": {
+    "maxKeyLength": 4
+   },
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "length 5 exceeds limit of 4"
+  },
+  {
+   "name": "value over the limit, refused before it is there",
+   "hex": "2a6c010009a1652474797065617801016b06",
+   "limits": {
+    "maxValueLength": 5
+   },
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "length 6 exceeds limit of 5"
+  },
+  {
+   "name": "meta over the limit",
+   "hex": "2a6c010009a1652474797065617800",
+   "limits": {
+    "maxMetaLength": 8
+   },
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "length 9 exceeds limit of 8"
+  }
+ ],
+ "repos": [
+  {
+   "name": "no records",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": []
+   }
+  },
+  {
+   "name": "two records",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820592e45cd9c3262b522a2df84a00c95f1e00361ab11e94e17e52ec4ea61c66d32647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f73740112636f6d2e6578616d706c652e706f73742f6226a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "592e45cd9c3262b522a2df84a00c95f1e00361ab11e94e17e52ec4ea61c66d32",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreiewnawfa3rhpc5g6xz7fzc64tws7wpvkz5bo3usz57kytxryjh5vu"
+     },
+     {
+      "collection": "com.example.post",
+      "rkey": "b",
+      "cid": "bafyreiewnawfa3rhpc5g6xz7fzc64tws7wpvkz5bo3usz57kytxryjh5vu"
+     }
+    ]
+   }
+  },
+  {
+   "name": "collections in byte order, not by length",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820d90a12222b847c398acc1ed48fda13561b7328663a27ee808333428a2c43b18b647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300111636f6d2e6578616d706c652e612e622f7826a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f73740110636f6d2e6578616d706c652e61612f7826a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "d90a12222b847c398acc1ed48fda13561b7328663a27ee808333428a2c43b18b",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.a.b",
+      "rkey": "x",
+      "cid": "bafyreiewnawfa3rhpc5g6xz7fzc64tws7wpvkz5bo3usz57kytxryjh5vu"
+     },
+     {
+      "collection": "com.example.aa",
+      "rkey": "x",
+      "cid": "bafyreiewnawfa3rhpc5g6xz7fzc64tws7wpvkz5bo3usz57kytxryjh5vu"
+     }
+    ]
+   }
+  },
+  {
+   "name": "\".\" sorts before \"/\": a longer collection comes first",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820025b08e5d44890ba16aca6c634ee800529b8751f73cfa821a5be3a14180815fa647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300111636f6d2e6578616d706c652e612e622f7826a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f7374010f636f6d2e6578616d706c652e612f7826a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "025b08e5d44890ba16aca6c634ee800529b8751f73cfa821a5be3a14180815fa",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.a.b",
+      "rkey": "x",
+      "cid": "bafyreiewnawfa3rhpc5g6xz7fzc64tws7wpvkz5bo3usz57kytxryjh5vu"
+     },
+     {
+      "collection": "com.example.a",
+      "rkey": "x",
+      "cid": "bafyreiewnawfa3rhpc5g6xz7fzc64tws7wpvkz5bo3usz57kytxryjh5vu"
+     }
+    ]
+   }
+  },
+  {
+   "name": "and the other way is refused",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820025b08e5d44890ba16aca6c634ee800529b8751f73cfa821a5be3a14180815fa647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b6263713370376164343030010f636f6d2e6578616d706c652e612f7826a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f73740111636f6d2e6578616d706c652e612e622f7826a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "records out of order at com.example.a.b/x",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "upper case before lower",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158206d9f71e15a6c9f125817539d2e2663563868751e46fbba6c5608832f3ea310e4647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f4226a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f73740112636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "6d9f71e15a6c9f125817539d2e2663563868751e46fbba6c5608832f3ea310e4",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "B",
+      "cid": "bafyreiewnawfa3rhpc5g6xz7fzc64tws7wpvkz5bo3usz57kytxryjh5vu"
+     },
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreiewnawfa3rhpc5g6xz7fzc64tws7wpvkz5bo3usz57kytxryjh5vu"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a field more in the metadata",
+   "hex": "2a6c0100d701a7637265766d336d77636a33623675616b3266637665720164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f65657874726101657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "extra": 1,
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": []
+   }
+  },
+  {
+   "name": "data of 31 bytes",
+   "hex": "2a6c0100cf01a6637265766d336d77636a33623675616b326663766572016464617461581f00000000000000000000000000000000000000000000000000000000000000647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "records do not match the commit data",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "ver 2",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720264646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "unsupported commit version: 2",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "ver as text",
+   "hex": "2a6c0100d101a6637265766d336d77636a33623675616b326663766572613164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid repo metadata: Expected integer value type (got \"1\") at $.ver",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "no repo",
+   "hex": "2a6c0100a901a5637265766d336d77636a33623675616b3266637665720164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad65247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid repo metadata: Missing required key \"repo\" at $",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "repo is a handle",
+   "hex": "2a6c0100c001a6637265766d336d77636a33623675616b3266637665720164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad647265706f71616c6963652e6578616d706c652e636f6d65247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid repo metadata: Invalid DID (got \"alice.example.com\") at $.repo",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "space is a record URI",
+   "hex": "2a6c01008402a6637265766d336d77636a33623675616b3266637665720164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365787d61743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430302f6469643a706c633a6161616162626262636363636464646465656565666666662f636f6d2e6578616d706c652e706f73742f6100",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid repo metadata: Invalid space-ref (got \"at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400/did:plc:aaaabbbbccccddddeeeeffff/com.example.post/a\") at $.space",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "space has a fragment",
+   "hex": "2a6c0100d301a6637265766d336d77636a33623675616b3266637665720164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784c61743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b6263713370376164343030232f7800",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400#/x"
+    },
+    "records": []
+   }
+  },
+  {
+   "name": "rev is not a TID",
+   "hex": "2a6c0100c601a66372657663616263637665720164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid repo metadata: Invalid TID string (got \"abc\") at $.rev",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "no data",
+   "hex": "2a6c0100a901a5637265766d336d77636a33623675616b32666376657201647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid repo metadata: Missing required key \"data\" at $",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "data as text",
+   "hex": "2a6c0100b001a6637265766d336d77636a33623675616b3266637665720164646174616178647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid repo metadata: Expected bytes value type (got \"x\") at $.data",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "another $type",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid repo metadata: Expected \"atproto-space-repo\" (got \"atproto-space-meta\") at $.$type",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "keys out of order",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820592e45cd9c3262b522a2df84a00c95f1e00361ab11e94e17e52ec4ea61c66d32647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6226a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f73740112636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "records out of order at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "a key twice",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b326663766572016464617461582070cb9d221c87f5b3bb8059f660bf826f1f136028f90b8db8f8a5665a4a3a3243647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f73740112636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "records out of order at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "another digest",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158200000000000000000000000000000000000000000000000000000000000000000647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "records do not match the commit data",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "a record left out",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820b94a634778c34f094db96b6d4b5525adb122287f0423fd1194ca73f33dd86635647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "records do not match the commit data",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "no slash in a key",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158208ab3c560562e8f97f0f381c24a0467166b69e326e2310b1c00bb003ad04e9957647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300110636f6d2e6578616d706c652e706f737426a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record path: com.example.post",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "two slashes in a key",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b326663766572016464617461582070b51cb6ce2552929675123ba1cc86d2e139de08ae861324f886f21e24fee48e647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300114636f6d2e6578616d706c652e706f73742f612f6226a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record path: com.example.post/a/b",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "slash in front",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158200263924f849da3a2665b9daf3a47f31d5fa1b08a4541c5ddbd1db3f2ce165f61647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303001132f636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record path: /com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "collection is not an NSID",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820889b97b9d57a45906e076e521d906857028e61efc079cf5c9ba97b1141d6d363647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303001096578616d706c652f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid NSID in record path: example/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "rkey is ..",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b326663766572016464617461582042366b3e22cdfaf63452da9536e4e0e1b0aa0ad34680a1eb09fdec5b4acafe84647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300113636f6d2e6578616d706c652e706f73742f2e2e26a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record key in record path: com.example.post/..",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "empty rkey",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820883da4b9f770886bb18b2d08446ecdba1e8a043b3387f05eddafad4a314e89bf647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300111636f6d2e6578616d706c652e706f73742f26a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record key in record path: com.example.post/",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "empty key",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820127e351399f3c7346c34eab8713057d15904deec55a813d4fafbf6c15cdd0d9f647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b6263713370376164343030010026a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record path: ",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "key starts with a byte order mark",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158200fba5aeb2d9db9cf4e7b57c10da0ef2ba1d6746278bc6926266b833b092ba23b647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300115efbbbf636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "0fba5aeb2d9db9cf4e7b57c10da0ef2ba1d6746278bc6926266b833b092ba23b",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreiewnawfa3rhpc5g6xz7fzc64tws7wpvkz5bo3usz57kytxryjh5vu"
+     }
+    ]
+   }
+  },
+  {
+   "name": "key is not UTF-8",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820e0f0c0241d70fc7a41621acb7085e7d5b93cc14bb6a41a4e317a210648584e9f647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300113636f6d2e6578616d706c652e706f73742f61ff26a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737400",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record key in record path: com.example.post/a�",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "record is not a map",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158200889188a326cbc0edec40501a84546e5c9a9d4ad3ad12ed6aaf0755f79ba60ba647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6102810100",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "record is a CID link",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158202769c6cfd4ca1ab149e0155ec15344e8f2d47d950728c599d246180b48b1325d647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6129d82a5825000171122096682c506e2778ba6f5f3f2e45ee4ed2fd9f5567a176e92cf7eac4ef1c24fdad00",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "record with no $type",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820febd0be05d33eeb96715cc431e2316b081cfbbc1581805a7e61035b05f710d65647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6104a161610100",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "febd0be05d33eeb96715cc431e2316b081cfbbc1581805a7e61035b05f710d65",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreihltcnuuyqp2jm24aqydpnlj7b6w3ogwrplomrjtg5rifv44mmjey"
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty record map",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158207e3015c76b70b5e44ab6c7c3f09f5a6a1510565163edf1086a31b92b5338649c647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6101a000",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "7e3015c76b70b5e44ab6c7c3f09f5a6a1510565163edf1086a31b92b5338649c",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreigbtj4x7ip5legnfznufuopl4sg4knzc2cof6duas4b3q2fy6swua"
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty value",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158206a8aa3736d827338d42bd8611d7d2ef255616755fa35ff574b59630cc98bdfdc647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f610000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record cbor at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "record with two CBOR items",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158204dc7eb980b061714ec9bf545e1625272acb716e2a4fa2775e4fde1f32994163d647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6127a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f7374f600",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record cbor at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "map keys not in order (b, a)",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820948bf9e0149b9d5d985d203ad36c62aebfdcd6ee4c0f169acba9962dbff93199647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6107a261620161610100",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "948bf9e0149b9d5d985d203ad36c62aebfdcd6ee4c0f169acba9962dbff93199",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreib6bhha7ww37hv4r3hkgwlhu4zl23m6ojpdmqwrub77puzeeaxgw4"
+     }
+    ]
+   }
+  },
+  {
+   "name": "map keys in plain byte order, longer first (aa, b)",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158208c5f7afd952b2d27bc4ae170afdc0376b028b5e46cfaee53a3a8171bd846bdee647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6108a26261610161620100",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "8c5f7afd952b2d27bc4ae170afdc0376b028b5e46cfaee53a3a8171bd846bdee",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreigmwyqbc7mj5xzlyf64t7jxipjvzz2e5buhfo2s5nia6nwhn6dcym"
+     }
+    ]
+   }
+  },
+  {
+   "name": "map key twice",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158202f3c935cc1efc4602eb445b877a058bf63c8aafb0c8f151858495266e2cf9cec647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6107a261610161610100",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record cbor at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "integer not in its shortest form",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820bb9a48c3ad79a0bb7069806ee6d475c18d0a9e57e690f17368e18d3990ed7667647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6105a16161180100",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record cbor at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "length not in its shortest form",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820c4d998e880973935e4e1b169966dc0c93ce64ac6e7bf03c464d02a9e1db3daa0647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6105a17801610100",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record cbor at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "indefinite length map",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b326663766572016464617461582020e4b0c0799efa35c43e75a73a2dd98d42164a55b758a143e44e6a06cc8b2cd6647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6105bf616101ff00",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record cbor at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "a float 1.5 in 64 bits",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b326663766572016464617461582037289d985ba749aad75495c3f04fa72fc07912d010849832fe34ff60a2aa4b17647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f610ca16161fb3ff800000000000000",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "37289d985ba749aad75495c3f04fa72fc07912d010849832fe34ff60a2aa4b17",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreic6v65kiate4qj6lsdjvf2qjul5frowyn4kgtjp7fpbm7jjfz4mfm"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a float 1.0 in 64 bits",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820c780e0a8cb4dda7b26ac5d73f736232e526ccad029d762121f20ba91f46f87e2647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f610ca16161fb3ff000000000000000",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "c780e0a8cb4dda7b26ac5d73f736232e526ccad029d762121f20ba91f46f87e2",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreifs2olxiewfjhsszcpgoa4jd3t4eduvyp4bvukn7sjisbjt4fn3k4"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a float in 16 bits",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820aa1c359c34ac033f2fdb67af3c4ee01bb9116d54e843486ad4e551f50164e808647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6106a16161f93e0000",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "aa1c359c34ac033f2fdb67af3c4ee01bb9116d54e843486ad4e551f50164e808",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreibvh7dmdabee3uf5l53w7xgiup4swpiqbjk7p7wqgza7rho3ttx6u"
+     }
+    ]
+   }
+  },
+  {
+   "name": "NaN",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820ef4e60a002d9775c0fb6f5b00fc06b16ce7e11321bb3456ecb37a4fd7d33c75f647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f610ca16161fb7ff800000000000000",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record cbor at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "undefined",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820b752f93ce2c63b45d246f828f9531af4a820efd3d36bd159fdabc29e03f38f23647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6104a16161f700",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "b752f93ce2c63b45d246f828f9531af4a820efd3d36bd159fdabc29e03f38f23",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreihrrgdnvxrl7bgul7pd3tgrlvg2adfslrjwwfdywsmplfoiq5cf4q"
+     }
+    ]
+   }
+  },
+  {
+   "name": "integer above 2^53",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820570240b4cb95624e33c45d2073932f157dddadee265b050430e1af37a81282cc647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f610ca161611b002000000000000100",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "570240b4cb95624e33c45d2073932f157dddadee265b050430e1af37a81282cc",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreib3uumhnabepjokqmepsa3votrg4a2k6yjbv2tqg73ovvy6yiik7q"
+     }
+    ]
+   }
+  },
+  {
+   "name": "integer 2^53 - 1",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820cb60c21f61789e56b7dc60ab20b0b4b853511cf1b3573e2a3edf0dacc3d1c3ea647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f610ca161611b001fffffffffffff00",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "cb60c21f61789e56b7dc60ab20b0b4b853511cf1b3573e2a3edf0dacc3d1c3ea",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreiemyxo6bul5nma7ry5q567sqwucqzluyfid44ftq26riqfr22wj64"
+     }
+    ]
+   }
+  },
+  {
+   "name": "tag 0",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820ce2f7c7025d610394dad91d51bcb709235068310a320d57c595c658409d18201647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6106a16161c0613a00",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record cbor at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "integer map key",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158207709ba5749e0a8d4e7ab43316c51c3141ecf8ba2765be4be3d52189423ec0bb2647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6103a1010100",
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record cbor at com.example.post/a",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "text that is not UTF-8",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b326663766572016464617461582060d326025b3ce8b3b02d196b3509f147ccd6c72282947070e71a75e73dab0dcd647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6105a1616161ff00",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "60d326025b3ce8b3b02d196b3509f147ccd6c72282947070e71a75e73dab0dcd",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreiakt5ao5tj54yetdclk3ycioins5micxx2gvo4tyuog3ex44xqavy"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nested 40 deep",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820dc905a8eeb6642331924f5479e4f9ca791356540da26eb6a79a271171fd06bc2647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f612ca16161818181818181818181818181818181818181818181818181818181818181818181818181818181810100",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "dc905a8eeb6642331924f5479e4f9ca791356540da26eb6a79a271171fd06bc2",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreidwij2ryhr2blzdcy2wnb5cpgeixropmav52jxsrqs5kepzalalg4"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nested 300 deep",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158209f022a1e28ce684fad1fde0116df7914da826351782fa48e26400371e262fa60647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f61b002a161618181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181810100",
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "9f022a1e28ce684fad1fde0116df7914da826351782fa48e26400371e262fa60",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreihg467sx7vvf5t2432bfqrouw5whjjmf5hciqfmowekoebtoehtgi"
+     }
+    ]
+   }
+  },
+  {
+   "name": "key at 4096 bytes is over what an NSID and rkey can be",
+   "hex_start": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158206b901e0181287294f7d14f4afc42f052dc26c2ececad5076d510cd",
+   "length": 4353,
+   "accepted": false,
+   "error": "SpaceRepoVerificationError",
+   "message": "invalid record key in record path: com.example.post/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "code": "InvalidSpaceRepo"
+  },
+  {
+   "name": "key at 4097 bytes",
+   "hex_start": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158206eeb89b321c0ba6eb51e246b4f877339d08b749ef27aa14d706b18",
+   "length": 4354,
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "length 4097 exceeds limit of 4096"
+  },
+  {
+   "name": "record of 1,048,576 bytes",
+   "hex_start": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820c5f532d13e95919436e9e05bd1b6f9fad828b08d624fe31c1e2d35",
+   "length": 1048814,
+   "accepted": true,
+   "value": {
+    "commit": {
+     "rev": "3mwcj3b6uak2f",
+     "ver": 1,
+     "data": "c5f532d13e95919436e9e05bd1b6f9fad828b08d624fe31c1e2d35593829a8bf",
+     "repo": "did:plc:aaaabbbbccccddddeeeeffff",
+     "$type": "atproto-space-repo",
+     "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400"
+    },
+    "records": [
+     {
+      "collection": "com.example.post",
+      "rkey": "a",
+      "cid": "bafyreifxc3rbkhmgilacxmayjslob7u74hireycvpvyo7f7xihbmwv7gwm"
+     }
+    ]
+   }
+  },
+  {
+   "name": "record of 1,048,577 bytes",
+   "hex_start": "2a6c0100d001a6637265766d336d77636a33623675616b3266637665720164646174615820e6bfb3c71dde4ae4a297c79d6ae83175f731404a3b4ad29b2d7860",
+   "length": 1048815,
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "length 1048577 exceeds limit of 1048576"
+  },
+  {
+   "name": "metadata of over 65,536 bytes",
+   "hex_start": "2a6c0100d78104a761787a0001000078787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878",
+   "length": 65759,
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "length 65751 exceeds limit of 65536"
+  },
+  {
+   "name": "no end byte",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158200fba5aeb2d9db9cf4e7b57c10da0ef2ba1d6746278bc6926266b833b092ba23b647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f7374",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected end of archive"
+  },
+  {
+   "name": "bytes after the end",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158200fba5aeb2d9db9cf4e7b57c10da0ef2ba1d6746278bc6926266b833b092ba23b647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f73740000",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "unexpected bytes after end of archive"
+  },
+  {
+   "name": "control byte 2",
+   "hex": "2a6c0100d001a6637265766d336d77636a33623675616b32666376657201646461746158200fba5aeb2d9db9cf4e7b57c10da0ef2ba1d6746278bc6926266b833b092ba23b647265706f78206469643a706c633a61616161626262626363636364646464656565656666666665247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300112636f6d2e6578616d706c652e706f73742f6126a3616e0164746578746568656c6c6f65247479706570636f6d2e6578616d706c652e706f737402",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "invalid control byte: 2"
+  },
+  {
+   "name": "metadata with keys out of order",
+   "hex": "2a6c0100d001a665247479706572617470726f746f2d73706163652d7265706f6376657201647265706f78206469643a706c633a616161616262626263636363646464646565656566666666657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b6263713370376164343030637265766d336d77636a33623675616b326664646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad00",
+   "accepted": false,
+   "error": "StarParseError",
+   "message": "metadata is not canonical DRISL"
+  }
+ ],
+ "space_metas": [
+  {
+   "name": "policy alone",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [],
+    "writers": []
+   }
+  },
+  {
+   "name": "all three sections",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4012a636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a706c633a61616104a1616101012a636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6469643a706c633a62626204a161610101277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326601277772697465722f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a55a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [
+     "com.atproto.memberspace.member/did:plc:aaa",
+     "com.atproto.memberspace.member/did:plc:bbb"
+    ],
+    "writers": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "spaceRev": "3mwcj3b6uak2f"
+     },
+     {
+      "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "two writers in order",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326601277772697465722f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a55a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [],
+    "writers": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "spaceRev": "3mwcj3b6uak2f"
+     },
+     {
+      "did": "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "nothing at all",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303000",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "missing policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "no policy, but a writer",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303001277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "missing policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy twice",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f40106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "duplicate or out-of-order key: policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy after its state",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6104a16161010106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "section out of order at policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy last",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b626371337037616434303001277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b32660106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "section out of order at policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "state after the writers",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b32660120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6104a161610100",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "section out of order at com.atproto.memberspace.member/a",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "state out of order",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f40120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6204a16161010120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6104a161610100",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "duplicate or out-of-order key: com.atproto.memberspace.member/a",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "state key twice",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f40120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6104a16161010120636f6d2e617470726f746f2e6d656d62657273706163652e6d656d6265722f6104a161610100",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "duplicate or out-of-order key: com.atproto.memberspace.member/a",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writers out of order",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a55a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326601277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "duplicate or out-of-order key: writer/did:plc:aaaabbbbccccddddeeeeffff",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "state key that sorts after writer/ but comes before it",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401057a7a7a2f6104a161610101277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [
+     "zzz/a"
+    ],
+    "writers": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "state key with no slash",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f40108776861746576657204a161610100",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [
+     "whatever"
+    ],
+    "writers": []
+   }
+  },
+  {
+   "name": "empty state key",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4010004a161610100",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [
+     ""
+    ],
+    "writers": []
+   }
+  },
+  {
+   "name": "writer alone is a state key",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4010677726974657204a161610100",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [
+     "writer"
+    ],
+    "writers": []
+   }
+  },
+  {
+   "name": "writer/ with no DID",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401077772697465722f55a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid DID in writer key: writer/",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer/ with a handle",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401187772697465722f616c6963652e6578616d706c652e636f6d55a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid DID in writer key: writer/alice.example.com",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer with %3A for the colons",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4012b7772697465722f646964253341706c6325334161616161626262626363636364646464656565656666666655a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid DID in writer key: writer/did%3Aplc%3Aaaaabbbbccccddddeeeeffff",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer has a field more",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666658a461780164646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [],
+    "writers": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "writer has no data",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a6161616162626262636363636464646465656565666666662ea2677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid writer: Missing required key \"data\" at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer repoRev is not a TID",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666649a364646174615820e5a00aa9991ac8a5ee3109844d84a55583bd20572ad3ffcd42792f3c36b183ad677265706f52657661786873706163655265766d336d77636a33623675616b326600",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid writer: Invalid TID string (got \"x\") at $.repoRev",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "writer has empty data",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f401277772697465722f6469643a706c633a61616161626262626363636364646464656565656666666634a3646461746140677265706f5265766d336d77636a33623675616b32666873706163655265766d336d77636a33623675616b326600",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [],
+    "writers": [
+     {
+      "did": "did:plc:aaaabbbbccccddddeeeeffff",
+      "repoRev": "3mwcj3b6uak2f",
+      "data": "",
+      "spaceRev": "3mwcj3b6uak2f"
+     }
+    ]
+   }
+  },
+  {
+   "name": "policy is not a map",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c696379010100",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "value at policy is not a map",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy is not CBOR",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637901ff00",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid cbor at policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy is empty",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c6963790000",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid cbor at policy",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "policy with its keys out of order",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637907a261620161610100",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2616101616201",
+    "policyState": [],
+    "writers": []
+   }
+  },
+  {
+   "name": "ver 2",
+   "hex": "2a6c010070a3637665720265247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid space meta archive metadata: Expected 1 (got 2) at $.ver",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "no ver",
+   "hex": "2a6c01006ba265247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid space meta archive metadata: Missing required key \"ver\" at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "no space",
+   "hex": "2a6c01001fa2637665720165247479706572617470726f746f2d73706163652d6d6574610106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid space meta archive metadata: Missing required key \"space\" at $",
+   "code": "InvalidSpaceMeta"
+  },
+  {
+   "name": "space has a fragment",
+   "hex": "2a6c010073a3637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784c61743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b6263713370376164343030232f780106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400#/x",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [],
+    "writers": []
+   }
+  },
+  {
+   "name": "a field more in the metadata",
+   "hex": "2a6c010073a4617801637665720165247479706572617470726f746f2d73706163652d6d657461657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": true,
+   "value": {
+    "space": "at:space/did:plc:ewvi7nxzyoun6zhxrhs64oiz/com.example.group/3kbcq3p7ad400",
+    "policy": "a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f4",
+    "policyState": [],
+    "writers": []
+   }
+  },
+  {
+   "name": "$type of a repo",
+   "hex": "2a6c010070a3637665720165247479706572617470726f746f2d73706163652d7265706f657370616365784961743a73706163652f6469643a706c633a65777669376e787a796f756e367a687872687336346f697a2f636f6d2e6578616d706c652e67726f75702f336b62637133703761643430300106706f6c69637933a2652474797065781e636f6d2e617470726f746f2e6d656d62657273706163652e706f6c6963796a7075626c696352656164f400",
+   "accepted": false,
+   "error": "SpaceMetaArchiveError",
+   "message": "invalid space meta archive metadata: Expected \"atproto-space-meta\" (got \"atproto-space-repo\") at $.$type",
+   "code": "InvalidSpaceMeta"
+  }
+ ]
+}

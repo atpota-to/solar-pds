@@ -1,9 +1,11 @@
 # building the pds: a first plan
 
-> **Step 1 is built** (30 November 2026): see [the core](core.md) for what
-> exists, how it is checked and what it measured. Everything after step 1 is
-> still a plan. Notes marked *since* record where building step 1 changed or
-> sharpened something below.
+> **What has become of it** (23 December 2026): steps 1 to 5 and 7 are built,
+> and so are the server's part of step 6 and spaces, which the plan had left for
+> later. Nothing has been on a board or met the internet. The
+> [order of work](#order-of-work) says in italics what came of each step, and
+> notes marked *since* say where building it changed something below. The rest
+> is the plan as it was.
 >
 > This is the first plan for the
 > software itself, written on 29 November 2026 from the
@@ -25,7 +27,7 @@ stays out, how it is put together, and in what order.
 | language | Rust |
 | license | MIT and Apache-2.0 together, the reader's choice of either. It is what the reference PDS and most Rust projects use. The copyright holder is atpotato, LLC |
 | name | Solar PDS, as a placeholder. Crates are named `solarpds-*` and are not published |
-| PLC rotation key | chosen per account. By default the box holds only the signing key and the owner keeps the rotation key elsewhere, so a stolen box cannot take the identity. An account that wants handle changes and migration to work through the standard endpoints can give the box a low-priority rotation key |
+| PLC rotation key | chosen per account. By default the box holds only the signing key and the owner keeps the rotation key elsewhere, so a stolen box cannot take the identity. An account that wants handle changes and migration to work through the standard endpoints can give the box a low-priority rotation key. *Since:* `create-account` and `move-in` keep a rotation key in the store for every `did:plc` account, and an owner who wants a say of their own [gives a recovery key](trying-it.md#the-account) that comes before it |
 | other people's code | read permissively licensed implementations to learn how they work; read only the docs of the three under AGPL (Tranquil, MetalBear, ezpds); copy from none |
 | originality | write the atproto-specific parts ourselves. Use other implementations as test oracles, not as dependencies |
 
@@ -236,7 +238,11 @@ exports, so a long export never blocks a write.
 The sequence number must never go backwards, including after a restore from
 backup. The store keeps a floor, the restore command raises it by a wide margin,
 and the event stream spec's advice to restart "with a healthy margin above any
-previous sequence number" becomes a tested behaviour, not a runbook step.
+previous sequence number" becomes a tested behaviour, not a runbook step. *Since:*
+[the clock is the margin](store.md#the-numbers-of-events). An event's number is
+the time, so what is written after a restore, or in a new store, comes after what
+was written before, and putting a copy back needs no command for it. There is one
+all the same, `solarpds number-past`, for a clock that was once far ahead.
 
 ## one write
 
@@ -260,7 +266,9 @@ previous sequence number" becomes a tested behaviour, not a runbook step.
    wake the firehose subscribers.
 8. Reply.
 9. If no relay is connected and none has been told recently, send a crawl
-   request.
+   request. *Since:* whether a relay is connected is not looked at, since any
+   reader of the firehose may be anybody. See
+   [asking relays](server.md#asking-relays).
 
 Step 7's ordering is the lesson from Cirrus, whose relay went out of sync when
 memory got ahead of disk. Step 6 being a single transaction is what rsky and
@@ -278,7 +286,7 @@ needs no timer.
 | sweep unreferenced uploads (zds: every 60 s) | sweep by age when the next upload arrives |
 | trim the event log (Cocoon: hourly) | trim when appending |
 | refresh cached DID documents | refresh when next used |
-| rotate OAuth nonces | derive them from the clock and a stored secret, as the reference does, so there is no state to rotate |
+| rotate OAuth nonces | derive them from the clock and a stored secret, as the reference does, so there is no state to rotate. *Since:* from the time since the server started and a secret made then, so that a wrong clock does no harm |
 | re-announce to relays | announce after a write or on waking |
 | flush telemetry (zds: every 20 s) | no telemetry in the base; a module can add it |
 | ping firehose subscribers (Cocoon, rsky: every 30 s) | answer the relay's own 30 s ping and send none, unless testing shows the tunnel drops quiet sockets |
@@ -350,7 +358,11 @@ on a power-state change) when the binary is built. Nothing loads at run time.
 A route registered twice is a build error. The base never reads a module's
 tables, and the first migration contains no module's schema. That last rule is
 the one the reference, rsky, Cocoon and atproto-crates break for Spaces, which
-is why none of them can leave it out.
+is why none of them can leave it out. *Since:* there is one build, with OAuth,
+moving, `did:plc`, power, lexicons and spaces all in it, and no presets. What
+is left of the rule is in the store: a part that brings tables of its own has a
+version of its own for them, and they are made when it is first used. Spaces are
+the first to be kept so; see [the store](store.md#what-is-there).
 
 Each preset, and each module alone on top of `pico`, is built and tested in CI.
 Feature flags that are never tested together stop working together.
@@ -365,6 +377,12 @@ keep the boundary clean so it can be a module, and watch what the first apps
 need. One decision cannot wait as long: what to do with the extra `#atproto_kem`
 key that every account on a reference PDS now carries, when such an account
 moves onto the box.
+
+*Since:* they are built, sooner than this had it: see [spaces](spaces.md). They
+are in every build, and a store that nobody uses them in has none of their
+tables. An account that moves in gets a new `#atproto_kem` key made here, as it
+does a new key for its repo: see
+[identity](identity.md#moving-in-and-out).
 
 ## what we write, and what we lean on
 
@@ -422,11 +440,12 @@ done when its check passes, not when the code is written.
 | 1 | **The core.** `syntax`, `drisl`, `mst`, `repo`. *Built, apart from firehose frames and the `auth` crate, which move to the steps that first use them* | the official vectors, the model tests and the differential tests pass; the 220,000-record repo loads, verifies and re-exports unchanged. *Met, with one caveat: the tree agrees with the reference TypeScript implementation, run side by side and on real repos, but has not been compared with a second implementation* |
 | 2 | **A read-only server.** Serve an imported repo: `describeServer`, `getRepo`, `getRecord`, `listRecords`, `getBlob`, the status calls, the handle check. Settles the HTTP layer. *Built: [the store](store.md) imports, reads and exports repos, and [the server](server.md) answers all of these, `describeRepo` and `listBlobs` too. Handles and DID documents are given by the owner from the command line, since the server makes no requests of its own yet* | standard tools read a repo from it; idle memory and wake-ups are under target on the Pi. *Half met: the reference library reads and verifies the repo, its proofs, its records and its blobs from it. Nothing has run on a Pi* |
 | 3 | **Writes and the firehose.** The commit transaction, the event log, `subscribeRepos`, crawl requests, fault injection | a local strict relay and the checker accept 10,000 random commits; a throwaway account's posts arrive through a real relay. *Built. Crawl requests go out over `rustls` with `ring`, which added 8 crates and 747,520 bytes. The reference's own firehose consumer and Bluesky's relay code, the check indigo makes of each commit before taking it, have each read and verified 10,101 random commits from the server, among them posts with new images and updates that change nothing; that is the relay's check run as a program, and no running relay, local or real, has read them. A process killed in the middle of a write leaves a whole repo whose log agrees with it; a power cut has not been tried. Writes come from the command line until step 4 brings sign-in* |
-| 4 | **The Bluesky app.** Sessions, app passwords, the proxy, preferences, blob upload, service tokens | a post with an image, a video upload, a custom feed and a DM all work from the official app. *Built, not yet checked: sessions with app passwords, writes, blob upload, preferences, service tokens, uploads from the video service, and requests passed on to the AppView, the chat service and feed generators. The reference's client library signs in, posts with an image, edits the profile, keeps preferences, uploads a video as the video service does, reads its timeline and direct messages through stand-ins that check every service token with the reference's verifier, and refreshes. The check itself needs the official app on a phone and an account in the PLC directory, neither of which this work has had. Records written over the network are checked against their lexicons, in agreement with the reference PDS on 46 of 48 writes, the other two explained (`tools/compare-validation.sh`). App passwords are the only passwords: 80 random bits each, so no password hash was added; a password a person chooses comes with OAuth* |
+| 4 | **The Bluesky app.** Sessions, app passwords, the proxy, preferences, blob upload, service tokens | a post with an image, a video upload, a custom feed and a DM all work from the official app. *Built, not yet checked: sessions with app passwords, writes, blob upload, preferences, service tokens, uploads from the video service, and requests passed on to the AppView, the chat service and feed generators. The reference's client library signs in, posts with an image, edits the profile, keeps preferences, uploads a video as the video service does, reads its timeline and direct messages through stand-ins that check every service token with the reference's verifier, and refreshes. The check itself needs the official app on a phone and an account in the PLC directory, neither of which this work has had. Records written over the network are checked against their lexicons, in agreement with the reference PDS but for [one type](server.md#records-and-their-lexicons) (`tools/compare-validation.sh`). App passwords are the only passwords: 80 random bits each, so no password hash was added. OAuth brought a second kind, made by the program too; one of a person's own choosing is not there* |
 | 5 | **Identity and moving in.** `plc`, `migrate`, the command line for accounts and keys | a test account moves from a reference PDS to ours and back. *Met on this machine: `tools/compare-moving.sh` moves an account from the reference PDS to Solar PDS and back, with the reference PLC directory between them. The core makes, signs and checks `did:plc` operations, in agreement with the reference library and with five real chains; the store keeps a rotation key; accounts are made with a new `did:plc`, deactivated and activated; `move-in` and `move-out` move them. Not yet tried against a real PDS or the real directory; see [identity](identity.md)* |
-| 6 | **Power.** The study's phase 2: power states, refusing writes, the wake checklist, the front door's napping reply | a week on a windowsill. *The server's part is built, not checked on a board: the store keeps the state; writes are refused with 503 and `Retry-After` while winding down and waking; thrifty takes one long answer at a time; `wind-down` checkpoints the store, `wake` runs the checklist (the clock against the newest commit, SQLite's quick check, crawl requests), `serve --waking` keeps writes closed until it has, and `/xrpc/_status` says the state. The supervisor, the e-ink screen, halting the Pi and the front door's reply are not built; see [power](power.md)* |
-| 7 | **OAuth.** The study's phase 3 | signing in to atpota.to and other OAuth-only apps; the client library's conformance run passes |
-| later | read-after-write, Spaces, our own tunnel, a smarter front door, the ESP32 | |
+| 6 | **Power.** The study's phase 2: power states, refusing writes, the wake checklist, the front door's napping reply | a week on a windowsill. *The server's part is built, not checked on a board: the store keeps the state; writes are refused with 503 and `Retry-After` while winding down and waking; thrifty takes one long answer at a time; `wind-down` checkpoints the store, `wake` runs the checklist (the clock against the newest commit, SQLite's quick check, crawl requests), `serve --waking` keeps writes closed until it has, and `/xrpc/_status` says the state. What is read of a battery and a panel is kept by the hour and the day and shown to the owner, and [a helper](battery.md) reads it from an Anker power station, tried against a stand-in only; nothing acts on it. The supervisor, the e-ink screen, halting the Pi and the front door's reply are not built; see [power](power.md)* |
+| 7 | **OAuth.** The study's phase 3 | signing in to atpota.to and other OAuth-only apps; the client library's conformance run passes. *Built, not yet checked with a real app: Bluesky's OAuth clients for Node, for browsers and for Go sign in, write, refresh and sign out against it on one machine, with the rest of the internet played by a stand-in. Permission sets are read and proved. Permissions for spaces came with step 8; see [oauth](oauth.md)* |
+| 8 | **Spaces.** Under "later" in the plan of November | an app that keeps something in a space works the same here as on a reference PDS, whichever of the two hosts the space. *Built, not yet checked with a real app: the reference PDS and this server were asked the same things with the reference's client for spaces, in every pairing on one machine. See [spaces](spaces.md#how-it-is-checked)* |
+| later | read-after-write, our own tunnel, a smarter front door, the ESP32 | |
 
 Milestone 2 is worth having on its own: a server that only serves signed data
 is close to what the front door needs while the box sleeps.
@@ -441,6 +460,8 @@ first makes the box usable with more apps sooner.
   first day, and running the strict relay in tests, is the defence.
 - **Spaces becomes expected.** If apps people use in 2027 need it, the module
   moves up the list. It is the biggest single piece of work on the horizon.
+  *Since:* it did, in December 2026. What can still go wrong is that the
+  proposal changes: it is not final.
 - **OAuth grows.** Granular scopes need a lexicon resolver over DNS. ezpds's
   audit shows how much real clients differ from the spec's reading.
 - **The tunnel sets the floor.** `cloudflared` is a Go program, and nobody
@@ -455,7 +476,9 @@ first makes the box usable with more apps sooner.
 - **SD cards and sync.** A durable sync per commit may be slow or wearing on
   cheap cards. Measure it before fixing the durability setting.
 - **Password hashing on small memory.** Server-grade settings use 19 to 64 MiB
-  per attempt. Tune for the board and allow one attempt at a time.
+  per attempt. Tune for the board and allow one attempt at a time. *Since:*
+  there is none. The program makes every password, too random to guess, so a
+  plain hash is enough.
 - **A small team writing with AI help.** ezpds, MetalBear and Alteran are built
   this way and say so. ezpds's write-up is the clearest warning: tests written
   against its own reading of the protocol let five OAuth bugs ship. Independent
@@ -468,9 +491,10 @@ first makes the box usable with more apps sooner.
 
 - **The name**, for good. Solar PDS is a placeholder.
 - **`did:plc` or `did:web`** for an account born on the box.
-- **Whether OAuth belongs in the default build**, and whether it comes before
-  or after the power work.
-- **What to do about Spaces and the extra key** in the next few months.
-- **What the server answers for a method it does not implement:** forward it to
-  the AppView as Cirrus does, or say "not implemented" as pds.js does unless the
-  request names a target.
+- **Whether OAuth and spaces belong in every build.** They came after the power
+  work, and there is one build so far, with both in. A build for small boards
+  may leave them out. What each added is in [`budgets.toml`](../budgets.toml).
+
+Decided since: a method the server does not implement is
+[passed on](server.md#passing-requests-on) to the AppView, as Cirrus does, or to
+the service the request names.

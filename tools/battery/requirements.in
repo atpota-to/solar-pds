@@ -1,0 +1,4 @@
+# What the helper needs, by hand. `requirements.txt` is worked out from this.
+SolixBLE==3.9.0
+# One call of it is used (AES). 4.x came in October 2026 with a release every week.
+pycryptodome<4

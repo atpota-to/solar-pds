@@ -1,0 +1,1504 @@
+Runs of the tests that this review left, on x86-64 Linux. Each block is one test
+file, named by its crate and by the commit that brought it, on the program as it was
+when it was written: before anything was mended for it. FAILED is what was found.
+
+== BEFORE, THE FIRST ROUND: the program of 5e56bf4 ==
+
+== cli-review31_moving_again (1a98ac4)
+test a_space_deleted_where_it_went_does_not_hold_the_others_here ... FAILED
+test a_space_made_again_where_it_went_is_not_deleted_by_finishing_the_move ... FAILED
+test a_run_that_was_overtaken_does_not_make_the_account_active_here ... FAILED
+== cli-review31_moving_finish (1a98ac4)
+test a_move_whose_old_server_will_not_let_go_is_said_to_be_done ... FAILED
+test a_move_to_a_server_that_goes_by_another_address_is_finished_as_is_said ... FAILED
+test an_account_that_a_run_leaves_deactivated_is_said_to_be_so ... FAILED
+test an_account_that_is_deactivated_is_not_said_to_be_as_it_was ... FAILED
+test the_second_run_as_it_is_printed_names_the_recovery_key_of_the_first ... FAILED
+== cli-review31_moving_held (1a98ac4)
+test two_copies_at_once_make_one ... ok
+test out_and_in_again_killed_at_random ... ok
+== cli-review31_moving_home_again (1a98ac4)
+test a_repo_that_the_other_server_has_no_more_does_not_come_back ... FAILED
+test a_space_deleted_away_from_home_is_empty_when_it_is_made_again ... FAILED
+test a_space_deleted_here_and_made_again_here_is_empty ... ok
+test an_empty_space_deleted_between_the_two_runs_stays_deleted ... FAILED
+test what_was_said_to_stay_here_is_not_replaced_without_a_word ... FAILED
+== cli-review31_moving_judged (7d3962a)
+test the_second_run_does_not_replace_who_is_in_a_space_that_stayed_here ... FAILED
+test a_space_made_again_away_from_home_does_not_get_its_old_records_back ... FAILED
+test what_never_went_further_is_not_taken_for_deleted ... ok
+== cli-review31_moving_neighbours (1a98ac4)
+test a_write_in_the_space_of_someone_half_moved_in_is_owed_to_where_they_live ... FAILED
+test a_write_in_the_space_of_someone_who_left_without_it_is_owed_to_where_they_live ... FAILED
+test someone_let_in_while_the_move_is_half_done_is_heard_once_it_is_done ... FAILED
+== cli-review31_moving_pictures (1a98ac4)
+test the_pictures_of_a_private_space_are_their_owners_alone ... FAILED
+== cli-review31_moving_window (1a98ac4)
+test word_taken_here_while_an_account_leaves_is_known_where_it_goes ... FAILED
+test word_taken_here_before_a_move_in_is_finished_is_kept ... FAILED
+== oauth-review31_fidelity_every_space_warning (09b7182)
+test every_type_of_every_account_is_warned_of_whatever_the_key ... FAILED
+== server-review31_app_a_size_that_is_not_so (7494c10)
+test nor_what_type_they_are ... FAILED
+test an_app_with_one_kind_of_space_does_not_say_which_files_others_can_upload ... FAILED
+== server-review31_app_brings_a_space_not_on (59c869c)
+test an_archive_opens_no_space_that_is_refused_any_other_way ... FAILED
+== server-review31_app_brings_an_archive (7494c10)
+test nor_put_anything_in_anothers_space_where_the_page_says_it_is_refused ... FAILED
+test an_app_on_an_account_that_is_off_cannot_change_what_is_in_a_space_if_the_page_says_so ... FAILED
+test nor_who_is_in_one ... FAILED
+== server-review31_app_every_scope (7494c10)
+test an_app_gets_no_more_and_no_less_than_its_scopes_say ... ok
+== server-review31_app_who_is_in_it (7494c10)
+test an_app_that_is_told_who_is_in_a_persons_spaces_is_said_to_be_on_the_page ... FAILED
+== server-review31_fidelity_attestation_keys (09b7182)
+test an_app_that_signs_in_without_its_key_is_known_by_the_keys_it_publishes ... FAILED
+== server-review31_fidelity_deep_record (09b7182)
+test a_repo_with_a_record_nested_too_deeply_is_refused_for_that_reason ... FAILED
+== server-review31_moving_word (1a98ac4)
+test a_neighbour_of_someone_half_moved_in_is_heard_where_they_still_live ... FAILED
+test word_for_a_space_on_its_way_out_is_not_taken_and_then_lost ... FAILED
+== server-review31_notifier_again (0556883)
+test whoever_joins_again_is_known_to_have_when_their_server_says_that_it_is_written ... FAILED
+== server-review31_notifier_crowd (b75bf3e)
+test one_stranger_shuts_nobody_out_who_writes_in_the_space_already ... FAILED
+test twenty_people_who_have_the_site_open_are_heard_all_through_the_hour ... FAILED
+test two_strangers_who_name_spaces_that_are_not_there_shut_nobody_out ... FAILED
+== server-review31_notifier_held (0556883)
+test nobody_who_is_asked_holds_up_the_store_or_whoever_pokes ... ok
+test of_what_is_written_while_a_host_thinks_only_the_last_is_told ... ok
+== server-review31_notifier_hiccup (b75bf3e)
+test the_next_line_after_one_lost_answer_is_heard_when_it_is_written ... FAILED
+test a_listener_that_missed_one_step_is_told_of_the_next ... FAILED
+== server-review31_notifier_managed (b75bf3e)
+test whoever_chats_from_another_server_is_heard_in_a_space_with_a_list ... ok
+test whoever_chats_from_another_server_is_heard_in_a_space_an_app_manages ... FAILED
+== server-review31_notifier_night (b75bf3e)
+test a_member_who_first_wrote_while_it_slept_is_found_when_it_wakes ... FAILED
+test what_was_missed_in_a_second_nap_within_the_hour_is_found_in_the_end ... FAILED
+test what_was_missed_is_asked_for_if_the_network_comes_after_the_server ... FAILED
+== server-review31_notifier_queue (b75bf3e)
+test nor_for_all_that_one_slow_one_is_owed_while_there_is_little_power ... FAILED
+test word_for_a_server_that_is_quick_does_not_wait_for_all_that_two_slow_ones_are_owed ... FAILED
+test word_for_a_server_that_is_quick_does_not_wait_for_two_slow_listeners ... FAILED
+== server-review31_notifier_rest (b75bf3e)
+test a_server_gone_for_a_week_is_knocked_at_once_an_hour_and_nothing_wakes_between ... ignored
+test when_all_who_listened_have_lapsed_there_is_no_thread ... ignored
+== server-review31_notifier_storm (b75bf3e)
+test after_a_storm_everyone_knows_everything_and_all_is_quiet ... ok
+== server-review31_reader_revoked_before_first_write (ddb5d93)
+test a_credential_taken_back_before_the_first_record_does_not_read_it ... FAILED
+== server-review31_reader_revoked_by_a_neighbour (6a08ffb)
+test a_credential_taken_back_by_word_to_the_writer_does_not_read_his_repo ... ok
+test a_credential_taken_back_by_word_to_a_neighbour_reads_nobodys_repo_here ... FAILED
+== server-review31_reader_stale_key (ddb5d93)
+test a_key_that_was_changed_is_known_to_be_after_ten_minutes ... ok
+test whoever_uses_up_his_own_look_ups_is_not_judged_by_an_older_document ... FAILED
+== server-review31_reader_tokens_fill_up (ddb5d93)
+test a_stranger_does_not_keep_the_members_of_every_space_from_reading ... FAILED
+== server-review31_reader_writer_shut_out (ddb5d93)
+test one_whom_the_app_refuses_does_not_keep_out_those_who_write_there ... FAILED
+test two_who_name_spaces_that_are_not_there_do_not_keep_out_every_writer_of_the_server ... FAILED
+== server-review31_store_refused_archive_holds_the_store (959b8da)
+test others_are_answered_while_an_archive_that_is_refused_is_read ... FAILED
+== server-review31_stranger_fuzz_answers (ce96c81)
+test answers ... ok
+== server-review31_stranger_fuzz_connections (ce96c81)
+test fuzz ... ok
+== server-review31_stranger_fuzz_parsers (ce96c81)
+test loops ... ok
+== server-review31_stranger_listeners_full (53f1ee7)
+test a_members_app_is_told_of_changes_while_there_is_a_place_left ... ok
+test a_members_app_is_told_of_changes_in_a_space_that_strangers_listen_to ... FAILED
+== server-review31_stranger_notices_shut_out (53f1ee7)
+test a_writer_an_app_let_in_is_heard_after_six_hundred_notices_of_a_stranger ... FAILED
+test a_writer_an_app_let_in_is_heard_while_nobody_else_says_anything ... ok
+test a_writer_on_the_list_is_heard_whatever_strangers_send ... ok
+test a_writer_an_app_let_in_is_heard_after_strangers_spoke_of_spaces_that_never_were ... FAILED
+== server-review31_stranger_one_time_tokens (53f1ee7)
+test a_member_is_given_a_credential_after_a_crowd_of_strangers_who_may_do_nothing ... FAILED
+test a_member_is_given_a_credential_while_there_is_room_for_one_more_token ... ok
+== server-review31_stranger_same_server (eac727f)
+test a_member_is_heard_after_a_stranger_on_the_same_server_wrote_a_little_less ... ok
+test a_member_is_heard_after_a_stranger_on_the_same_server_wrote_thirty_times ... FAILED
+== server-review31_stranger_slow_turns (ce96c81)
+test a_members_app_is_heard_for_a_managed_space_while_strangers_hold_the_turns ... FAILED
+== server-review31_stranger_who_is_known (53f1ee7)
+test a_stranger_cannot_tell_who_has_lately_read_a_space_kept_here ... FAILED
+test a_stranger_cannot_tell_of_whose_spaces_a_server_with_a_repo_has_lately_heard ... FAILED
+== server-review31_truth_docs (16bb8c4)
+test no_document_says_that_there_are_no_spaces ... FAILED
+== server-review31_truth_told_at_every_start (16bb8c4)
+test a_host_that_has_heard_all_is_not_told_again_at_every_start ... FAILED
+== store-review31_store_owed_scan (959b8da)
+test whether_anything_is_owed_does_not_take_longer_the_more_repos_there_are ... FAILED
+== store-review31_truth_owed (16bb8c4)
+test that_nothing_is_owed_is_seen_without_reading_every_repo ... FAILED
+
+== BEFORE, THE SECOND ROUND: the program of a5f2ab8 ==
+
+== cli-review32_chaos_clock (2d1cbd8)
+test a_host_whose_clock_was_fast_hears_of_it ... FAILED
+test a_host_whose_clock_was_fast_hears_of_it ... FAILED
+test a_server ... ok
+test a_host_that_was_away_hears_of_it ... ok
+test a_host_that_was_away_hears_of_it ... ok
+test a_writer_whose_clock_was_slow_is_heard_of ... FAILED
+test a_writer_whose_clock_was_slow_is_heard_of ... FAILED
+== cli-review32_chaos_moving (2d1cbd8)
+test a_server ... ok
+test who_wrote_after_the_last_look_is_heard_of_too ... FAILED
+test who_wrote_before_the_last_look_comes_along ... ok
+test who_wrote_after_the_last_look_is_heard_of_too ... FAILED
+test who_wrote_before_the_last_look_comes_along ... ok
+== cli-review32_chaos_twice (a1a69e7)
+test a_server ... ok
+test whoever_wrote_since_the_first_move_moves_again ... ok
+test whoever_wrote_since_the_first_move_moves_again ... ok
+test whoever_wrote_nothing_since_the_first_move_moves_again ... FAILED
+test whoever_wrote_nothing_since_the_first_move_moves_again ... FAILED
+== cli-review32_chaos_world (2d1cbd8)
+test a_server ... ok
+test the_servers_have_names ... ok
+test histories ... ok
+test histories ... ok
+== cli-review32_home_again (9932f50)
+test a_second_run_long_after_the_move_brings_nothing_back ... FAILED
+test a_move_out_finished_without_its_flag_lets_go_of_nothing_it_did_not_send ... FAILED
+test what_was_brought_and_is_then_to_be_left_there_is_not_here_without_a_word ... FAILED
+== cli-review32_home_back_again (cc34bb1)
+test what_was_left_there_with_all_spaces_is_not_replaced_unasked_by_going_back ... FAILED
+test what_was_left_there_by_its_name_is_not_replaced_unasked_by_going_back ... FAILED
+== cli-review32_home_emptied (9932f50)
+test what_was_emptied_at_home_is_not_full_again_unasked ... FAILED
+test what_was_emptied_there_is_not_full_again_at_home_without_a_word ... FAILED
+== cli-review32_home_given_up (cc34bb1)
+test what_a_move_that_was_given_up_brought_is_not_taken_for_deleted_at_another_server ... FAILED
+test what_a_move_that_was_given_up_brought_is_not_replaced_from_another_server_unasked ... FAILED
+== cli-review32_home_held (9932f50)
+test an_unfinished_move_out_can_be_run_again_first_as_is_said ... ok
+test what_is_printed_can_be_pasted_with_an_awkward_path ... ok
+test words_that_cannot_be_meant_are_refused_and_change_nothing_of_others ... ok
+test each_space_is_done_with_as_it_was_named_and_no_other ... ok
+== cli-review32_home_history (9932f50)
+test nothing_is_lost_or_comes_back_unasked_in_any_history ... ok
+== cli-review32_home_made_again (cc34bb1)
+test a_space_made_anew_at_home_does_not_have_the_records_from_before_it_left ... FAILED
+== cli-review32_home_unasked (cc34bb1)
+test a_space_with_no_repo_that_a_list_leaves_out_is_asked_for_before_it_is_deleted_here ... FAILED
+test a_published_space_that_a_list_leaves_out_is_asked_for_before_it_is_deleted_here ... FAILED
+== cli-review32_home_words (9932f50)
+test the_count_of_what_is_here_is_so ... FAILED
+test pictures_of_a_space_brought_by_its_name_alone_come_too ... FAILED
+test what_is_said_to_be_as_it_was_is ... FAILED
+== cli-review32_leave_every_request (8dae4d3)
+test a_first_move_out_ends_well_wherever_it_stops ... ok
+test a_later_move_out_ends_well_wherever_it_stops ... ok
+test either_run_of_a_move_in_ends_well_wherever_it_stops ... ok
+test a_run_that_another_goes_past_undoes_nothing ... ok
+== cli-review32_leave_no_way_on (8dae4d3)
+test a_move_in_is_finished_when_the_old_server_is_gone_by_then ... FAILED
+test an_account_that_is_active_here_as_was_offered_can_still_be_moved ... FAILED
+test an_account_that_moved_away_since_is_not_active_here_after_a_copy_is_put_back ... FAILED
+test an_account_that_was_moved_after_all_can_be_put_right ... FAILED
+test what_is_written_here_between_two_runs_does_not_stay_behind_without_a_word ... FAILED
+test pictures_that_take_longer_than_a_session_lasts_all_get_there_in_the_end ... FAILED
+== cli-review32_leave_what_stayed_there (8dae4d3)
+test what_was_left_there_without_spaces_is_not_replaced_without_a_word ... FAILED
+test a_space_that_was_left_there_by_its_name_is_not_replaced_without_a_word ... FAILED
+== cli-review32_leave_words (8dae4d3)
+test a_space_that_is_left_at_the_old_server_is_not_said_to_be_here ... FAILED
+test a_space_that_is_ahead_of_the_clock_is_named_by_wake ... ok
+test an_account_left_deactivated_is_said_to_be_so_when_the_directory_is_down ... FAILED
+test an_account_that_is_active_nowhere_is_said_to_be_so_when_the_new_server_is_ill ... FAILED
+test an_account_that_may_be_active_there_is_not_said_not_to_be ... FAILED
+test what_is_let_go_of_by_name_and_is_nowhere_else_is_said_to_be_so ... FAILED
+== server-review32_crowd_notices (5e235fd)
+test a_newcomer_of_another_server_is_heard ... ok
+test a_newcomer_is_heard_whatever_five_others_of_their_server_write_elsewhere ... FAILED
+test whoever_of_that_server_has_written_there_is_heard ... ok
+== server-review32_crowd_one_token (5e235fd)
+test a_token_is_good_once_whatever_becomes_of_whose_it_is ... ok
+test of_one_token_on_many_connections_one_lets_in_and_registers ... ok
+== server-review32_crowd_turns (5e235fd)
+test a_slow_app_and_one_stranger_leave_a_turn_to_who_writes_in_a_space_of_the_next_app ... ok
+test a_slow_app_and_one_stranger_leave_a_turn_to_who_reads_a_space_of_the_next_app ... FAILED
+test a_writer_is_let_in_whatever_somebody_does_who_only_has_an_account_here ... FAILED
+test a_writer_is_let_in_whatever_a_stranger_does_with_one_token ... ok
+test a_writer_is_let_in_whatever_somebody_does_whom_the_app_has_put_out ... FAILED
+test five_who_write_at_once_are_heard_while_nobody_else_asks ... ok
+test five_who_write_at_once_are_heard_while_strangers_ask_about_the_same_space ... FAILED
+test every_turn_at_an_app_is_given_back ... ok
+test two_members_at_once_are_let_in_while_strangers_have_only_the_turns ... ok
+test two_members_at_once_are_let_in_while_strangers_have_the_turns_and_wait_for_more ... FAILED
+== server-review32_leaks_answers (ad2e121)
+test nobody_is_told_which_spaces_an_account_has_that_is_not_active ... ok
+test whose_repo_is_in_a_space_is_told_to_nobody_who_was_not_let_in ... FAILED
+test whoever_is_not_let_in_is_told_the_same_of_every_kind_of_space ... ok
+== server-review32_leaks_apps (2f15053)
+test a_key_for_spaces_is_no_key_to_sign_in_with ... ok
+test a_key_tells_of_the_app_whose_document_has_it_and_of_no_other ... ok
+test a_stranger_with_a_slow_server_does_not_have_an_app_refused_to_everyone ... FAILED
+== server-review32_leaks_asked (c819702)
+test only_those_are_asked_who_may_write_and_were_never_heard_of ... ok
+== server-review32_leaks_attest_key (c819702)
+test a_session_is_not_kept_by_a_key_that_is_listed_for_spaces ... ok
+test a_key_that_is_brought_to_an_app_without_one_changes_nothing ... ok
+== server-review32_leaks_forged (ad2e121)
+test a_forger_learns_nothing_of_who_is_known_with_a_name_of_their_own ... ok
+test a_forger_learns_nothing_of_whom_this_server_knows_at_any_age_of_it ... ok
+== server-review32_leaks_new_key (ad2e121)
+test a_key_that_was_taken_out_opens_nothing_after_twenty_minutes ... ok
+test forged_ones_hold_up_a_new_key_for_a_minute_and_no_longer ... ok
+test a_new_key_is_never_told_no_and_the_old_one_is_good_no_longer_than_is_said ... ok
+== server-review32_leaks_room (c819702)
+test who_wrote_before_a_space_was_closed_to_them_has_no_more_room_than_a_stranger ... FAILED
+== server-review32_leaks_taken_back (ad2e121)
+test taken_back_after_it_was_used_it_opens_nothing_after_a_restart_either ... ok
+test all_that_was_said_to_be_taken_back_is ... FAILED
+test taken_back_before_the_first_write_it_opens_nothing_of_anybody ... ok
+test taken_back_while_writes_are_closed_it_opens_nothing_from_then_on ... ok
+test word_of_another_authority_or_for_another_space_changes_nothing ... ok
+test taken_back_while_somebody_first_writes_it_opens_nothing ... ok
+== server-review32_pages_mangled (2b030ff)
+test a_bad_archive_of_a_repo_changes_nothing_for_an_active_account ... ok
+test a_bad_archive_of_a_space_changes_nothing_for_an_active_account ... ok
+test nor_does_one_for_an_account_that_is_switched_off ... ok
+test nor_does_one_for_an_account_whose_spaces_are_not_on ... ok
+test nor_for_one_whose_spaces_are_not_on ... ok
+test nor_for_one_that_is_switched_off ... ok
+== server-review32_pages_switched_off (2b030ff)
+test what_the_docs_say_an_app_cannot_change_in_an_account_that_is_off_it_cannot ... FAILED
+test pages_to_look_at ... ok
+== server-review32_pages_words (2b030ff)
+test of_an_account_that_is_off_nothing_changes_but_what_the_page_says ... ok
+test and_one_for_the_account_that_the_app_names ... ok
+test so_does_one_that_does_not_know_whose_account_it_is ... ok
+test the_page_says_what_an_app_can_do_in_spaces_and_nothing_else ... ok
+== server-review32_queue_away (94096ac)
+test a_week_without_power_is_not_a_week_of_trying ... FAILED
+== server-review32_queue_idle (94096ac)
+test with_one_of_everything_still_to_do_nothing_wakes_the_server_for_a_minute ... ignored
+== server-review32_queue_lookup (94096ac)
+test whoever_could_not_be_looked_up_to_be_told_is_not_kept_out_for_it ... FAILED
+test the_next_line_after_one_lost_look_up_is_heard_when_it_is_written ... FAILED
+== server-review32_queue_model (94096ac)
+test one_lost_answer_does_not_have_anybody_forgotten ... FAILED
+test servers_that_have_failed_all_night_do_not_hold_up_a_quick_one ... FAILED
+test nobody_sees_a_gap_where_there_is_none ... ok
+test word_for_a_server_that_listens_to_many_spaces_here_is_not_left_lying ... ok
+test whatever_happened_everybody_hears_all_of_it_in_the_end ... FAILED
+== server-review32_queue_stuck (94096ac)
+test all_that_is_owed_to_a_server_is_told_after_a_nap_though_it_is_asked_things_too ... FAILED
+== store-review32_crowd_renewed_by_a_member (5e235fd)
+test what_a_member_has_renewed_does_not_give_way_like_a_strangers ... FAILED
+test what_a_member_has_made_does_not_give_way ... ok
+== store-review32_owed_cut (778f35a)
+test a_cut_at_any_write_leaves_everything_whole_and_is_made_good ... ok
+== store-review32_owed_full (778f35a)
+test a_disk_that_is_full_at_any_write_leaves_everything_whole_and_told_later ... ok
+== store-review32_owed_history (778f35a)
+test what_is_owed_by_the_indexes_is_what_every_row_says ... ok
+== store-review32_owed_moves (778f35a)
+test a_first_write_that_the_old_host_took_after_the_copy_is_known_here ... FAILED
+test a_writer_who_was_taken_out_before_the_move_is_not_let_in_by_it ... FAILED
+test an_answer_that_could_not_be_written_down_is_forgotten_when_the_host_is_here ... FAILED
+test what_the_old_host_took_after_the_last_copy_is_known_here ... FAILED
+test a_neighbours_last_write_is_with_the_host_after_a_move ... FAILED
+test word_that_came_to_the_old_host_after_the_last_copy_is_known_here ... FAILED
+== store-review32_owed_old_store (778f35a)
+test a_store_from_before_the_indexes_of_what_is_owed_gets_them ... FAILED
+== store-review32_owed_unheard (778f35a)
+test whoever_has_another_kind_of_did_is_asked_after_some_start ... FAILED
+test whoever_was_never_heard_of_is_asked_after_some_start ... FAILED
+== store-review32_pages_files (2b030ff)
+test a_command ... ok
+test a_picture_that_a_command_brought_can_be_read_by_the_server ... ok
+test a_link_in_the_place_of_a_folder_changes_nothing_elsewhere ... ok
+test and_where_root_makes_its_files_its_own_alone ... FAILED
+
+== BEFORE, THE THIRD ROUND: the program of b69214c and 9614d72, and what brings the two together ==
+
+== cli-review33_between_crowd (7083f0e)
+test a_server ... ok
+test histories ... ok
+test histories ... ok
+test the_servers_have_names ... ok
+test a_long_life ... ok
+test a_long_life ... ok
+== cli-review33_record_deleted_here (520e3ab)
+test one_that_is_made_again_at_the_other_server_comes_home_without_a_question ... FAILED
+test one_that_was_known_there_and_is_made_again_there_comes_home_without_a_question ... FAILED
+test what_the_other_server_still_has_of_it_comes_home ... FAILED
+test what_the_other_server_still_has_of_it_is_not_lost_on_the_way_home_and_back ... FAILED
+== cli-review33_record_half (520e3ab)
+test what_was_not_replaced_after_all_is_not_said_to_have_been_there ... FAILED
+test what_was_not_replaced_after_all_is_not_replaced_later_without_a_question ... FAILED
+test what_was_sent_before_a_picture_failed_is_known_to_have_come_from_here ... FAILED
+== cli-review33_record_settings_first (520e3ab)
+test a_space_that_could_not_be_copied_is_not_half_here ... FAILED
+test a_move_without_spaces_after_all_does_not_let_in_who_was_let_in_there ... FAILED
+test a_space_that_is_left_after_all_does_not_let_in_who_was_let_in_there ... FAILED
+test one_that_was_not_replaced_after_all_keeps_its_own_members ... FAILED
+== cli-review33_record_table (45a76b5)
+test the_whole_table_says_what_the_history_says_or_asks ... ok
+test back_and_forth_with_no_flag_nothing_is_lost_or_asked ... FAILED
+test whatever_is_in_the_way_nothing_is_lost_unasked ... FAILED
+== cli-review33_record_taken_back (45a76b5)
+test what_is_there_of_a_space_that_was_made_again_here_is_not_said_to_be_from_elsewhere ... FAILED
+test what_was_deleted_after_a_move_that_stopped_does_not_come_back ... FAILED
+test what_was_deleted_at_a_third_server_that_fetched_it_does_not_come_back ... FAILED
+test what_was_deleted_before_going_to_a_third_server_does_not_come_back ... FAILED
+test who_was_taken_out_after_a_move_that_stopped_is_not_in_again ... FAILED
+== cli-review33_record_written_between (7527f0a)
+test whoever_wrote_while_the_repo_was_copied_goes_back_without_a_question ... ok
+== cli-review33_wayin_code (89f8b00)
+test a_code_that_is_too_old_is_said_to_be ... FAILED
+test a_code_that_was_spent_on_a_lost_answer_is_said_to_be ... FAILED
+== cli-review33_wayin_home_every_request (9e81e07)
+test the_first_run_of_a_return_can_stop_anywhere ... ok
+test the_second_run_of_a_return_can_stop_anywhere ... ok
+== cli-review33_wayin_last_look (e7c050c)
+test a_space_that_is_here_is_not_said_to_be_missing ... FAILED
+test a_move_that_was_stopped_in_the_last_look_is_finished_by_the_same_command ... ok
+test what_stops_an_account_from_becoming_active_is_said_with_what_to_do ... FAILED
+== cli-review33_wayin_let_in (c4182b3)
+test who_is_let_in_after_a_space_was_emptied_reads_nothing_of_before ... FAILED
+test who_is_let_in_reads_nothing_of_before_when_the_repo_cannot_be_had ... FAILED
+test who_is_let_in_while_the_second_run_works_reads_nothing_of_before ... FAILED
+== cli-review33_wayout_left_behind (3222b8a)
+test others_here_are_heard_after_a_move_without_spaces ... FAILED
+test others_here_are_heard_in_a_space_that_was_left_as_it_is ... FAILED
+test others_here_are_heard_in_a_space_that_went_along ... ok
+== cli-review33_wayout_one_refused (0862a2d)
+test whoever_has_one_space_that_is_refused_is_told_how_to_take_the_others_along ... FAILED
+== cli-review33_wayout_posts_there (6fc2dae)
+test what_was_posted_at_the_new_server_and_is_nowhere_else_is_not_replaced_without_a_word ... FAILED
+== cli-review33_wayout_put_back (94aaa06)
+test what_is_said_of_the_others_who_write_there_is_so ... FAILED
+test the_move_that_somebody_left_by_goes_through_as_it_is_said_to ... FAILED
+== cli-review33_wayout_question (2b56e65)
+test it_does_not_say_that_what_was_all_here_never_was ... FAILED
+test whoever_is_asked_is_told_from_when_each_of_the_two_is ... FAILED
+== cli-review33_words_asked (5a68018)
+test move_out_says_when_each_side_was_last_written_to ... FAILED
+test move_in_asks_so_that_it_can_be_answered ... FAILED
+== cli-review33_words_printed (5a68018)
+test the_command_that_opens_writes_can_be_run_as_it_is_printed ... FAILED
+test an_account_that_is_active_there_is_not_said_to_be_deactivated ... FAILED
+== cli-review33_words_put_back (5a68018)
+test an_account_that_came_after_the_copy_is_not_sent_round_in_a_circle ... FAILED
+test a_move_out_made_once_more_does_not_wait_for_what_the_new_server_has ... FAILED
+test what_went_to_the_new_server_is_not_said_to_be_nowhere_else ... FAILED
+== cli-review33_written_home (e3569c1)
+test who_was_taken_out_before_they_left_is_not_back_when_they_come_home ... ok
+test who_was_taken_out_is_not_back_if_the_server_was_stopped_for_the_move ... FAILED
+test who_writes_after_the_last_look_is_on_the_list ... ok
+test who_writes_after_the_last_look_is_on_the_list_if_the_program_was_killed_then ... ok
+== server-review33_desk_days (9da392d)
+test a_host_that_believes_nobody_and_has_been_left_is_not_told_for_her ... ok
+test a_friend_who_is_there_again_two_hours_after_this_server_is_not_given_up_on ... FAILED
+test a_host_that_is_gone_for_good_is_left_alone_after_a_week_however_much_it_is_owed ... FAILED
+test of_hosts_of_every_kind_each_hears_what_it_did_not_refuse ... ok
+test a_host_that_believes_nobody_wakes_this_server_as_seldom_as_one_that_is_gone ... FAILED
+== server-review33_desk_outage (9da392d)
+test a_clock_that_was_wrong_for_five_minutes_has_nobody_forgotten ... ok
+test once_its_own_line_is_back_all_who_are_there_hear_within_the_hour ... ok
+test after_a_start_all_who_are_there_hear_within_a_quarter_of_an_hour ... ok
+test the_first_line_after_a_start_waits_for_nobody_who_is_gone ... ok
+test with_a_great_many_of_everything_all_is_told_and_then_it_is_quiet ... ok
+== server-review33_judge_unpoked (353d1e9)
+test what_commands_bring_is_told_though_there_is_no_room_for_it_at_first ... FAILED
+test what_a_command_brings_is_told_though_its_host_was_away_for_a_moment ... FAILED
+== server-review33_keys_let_in (6871003)
+test a_member_is_let_in_as_a_stranger_is_while_the_disk_is_full ... FAILED
+test a_member_who_has_looked_at_a_space_in_four_apps_of_others_is_let_in_with_a_fifth ... FAILED
+test a_member_who_has_looked_at_it_in_none_is_let_in_with_a_fifth ... ok
+test an_app_is_let_in_for_a_stranger_however_many_a_member_has_taken_over ... FAILED
+== server-review33_keys_switched_off (6871003)
+test what_the_docs_say_of_an_account_that_is_off_is_so ... ok
+== server-review33_turns_connections (f3fec6b)
+test whoever_only_reads_gets_in_beside_all_that_and_writes_that_wait ... ignored
+test whoever_only_reads_gets_in_beside_every_stranger_who_waits ... ok
+test whoever_only_reads_gets_in_beside_everybody_who_waits_for_a_turn ... ok
+test whoever_only_reads_gets_in_beside_writes_that_wait ... ok
+== server-review33_turns_counts (f3fec6b)
+test a_crowd_does_not_have_a_full_space_forgotten ... ok
+test an_issuer_can_be_spelled_otherwise_only_in_the_letters_of_a_domain ... ok
+test a_crowd_that_names_many_spaces_keeps_nobody_else_out ... ok
+== server-review33_turns_next_app (f3fec6b)
+test two_of_five_who_write_at_once_are_heard_while_the_app_of_another_space_hangs ... ok
+== server-review33_turns_two_apps (7b4240c)
+test an_app_that_asks_often_uses_up_nothing_of_the_next_app_of_the_same_person ... FAILED
+test an_app_that_asks_often_uses_up_nothing_of_anybody_else ... ok
+test an_app_that_tries_again_and_again_does_not_keep_word_of_anybody_else_out ... ok
+test an_app_that_tries_again_and_again_does_not_keep_word_of_what_its_person_writes_out ... FAILED
+test an_app_whose_address_hangs_holds_up_nobody_else ... ok
+test an_app_whose_address_hangs_holds_up_no_other_app_of_the_same_person ... FAILED
+== server-review33_wayout_former_home (9e01af6)
+test what_others_here_write_is_told_to_where_she_lives_and_not_to_where_she_was_before ... FAILED
+test what_others_here_write_is_told_to_where_she_lives_after_a_night_at_home ... ok
+== store-review33_between_renewal (2ebf655)
+test a_renewal_outlives_word_of_a_deletion_that_did_not_come_through ... FAILED
+== store-review33_judge_known_again (17ebb85)
+test a_neighbour_the_old_server_took_after_the_copy_is_here_and_who_was_taken_out_is_not ... FAILED
+== store-review33_keys_files (6871003)
+test a_command ... ok
+test pictures_brought_into_a_folder_that_was_left_to_root_can_be_read_by_the_server ... FAILED
+test pictures_brought_into_folders_of_the_servers_can_be_read_by_it ... ok
+test pictures_that_were_left_to_root_can_be_read_by_the_server_once_they_are_brought_again ... FAILED
+test whoever_has_the_store_is_given_no_file_in_a_folder_of_roots ... FAILED
+test a_command_that_was_cut_off_anywhere_and_run_again_leaves_all_to_the_server ... FAILED
+== store-review33_keys_taken_over (6871003)
+test an_app_that_lapsed_is_let_in_again ... ok
+test an_app_is_not_refused_to_all_its_people_for_how_many_one_of_them_has ... FAILED
+test an_app_that_somebody_else_opened_first_is_open_to_all ... ok
+test nobody_shuts_everybody_out_of_an_app_that_they_opened_first ... FAILED
+test what_was_renewed_is_not_forgotten_when_word_of_a_deletion_fails_and_the_space_is_back ... FAILED
+test nobody_shuts_everybody_out_of_an_app_that_they_took_over ... FAILED
+test whoever_is_known_and_has_tried_four_apps_once_is_let_in_with_a_new_one ... FAILED
+test whoever_is_known_is_let_in_as_a_stranger_is_when_nothing_can_be_written ... FAILED
+test whoever_has_tried_no_app_is_let_in_with_a_new_one ... ok
+test whoever_was_promised_to_hear_does_whatever_else_happens ... ok
+== store-review33_record_since (7527f0a)
+test who_was_taken_out_before_the_copy_was_asked_for_stays_out ... ok
+test who_was_taken_out_before_the_copy_was_given_stays_out ... FAILED
+test nobody_pays_on_a_write_for_what_is_kept_of_moves ... ok
+== store-review33_written_level (e3569c1)
+test whatever_is_written_after_an_answer_that_found_no_room_is_waited_for ... ok
+== store-review33_written_taken_out (e3569c1)
+test who_was_taken_out_there_is_not_back_when_an_app_brings_the_space ... FAILED
+test who_was_taken_out_here_is_not_back_when_the_space_comes_home ... FAILED
+
+== BEFORE, THE FOURTH ROUND: the program of af41e5f and d29d0ac ==
+
+== cli-review34_keep_let_in_there (b55fe78)
+test a_move_without_spaces_after_all_does_not_let_in_there_who_was_let_in_here ... FAILED
+test a_space_that_is_left_after_all_does_not_let_in_there_who_was_let_in_here ... FAILED
+== cli-review34_keep_no_room_for_both (a192793)
+test a_run_stopped_while_the_repo_goes_in_does_not_let_in_who_was_let_in_there ... FAILED
+test a_disk_with_room_for_the_repo_once_does_not_let_in_who_was_let_in_there ... FAILED
+test it_goes_on_once_there_is_room ... ok
+== cli-review34_keep_stopped_twice (046ceb5)
+test a_move_out_that_stopped_twice_asks_nothing ... FAILED
+test a_move_out_that_stopped_once_asks_nothing ... ok
+== cli-review34_keep_taken_out_there (7e36fbf)
+test who_was_taken_out_there_is_not_back_after_a_move_without_spaces_either ... FAILED
+test who_was_taken_out_at_the_other_server_is_not_back_at_home ... ok
+test who_was_taken_out_there_is_not_back_if_the_server_here_was_stopped_for_the_move ... FAILED
+== cli-review34_owner_put_back (c9a99ff)
+test what_is_from_the_copy_is_not_said_to_be_later_than_what_was_written_since ... FAILED
+test whoever_keeps_what_is_said_to_be_the_later_keeps_what_was_written_last ... FAILED
+test whoever_was_away_when_the_copy_was_made_can_be_active_again_with_any_code ... ok
+test whoever_was_away_when_the_copy_was_made_is_told_how_to_be_active_again ... FAILED
+== cli-review34_owner_wake (c5014e5)
+test the_command_that_opens_writes_can_be_run_as_a_stopped_move_prints_it ... FAILED
+== cli-review34_word_out_again (163d5c0)
+test who_was_taken_out_at_the_server_between_is_not_back_when_the_keeper_comes_home ... FAILED
+test who_was_taken_out_at_the_server_between_is_not_back_if_that_was_told_of_them_again ... FAILED
+test who_was_taken_out_is_not_back_when_the_keeper_has_been_at_their_server ... FAILED
+== server-review34_doors_many_networks (e3e64fe)
+test a_member_is_let_in_whatever_two_others_do_who_ask_from_five_networks_each ... ignored
+test a_member_is_let_in_when_two_others_have_had_their_share_at_one_network_each ... ignored
+== server-review34_doors_turns (e3e64fe)
+test two_who_are_known_leave_a_third_something_in_every_five_minutes ... FAILED
+test two_who_are_known_at_one_network_each_leave_a_third_most_of_every_five_minutes ... ok
+== server-review34_word_heard (1932a06)
+test what_is_no_news_wakes_nobody_twice_and_what_came_unsaid_is_told ... ok
+== server-review34_word_looks (1932a06)
+test after_a_look_that_failed_no_commit_wakes_the_server_twice ... ok
+test whatever_the_clock_and_the_power_no_commit_wakes_the_server_twice ... ok
+test with_a_host_that_says_no_in_any_way_no_commit_wakes_the_server ... ok
+test with_no_room_left_no_commit_wakes_the_server ... ok
+test a_commit_a_second_for_an_hour_is_no_look_a_second ... ok
+== store-review34_doors_links (c2d5755)
+test a_command ... ok
+test a_server_that_runs_as_root_on_a_store_of_somebody_elses_goes_through_a_link ... FAILED
+test root_goes_through_a_link_of_its_own_to_where_the_server_keeps_its_pictures ... FAILED
+test a_store_that_is_given_by_a_link_is_whose_the_store_is ... ok
+test root_makes_nothing_in_a_folder_that_is_not_the_servers_however_it_is_led_there ... ok
+test whatever_root_brings_can_be_read_where_a_link_leads_to_a_folder_of_the_servers ... ok
+test a_command ... ok
+test a_command ... ok
+== store-review34_doors_listeners (7eacd09)
+test whose_each_is_and_until_when_is_what_was_asked_and_answered ... ok
+== store-review34_word_histories (5a63ff6)
+test by_any_way_nobody_is_kept_out_who_was_let_in_again ... ok
+test by_move_in_who_is_a_writer_is_as_if_there_had_been_one_host ... ok
+test by_move_in_with_a_write_in_between_who_is_a_writer_is_as_if_there_had_been_one_host ... ok
+test if_everybody_moves_nobody_is_kept_out_who_was_let_in_again ... ok
+
+== BEFORE, THE FIFTH ROUND: the program of 8b8ea6b ==
+
+== cli-review35_code_no_key_in_copy (86a8695)
+test and_so_is_whoever_was_half_here_when_the_copy_was_made ... FAILED
+test any_word_for_the_code_has_her_active_again ... ok
+test whoever_was_away_when_the_copy_was_made_is_told_how_to_be_active_again ... FAILED
+== cli-review35_code_gone_there (e4c2357)
+test the_first_run_names_a_way_on ... FAILED
+test the_last_run_names_one ... ok
+== cli-review35_code_half_day (e9eed70)
+test whoever_goes_by_the_days_keeps_what_was_written_last ... ok
+test whoever_goes_by_the_days_keeps_what_was_written_last_where_it_is_published_who_is_in ... FAILED
+== cli-review35_code_what_was_begun (375cbb4)
+test it_is_said_of_a_space_that_was_to_take_the_place_of_another ... FAILED
+== cli-review35_code_finishing_line (112008b)
+test a_store_whose_name_wants_quotes ... ok
+== cli-review35_docs_copy_by_root (780b400)
+test a_box_can_still_be_woken_by_its_own_user_after_root_has_made_a_copy ... FAILED
+== cli-review35_docs_other_server_gone (780b400)
+test whoever_deleted_the_account_at_the_other_server_is_told_a_way_on ... FAILED
+test whoever_came_from_a_server_that_is_gone_is_told_a_way_on ... FAILED
+== cli-review35_docs_went_and_came_home (780b400)
+test what_was_posted_while_away_is_not_lost_by_doing_what_is_said ... FAILED
+
+== BEFORE, THE SIXTH ROUND: the program of 22fcde0 ==
+
+== cli-review36_only_asleep (68872b3)
+test whoever_finds_it_asleep_and_does_what_is_printed_has_all_of_it_an_hour_later ... FAILED
+test whoever_finds_the_other_server_awake_has_all_of_it ... ok
+test whoever_mistypes_the_address_and_does_what_is_printed_has_all_of_it_with_the_right_one ... FAILED
+== cli-review36_somebody_elses_move (68872b3)
+test a_server_that_is_asleep_does_not_have_somebody_elses_move_finished_without_hers ... FAILED
+test a_mistyped_password_gives_nobody_a_key_to_somebody_elses_identity ... FAILED
+test nor_does_the_newcomers_own_second_run_while_that_server_is_asleep ... FAILED
+== cli-review36_lock_held (17eda9c)
+test nothing_is_made_where_a_link_leads ... ok
+test a_file_of_roots_that_the_lock_is_a_link_to_stays_as_it_is_and_roots ... ok
+== cli-review36_no_key_held (17eda9c)
+test what_is_printed_brings_a_space_made_while_away_and_names_the_key_that_is_here ... ok
+== cli-review36_not_let_in_held (17eda9c)
+test a_store_that_is_not_there_is_not_made ... ok
+test a_directory_that_is_ill_takes_nothing_from_what_is_said ... ok
+test nothing_is_said_of_who_is_deactivated_here_on_purpose_or_has_moved_away ... ok
+
+== BEFORE, THE SEVENTH ROUND: the program of 95ab5a5 ==
+
+== cli-review37_held (bb8f8f1)
+test what_is_printed_after_a_refusal_brings_all_of_it_with_the_right_password ... ok
+test two_runs_of_it_at_once_bring_all_of_it ... ok
+test what_was_printed_does_nothing_once_the_identity_names_another_server ... ok
+test what_is_printed_while_it_sleeps_brings_all_of_it_once_it_answers ... ok
+test whoever_signs_in_by_an_address_is_told_to_wait_as_well ... ok
+== cli-review37_address_and_two (e67d144)
+test whoever_gives_an_address_is_told_which_did_to_give ... ok
+test also_where_there_are_two_whose_moves_are_to_be_finished ... FAILED
+== cli-review37_address_of_another_server (e67d144)
+test whoever_gives_the_address_of_another_server_has_all_of_it_with_the_right_one ... FAILED
+== cli-review37_keys_in_her_order (e67d144)
+test as_a_move_leaves_them ... ok
+test with_none_but_her_own ... FAILED
+test with_one_more_of_her_own_at_the_end ... FAILED
+== cli-review37_name_of_a_newcomer (e67d144)
+test an_older_account_of_the_newcomers_own_stays_off ... FAILED
+test a_mistyped_password_gives_nobody_the_newcomers_name ... FAILED
+test the_newcomers_second_run_lets_nobody_else_back_in ... FAILED
+test nor_is_the_newcomer_given_a_command_that_lets_somebody_else_back_in ... FAILED
+== cli-review37_session_of_another (e67d144)
+test nor_one_that_the_name_was_said_to_be_of_a_moment_ago ... FAILED
+test a_session_for_another_account_than_the_did_that_was_given_is_not_gone_on_with ... FAILED
+== cli-review37_wrong_password_first (e67d144)
+test whoever_begins_again_with_the_right_password_has_all_of_it ... ok
+test also_after_the_printed_command_was_run_with_the_wrong_one ... FAILED
+
+== BEFORE, THE EIGHTH ROUND: the program of 150f30d ==
+
+== cli-review38_act_held (8f6b74e)
+test the_old_server_is_asked_to_sign_no_more_than_the_move ... ok
+test a_name_is_not_enough_where_not_all_were_looked_up ... ok
+test whom_the_directory_does_not_know_is_in_nobodys_way ... ok
+test what_is_to_stay_there_is_in_the_command_and_stays ... ok
+== cli-review38_keys_of_the_old_server (588aa6b)
+test a_key_of_the_old_servers_in_the_place_of_this_stores_is_said ... FAILED
+test a_key_of_the_old_servers_before_this_stores_is_said ... FAILED
+== cli-review38_server_before_last (588aa6b)
+test whoever_takes_the_older_of_two_commands_has_all_of_it_or_is_told_of_the_other_server ... FAILED
+== cli-review38_who_is_acted_on (588aa6b)
+test an_address_in_the_directory_lets_nobody_else_back_in ... FAILED
+test a_name_that_she_had_until_lately_lets_nobody_else_back_in ... FAILED
+test an_older_account_of_hers_stays_off_when_the_first_run_finds_her_server_gone ... FAILED
+test nor_does_a_mistyped_password_lead_to_it ... FAILED
+test whoever_has_the_name_of_one_who_left_is_told_a_way_on ... FAILED
+== cli-review38_either_command (339e6e8)
+test either_command_that_is_printed_leaves_her_active_in_one_place_or_says_so ... FAILED
+== cli-review38_first_server (339e6e8)
+test nor_is_she_left_active_at_the_last_one_without_a_word ... FAILED
+test nobody_whom_she_took_out_since_is_let_in_again ... FAILED
+test whoever_gives_the_server_that_she_came_from_at_first_hears_of_the_last_one ... FAILED
+== cli-review38_name_signed_in_by (339e6e8)
+test nor_does_an_older_name_of_the_newcomers ... FAILED
+test an_address_that_somebody_has_put_into_the_directory_lets_them_back_in_for_nobody ... FAILED
+== cli-review38_replace_space (339e6e8)
+test what_she_chose_to_have_comes_or_she_is_told_before_it_is_left_behind ... FAILED
+== cli-review38_right_address_asleep (339e6e8)
+test whoever_puts_the_address_right_while_that_server_sleeps_is_told_to_wait_first ... FAILED
+test nor_does_a_mistyped_address_finish_the_move_without_what_is_at_the_right_one ... FAILED
+== cli-review38_space_not_here (339e6e8)
+test whose_account_there_is_deleted_is_told_that_the_space_is_not_here ... FAILED
+test whose_server_there_is_gone_is_told_so ... ok
+== cli-review38_held (ea845b1)
+test nobody_is_let_back_in_by_the_last_step_of_one_who_is_active_here ... ok
+test finishing_a_move_that_is_long_made_lets_nobody_back_into_a_space ... ok
+== cli-review38_people (ea845b1)
+test a_copy_was_put_back ... FAILED
+test a_copy_was_put_back_and_two_others_wait_as_well ... FAILED
+test she_was_deactivated_by_hand ... ok
+test the_directory_gave_no_answer_to_her_nor_to_another ... FAILED
+test the_second_run_was_killed ... FAILED
+test the_second_run_was_killed_a_moment_later ... FAILED
+
+== BEFORE, THE NINTH ROUND: the program of 15ae9e4 ==
+
+== cli-review39_act_held (e4d46fa)
+test the_same_address_written_otherwise_is_no_other_server ... ok
+test what_is_known_to_be_later_here_stays_with_replace_space_too ... ok
+test an_address_in_the_log_is_a_word_to_a_shell_and_plain_at_a_terminal ... ok
+== cli-review39_keys_where_refused (db1d811)
+test a_key_of_the_old_servers_is_said_also_where_that_lets_nobody_in ... FAILED
+== cli-review39_replace_space_again (db1d811)
+test what_she_wrote_since_she_came_home_is_not_replaced_by_what_was_there_before ... FAILED
+== cli-review39_session_by_name (db1d811)
+test the_second_run_as_printed_lets_nobody_in_but_the_one_whom_the_first_has_copied ... FAILED
+== cli-review39_words_of_an_older_move (db1d811)
+test without_spaces_of_the_older_command_does_not_leave_them_at_the_last_server ... FAILED
+test nor_does_a_space_that_was_left_at_the_first_one ... FAILED
+== cli-review39_another_by_her_name (c5c4153)
+test whoever_was_turned_off_is_not_offered_to_one_who_is_on_the_way_here ... FAILED
+== cli-review39_came_by_two_servers (c5c4153)
+test whoever_gives_the_address_of_the_first_has_all_of_it_or_is_told_of_the_second ... FAILED
+== cli-review39_newcomers (c5c4153)
+test nor_does_whoever_goes_by_the_name_of_the_other_and_knows_her_own_did ... ok
+test whoever_comes_while_another_is_active_nowhere_ends_here_and_changes_nothing_of_theirs ... ok
+== cli-review39_one_server_by_two_names (c5c4153)
+test and_by_the_second_too ... FAILED
+test and_by_the_second ... FAILED
+test whose_account_there_is_deleted_is_told_a_way_on_by_the_first_run ... FAILED
+test whose_server_is_gone_is_told_a_way_on_by_the_first_run ... FAILED
+== cli-review39_people_behind_a_door (c5c4153)
+test and_whoever_knows_that_the_two_addresses_are_one_server ... FAILED
+test and_whoever_came_twice_and_goes_on_with_the_address_that_the_log_has ... ok
+test whoever_came_once_from_behind_a_door_ends_here_with_all_that_could_be_brought ... ok
+
+== BEFORE, THE TENTH ROUND: the program of 73cbde0 ==
+
+== cli-review40_who_lives_here (1a86c0f)
+test a_newcomer_is_on_the_way_until_the_move_is_made ... ok
+test and_so_is_whoever_comes_home_and_whoever_is_put_back_to_a_copy_from_before ... ok
+test whoever_was_made_here_or_has_a_document_that_is_written_otherwise_lives_here ... ok
+== cli-review40_choice_behind_a_door (b07df9b)
+test and_so_does_the_one_for_the_address_that_she_gave ... ok
+test the_command_for_the_address_that_the_directory_has_brings_what_she_chose ... FAILED
+== cli-review40_marked_by_a_refused_run (b07df9b)
+test and_the_command_that_she_is_to_run_again_has_what_she_asked_for_in_it ... FAILED
+test a_refused_run_does_not_make_her_one_who_lives_here ... FAILED
+== cli-review40_who_is_led_to_whom (b07df9b)
+test whoever_lives_here_is_said_to_before_a_command_is_printed_that_lets_them_in ... FAILED
+== cli-review40_held_one_provider (a1b6597)
+test the_first_time_the_same_command_finishes_it_and_the_other_address_does_no_harm ... ok
+test the_second_time_either_of_the_two_ways_leads_here ... ok
+== cli-review40_first_of_two_is_no_help (72b5e4d)
+test whoever_gives_the_address_of_the_first_which_is_gone_is_told_of_the_second ... FAILED
+test and_so_is_whoever_has_no_account_at_the_first_any_more ... FAILED
+== cli-review40_replace_space_left_out (72b5e4d)
+test nor_the_one_that_is_printed_while_the_server_is_asleep ... FAILED
+test nor_does_the_command_that_is_printed_for_it_leave_out_what_was_asked_for ... FAILED
+test whoever_is_on_the_way_is_not_said_to_live_here_after_a_wrong_password ... FAILED
+== cli-review40_words_not_taken_along (72b5e4d)
+test a_space_that_was_to_stay_as_it_is_here_stays_so ... FAILED
+test a_space_that_was_to_come_comes ... FAILED
+test and_so_do_all_of_them_where_none_was_to_come ... FAILED
+
+== BEFORE, THE ELEVENTH ROUND: the program of fdc8749 ==
+
+== cli-review41_what_is_said_to_bring_it (358b6d9)
+test the_space_itself_is_somewhere_after_it_where_she_has_no_account_there_any_more ... FAILED
+test what_she_posted_while_she_was_away_is_somewhere_after_it ... FAILED
+test what_she_wrote_since_is_somewhere_after_it_where_the_space_had_come_already ... FAILED
+
+== BEFORE, THE TWELFTH ROUND: the program of 8b3b978 ==
+
+== cli-review42_preferences_on_the_two_moves (bd10cde)
+test what_she_set_while_she_was_away_is_somewhere_after_the_two_moves ... FAILED
+== cli-review42_nothing_written_yet_in_the_copy (adf451b)
+test what_a_first_run_had_brought_is_still_here_after_another ... FAILED
+test what_she_wrote_is_where_she_is_after_she_has_gone_there_again ... FAILED
+test whoever_had_written_in_it_by_then_is_asked ... ok
+
+== AFTER: the same tests on f91b9e4, as they are there ==
+
+== cli-review31_moving_again
+test a_space_deleted_where_it_went_does_not_hold_the_others_here ... ok
+test a_space_made_again_where_it_went_is_not_deleted_by_finishing_the_move ... ok
+test a_run_that_was_overtaken_does_not_make_the_account_active_here ... ok
+== cli-review31_moving_finish
+test a_move_whose_old_server_will_not_let_go_is_said_to_be_done ... ok
+test a_move_to_a_server_that_goes_by_another_address_is_finished_as_is_said ... ok
+test a_rotation_key_that_will_be_dropped_is_named_before_the_code_is_used ... ok
+test a_server_is_not_asked_to_deactivate_what_has_just_come_to_it ... ok
+test an_account_that_a_run_leaves_deactivated_is_said_to_be_so ... ok
+test an_account_that_is_active_here_by_mistake_is_not_deactivated_elsewhere ... ok
+test an_account_that_is_deactivated_is_not_said_to_be_as_it_was ... ok
+test the_second_run_as_it_is_printed_names_the_recovery_key_of_the_first ... ok
+test the_second_run_as_it_is_printed_has_all_that_the_first_was_told ... ok
+== cli-review31_moving_held
+test two_copies_at_once_make_one ... ok
+test out_and_in_again_killed_at_random ... ok
+== cli-review31_moving_home_again
+test a_repo_that_the_other_server_has_no_more_does_not_come_back ... ok
+test a_space_deleted_away_from_home_is_empty_when_it_is_made_again ... ok
+test a_space_deleted_here_and_made_again_here_is_empty ... ok
+test an_empty_space_deleted_between_the_two_runs_stays_deleted ... ok
+test what_was_said_to_stay_here_is_not_replaced_without_a_word ... ok
+== cli-review31_moving_judged
+test the_second_run_does_not_replace_who_is_in_a_space_that_stayed_here ... ok
+test a_space_made_again_away_from_home_does_not_get_its_old_records_back ... ok
+test what_never_went_further_is_not_taken_for_deleted ... ok
+== cli-review31_moving_neighbours
+test a_write_in_the_space_of_someone_half_moved_in_is_owed_to_where_they_live ... ok
+test a_write_in_the_space_of_someone_who_left_without_it_is_owed_to_where_they_live ... ok
+test someone_let_in_while_the_move_is_half_done_is_heard_once_it_is_done ... ok
+== cli-review31_moving_pictures
+test the_pictures_of_a_private_space_are_their_owners_alone ... ok
+== cli-review31_moving_window
+test word_taken_here_while_an_account_leaves_is_known_where_it_goes ... ok
+test word_taken_here_before_a_move_in_is_finished_is_kept ... ok
+== cli-review31_truth_moving
+test a_first_space_made_just_before_the_account_stops_goes_along ... ok
+test a_space_left_here_when_the_account_went_is_not_deleted_when_it_comes_back ... ok
+test a_space_the_old_server_has_let_go_of_is_not_deleted_once_the_account_is_here ... ok
+test a_space_with_no_repo_in_it_stops_no_move_whatever_its_server_calls_that ... ok
+test what_a_list_goes_on_by_is_sent_back_as_it_was ... ok
+== cli-review31_truth_unheld
+test an_export_is_never_written_to_a_file_that_was_there ... ok
+== cli-review32_chaos_clock
+test a_host_whose_clock_was_fast_hears_of_it ... ok
+test a_host_whose_clock_was_fast_hears_of_it ... ok
+test a_server ... ok
+test a_host_that_was_away_hears_of_it ... ok
+test a_host_that_was_away_hears_of_it ... ok
+test a_writer_whose_clock_was_slow_is_heard_of ... ok
+test a_writer_whose_clock_was_slow_is_heard_of ... ok
+== cli-review32_chaos_moving
+test a_server ... ok
+test who_wrote_after_the_last_look_is_heard_of_too ... ok
+test who_wrote_before_the_last_look_comes_along ... ok
+test who_wrote_before_the_last_look_comes_along ... ok
+test who_wrote_after_the_last_look_is_heard_of_too ... ok
+== cli-review32_chaos_twice
+test a_server ... ok
+test whoever_wrote_nothing_since_the_first_move_moves_again ... ok
+test whoever_wrote_nothing_since_the_first_move_moves_again ... ok
+test whoever_wrote_since_the_first_move_moves_again ... ok
+test whoever_wrote_since_the_first_move_moves_again ... ok
+== cli-review32_chaos_world
+test a_server ... ok
+test histories ... ok
+test histories ... ok
+test the_servers_have_names ... ok
+test a_long_life ... ok
+test a_long_life ... ok
+== cli-review32_home_again
+test a_second_run_long_after_the_move_brings_nothing_back ... ok
+test a_move_out_finished_without_its_flag_lets_go_of_nothing_it_did_not_send ... ok
+test what_was_brought_and_is_then_to_be_left_there_is_not_here_without_a_word ... ok
+test what_was_deleted_there_before_the_move_is_finished_is_not_here_without_a_word ... ok
+== cli-review32_home_back_again
+test what_was_left_there_by_its_name_is_not_replaced_unasked_by_going_back ... ok
+test a_space_that_was_left_there_is_not_deleted_there_by_going_back ... ok
+test what_was_left_there_with_all_spaces_is_not_replaced_unasked_by_going_back ... ok
+== cli-review32_home_emptied
+test what_was_emptied_at_home_is_not_full_again_unasked ... ok
+test what_was_emptied_there_is_not_full_again_at_home_without_a_word ... ok
+== cli-review32_home_given_up
+test what_a_move_that_was_given_up_brought_is_not_replaced_from_another_server_unasked ... ok
+test new_revisions_do_not_have_a_third_server_believed ... ok
+test what_a_move_that_was_given_up_brought_is_not_taken_for_deleted_at_another_server ... ok
+== cli-review32_home_held
+test an_unfinished_move_out_can_be_run_again_first_as_is_said ... ok
+test what_is_printed_can_be_pasted_with_an_awkward_path ... ok
+test words_that_cannot_be_meant_are_refused_and_change_nothing_of_others ... ok
+test each_space_is_done_with_as_it_was_named_and_no_other ... ok
+== cli-review32_home_history
+test nothing_is_lost_or_comes_back_unasked_in_any_history ... ok
+== cli-review32_home_made_again
+test a_space_made_anew_at_home_does_not_have_the_records_from_before_it_left ... ok
+== cli-review32_home_unasked
+test a_space_of_which_an_ill_server_says_nothing_is_kept_here_and_named ... ok
+test a_published_space_that_a_list_leaves_out_is_asked_for_before_it_is_deleted_here ... ok
+test a_space_with_no_repo_that_a_list_leaves_out_is_asked_for_before_it_is_deleted_here ... ok
+test a_space_that_a_list_left_out_is_not_deleted_there_too_by_going_back ... ok
+== cli-review32_home_words
+test the_count_of_what_is_here_is_so ... ok
+test pictures_of_a_space_brought_by_its_name_alone_come_too ... ok
+test what_is_said_to_be_as_it_was_is ... ok
+== cli-review32_leave_every_request
+test a_first_move_out_ends_well_wherever_it_stops ... ok
+test a_later_move_out_ends_well_wherever_it_stops ... ok
+test a_run_that_another_goes_past_undoes_nothing ... ok
+test either_run_of_a_move_in_ends_well_wherever_it_stops ... ok
+== cli-review32_leave_no_way_on
+test a_move_in_is_finished_when_the_old_server_is_gone_by_then ... ok
+test an_account_that_is_active_here_as_was_offered_can_still_be_moved ... ok
+test an_account_that_moved_away_since_is_not_active_here_after_a_copy_is_put_back ... ok
+test an_account_that_was_moved_after_all_can_be_put_right ... ok
+test what_is_written_here_between_two_runs_does_not_stay_behind_without_a_word ... ok
+test pictures_that_take_longer_than_a_session_lasts_all_get_there_in_the_end ... ok
+== cli-review32_leave_what_stayed_there
+test what_was_left_there_without_spaces_is_not_replaced_without_a_word ... ok
+test a_space_that_was_left_there_by_its_name_is_not_replaced_without_a_word ... ok
+== cli-review32_leave_words
+test a_space_that_is_left_at_the_old_server_is_not_said_to_be_here ... ok
+test a_space_that_is_ahead_of_the_clock_is_named_by_wake ... ok
+test an_account_left_deactivated_is_said_to_be_so_when_the_directory_is_down ... ok
+test an_account_that_is_active_nowhere_is_said_to_be_so_when_the_new_server_is_ill ... ok
+test an_account_that_may_be_active_there_is_not_said_not_to_be ... ok
+test what_is_let_go_of_by_name_and_is_nowhere_else_is_said_to_be_so ... ok
+== cli-review32_moving_judged
+test a_repo_that_is_signed_with_a_key_the_identity_named_before_can_come_here ... ok
+test a_repo_whose_revision_there_is_not_that_of_its_commit_can_come_here ... ok
+test going_and_coming_with_a_word_at_each_end_asks_nothing ... ok
+== cli-review33_between_crowd
+test a_server ... ok
+test histories ... ok
+test histories ... ok
+test the_servers_have_names ... ok
+test a_long_life ... ok
+test a_long_life ... ok
+== cli-review33_record_deleted_here
+test one_that_is_made_again_at_the_other_server_comes_home_without_a_question ... ok
+test one_that_was_known_there_and_is_made_again_there_comes_home_without_a_question ... ok
+test what_the_other_server_still_has_of_it_comes_home ... ok
+test what_the_other_server_still_has_of_it_is_not_lost_on_the_way_home_and_back ... ok
+== cli-review33_record_every_request
+test what_is_taken_back_after_a_second_move_out_stopped_is_not_there_unasked ... ok
+test a_second_move_out_ends_well_wherever_it_stops ... ok
+== cli-review33_record_half
+test what_was_not_replaced_after_all_is_not_replaced_later_without_a_question ... ok
+test what_was_not_replaced_after_all_is_not_said_to_have_been_there ... ok
+test what_was_sent_before_a_picture_failed_is_known_to_have_come_from_here ... ok
+== cli-review33_record_settings_first
+test a_space_that_could_not_be_copied_is_not_half_here ... ok
+test a_move_without_spaces_after_all_does_not_let_in_who_was_let_in_there ... ok
+test one_that_was_not_replaced_after_all_keeps_its_own_members ... ok
+test a_space_that_is_left_after_all_does_not_let_in_who_was_let_in_there ... ok
+== cli-review33_record_taken_back
+test what_is_there_of_a_space_that_was_made_again_here_is_not_said_to_be_from_elsewhere ... ok
+test what_was_deleted_after_a_move_that_stopped_does_not_come_back ... ok
+test what_was_deleted_at_a_third_server_that_fetched_it_does_not_come_back ... ok
+test what_was_deleted_before_going_to_a_third_server_does_not_come_back ... ok
+test who_was_taken_out_after_a_move_that_stopped_is_not_in_again ... ok
+== cli-review33_record_written_between
+test whoever_wrote_while_the_repo_was_copied_goes_back_without_a_question ... ok
+== cli-review33_wayin_code
+test a_code_that_is_too_old_is_said_to_be ... ok
+test a_code_that_was_spent_on_a_lost_answer_is_said_to_be ... ok
+== cli-review33_wayin_home_every_request
+test the_first_run_of_a_return_can_stop_anywhere ... ok
+test the_second_run_of_a_return_can_stop_anywhere ... ok
+== cli-review33_wayin_last_look
+test a_last_look_that_fails_does_not_keep_the_account_from_becoming_active ... ok
+test a_move_that_was_stopped_in_the_last_look_is_finished_by_the_same_command ... ok
+test what_stops_an_account_from_becoming_active_is_said_with_what_to_do ... ok
+test a_space_that_is_here_is_not_said_to_be_missing ... ok
+== cli-review33_wayin_let_in
+test who_is_let_in_after_a_space_was_emptied_reads_nothing_of_before ... ok
+test who_is_let_in_reads_nothing_of_before_when_the_repo_cannot_be_had ... ok
+test who_is_let_in_while_the_second_run_works_reads_nothing_of_before ... ok
+== cli-review33_wayout_left_behind
+test others_here_are_heard_after_a_move_without_spaces ... ok
+test others_here_are_heard_in_a_space_that_was_left_as_it_is ... ok
+test others_here_are_heard_in_a_space_that_went_along ... ok
+== cli-review33_wayout_one_refused
+test whoever_has_one_space_that_is_refused_is_told_how_to_take_the_others_along ... ok
+== cli-review33_wayout_posts_there
+test what_was_posted_at_the_new_server_and_is_nowhere_else_is_not_replaced_without_a_word ... ok
+== cli-review33_wayout_put_back
+test what_is_said_of_the_others_who_write_there_is_so ... ok
+test the_move_that_somebody_left_by_goes_through_as_it_is_said_to ... ok
+== cli-review33_wayout_question
+test whoever_is_asked_is_told_from_when_each_of_the_two_is ... ok
+test it_does_not_say_that_what_was_all_here_never_was ... ok
+== cli-review33_words_asked
+test a_space_that_was_made_again_and_not_written_in_is_said_to_be_that ... ok
+test a_space_with_nothing_in_it_is_not_said_to_have_something_else ... ok
+test move_out_says_when_each_side_was_last_written_to ... ok
+test move_in_asks_so_that_it_can_be_answered ... ok
+== cli-review33_words_printed
+test an_account_that_is_active_there_is_not_said_to_be_deactivated ... ok
+test an_account_that_is_active_there_goes_there_once_what_is_said_is_done ... ok
+test the_command_that_opens_writes_can_be_run_as_it_is_printed ... ok
+== cli-review33_words_put_back
+test an_account_that_came_after_the_copy_is_not_sent_round_in_a_circle ... ok
+test a_move_out_made_once_more_does_not_wait_for_what_the_new_server_has ... ok
+test what_went_to_the_new_server_is_not_said_to_be_nowhere_else ... ok
+== cli-review33_written_home
+test who_was_taken_out_is_not_back_if_the_server_was_stopped_for_the_move ... ok
+test who_was_taken_out_before_they_left_is_not_back_when_they_come_home ... ok
+test who_writes_after_the_last_look_is_on_the_list ... ok
+test who_writes_after_the_last_look_is_on_the_list_if_the_program_was_killed_then ... ok
+== cli-review34_keep_let_in_there
+test nothing_is_said_of_a_space_that_nothing_was_sent_of ... ok
+test nobody_can_read_there_what_was_deleted_here_once_the_move_is_run_again ... ok
+test who_can_read_there_what_was_deleted_here_is_said_after_a_move_without_spaces_after_all ... ok
+test who_can_read_there_what_was_deleted_here_is_said_where_a_space_is_left_after_all ... ok
+== cli-review34_keep_no_room_for_both
+test it_is_said_as_well_of_a_move_without_spaces ... ok
+test it_goes_on_once_there_is_room ... ok
+test what_was_left_as_it_is_after_that_is_not_replaced_later_unasked ... ok
+test what_was_left_as_it_is_twice_is_not_replaced_later_unasked ... ok
+test who_can_read_here_what_was_deleted_there_is_said_after_a_disk_was_full ... ok
+test who_can_read_here_what_was_deleted_there_is_said_after_a_run_was_stopped ... ok
+== cli-review34_keep_stopped_twice
+test a_move_out_that_stopped_once_asks_nothing ... ok
+test a_move_out_that_stopped_twice_says_that_nothing_is_there_to_be_replaced ... ok
+== cli-review34_keep_taken_out_there
+test it_is_the_same_after_a_move_without_spaces ... ok
+test who_was_taken_out_at_the_other_server_is_not_back_at_home ... ok
+test who_was_taken_out_there_is_back_until_taken_out_here_if_the_server_was_stopped ... ok
+== cli-review34_owner_put_back
+test what_is_from_the_copy_is_not_said_to_be_later_than_what_was_written_since ... ok
+test and_so_is_whoever_came_home_with_a_recovery_key ... ok
+test whoever_keeps_what_is_said_to_be_the_later_keeps_what_was_written_last ... ok
+test whoever_was_away_when_the_copy_was_made_can_be_active_again_with_any_code ... ok
+test whoever_was_away_when_the_copy_was_made_is_told_how_to_be_active_again ... ok
+== cli-review34_owner_wake
+test the_command_that_opens_writes_can_be_run_as_a_stopped_move_prints_it ... ok
+== cli-review34_word_out_again
+test who_was_taken_out_and_may_not_write_is_not_back_when_the_keeper_comes_home ... ok
+test it_is_the_same_if_the_server_between_was_told_of_them_again ... ok
+test who_was_taken_out_and_may_not_write_is_not_back_when_the_keeper_leaves_their_server ... ok
+test who_was_taken_out_at_the_server_between_is_back_when_the_keeper_comes_home_by_move_out ... ok
+test who_was_taken_out_elsewhere_is_back_when_the_keeper_leaves_their_server_by_move_out ... ok
+== cli-review35_code_finishing_line
+test a_store_whose_name_wants_quotes ... ok
+== cli-review35_code_gone_there
+test the_first_run_names_a_way_on ... ok
+test the_last_run_names_one ... ok
+== cli-review35_code_half_day
+test whoever_goes_by_the_days_keeps_what_was_written_last ... ok
+test whoever_goes_by_the_days_keeps_what_was_written_last_where_it_is_published_who_is_in ... ok
+== cli-review35_code_no_key_in_copy
+test and_so_is_whoever_was_half_here_when_the_copy_was_made ... ok
+test any_word_for_the_code_has_her_active_again ... ok
+test whoever_was_away_when_the_copy_was_made_is_told_how_to_be_active_again ... ok
+== cli-review35_code_what_was_begun
+test the_run_that_stops_says_it_of_a_space_that_was_to_take_the_place_of_another ... ok
+== cli-review35_docs_copy_by_root
+test a_box_can_still_be_woken_by_its_own_user_after_root_has_made_a_copy ... ok
+== cli-review35_docs_other_server_gone
+test whoever_deleted_the_account_at_the_other_server_is_told_a_way_on ... ok
+test whoever_came_from_a_server_that_is_gone_is_told_a_way_on ... ok
+== cli-review35_docs_went_and_came_home
+test what_was_posted_while_away_is_not_lost_by_doing_what_is_said ... ok
+== cli-review36_lock_held
+test nothing_is_made_where_a_link_leads ... ok
+test a_file_of_roots_that_the_lock_is_a_link_to_stays_as_it_is_and_roots ... ok
+== cli-review36_no_key_held
+test what_is_printed_brings_a_space_made_while_away_and_names_the_key_that_is_here ... ok
+== cli-review36_not_let_in_held
+test a_store_that_is_not_there_is_not_made ... ok
+test a_directory_that_is_ill_takes_nothing_from_what_is_said ... ok
+test nothing_is_said_of_who_is_deactivated_here_on_purpose_or_has_moved_away ... ok
+== cli-review36_only_asleep
+test whoever_finds_the_other_server_awake_has_all_of_it ... ok
+test whoever_finds_it_asleep_and_does_what_is_printed_has_all_of_it_an_hour_later ... ok
+test whoever_mistypes_the_address_and_does_what_is_printed_has_all_of_it_with_the_right_one ... ok
+== cli-review36_somebody_elses_move
+test a_mistyped_password_gives_nobody_a_key_to_somebody_elses_identity ... ok
+test a_server_that_is_asleep_does_not_have_somebody_elses_move_finished_without_hers ... ok
+test nor_before_anything_of_the_newcomer_is_here ... ok
+test nor_does_one_who_says_that_they_go_by_the_newcomers_name ... ok
+test nor_does_the_newcomers_own_second_run_while_that_server_is_asleep ... ok
+== cli-review37_address_and_two
+test whoever_gives_an_address_is_told_which_did_to_give ... ok
+test also_where_there_are_two_whose_moves_are_to_be_finished ... ok
+== cli-review37_address_of_another_server
+test whoever_gives_the_address_of_another_server_has_all_of_it_with_the_right_one ... ok
+== cli-review37_held
+test two_runs_of_it_at_once_bring_all_of_it ... ok
+test what_is_printed_after_a_refusal_brings_all_of_it_with_the_right_password ... ok
+test what_was_printed_does_nothing_once_the_identity_names_another_server ... ok
+test what_is_printed_while_it_sleeps_brings_all_of_it_once_it_answers ... ok
+test whoever_signs_in_by_an_address_is_told_to_wait_as_well ... ok
+== cli-review37_keys_in_her_order
+test as_a_move_leaves_them ... ok
+test with_none_but_her_own ... ok
+test with_one_more_of_her_own_at_the_end ... ok
+== cli-review37_name_of_a_newcomer
+test an_older_account_of_the_newcomers_own_stays_off ... ok
+test a_mistyped_password_gives_nobody_the_newcomers_name ... ok
+test nor_is_the_newcomer_given_a_command_that_lets_somebody_else_back_in ... ok
+test the_newcomers_second_run_lets_nobody_else_back_in ... ok
+== cli-review37_session_of_another
+test a_session_for_another_account_than_the_did_that_was_given_is_not_gone_on_with ... ok
+test nor_one_that_the_name_was_said_to_be_of_a_moment_ago ... ok
+== cli-review37_wrong_password_first
+test also_after_the_printed_command_was_run_with_the_wrong_one ... ok
+test whoever_begins_again_with_the_right_password_has_all_of_it ... ok
+== cli-review38_act_held
+test the_old_server_is_asked_to_sign_no_more_than_the_move ... ok
+test a_name_is_not_enough_where_not_all_were_looked_up ... ok
+test whom_the_directory_does_not_know_is_in_nobodys_way ... ok
+test what_is_to_stay_there_is_in_the_command_and_stays ... ok
+== cli-review38_either_command
+test either_command_that_is_printed_leaves_her_active_in_one_place_or_says_so ... ok
+== cli-review38_first_server
+test nor_is_she_left_active_at_the_last_one_without_a_word ... ok
+test nobody_whom_she_took_out_since_is_let_in_again ... ok
+test whoever_gives_the_server_that_she_came_from_at_first_hears_of_the_last_one ... ok
+== cli-review38_held
+test nobody_is_let_back_in_by_the_last_step_of_one_who_is_active_here ... ok
+test finishing_a_move_that_is_long_made_lets_nobody_back_into_a_space ... ok
+== cli-review38_keys_of_the_old_server
+test a_key_of_the_old_servers_in_the_place_of_this_stores_is_said ... ok
+test a_key_of_the_old_servers_before_this_stores_is_said ... ok
+== cli-review38_name_signed_in_by
+test nor_does_an_older_name_of_the_newcomers ... ok
+test an_address_that_somebody_has_put_into_the_directory_lets_them_back_in_for_nobody ... ok
+== cli-review38_people
+test a_copy_was_put_back ... ok
+test a_copy_was_put_back_and_two_others_wait_as_well ... ok
+test she_was_deactivated_by_hand ... ok
+test the_directory_gave_no_answer_to_her_nor_to_another ... ok
+test the_second_run_was_killed ... ok
+test the_second_run_was_killed_a_moment_later ... ok
+== cli-review38_replace_space
+test what_she_chose_to_have_comes_or_she_is_told_before_it_is_left_behind ... ok
+== cli-review38_right_address_asleep
+test nor_does_a_mistyped_address_finish_the_move_without_what_is_at_the_right_one ... ok
+test whoever_puts_the_address_right_while_that_server_sleeps_is_told_to_wait_first ... ok
+== cli-review38_server_before_last
+test whoever_takes_the_older_of_two_commands_has_all_of_it_or_is_told_of_the_other_server ... ok
+== cli-review38_space_not_here
+test whose_server_there_is_gone_is_told_so ... ok
+test whose_account_there_is_deleted_is_told_that_the_space_is_not_here ... ok
+== cli-review38_who_is_acted_on
+test an_address_in_the_directory_lets_nobody_else_back_in ... ok
+test a_name_that_she_had_until_lately_lets_nobody_else_back_in ... ok
+test an_older_account_of_hers_stays_off_when_the_first_run_finds_her_server_gone ... ok
+test nor_does_a_mistyped_password_lead_to_it ... ok
+test whoever_has_the_name_of_one_who_left_is_told_a_way_on ... ok
+== cli-review39_act_held
+test the_same_address_written_otherwise_is_no_other_server ... ok
+test what_is_known_to_be_later_here_stays_with_replace_space_too ... ok
+test an_address_in_the_log_is_a_word_to_a_shell_and_plain_at_a_terminal ... ok
+== cli-review39_another_by_her_name
+test whoever_was_turned_off_is_not_offered_to_one_who_is_on_the_way_here ... ok
+== cli-review39_came_by_two_servers
+test whoever_gives_the_address_of_the_first_has_all_of_it_or_is_told_of_the_second ... ok
+== cli-review39_keys_where_refused
+test a_key_of_the_old_servers_is_said_also_where_that_lets_nobody_in ... ok
+== cli-review39_newcomers
+test nor_does_whoever_goes_by_the_name_of_the_other_and_knows_her_own_did ... ok
+test whoever_comes_while_another_is_active_nowhere_ends_here_and_changes_nothing_of_theirs ... ok
+== cli-review39_one_server_by_two_names
+test and_by_the_second_too ... ok
+test and_by_the_second ... ok
+test whose_server_is_gone_is_told_a_way_on_by_the_first_run ... ok
+test whose_account_there_is_deleted_is_told_a_way_on_by_the_first_run ... ok
+== cli-review39_people_behind_a_door
+test and_whoever_knows_that_the_two_addresses_are_one_server ... ok
+test and_whoever_came_twice_and_goes_on_with_the_address_that_the_log_has ... ok
+test whoever_came_once_from_behind_a_door_ends_here_with_all_that_could_be_brought ... ok
+== cli-review39_replace_space_again
+test what_she_wrote_since_she_came_home_is_not_replaced_by_what_was_there_before ... ok
+== cli-review39_session_by_name
+test the_second_run_as_printed_lets_nobody_in_but_the_one_whom_the_first_has_copied ... ok
+== cli-review39_words_of_an_older_move
+test without_spaces_of_the_older_command_does_not_leave_them_at_the_last_server ... ok
+test nor_does_a_space_that_was_left_at_the_first_one ... ok
+== cli-review40_choice_behind_a_door
+test the_command_for_the_address_that_the_directory_has_brings_what_she_chose ... ok
+test and_so_does_the_one_for_the_address_that_she_gave ... ok
+== cli-review40_first_of_two_is_no_help
+test whoever_gives_the_address_of_the_first_which_is_gone_is_told_of_the_second ... ok
+test and_so_is_whoever_has_no_account_at_the_first_any_more ... ok
+== cli-review40_held_one_provider
+test the_first_time_the_same_command_finishes_it_and_the_other_address_does_no_harm ... ok
+test the_second_time_either_of_the_two_ways_leads_here ... ok
+== cli-review40_marked_by_a_refused_run
+test and_the_command_that_she_is_to_run_again_has_what_she_asked_for_in_it ... ok
+test a_refused_run_does_not_make_her_one_who_lives_here ... ok
+== cli-review40_replace_space_left_out
+test nor_the_one_that_is_printed_while_the_server_is_asleep ... ok
+test nor_does_the_command_that_is_printed_for_it_leave_out_what_was_asked_for ... ok
+test whoever_is_on_the_way_is_not_said_to_live_here_after_a_wrong_password ... ok
+== cli-review40_who_is_led_to_whom
+test whoever_lives_here_is_said_to_before_a_command_is_printed_that_lets_them_in ... ok
+== cli-review40_who_lives_here
+test a_newcomer_is_on_the_way_until_the_move_is_made ... ok
+test and_so_is_whoever_comes_home_and_whoever_is_put_back_to_a_copy_from_before ... ok
+test whoever_was_made_here_or_has_a_document_that_is_written_otherwise_lives_here ... ok
+== cli-review40_words_not_taken_along
+test a_space_that_was_to_stay_as_it_is_here_stays_so ... ok
+test a_space_that_was_to_come_comes ... ok
+test and_so_do_all_of_them_where_none_was_to_come ... ok
+== cli-review41_what_is_said_to_bring_it
+test what_she_posted_while_she_was_away_is_somewhere_after_it ... ok
+test the_space_itself_is_somewhere_after_it_where_she_has_no_account_there_any_more ... ok
+test what_she_wrote_since_is_somewhere_after_it_where_the_space_had_come_already ... ok
+== cli-review42_nothing_written_yet_in_the_copy
+test what_a_first_run_had_brought_is_still_here_after_another ... ok
+test what_she_wrote_is_where_she_is_after_she_has_gone_there_again ... ok
+test whoever_had_written_in_it_by_then_is_asked ... ok
+== cli-review42_preferences_on_the_two_moves
+test what_she_set_while_she_was_away_is_somewhere_after_the_two_moves ... ok
+== cli-review33_record_table
+test the_whole_table_says_what_the_history_says_or_asks ... ok
+test back_and_forth_with_no_flag_nothing_is_lost_or_asked ... ok
+test whatever_is_in_the_way_nothing_is_lost_unasked ... ok
+== oauth-review31_fidelity_every_space_warning
+test every_type_of_every_account_is_warned_of_whatever_the_key ... ok
+== oauth-review31_truth_unheld
+test whether_a_scope_gives_anything_counts_what_may_be_done_with_the_space ... ok
+== server-review31_app_a_size_that_is_not_so
+test nor_what_type_they_are ... ok
+test an_app_with_one_kind_of_space_does_not_say_which_files_others_can_upload ... ok
+== server-review31_app_brings_a_space_not_on
+test an_archive_opens_no_space_that_is_refused_any_other_way ... ok
+== server-review31_app_brings_an_archive
+test nor_put_anything_in_anothers_space_where_the_page_says_it_is_refused ... ok
+test an_app_on_an_account_that_is_off_cannot_change_what_is_in_a_space_if_the_page_says_so ... ok
+test nor_who_is_in_one ... ok
+test the_page_says_it_of_every_app_that_can_bring_an_archive_and_of_few_others ... ok
+== server-review31_app_every_scope
+test an_app_gets_no_more_and_no_less_than_its_scopes_say ... ok
+== server-review31_app_who_is_in_it
+test an_app_that_is_told_who_is_in_a_persons_spaces_is_said_to_be_on_the_page ... ok
+== server-review31_fidelity_attestation_keys
+test an_app_that_signs_in_without_its_key_is_known_by_the_keys_it_publishes ... ok
+== server-review31_fidelity_deep_record
+test a_repo_with_a_record_nested_too_deeply_is_refused_for_that_reason ... ok
+== server-review31_moving_word
+test a_neighbour_of_someone_half_moved_in_is_heard_where_they_still_live ... ok
+test word_for_a_space_on_its_way_out_is_not_taken_and_then_lost ... ok
+== server-review31_reader_revoked_before_first_write
+test a_credential_taken_back_before_the_first_record_does_not_read_it ... ok
+== server-review31_reader_revoked_by_a_neighbour
+test a_credential_taken_back_by_word_to_the_writer_does_not_read_his_repo ... ok
+test a_credential_taken_back_by_word_to_a_neighbour_reads_nobodys_repo_here ... ok
+== server-review31_reader_tokens_fill_up
+test a_stranger_does_not_keep_the_members_of_every_space_from_reading ... ok
+== server-review31_reader_writer_shut_out
+test one_whom_the_app_refuses_does_not_keep_out_those_who_write_there ... ok
+test two_who_name_spaces_that_are_not_there_do_not_keep_out_every_writer_of_the_server ... ok
+== server-review31_store_refused_archive_holds_the_store
+test others_are_answered_while_an_archive_that_is_refused_is_read ... ok
+== server-review31_stranger_fuzz_answers
+test answers ... ok
+== server-review31_stranger_fuzz_connections
+test fuzz ... ok
+== server-review31_stranger_fuzz_parsers
+test loops ... ok
+== server-review31_stranger_listeners_full
+test a_members_app_is_told_of_changes_while_there_is_a_place_left ... ok
+test a_members_app_is_told_of_changes_in_a_space_that_strangers_listen_to ... ok
+== server-review31_stranger_notices_shut_out
+test a_writer_an_app_let_in_is_heard_after_six_hundred_notices_of_a_stranger ... ok
+test a_writer_an_app_let_in_is_heard_while_nobody_else_says_anything ... ok
+test a_writer_on_the_list_is_heard_whatever_strangers_send ... ok
+test a_writer_an_app_let_in_is_heard_after_strangers_spoke_of_spaces_that_never_were ... ok
+== server-review31_stranger_one_time_tokens
+test a_member_is_given_a_credential_while_there_is_room_for_one_more_token ... ok
+test a_member_is_given_a_credential_after_a_crowd_of_strangers_who_may_do_nothing ... ok
+== server-review31_stranger_same_server
+test a_member_is_heard_after_a_stranger_on_the_same_server_wrote_a_little_less ... ok
+test a_member_is_heard_after_a_stranger_on_the_same_server_wrote_thirty_times ... ok
+== server-review31_stranger_slow_turns
+test a_members_app_is_heard_for_a_managed_space_while_strangers_hold_the_turns ... ok
+== server-review31_stranger_who_is_known
+test a_stranger_cannot_tell_of_whose_spaces_a_server_with_a_repo_has_lately_heard ... ok
+test a_stranger_cannot_tell_who_has_lately_read_a_space_kept_here ... ok
+== server-review31_truth_docs
+test no_document_says_that_there_are_no_spaces ... ok
+== server-review31_truth_told_at_every_start
+test a_host_that_has_heard_all_is_not_told_again_at_every_start ... ok
+== server-review31_truth_unheld
+test the_type_a_record_gives_a_blob_adds_no_header_to_an_answer ... ok
+test an_app_that_may_only_write_in_a_space_reads_nothing_there ... ok
+== server-review32_crowd_notices
+test a_newcomer_of_another_server_is_heard ... ok
+test a_newcomer_is_heard_whatever_five_others_of_their_server_write_elsewhere ... ok
+test whoever_of_that_server_has_written_there_is_heard ... ok
+== server-review32_crowd_one_token
+test a_token_is_good_once_whatever_becomes_of_whose_it_is ... ok
+test of_one_token_on_many_connections_one_lets_in_and_registers ... ok
+== server-review32_crowd_turns
+test a_slow_app_and_one_stranger_leave_a_turn_to_who_reads_a_space_of_the_next_app ... ok
+test a_slow_app_and_one_stranger_leave_a_turn_to_who_writes_in_a_space_of_the_next_app ... ok
+test a_writer_is_let_in_whatever_a_stranger_does_with_one_token ... ok
+test a_writer_is_let_in_whatever_somebody_does_who_only_has_an_account_here ... ok
+test a_writer_is_let_in_while_somebody_who_lives_here_has_two_slow_apps_asked ... ok
+test a_writer_is_let_in_whatever_somebody_does_whom_the_app_has_put_out ... ok
+test five_who_write_at_once_are_heard_while_nobody_else_asks ... ok
+test five_who_write_at_once_are_heard_while_strangers_ask_about_the_same_space ... ok
+test every_turn_at_an_app_is_given_back ... ok
+test two_members_at_once_are_let_in_while_strangers_have_only_the_turns ... ok
+test two_members_at_once_are_let_in_while_strangers_have_the_turns_and_wait_for_more ... ok
+== server-review32_leaks_attest_key
+test a_session_is_not_kept_by_a_key_that_is_listed_for_spaces ... ok
+test a_key_that_is_brought_to_an_app_without_one_changes_nothing ... ok
+== server-review32_pages_mangled
+test a_bad_archive_of_a_repo_changes_nothing_for_an_active_account ... ok
+test a_bad_archive_of_a_space_changes_nothing_for_an_active_account ... ok
+test nor_does_one_for_an_account_whose_spaces_are_not_on ... ok
+test nor_does_one_for_an_account_that_is_switched_off ... ok
+test nor_for_one_whose_spaces_are_not_on ... ok
+test nor_for_one_that_is_switched_off ... ok
+== server-review32_pages_switched_off
+test the_docs_say_what_an_app_can_change_in_an_account_that_is_off ... ok
+test pages_to_look_at ... ok
+== server-review32_pages_words
+test of_an_account_that_is_off_nothing_changes_but_what_the_page_says ... ok
+test and_one_for_the_account_that_the_app_names ... ok
+test so_does_one_that_does_not_know_whose_account_it_is ... ok
+test the_page_says_what_an_app_can_do_in_spaces_and_nothing_else ... ok
+== server-review33_keys_let_in
+test a_member_is_let_in_as_a_stranger_is_while_the_disk_is_full ... ok
+test a_member_who_has_looked_at_a_space_in_four_apps_of_others_is_let_in_with_a_fifth ... ok
+test a_member_who_has_looked_at_it_in_none_is_let_in_with_a_fifth ... ok
+test an_app_is_let_in_for_a_stranger_however_many_a_member_has_taken_over ... ok
+== server-review33_keys_switched_off
+test what_the_docs_say_of_an_account_that_is_off_is_so ... ok
+== server-review33_turns_connections
+test whoever_only_reads_gets_in_beside_all_that_and_writes_that_wait ... ignored, it depends on how busy the machine is
+test whoever_only_reads_gets_in_beside_everybody_who_waits_for_a_turn ... ok
+test whoever_only_reads_gets_in_beside_every_stranger_who_waits ... ok
+test whoever_only_reads_gets_in_beside_writes_that_wait ... ok
+== server-review33_turns_next_app
+test two_of_five_who_write_at_once_are_heard_while_the_app_of_another_space_hangs ... ok
+== server-review33_turns_two_apps
+test an_app_that_asks_often_uses_up_nothing_of_anybody_else ... ok
+test an_app_of_each_of_two_people_is_let_in_to_sixteen_spaces ... ok
+test an_app_that_asks_often_uses_up_nothing_of_the_next_app_of_the_same_person ... ok
+test an_app_that_tries_again_and_again_does_not_keep_word_of_anybody_else_out ... ok
+test an_app_that_tries_again_and_again_does_not_keep_word_of_what_its_person_writes_out ... ok
+test an_app_whose_address_hangs_holds_up_nobody_else ... ok
+test an_app_whose_address_hangs_has_the_next_of_the_same_person_come_again ... ok
+test two_apps_of_one_person_that_are_well_are_let_in_to_sixteen_spaces_each ... ok
+== server-review34_doors_many_networks
+test a_member_is_let_in_when_two_others_have_had_their_share_at_one_network_each ... ignored, it takes three minutes: run it with --ignored
+test a_member_whom_two_others_at_five_networks_each_held_up_is_let_in_once_they_stop ... ignored, it takes three minutes: run it with --ignored
+== server-review31_notifier_again
+test whoever_joins_again_is_known_to_have_when_their_server_says_that_it_is_written ... ok
+== server-review31_notifier_crowd
+test one_stranger_shuts_nobody_out_who_writes_in_the_space_already ... ok
+test five_people_of_one_server_who_write_at_the_same_moment_are_all_heard ... ok
+test twenty_people_who_have_the_site_open_are_heard_all_through_the_hour ... ok
+test two_strangers_who_name_spaces_that_are_not_there_shut_nobody_out ... ok
+== server-review31_notifier_held
+test nobody_who_is_asked_holds_up_the_store_or_whoever_pokes ... ok
+test of_what_is_written_while_a_host_thinks_only_the_last_is_told ... ok
+== server-review31_notifier_hiccup
+test a_listener_that_missed_one_step_is_told_of_the_next ... ok
+test the_next_line_after_one_lost_answer_is_heard_when_it_is_written ... ok
+== server-review31_notifier_managed
+test whoever_chats_from_another_server_is_heard_in_a_space_an_app_manages ... ok
+test whoever_chats_from_another_server_is_heard_in_a_space_with_a_list ... ok
+== server-review31_notifier_night
+test a_member_who_first_wrote_while_it_slept_is_found_when_it_wakes ... ok
+test what_was_missed_in_a_second_nap_within_the_hour_is_found_in_the_end ... ok
+test what_was_missed_is_asked_for_if_the_network_comes_after_the_server ... ok
+test what_was_missed_is_asked_for_if_the_right_time_comes_after_the_server ... ok
+== server-review31_notifier_queue
+test nor_for_all_that_one_slow_one_is_owed_while_there_is_little_power ... ok
+test word_for_a_server_that_is_quick_does_not_wait_for_all_that_two_slow_ones_are_owed ... ok
+test word_for_a_server_that_is_quick_does_not_wait_for_all_who_listened_once_and_are_gone ... ok
+test word_for_a_server_that_is_quick_does_not_wait_for_two_slow_listeners ... ok
+== server-review31_notifier_rest
+test a_server_gone_for_a_week_is_knocked_at_once_an_hour_and_nothing_wakes_between ... ignored, counts the threads of the whole process, so it is run alone
+test when_all_who_listened_have_lapsed_there_is_no_thread ... ignored, counts the threads of the whole process, so it is run alone
+== server-review31_notifier_storm
+test after_a_storm_everyone_knows_everything_and_all_is_quiet ... ok
+== server-review31_reader_stale_key
+test a_key_that_was_changed_is_known_to_be_after_ten_minutes ... ok
+test a_members_old_key_opens_nothing_when_it_was_changed_a_day_ago ... ok
+test whoever_uses_up_his_own_look_ups_is_given_no_credential_by_a_members_old_key ... ok
+test whoever_uses_up_his_own_look_ups_is_not_judged_by_an_older_document ... ok
+== server-review31_truth_caller
+test word_of_credentials_for_a_space_nobody_here_is_in_is_counted_as_a_strangers ... ok
+== server-review31_truth_desk
+test whatever_it_is_that_waits_by_itself_it_takes_no_more_room_than_there_is ... ok
+test who_listens_at_a_server_that_is_down_is_not_told_until_its_wait_is_over ... ok
+== server-review31_truth_identities
+test a_document_there_was_no_time_for_is_not_remembered_as_one_that_does_not_come ... ok
+test a_service_with_a_long_name_is_not_kept ... ok
+test large_documents_push_each_other_out_before_there_are_many ... ok
+== server-review31_truth_memory
+test what_is_taken_back_is_remembered_for_as_long_as_a_credential_can_live ... ok
+test what_strangers_can_have_remembered_comes_to_less_than_half_a_megabyte ... ok
+== server-review31_truth_moving
+test an_archive_on_its_way_out_is_in_memory_only_while_it_is_small ... ok
+== server-review31_truth_notify
+test a_client_id_says_nothing_else_to_the_app_that_manages_a_space ... ok
+test a_writer_taken_out_while_an_app_is_asked_twice_stays_out ... ok
+== server-review31_truth_updates
+test of_two_steps_of_one_writer_the_later_is_told_whichever_is_heard_of_first ... ok
+== server-review32_leaks_answers
+test nobody_is_told_which_spaces_an_account_has_that_is_not_active ... ok
+test whose_repo_is_in_a_space_is_told_to_nobody_who_was_not_let_in ... ok
+test whoever_is_not_let_in_is_told_the_same_of_every_kind_of_space ... ok
+== server-review32_leaks_apps
+test a_key_for_spaces_is_no_key_to_sign_in_with ... ok
+test a_key_tells_of_the_app_whose_document_has_it_and_of_no_other ... ok
+test a_stranger_with_a_slow_server_does_not_have_an_app_refused_to_everyone ... ok
+== server-review32_leaks_asked
+test only_those_are_asked_who_may_write_and_were_never_heard_of ... ok
+== server-review32_leaks_forged
+test a_forger_learns_nothing_of_who_is_known_with_a_name_of_their_own ... ok
+test a_forger_learns_nothing_of_whom_this_server_knows_at_any_age_of_it ... ok
+== server-review32_leaks_new_key
+test a_key_that_was_taken_out_opens_nothing_after_twenty_minutes ... ok
+test a_new_key_is_never_told_no_and_the_old_one_is_good_no_longer_than_is_said ... ok
+test forged_ones_hold_up_a_new_key_for_a_minute_and_no_longer ... ok
+test a_new_key_is_never_told_no_while_the_directory_is_busy ... ok
+== server-review32_leaks_room
+test who_wrote_before_a_space_was_closed_to_them_has_no_more_room_than_a_stranger ... ok
+== server-review32_leaks_taken_back
+test all_that_was_said_to_be_taken_back_is ... ok
+test taken_back_after_it_was_used_it_opens_nothing_after_a_restart_either ... ok
+test taken_back_before_the_first_write_it_opens_nothing_of_anybody ... ok
+test taken_back_while_somebody_first_writes_it_opens_nothing ... ok
+test taken_back_while_writes_are_closed_it_opens_nothing_from_then_on ... ok
+test word_of_another_authority_or_for_another_space_changes_nothing ... ok
+== server-review32_queue_away
+test a_host_that_is_gone_for_a_week_of_trying_is_given_up_on ... ok
+test a_week_without_power_is_not_a_week_of_trying ... ok
+== server-review32_queue_idle
+test with_one_of_everything_still_to_do_nothing_wakes_the_server_for_a_minute ... ignored, counts the threads of the whole process, so it is run alone
+== server-review32_queue_lookup
+test an_app_that_could_not_be_looked_up_once_is_asked_about_the_next_line ... ok
+test the_next_line_after_one_lost_look_up_is_heard_when_it_is_written ... ok
+test whoever_could_not_be_looked_up_to_be_told_is_not_kept_out_for_it ... ok
+== server-review32_queue_model
+test nobody_sees_a_gap_where_there_is_none ... ok
+test one_lost_answer_does_not_have_anybody_forgotten ... ok
+test servers_that_have_failed_all_night_do_not_hold_up_a_quick_one ... ok
+test whatever_happened_everybody_hears_all_of_it_in_the_end ... ok
+test word_for_a_server_that_listens_to_many_spaces_here_is_not_left_lying ... ok
+== server-review32_queue_stuck
+test all_that_is_owed_to_a_server_is_told_after_a_nap_though_it_is_asked_things_too ... ok
+== server-review33_desk_days
+test a_friend_who_is_back_within_an_hour_of_this_server_hears_and_a_later_one_with_the_next_write ... ok
+test a_host_that_believes_nobody_and_has_been_left_is_not_told_for_her ... ok
+test a_host_that_believes_nobody_is_left_alone_once_the_week_is_over ... ok
+test a_host_that_believes_nobody_is_told_of_each_repo_no_more_than_twice_an_hour ... ok
+test a_host_that_is_gone_for_good_is_left_alone_in_the_end_however_much_it_is_owed ... ok
+test of_hosts_of_every_kind_each_hears_what_it_did_not_refuse ... ok
+== server-review33_desk_outage
+test a_clock_that_was_wrong_for_five_minutes_has_nobody_forgotten ... ok
+test after_a_start_all_who_are_there_hear_within_a_quarter_of_an_hour ... ok
+test once_its_own_line_is_back_all_who_are_there_hear_within_the_hour ... ok
+test the_first_line_after_a_start_waits_for_nobody_who_is_gone ... ok
+test with_a_great_many_of_everything_all_is_told_and_then_it_is_quiet ... ok
+== server-review33_judge_unpoked
+test what_a_command_brings_is_told_though_its_host_was_away_for_a_moment ... ok
+test what_commands_bring_is_told_though_there_is_no_room_for_it_at_first ... ok
+== server-review33_turns_counts
+test a_crowd_does_not_have_a_full_space_forgotten ... ok
+test an_issuer_can_be_spelled_otherwise_only_in_the_letters_of_a_domain ... ok
+test a_crowd_that_names_many_spaces_keeps_nobody_else_out ... ok
+== server-review33_wayout_former_home
+test what_others_here_write_is_told_to_where_she_lives_after_a_night_at_home ... ok
+test what_others_here_write_is_told_to_where_she_lives_and_not_to_where_she_was_before ... ok
+== server-review34_doors_turns
+test an_app_that_hangs_leaves_the_persons_next_one_most_of_every_five_minutes_in_a_crowd ... ok
+test strangers_and_one_who_is_known_at_many_networks_leave_the_next_a_turn_at_any_time ... ok
+test two_who_are_known_at_fewer_networks_leave_a_third_a_part_of_every_five_minutes ... ok
+test two_who_are_known_at_several_networks_keep_a_third_out_only_while_they_go_on ... ok
+test two_who_are_known_keep_nobody_out_by_themselves ... ok
+== server-review34_word_heard
+test what_is_no_news_wakes_nobody_twice_and_what_came_unsaid_is_told ... ok
+== server-review34_word_looks
+test after_a_look_that_failed_no_commit_wakes_the_server_twice ... ok
+test whatever_the_clock_and_the_power_no_commit_wakes_the_server_twice ... ok
+test with_a_host_that_says_no_in_any_way_no_commit_wakes_the_server ... ok
+test with_no_room_left_no_commit_wakes_the_server ... ok
+test a_commit_a_second_for_an_hour_is_no_look_a_second ... ok
+== space-review31_truth_unheld
+test what_comes_behind_the_end_is_refused_twice_over ... ok
+test who_has_not_said_who_they_are_is_on_no_list ... ok
+== store-review31_store_owed_scan
+test whether_anything_is_owed_does_not_take_longer_the_more_repos_there_are ... ok
+== store-review31_truth_unheld
+test an_authority_that_is_here_and_active_is_not_away ... ok
+test how_large_a_repo_is_is_counted_no_further_than_it_is_asked ... ok
+test large_records_are_cleared_a_few_at_a_time ... ok
+test what_an_archive_goes_through_is_for_the_server_alone ... ok
+test a_picture_named_by_a_repo_on_its_way_in_outlives_the_record_that_brought_it ... ok
+== store-review32_crowd_renewed_by_a_member
+test what_a_member_has_renewed_gives_way_like_a_strangers_and_is_back_with_the_next_renewal ... ok
+test what_a_member_has_made_does_not_give_way ... ok
+== store-review32_owed_cut
+test a_cut_at_any_write_leaves_everything_whole_and_is_made_good ... ok
+== store-review32_owed_full
+test a_disk_that_is_full_at_any_write_leaves_everything_whole_and_told_later ... ok
+== store-review32_owed_history
+test what_is_owed_by_the_indexes_is_what_every_row_says ... ok
+== store-review32_owed_moves
+test a_first_write_that_the_old_host_took_after_the_copy_is_known_here ... ok
+test a_writer_who_was_taken_out_before_the_move_is_not_let_in_by_it ... ok
+test an_answer_that_could_not_be_written_down_is_forgotten_when_the_host_is_here ... ok
+test what_the_old_host_took_after_the_last_copy_is_known_here ... ok
+test word_that_came_to_the_old_host_after_the_last_copy_is_known_here ... ok
+test a_neighbours_last_write_is_with_the_host_after_a_move ... ok
+== store-review32_owed_old_store
+test a_store_from_before_the_indexes_of_what_is_owed_gets_them ... ok
+test whatever_the_tables_lack_is_made_at_the_next_opening_and_nothing_at_the_one_after ... ok
+== store-review32_owed_unheard
+test a_short_list_has_its_turn_beside_a_long_one ... ok
+test whoever_has_another_kind_of_did_is_asked_after_some_start ... ok
+test whoever_was_never_heard_of_is_asked_after_some_start ... ok
+== store-review32_pages_files
+test a_command ... ok
+test a_picture_that_a_command_brought_can_be_read_by_the_server ... ok
+test a_link_in_the_place_of_a_folder_changes_nothing_elsewhere ... ok
+test and_where_root_makes_its_files_its_own_alone ... ok
+test the_server_itself_puts_its_pictures_wherever_a_link_leads ... ok
+== store-review33_between_renewal
+test a_renewal_outlives_word_of_a_deletion_that_did_not_come_through ... ok
+== store-review33_judge_known_again
+test a_neighbour_the_old_server_took_after_the_copy_is_here_and_who_was_taken_out_is_not ... ok
+== store-review33_keys_files
+test a_command ... ok
+test pictures_brought_into_folders_of_the_servers_can_be_read_by_it ... ok
+test pictures_in_a_folder_that_was_left_to_root_can_be_read_once_it_is_given_away ... ok
+test pictures_that_were_left_to_root_can_be_read_once_they_are_given_away ... ok
+test whoever_has_the_store_is_given_no_file_in_a_folder_of_roots ... ok
+test a_command_that_was_cut_off_anywhere_and_run_again_leaves_all_to_the_server ... ok
+== store-review33_keys_taken_over
+test an_app_that_lapsed_is_let_in_again ... ok
+test an_app_is_not_refused_to_all_its_people_for_how_many_one_of_them_has ... ok
+test nobody_shuts_everybody_out_of_an_app_that_they_opened_first ... ok
+test an_app_that_somebody_else_opened_first_is_open_to_all ... ok
+test what_was_renewed_is_not_forgotten_when_word_of_a_deletion_fails_and_the_space_is_back ... ok
+test nobody_shuts_everybody_out_of_an_app_that_they_took_over ... ok
+test whoever_is_known_and_has_tried_four_apps_once_is_let_in_with_a_new_one ... ok
+test whoever_is_known_is_let_in_as_a_stranger_is_when_nothing_can_be_written ... ok
+test whoever_has_tried_no_app_is_let_in_with_a_new_one ... ok
+test whoever_was_promised_to_hear_does_whatever_else_happens ... ok
+== store-review33_record_since
+test who_was_taken_out_before_the_copy_was_asked_for_stays_out ... ok
+test nobody_pays_on_a_write_for_what_is_kept_of_moves ... ok
+test who_wrote_last_and_was_taken_out_before_a_copy_was_given_is_to_be_taken_out_once_more ... ok
+== store-review33_written_taken_out
+test who_was_taken_out_here_is_not_back_when_the_space_comes_home ... ok
+test who_was_taken_out_there_is_back_when_an_app_brings_the_space_until_taken_out_here ... ok
+== store-review34_doors_links
+test a_command ... ok
+test a_server_that_runs_as_root_on_a_store_of_somebody_elses_is_told_what_to_do_about_a_link ... ok
+test a_store_that_is_given_by_a_link_is_whose_the_store_is ... ok
+test root_is_told_what_to_do_where_a_link_of_its_own_leads_to_a_folder_of_its_own ... ok
+test root_makes_nothing_in_a_folder_that_is_not_the_servers_however_it_is_led_there ... ok
+test whatever_root_brings_can_be_read_where_a_link_leads_to_a_folder_of_the_servers ... ok
+== store-review34_doors_listeners
+test whose_each_is_and_until_when_is_what_was_asked_and_answered ... ok
+== store-review34_word_histories
+test by_move_in_who_is_a_writer_is_as_if_there_had_been_one_host ... ok
+test by_any_way_nobody_is_kept_out_who_was_let_in_again ... ok
+test by_move_in_with_a_write_in_between_who_is_a_writer_is_as_if_there_had_been_one_host ... ok
+test if_everybody_moves_nobody_is_kept_out_who_was_let_in_again ... ok
+== store-review31_truth_owed
+test that_nothing_is_owed_is_seen_without_reading_every_repo ... ok
+== store-review33_written_level
+test whatever_is_written_after_an_answer_that_found_no_room_is_waited_for ... ok

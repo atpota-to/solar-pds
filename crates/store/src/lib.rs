@@ -8,24 +8,61 @@
 //! Everything that handles a whole repo, import and export, works a block at
 //! a time, so its memory use does not depend on the size of the repo.
 
+mod ahead;
+mod begun;
 mod blob;
+mod chain;
+mod delete;
+mod door;
+mod elsewhere;
 mod error;
 mod export;
+mod here;
 mod import;
+mod keys;
+mod oauth;
+mod operation;
 mod power;
+pub mod readings;
+mod row;
 mod schema;
+mod served;
 mod session;
+mod settle;
+pub mod space;
+mod spare;
 mod status;
+mod still;
 mod write;
 
+pub use begun::Begun;
 pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_BLOB_LEN};
+pub use chain::{Chain, Known, Link, Order, Seen, Signed};
+pub use door::{
+    DOOR_BYTES, DOOR_HOURS, Destination, Door, DoorId, MAX_DOOR_HOURS, SPACES_AFTER_MICROS, Terms,
+};
+pub use elsewhere::{Compared, Difference, Differs, Elsewhere, Since, Stand, preferences_digest};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
+pub use here::{AccountHere, AllHere};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
+pub use keys::Keys;
+pub use oauth::{
+    Approved, CODE_MICROS, Change, ClientKey, KEYED_IDLE, MAX_OAUTH_SESSIONS, NewSession,
+    OauthSession, PasswordShape, SessionId, password_shape,
+};
+pub use operation::{Before, By, Copied, Here, Maker, Operation, Then};
 pub use power::{Power, PowerState};
-pub use session::{AppPassword, Refreshed};
+pub use served::Served;
+pub use session::{AppPassword, MAX_APP_PASSWORDS, PasswordSessions, Refreshed, random};
+pub use settle::{Done, Settled};
+pub use spare::SPARE_BYTES;
 pub use status::DEACTIVATED;
-pub use write::{Committed, Expect, MAX_EVENTS_KEPT, RecordWrite, WriteError};
+pub use still::{NoWrites, RUN_MICROS, Why};
+pub use write::{
+    BlobDifference, Committed, Expect, MAX_EVENTS_KEPT, MAX_LOG_BYTES, NUMBERS_PAST, NextEvents,
+    RecordWrite, WriteError,
+};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use solarpds_drisl::Cid;
@@ -59,12 +96,31 @@ pub struct Record {
     pub bytes: Vec<u8>,
 }
 
+/// What a server that listens at [`Store::poke_path`] is sent when an account has
+/// become active. Any other byte says only that something was written.
+pub const ACTIVE: u8 = 2;
+
 /// An open store.
 #[derive(Debug)]
 pub struct Store {
     conn: Connection,
     path: PathBuf,
     cache_kib: u32,
+    listening: space::Listening,
+    revoked: space::Revoked,
+    /// Whether what ends something may use the room that is kept for a full disk.
+    spare: std::cell::Cell<spare::Spare>,
+}
+
+/// How a store is to be opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Opening {
+    /// Made, if it is not there.
+    OrMake,
+    /// It has to be there.
+    Existing,
+    /// The same, and nothing is cleared away.
+    Untidied,
 }
 
 /// Reads a CID out of a column.
@@ -123,6 +179,36 @@ fn create_private(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
+/// Why SQLite cannot open the store at `path`, or only to read it. It has the same
+/// words for every reason, so the store and the files beside it are opened here as
+/// well, and what the system says of the first that cannot be is the reason, or
+/// `otherwise` if all can. None is made. Each stays open until the last has been
+/// tried, or it would not show that no more may be open.
+///
+/// Closing them lets go of every lock that another connection in this process has
+/// on the same files, as POSIX has it. The program never has a store open twice.
+fn not_opened(path: PathBuf, otherwise: std::io::Error) -> Error {
+    // SQLite follows a link, and has the others beside the file that it leads to.
+    let path = path.canonicalize().unwrap_or(path);
+    let mut open = Vec::new();
+    for beside in ["", "-journal", "-wal", "-shm"] {
+        let mut name = path.as_os_str().to_owned();
+        name.push(beside);
+        let mut options = std::fs::File::options();
+        match options.read(true).write(true).open(&name) {
+            Ok(file) => open.push(file),
+            // SQLite makes those beside it as it needs them.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !beside.is_empty() => {}
+            Err(why) => {
+                let path = name.into();
+                return Error::NotOpened { path, why };
+            }
+        }
+    }
+    let why = otherwise;
+    Error::NotOpened { path, why }
+}
+
 impl Store {
     /// Opens the store at `path`, creating it if it is not there. A new
     /// store is made readable by its owner alone.
@@ -130,41 +216,131 @@ impl Store {
     /// Refuses a file that is not a store, and one written by a newer version
     /// of this code. A file that is refused is not changed in any way.
     pub fn open(path: &Path) -> Result<Store, Error> {
-        Self::open_with(path, true)
+        Self::open_with(path, Opening::OrMake)
     }
 
     /// Opens the store at `path`, which must already be there. Use this for
     /// anything that only reads, so that a mistyped path is an error and not
     /// a new, empty store.
     pub fn open_existing(path: &Path) -> Result<Store, Error> {
-        Self::open_with(path, false)
+        Self::open_with(path, Opening::Existing)
     }
 
-    fn open_with(path: &Path, create: bool) -> Result<Store, Error> {
+    /// Opens the store as [`Store::open_existing`] does, and leaves alone what that
+    /// clears away as it goes: what an import, an upload or a deletion that was cut short
+    /// has left, and what nobody has taken up. To look for it takes longer the more files
+    /// there are, so this is for a command that is run every few minutes. Whatever else
+    /// opens the store clears it.
+    pub fn open_untidied(path: &Path) -> Result<Store, Error> {
+        Self::open_with(path, Opening::Untidied)
+    }
+
+    fn open_with(path: &Path, how: Opening) -> Result<Store, Error> {
         // An absolute path is never mistaken by SQLite for a `file:` URI, and
         // it must be UTF-8 because the scratch database is attached by name.
         let path = std::path::absolute(path)?;
         if path.to_str().is_none() {
             return Err(Error::Path);
         }
+        Self::open_at(path.clone(), how).map_err(|e| match e {
+            Error::Io(why) => Error::NotOpened { path, why },
+            // Opening can take a write too, as with a store of an older version.
+            Error::Sqlite(why)
+                if matches!(
+                    why.sqlite_error_code(),
+                    Some(rusqlite::ErrorCode::CannotOpen | rusqlite::ErrorCode::ReadOnly)
+                ) =>
+            {
+                not_opened(path, std::io::Error::other(why))
+            }
+            e => e,
+        })
+    }
+
+    /// The store, if it can be written in, for a server. Where it cannot be, or one of
+    /// the `-wal` and `-shm` files beside it, SQLite opens it to be read and says
+    /// nothing. That is enough for a command that only reads.
+    pub fn writable(self) -> Result<Store, Error> {
+        if !self.conn.is_readonly(rusqlite::MAIN_DB)? && !self.is_closed_beside()? {
+            return Ok(self);
+        }
+        let path = self.path.clone();
+        drop(self);
+        let otherwise = std::io::Error::other("it can only be read");
+        Err(not_opened(path, otherwise))
+    }
+
+    /// Whether one of the files beside the store can only be read. SQLite finds that
+    /// out as it begins a write, before it asks for the lock.
+    fn is_closed_beside(&self) -> Result<bool, Error> {
+        let is_closed =
+            |e: &rusqlite::Error| e.sqlite_error_code() == Some(rusqlite::ErrorCode::ReadOnly);
+        Ok(matches!(self.ready_to_write(), Err(Error::Sqlite(e)) if is_closed(&e)))
+    }
+
+    /// Whether a write could begin at this moment, found out without waiting. The error is
+    /// one of [`Error::is_busy`] while another program, or another connection of this one,
+    /// is writing.
+    pub fn ready_to_write(&self) -> Result<(), Error> {
+        self.conn.busy_timeout(std::time::Duration::ZERO)?;
+        let begun = self.conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK");
+        self.conn.busy_timeout(schema::WAIT)?;
+        Ok(begun?)
+    }
+
+    /// Gives back the memory of statements and pages that SQLite keeps for the next time, for
+    /// whoever has asked much that is not asked again soon.
+    pub fn give_memory_back(&self) {
+        self.conn.flush_prepared_statement_cache();
+        // It has them all still if this fails, and nothing else is wrong.
+        let _ = self.conn.execute_batch("PRAGMA shrink_memory");
+    }
+
+    /// Refuses a store that has something else in the place of one of SQLite's own files.
+    /// To open a pipe is to wait for whoever writes in it, and nobody may ever do so.
+    fn has_files_beside(path: &Path) -> Result<(), Error> {
+        let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        for beside in ["-journal", "-wal", "-shm"] {
+            let mut name = path.as_os_str().to_owned();
+            name.push(beside);
+            if std::fs::metadata(&name).is_ok_and(|meta| !meta.is_file()) {
+                return Err(Error::NotOpened {
+                    path: name.into(),
+                    why: std::io::Error::other("it is not a plain file"),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Opens the store at a path that is absolute and UTF-8.
+    fn open_at(path: PathBuf, how: Opening) -> Result<Store, Error> {
+        let create = how == Opening::OrMake;
         let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         if create {
             flags |= OpenFlags::SQLITE_OPEN_CREATE;
             create_private(&path)?;
-        } else if !path.exists() {
+        } else if !path.try_exists()? {
             return Err(Error::NoSuchStore);
         }
+        Self::has_files_beside(&path)?;
         let conn = Connection::open_with_flags(&path, flags)?;
-        schema::prepare(&conn, create)?;
-        // Now that the file is known to be a store: an import or a blob that
-        // was cut short leaves its scratch file behind.
-        import::clear_stale(&path);
+        let spaces = schema::prepare(&conn, create)?;
         let store = Store {
             conn,
             path,
             cache_kib: schema::CACHE_KIB,
+            listening: space::Listening::default(),
+            revoked: space::Revoked::default(),
+            spare: std::cell::Cell::default(),
         };
-        blob::clear_stale(&store.blob_root());
+        if how == Opening::Untidied {
+            return Ok(store);
+        }
+        // Now that the file is known to be a store: an import or a blob that
+        // was cut short leaves its scratch file behind.
+        import::clear_stale(&store.path);
+        blob::clear_stale(&store.blob_root(), &store.path);
         // Blobs no record took up. This is tidying: if another process holds
         // the write lock, it waits for the next time.
         // Not while writes are closed, which `clear_unused_blobs` sees for
@@ -172,6 +348,9 @@ impl Store {
         if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
             let now = u64::try_from(now.as_micros()).unwrap_or(u64::MAX);
             let _ = store.clear_unused_at_opening(now);
+            if spaces {
+                store.clear_spare_rows(now);
+            }
         }
         Ok(store)
     }
@@ -179,6 +358,13 @@ impl Store {
     /// Where the store is.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Gives a file that was made just now beside the store to whoever has the store,
+    /// as where root runs a command on one that the server has as somebody else. It has
+    /// to be one that this process made, and not one that it found.
+    pub fn give(&self, made: &std::fs::File) {
+        blob::give(made, &self.path);
     }
 
     /// The Unix socket a running server listens on for word that another
@@ -198,11 +384,17 @@ impl Store {
     /// stopped with Ctrl-Z, lets a few bytes queue and then no more; a full
     /// queue already holds a reason for it to look, so this one is dropped.
     pub(crate) fn announce(&self) {
+        self.say(1);
+    }
+
+    /// The same with another byte, for word that the server cannot see in the
+    /// store. It is lost if the queue is full.
+    pub(crate) fn say(&self, what: u8) {
         #[cfg(unix)]
         if let Ok(socket) = std::os::unix::net::UnixDatagram::unbound()
             && socket.set_nonblocking(true).is_ok()
         {
-            let _ = socket.send_to(&[1], self.poke_path());
+            let _ = socket.send_to(&[what], self.poke_path());
         }
     }
 
@@ -215,17 +407,43 @@ impl Store {
     }
 
     /// Refuses unless the store and its `-wal` and `-shm` files are their
-    /// owner's alone. Checked before a signing key goes in.
+    /// owner's alone, and so is the folder that they are in. Checked before a
+    /// signing key goes in, and before a secret is given out, as the server asks for
+    /// when it starts.
+    ///
+    /// The folder may be root's as well. If the store is root's, it may be anybody's,
+    /// since that is how it is in a container that runs as root on a folder from
+    /// outside. A group may write in it that has the number of its owner, of the
+    /// store's or of root: on many systems everybody has a group of their own, and may
+    /// have folders made so without knowing it.
     pub(crate) fn check_private(&self) -> Result<(), Error> {
         #[cfg(unix)]
-        for suffix in ["", "-wal", "-shm"] {
-            use std::os::unix::fs::PermissionsExt;
-            let mut name = self.path.clone().into_os_string();
-            name.push(suffix);
-            if let Ok(meta) = std::fs::metadata(&name)
-                && meta.permissions().mode() & 0o077 != 0
-            {
-                return Err(Error::NotPrivate(name.into()));
+        {
+            use std::os::unix::fs::MetadataExt;
+            // The store can be a link. The files beside it are where it leads to then.
+            let real = std::fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
+            let mut owner = 0;
+            for suffix in ["-wal", "-shm", ""] {
+                let mut name = real.clone().into_os_string();
+                name.push(suffix);
+                let Ok(meta) = std::fs::metadata(&name) else {
+                    continue;
+                };
+                if meta.mode() & 0o077 != 0 {
+                    return Err(Error::NotPrivate(name.into()));
+                }
+                owner = meta.uid();
+            }
+            for folder in [real.parent(), self.path.parent()].into_iter().flatten() {
+                let Ok(meta) = std::fs::metadata(folder) else {
+                    continue;
+                };
+                let (whose, group) = (meta.uid(), meta.gid());
+                let theirs = [0, whose, owner].contains(&group);
+                let others = meta.mode() & if theirs { 0o002 } else { 0o022 } != 0;
+                if others || !(whose == owner || whose == 0 || owner == 0) {
+                    return Err(Error::OpenFolder(folder.to_owned()));
+                }
             }
         }
         Ok(())
@@ -261,10 +479,12 @@ impl Store {
         Ok(result)
     }
 
-    /// The account with this DID, if the store has it.
+    /// The account with this DID, if the store has it. One that was deleted it has not:
+    /// see [`Store::deleted_accounts`].
     pub fn account(&self, did: &str) -> Result<Option<Account>, Error> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT id, did, commit_cid, rev, data_cid, handle FROM account WHERE did = ?1",
+            "SELECT id, did, commit_cid, rev, data_cid, handle FROM account
+             WHERE did = ?1 AND status IS NOT 'deleted'",
         )?;
         let mut rows = stmt.query([did])?;
         rows.next()?.map(account_row).transpose()
@@ -298,6 +518,9 @@ impl Store {
     /// An `#identity` event goes on the firehose with them, so that relays
     /// and app views look the account up again instead of keeping what
     /// they had.
+    ///
+    /// For a DID that is not in the PLC directory the document is also what the store goes by
+    /// from then on when it says whether the account's identity is still here.
     pub fn set_identity(
         &self,
         did: &str,
@@ -305,57 +528,17 @@ impl Store {
         did_doc: &[u8],
         now_micros: u64,
     ) -> Result<(), Error> {
-        self.set_identity_as(did, handle, did_doc, now_micros, true)
-    }
-
-    /// `gated`: refused while writes are closed.
-    pub(crate) fn set_identity_as(
-        &self,
-        did: &str,
-        handle: Option<&str>,
-        did_doc: &[u8],
-        now_micros: u64,
-        gated: bool,
-    ) -> Result<(), Error> {
-        let handle = handle.map(str::to_ascii_lowercase);
         let tx = rusqlite::Transaction::new_unchecked(
             &self.conn,
             rusqlite::TransactionBehavior::Immediate,
         )?;
-        if gated {
-            power::open_for_writes(&tx)?;
+        power::open_for_writes(&tx)?;
+        identity_in(&tx, did, handle, did_doc, now_micros)?;
+        // A document is no evidence against the operations of one that is.
+        let known = chain::known(&tx, did)?.chain;
+        if known.is_some_and(|chain| chain.links().is_empty()) {
+            chain::names(&tx, did, did_doc)?;
         }
-        if let Some(handle) = &handle {
-            let holder: Option<String> = tx
-                .query_row(
-                    "SELECT did FROM account WHERE handle = ?1",
-                    [handle],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if holder.is_some_and(|holder| holder != did) {
-                return Err(Error::HandleTaken(handle.clone()));
-            }
-        }
-        let changed = tx.execute(
-            "UPDATE account SET handle = ?2, did_doc = ?3 WHERE did = ?1",
-            (did, &handle, did_doc),
-        )?;
-        if changed == 0 {
-            return Err(Error::NoSuchAccount);
-        }
-        let id: i64 = tx.query_row("SELECT id FROM account WHERE did = ?1", [did], |row| {
-            row.get(0)
-        })?;
-        write::append_event(
-            &tx,
-            id,
-            now_micros,
-            &solarpds_repo::Event::Identity {
-                did,
-                handle: handle.as_deref(),
-            },
-        )?;
         tx.commit()?;
         self.announce();
         Ok(())
@@ -366,7 +549,7 @@ impl Store {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut stmt = self.conn.prepare_cached(
             "SELECT id, did, commit_cid, rev, data_cid, handle FROM account
-             WHERE did > ?1 ORDER BY did LIMIT ?2",
+             WHERE did > ?1 AND status IS NOT 'deleted' ORDER BY did LIMIT ?2",
         )?;
         // No DID is the empty string, so it stands for the place before the
         // first.
@@ -382,7 +565,7 @@ impl Store {
     pub fn account_dids(&self) -> Result<Vec<String>, Error> {
         let mut stmt = self
             .conn
-            .prepare_cached("SELECT did FROM account ORDER BY did")?;
+            .prepare_cached("SELECT did FROM account WHERE status IS NOT 'deleted' ORDER BY did")?;
         let dids = stmt
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
@@ -496,6 +679,62 @@ impl Store {
             count("SELECT count(*) FROM record")?,
         ))
     }
+
+    /// How many tree nodes and records the store holds of one account.
+    pub fn counts_of(&self, account: &Account) -> Result<(u64, u64), Error> {
+        let counts: (i64, i64) = self
+            .conn
+            .prepare_cached(
+                "SELECT (SELECT count(*) FROM node WHERE account = ?1),
+                        (SELECT count(*) FROM record WHERE account = ?1)",
+            )?
+            .query_row([account.id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok((counts.0.unsigned_abs(), counts.1.unsigned_abs()))
+    }
+}
+
+/// Sets an account's handle and DID document in the caller's transaction.
+fn identity_in(
+    tx: &rusqlite::Transaction,
+    did: &str,
+    handle: Option<&str>,
+    did_doc: &[u8],
+    now_micros: u64,
+) -> Result<(), Error> {
+    let handle = handle.map(str::to_ascii_lowercase);
+    if let Some(handle) = &handle {
+        let holder: Option<String> = tx
+            .query_row(
+                "SELECT did FROM account WHERE handle = ?1",
+                [handle],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if holder.is_some_and(|holder| holder != did) {
+            return Err(Error::HandleTaken(handle.clone()));
+        }
+    }
+    let changed = tx.execute(
+        "UPDATE account SET handle = ?2, did_doc = ?3
+         WHERE did = ?1 AND status IS NOT 'deleted'",
+        (did, &handle, did_doc),
+    )?;
+    if changed == 0 {
+        return Err(Error::NoSuchAccount);
+    }
+    let id: i64 = tx.query_row("SELECT id FROM account WHERE did = ?1", [did], |row| {
+        row.get(0)
+    })?;
+    write::append_event(
+        tx,
+        id,
+        now_micros,
+        &solarpds_repo::Event::Identity {
+            did,
+            handle: handle.as_deref(),
+        },
+    )?;
+    Ok(())
 }
 
 /// The query behind [`Store::list_records`].

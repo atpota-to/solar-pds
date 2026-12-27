@@ -103,7 +103,8 @@ fn a_clock_once_ahead_does_not_stop_trimming() {
     }
     let (oldest, newest) = store.event_range().unwrap().unwrap();
     let last = store.events_after(newest - 1, 1).unwrap();
-    let kept = newest - oldest + 1;
+    // Changed from the reviewer's, which took the numbers to have no gaps.
+    let kept = store.events_after(0, 1000).unwrap().len();
     assert!(
         kept <= 200,
         "{kept} events kept (seq {oldest} to {newest}) after ten days of 50 writes a day, \

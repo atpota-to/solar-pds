@@ -11,7 +11,8 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The tests alone took 26 minutes, two programs at once, where they were last timed.
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -25,13 +26,25 @@ jobs:
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      # What `cargo test` runs, several programs at once.
       - name: Test
-        run: cargo test --workspace --locked
+        run: tools/run-tests.py --workspace --locked
 
-      # The core and the HTTP layer must build with no operating system
-      # underneath them.
+      # Only root can have a disk that is full or read-only, or a network of its own,
+      # or give a folder to somebody else. The step above has not tried any of it.
+      - name: Test what only root can have tried
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo -E
+        run: >
+          cargo test --locked -p solarpds --test full_disk --test random_bytes
+          --test review40_account_handle_page --test review40_setup_not_opened
+          --test review41_guide_store_on_a_closed_disk
+          --test review42_guide_a_file_beside_the_store --test somebody_elses_store
+
+      # The core, the HTTP layer and the rules of OAuth and of spaces must
+      # build with no operating system underneath them.
       - name: Bare-metal build
-        run: cargo build --locked --release -p solarpds-repo -p solarpds-http --target riscv32imc-unknown-none-elf
+        run: cargo build --locked --release -p solarpds-repo -p solarpds-http -p solarpds-oauth -p solarpds-space --target riscv32imc-unknown-none-elf
 
       - name: Official vectors are all accounted for
         run: python3 tools/check-vectors.py
@@ -50,13 +63,15 @@ jobs:
       - name: Budgets
         run: python3 tools/budget.py
 
-  # Every test again, built for 64-bit and 32-bit ARM and run under
+  # The tests again, built for 64-bit and 32-bit ARM and run under
   # emulation, then the static builds through a round trip. This says the
   # code is right on those processors. It says nothing about speed or power.
-  # One job for each, side by side: together they outgrew 45 minutes.
+  # One job for each, side by side: together they outgrew 45 minutes. What
+  # reviewers left is not run here, or each would take hours:
+  # tools/test-arm.sh says how to have it run.
   arm:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -91,7 +106,7 @@ jobs:
   # operations with the root compared at every checkpoint, then the server.
   reference:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -130,7 +145,9 @@ jobs:
 
       # The reference's did:plc library and ours on the same chains of
       # operations, tampered ones among them, and on a genesis operation
-      # made here, which the reference must make byte for byte.
+      # made here, which the reference must make byte for byte. Then the
+      # reference directory and the one that the tests have in its place,
+      # which must take and refuse the same.
       - name: Have the reference judge did:plc operations
         run: tools/compare-plc.sh
 
@@ -138,3 +155,48 @@ jobs:
       # the reference PLC directory between them, all on the runner.
       - name: Move an account from the reference and back
         run: tools/compare-moving.sh
+
+      # An account that leaves this server for the reference by the calls
+      # that a tool makes, and what such a tool must not be given.
+      - name: Have a tool take an account to the reference
+        run: tools/compare-leaving.sh
+
+      # Bluesky's OAuth clients for Node, for Go and for browsers (in
+      # Chromium) sign in to this server, write, refresh and sign out; then
+      # the reference PDS and this one are asked the same questions, and
+      # every answer that differs has to be one that is meant to. The rest
+      # of the internet is played on the runner.
+      - name: Chromium, for the browser client
+        run: |
+          npm ci --prefix tests/oracles/reference-oauth
+          cd tests/oracles/reference-oauth && npx playwright-core install --with-deps chromium
+
+      - name: Have the reference's OAuth clients sign in
+        run: tools/compare-oauth.sh
+
+      # The client for spaces and requests made by hand, to this server with
+      # the reference beside it and then to two of this one: every answer is
+      # held against what the reference says to itself. A quarter of an hour,
+      # most of it waiting for what must not come and for servers that are
+      # away.
+      - name: Ask both about spaces
+        run: tools/compare-spaces.sh
+
+  # The helper that reads an Anker power station, against a stand-in for the station and
+  # for Linux's Bluetooth, and its units, as systemd reads them. The packages come from
+  # PyPI, each held against its hash; the tests ask nobody anything.
+  battery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The packages it needs, as docs/battery.md has them installed
+        run: |
+          python3 -m venv "$RUNNER_TEMP/battery"
+          "$RUNNER_TEMP/battery/bin/pip" install --quiet --require-hashes \
+            --only-binary :all: --no-deps -r tools/battery/requirements.txt
+
+      - name: Test
+        run: >
+          "$RUNNER_TEMP/battery/bin/python" -I tools/battery/tests/test_helper.py

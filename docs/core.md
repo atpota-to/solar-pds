@@ -5,6 +5,13 @@
 > server yet. Nothing here has run on ARM or been measured for power. The
 > numbers below come from one x86-64 container and are counts, not timings,
 > unless they say otherwise.
+>
+> *Since:* this page is as it was that day, and [the server](server.md) has
+> been built on it. Three more crates are made the same way, with no operating
+> system: `lexicon`, `oauth` and `space`, the last with the rules of
+> [spaces](spaces.md). The continuous integration builds `repo`, `http`, `oauth`
+> and `space` for a bare 32-bit RISC-V, and the image whose size is measured
+> has the core and `http` in it and none of the others.
 
 ## what is there
 
@@ -31,7 +38,7 @@ Around them:
 | [`budgets.toml`](../budgets.toml), [`tools/budget.py`](../tools/budget.py) | Ceilings for what the core may cost, and the script that measures them |
 | [`tests/vectors`](../tests/vectors) | A pinned copy of the official interop test files, and a list of the ones not used yet with the reason for each |
 | [`tests/oracles`](../tests/oracles), [`tools/compare-reference.sh`](../tools/compare-reference.sh) | The reference implementation's tree, fetched from npm and run next to ours on the same random operations. Test use only |
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Formatting, lints, tests, the bare-metal build, the vector check, the budgets, and the comparison with the reference |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Formatting, lints, tests, the bare-metal build, the vector check, the budgets, the comparison with the reference, and the tests of [the helper that reads a battery](battery.md) |
 
 ## how it is checked
 
@@ -47,6 +54,11 @@ arranged by where the expected answer comes from.
   files. Twenty files are used. Twenty-three are not yet, and
   `tests/vectors/deferred.toml` gives the reason for each; a check fails if a
   file is in neither group.
+- *Keys and signatures at the edges.* 80 signatures over chosen keys and
+  messages, 50 to be judged and 54 public keys to be read or refused, on both
+  curves, made or checked by a script with the arithmetic and RFC 6979 written
+  out in it and no curve library. They and 2,000 more signatures were kept so
+  that a change of the curve library shows if it changes any of them.
 - *The six commit fixtures.* Each gives a set of keys, the root it must hash
   to, keys to add and delete, the root afterwards, and the exact tree nodes a
   commit event must carry. All six match on all three counts, with no node
@@ -290,7 +302,8 @@ fails the build.
 ## running it
 
 ```sh
-cargo test --workspace            # everything, about 15 seconds
+cargo test -p solarpds-mst        # one crate; the whole workspace takes minutes
+tools/run-tests.py --workspace    # all of it, several programs at once
 python3 tools/check-vectors.py    # every official test file accounted for
 python3 tools/budget.py           # measure against budgets.toml
 tools/compare-reference.sh        # side by side with the reference; needs Node

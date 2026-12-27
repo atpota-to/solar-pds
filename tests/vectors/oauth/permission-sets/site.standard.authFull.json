@@ -1,0 +1,28 @@
+{
+  "uri": "at://did:plc:re3ebnp5v7ffagz6rb6xfei4/com.atproto.lexicon.schema/site.standard.authFull",
+  "cid": "bafyreicwk5myf4dwjr6kpfy4qiko5mcwltk6kmnewbcvvdu2le3sbgpm4e",
+  "value": {
+    "$type": "com.atproto.lexicon.schema",
+    "defs": {
+      "main": {
+        "detail": "Manage your publications, documents, subscriptions, and recommends.",
+        "permissions": [
+          {
+            "collection": [
+              "site.standard.publication",
+              "site.standard.document",
+              "site.standard.graph.subscription",
+              "site.standard.graph.recommend"
+            ],
+            "resource": "repo",
+            "type": "permission"
+          }
+        ],
+        "title": "Standard.site",
+        "type": "permission-set"
+      }
+    },
+    "id": "site.standard.authFull",
+    "lexicon": 1
+  }
+}

@@ -1,18 +1,19 @@
 # the server
 
-> **Status, 1 December 2026.** Steps 2 and 3 of the
-> [build plan](build-plan.md), and the first part of step 4. `solarpds
-> serve` answers the calls that need no signing in: a repo as a CAR file,
-> single records and listings as JSON, proofs, handles, blobs, and what
-> relays and indexers ask to see what is hosted, and it serves the
-> firehose. An account signs in with an app password and writes, uploads
-> and keeps its preferences over the network; the reference's own client
-> library has done all of that against it. What the app asks the AppView
-> through its server is passed on to it as the account, as are direct
-> messages; this has been tested against stand-in services, not the real
-> AppView. It has run on x86-64 and, for its tests, on ARM under
-> emulation. Nothing has asked it anything from outside this machine, and
-> no board has run it.
+> **Status, 23 December 2026.** Steps 2 and 3 of the [build
+> plan](build-plan.md), and the first part of step 4. `solarpds serve` answers
+> the calls that need no signing in: a repo as a CAR file, single records and
+> listings as JSON, proofs, handles, blobs, and what relays and indexers ask
+> to see what is hosted, and it serves the firehose. An account signs in with
+> an app password and writes, uploads and keeps its preferences over the
+> network; the reference's own client library has done all of that against it.
+> Apps that sign people in with [OAuth](oauth.md) can do the same, within what
+> the owner allowed them, and can keep things for members only in
+> [spaces](spaces.md). What the app asks the AppView through its server is
+> passed on to it as the account, as are direct messages; this has been tested
+> against stand-in services, not the real AppView. It has run on x86-64 and,
+> for its tests, on ARM under emulation. Nothing has asked it anything from
+> outside this machine, and no board has run it.
 
 ## what is there
 
@@ -27,10 +28,15 @@
 The split is the point. Everything that decides what a request means and
 what the answer is can be driven by anything that can move bytes: threads,
 an event loop, a microcontroller's network stack. The listener is the only
-part that knows about sockets, and it is about 400 lines.
+part that takes connections.
 
 It speaks plain HTTP and expects something in front of it to provide HTTPS,
 as the plan says.
+
+Once it can be asked it prints `listening on <address>` to standard output, and
+that is always the first line there. One more may follow, if an active account
+here has no [key for spaces](spaces.md#turning-it-on): it says which
+command gives it one. Everything else it has to say goes to standard error.
 
 ## what it answers
 
@@ -39,26 +45,39 @@ as the plan says.
 | `com.atproto.server.describeServer` | the server's DID, `did:web:` and its host name; no handle suffixes on offer; an invitation needed, since nobody signs up here |
 | `com.atproto.sync.getRepo` | the whole repo as a CAR file, sent in chunks as it is read. With `since`, the commit and what was written after that revision, read through an index on revision so that a small diff of a large repo costs what the diff holds |
 | `com.atproto.sync.getRecord` | the blocks that prove a record is in the repo, or that it is not: the commit, the tree nodes on the way, the record |
-| `com.atproto.sync.getLatestCommit`, `getRepoStatus`, `listRepos` | what is hosted and at which revision. Every account is reported active; there is no way yet to make one anything else |
+| `com.atproto.sync.getLatestCommit`, `getRepoStatus`, `listRepos` | what is hosted, at which revision, and whether each account is [active](identity.md#account-status) |
 | `com.atproto.repo.getRecord` | one record as JSON. With `cid`, only if that is the current version |
 | `com.atproto.repo.listRecords` | a page of a collection, newest first unless `reverse`, 50 at a time unless `limit` says otherwise, up to 100 |
 | `com.atproto.repo.describeRepo` | the account's handle, DID, DID document and collections, and whether the document gives the same handle. Until the owner has given the document with `solarpds identity`, a 400, as the reference answers when it cannot resolve the DID |
 | `com.atproto.sync.listBlobs` | the blobs the account's records refer to, in order of CID, 500 at a time unless `limit` says otherwise, up to 1,000. With `since`, those referred to by records written after that revision. Whether each blob is here is not asked |
 | `com.atproto.sync.getBlob` | a blob's bytes, sent from its file as they are read, if they are here and a record refers to them. With the reference's headers against a browser running it: `nosniff`, a download and not a page, and a policy that allows nothing |
 | `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
-| `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on. See below |
-| `/xrpc/_health`, `/` | a version; a line of text |
-| `/xrpc/_status` | the power state, whether writes are taken, the battery's charge if given; see [power](power.md) |
+| `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on, but for a relay that [is expected](#asking-relays). See below |
+| `/xrpc/_health`, `/` | a version; a line of text, or for a browser (`Accept: text/html`) the front door as a page |
+| `/oauth/…`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
+| `/account`, `/account/apps`, `/account/passwords`, `/power`, `/box` | pages for whoever has an account here; see [the places](oauth.md#the-places) |
+| `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
+| `/xrpc/_status` | the power state, whether writes are taken, since when; see [power](power.md#the-status-endpoint) |
 | `OPTIONS` anything | permission for a web page to ask |
-| any other `/xrpc/` name | 501 `MethodNotImplemented` |
+| any other `/xrpc/` name | [passed on](#passing-requests-on) to another service, for somebody who is signed in, unless it is [about an account or its server](#what-is-never-passed-on). That, and what is no method's name at all, is a 501 `MethodNotImplemented` |
 
 Errors are JSON in the shape XRPC uses, with the names the lexicons give:
 `RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`. The
-wording of the messages is ours.
+wording of the messages is ours. A browser that asks for an address where there is
+nothing is given a page that says so instead, but never under `/xrpc/`, `/.well-known/`
+or `/oauth/`.
+
+Every answer has `x-content-type-options: nosniff`. What answers a request with
+a token, what a procedure answers and what comes back from another service is
+`cache-control: private, no-store` with `vary: Authorization`, so that no cache
+on the way keeps anybody's tokens or preferences: a proxy in front is often one.
+The reference says `private` alone, which lets the browser write it to its disk.
+What anybody may read says nothing of that, so a cache in front can be set to
+keep it; blobs above all, which never change.
 
 Where a call takes `repo`, a handle does as well as a DID. Handles, and the
-DID documents they come with, are given by the owner, because the server has
-no way yet to look either up. `solarpds identity` takes a document as the
+DID documents they come with, are given by the owner: the server does not look
+up those of the accounts it has. `solarpds identity` takes a document as the
 PLC directory serves it, takes the handle from it, and refuses it unless its
 `#atproto` key verifies the repo's current commit.
 
@@ -74,26 +93,43 @@ mixes two states of the repo.
 
 ## signing in and writing
 
-An account signs in with an app password: sixteen random letters, made
-with `solarpds app-password <store> <did> create <name>`, shown once and
-kept as a hash. A privileged one, `--privileged`, will let an app read
-direct messages once those are passed on. There is no other password: the
-account is the owner's, managed from the command line, and a password a
-person chooses comes with OAuth, in step 7.
+An account signs in with an app password: sixteen random letters, made at
+[`/account/passwords`](oauth.md#the-places) in a browser or with `solarpds
+app-password <store> <did> create <name>`, shown once and kept as a hash. A
+privileged one, which only the command makes, with `--privileged`, will let an
+app read direct messages. The account's other password, made with `solarpds
+password`, is for this server's own page, where an app that uses OAuth is
+allowed in ([oauth.md](oauth.md)); given here it is refused, with a word
+about which is meant. Everything below is for a session opened with an app
+password. A session opened with OAuth uses the same calls with a different
+kind of token, each held to what the owner allowed.
+
+No app password, privileged or not, reaches [spaces](spaces.md): whoever made
+one was not told that it would. It gets no token to use them on another server
+either.
 
 | call | answer |
 | --- | --- |
 | `com.atproto.server.createSession` | with a handle or DID and an app password, an access token for two hours and a refresh token for ninety days, as the reference gives them: JSON Web Tokens signed with HMAC-SHA256 under a secret the store keeps |
 | `com.atproto.server.refreshSession` | new tokens for a refresh token, which is used up; one used twice at once, as by two requests racing, gives the same replacement both times |
-| `com.atproto.server.getSession`, `deleteSession` | who is signed in; signing out, which ends the refresh token |
+| `com.atproto.server.getSession`, `deleteSession` | who is signed in; signing out, which ends the refresh token. A session that a tool has at the [door](identity.md#an-account-that-a-tool-brings) of a move is not ended by it: that is as good as the door, and `solarpds let-in` or `let-out` with `--close` ends both |
 | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must keep to the data model, and its `$type`, if it has one, must be its collection; one without is given it. Then it is checked against its lexicon, as [below](#records-and-their-lexicons) says |
 | `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them. Also taken with a service token in place of a session, as Bluesky's video service uploads a video: one the account signed (see `getServiceAuth`) for this server and this method, not expired, checked against the key the account's DID document names, as the reference checks it |
-| `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given. Each must name its kind; unlike the reference, they are not checked against the lexicon |
-| `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management; for direct messages, only with a privileged app password |
+| `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given, but for the birth date and [how old somebody is](#how-old-somebody-is). Each must name its kind; unlike the reference, they are not checked against the lexicon |
+| `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management, nor for what one server tells another of a space; for direct messages, only with a privileged app password. The reference gives any app password a token for the service that has them if it names no method, which would do for all of them; here that takes a privileged one too |
 
 Revoking an app password ends every session it opened at once, access
 tokens included: each request checks that the password is still there.
-So does a token `getServiceAuth` made for an upload to this server.
+So does a token `getServiceAuth` made for an upload to this server. Signing out
+ends less: the refresh token is of no use from then on, and the access token is
+good until its two hours are over, as at the reference. Whoever may have either
+of them is shut out by revoking the password.
+
+An upload's service token can be used again until its time is over, an hour at
+most, by whoever has it: this server remembers none of them, as the reference
+does not. What can be done with it is to upload blobs as the account, of the
+kinds that whoever asked for it may, up to the gigabyte that blobs no record
+refers to may take.
 Errors are the reference's: 401 `AuthMissing` for no token, 400
 `InvalidToken` for a bad one, and 400 `ExpiredToken` for one past its time,
 which tells a client to refresh.
@@ -102,8 +138,14 @@ A procedure's token is checked from the head of the request, before its
 body is read, so a request without one is refused unread. The body is then
 read with the store not taken, at the rate a response must be taken at,
 each 64 KiB within 30 s, fixed-length or in chunks, after `100 Continue` if
-asked. A write's JSON may be 2 MiB, anything else's 64 KiB. A body read to
-its end leaves the connection open for the next request.
+asked. A write's JSON may be 2 MiB, anything else's 64 KiB. The JSON is made
+sense of before the store is taken, so that whoever only reads need not wait for
+that: two megabytes of it can take a small board a second and more. But the next
+body waits until the one before it is written and gone from memory, where it can
+take some fifty times its size. The worst found was lists in lists: 2 MB of them
+had the server at 106 MB for a moment, and eight clients at once at 120 (the
+static build, on x86-64). A body read to its end leaves the connection open for
+the next request.
 
 Checked by [`crates/server/tests/signed_in.rs`](../crates/server/tests/signed_in.rs)
 over real connections, and by the reference's own client library,
@@ -111,13 +153,63 @@ over real connections, and by the reference's own client library,
 ([`tools/compare-client.sh`](../tools/compare-client.sh)): it signed in,
 posted, uploaded an image and posted it, edited the profile twice as the
 app does, liked and unliked, deleted a post, kept preferences through its
-own helpers, asked for a service token, which the reference's own
+own helpers, was told how old the account's owner is and not their birth
+date, asked for a service token, which the reference's own
 verifier accepted, read its timeline and its direct messages through the
-server (see [passing requests on](#passing-requests-on)), uploaded a video
+server (see [passing requests on](#passing-requests-on)), was refused what
+is about the account with the command that does it, uploaded a video
 with a service token and no session, as the video service does, and
-posted it, refreshed and signed out, fifteen checks in all; then Bluesky's
+posted it, refreshed and signed out, eighteen checks in all; then Bluesky's
 relay code read every commit it made, with no failures. The video service
 itself has not been asked: it would look up the account's DID.
+
+### how old somebody is
+
+The Bluesky app keeps the owner's birth date with the preferences
+(`app.bsky.actor.defs#personalDetailsPref`), and other apps go by what a server
+makes of it: whether they are 13, 16 and 18 or older
+(`#declaredAgePref`). As in the reference, that is worked out each time the
+preferences are read, so it is right from each birthday on, and the date itself
+is neither shown to nor taken from a session of an app password or of OAuth.
+Here every session is one of those, so a command does what the app cannot:
+
+- `solarpds birth-date <store> <did> 1990-05-17` keeps the date, as the app
+  writes it: midnight in UTC;
+- `solarpds birth-date <store> <did> remove` takes it out;
+- `solarpds birth-date <store> <did>` shows it, and what apps are told.
+
+What is no day, what has not come yet by this machine's clock and what is more
+than 130 years ago is refused, and so is any change while
+[writes are closed](power.md). A running server goes by the new date the next
+time an app asks. If the Bluesky app itself asks for a birth date, it cannot
+keep one here: a save with one in it is refused whole, as by the reference.
+
+The day is the one in UTC, by the machine's clock. If that is before the birth
+date, as on a machine that has started in 1970, nothing is said of an age, since
+"not yet 13" would be a guess. The reference goes by the day where it runs, and
+by the time of day in a date that has one; here the day counts as it is written.
+
+An account can come from a server that sent what it made of a birth date and not
+the date. That copy is given out as it came, and stays when an app saves its
+settings: an app that is told nothing may take a child for somebody who was
+never asked. It grows no older, which can only have it say too little of
+somebody who has. As soon as there is a birth date the copy counts no more, and
+giving one here, or `remove`, takes it out. The reference sends both to a session
+of the main password and the copy alone to one of an app password, so `move-in`
+[keeps a date that is here](identity.md#moving-in-and-out) if none comes.
+
+The reference also takes a day that there is not, such as 30 February, and makes
+one in March of it. Here such a date is kept as it came and goes along with a
+move. It counts as none, and `solarpds birth-date` says that one is kept that it
+cannot read.
+
+Checked by [`crates/server/src/age.rs`](../crates/server/src/age.rs) with days
+given to it, [`crates/server/tests/declared_age.rs`](../crates/server/tests/declared_age.rs)
+and [`crates/cli/tests/birth_date.rs`](../crates/cli/tests/birth_date.rs). The
+reference PDS is given the same birth dates by
+[`tools/compare-validation.sh`](../tools/compare-validation.sh), those a day
+before and after the birthdays that count among them, and an app password's
+session has to be told the same by both, before and after it saves something.
 
 ### records and their lexicons
 
@@ -133,48 +225,100 @@ refused is a 400 `InvalidRequest` that says where it went wrong, such as
 its maximum graphemes`. The record key is checked too: a profile is only
 ever `self`. Records written at the command line are not checked.
 
-The lexicons are those of the 24 record types the reference PDS
-(`@atproto/pds` 0.6.1) checks that the pinned `@atproto/api` has documents
-for, kept as text in the program
-([`crates/lexicon/src/lexicons.txt`](../crates/lexicon/src/lexicons.txt),
-made by [`tools/extract-lexicons.mjs`](../tools/extract-lexicons.mjs)),
-and only the definitions a record can reach, 21 KB. Each is read when a
-record needs it and let go after. The reference checks 14 more types,
-`site.standard`, `social.grain`, `place.stream` and two of its own spaces
-among them, from compiled code with no document to take; here they are
-`unknown`. The checker, [`crates/lexicon`](../crates/lexicon), takes the
-official vectors for records and for the string formats, and
-[`tools/compare-validation.sh`](../tools/compare-validation.sh) makes the
-same 48 writes to the reference PDS and to this server, valid and invalid,
-and compares the answers: all agree but two, the type above, and an
-integer past 2^53, which the reference meets with an error of its own (a
-500) and this server refuses with a 400. Integers are held, as the
-reference holds them in records, to what a JavaScript number keeps exactly;
-`$type` inside a record is taken as the reference takes it, both where a
-field names an object and in a union; and `applyWrites` takes 200 writes at
-most.
+The lexicons are those of the 24 record types the reference PDS checks that
+the pinned `@atproto/api` has documents for, kept as text in the program
+([`crates/lexicon/src/lexicons.txt`](../crates/lexicon/src/lexicons.txt), made
+by [`tools/extract-lexicons.mjs`](../tools/extract-lexicons.mjs)), and only
+the definitions a record can reach, 21 KB. They were taken with `@atproto/pds`
+0.7.3. Each is read when a record needs it and let go after. The reference
+checks 14 more types, `site.standard`, `social.grain`, `place.stream` and two of
+its own spaces among them, from compiled code with no document to take; here
+they are `unknown`. The checker, [`crates/lexicon`](../crates/lexicon), takes
+the official vectors for records and for the string formats, and
+[`tools/compare-validation.sh`](../tools/compare-validation.sh) makes the same
+writes to the reference PDS (0.7.3) and to this server, valid and invalid, and
+compares the answers: all agree but the one of a type the reference knows only
+from compiled code. Integers are held, as the reference holds them in records,
+to what a JavaScript number keeps exactly; `$type` inside a record is taken as
+the reference takes it, both where a field names an object and in a union; and
+`applyWrites` takes 200 writes at most.
+
+### how much may be written
+
+What an account writes over the network is counted as the reference counts it.
+It has 5,000 points for an hour and 35,000 for a day: a new record takes three,
+one written over another two, one taken out one, and `applyWrites` what its
+writes would take one by one. That is 1,666 posts in an hour. What is written in
+[spaces](spaces.md) has as many points of its own. Every session of an account
+draws on the same ones, so an app that somebody let write can use up all there
+is for the hour, as at the reference. Ending that app then stops it and gives
+nothing back. An app that was let into spaces alone can use up only what there
+is for those, and one that may write nothing uses nothing up.
+
+An answer to a write says how it stands, in the reference's headers:
+`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, which is a time in
+seconds since 1970, and `RateLimit-Policy`. A write that there is no room for is
+a 429 `RateLimitExceeded` with a `Retry-After`, and changes nothing. An hour
+begins with the first write that is counted and ends an hour later, and a day
+likewise.
+
+Two things differ from the reference:
+
+- **Bytes are counted too.** An account may send 64 MiB of writes in an hour and
+  256 MiB in a day, and as much again to spaces. The reference has no such bound,
+  and 1,666 records of 2 MB are 3.3 GB, which fills a small card in an afternoon.
+  Whoever writes records of up to 15 KB runs out of points first, as they would
+  at the reference. With longer ones, such as long articles, it depends: new
+  ones of up to 40 KB run out of points first in any one hour, but a tool that
+  brings them all day comes to the bytes for a day sooner. The refusal says that
+  it was the bytes, and its headers count bytes. An answer that is no refusal
+  always counts points.
+- **What there is no room for is not itself counted.** A batch that is too large
+  leaves the points where they were, and a smaller one goes through.
+
+A write refused for something else, such as a record that does not keep to its
+lexicon, has taken its points, as at the reference. So has one that there is no
+room for [on the disk](store.md#what-is-there): it is told to come back in a
+minute, and an app that tries more often than that can have used up the hour by
+the time there is room.
+
+The counts are in memory, so they begin anew when the server is started, which
+is also the way out when an app has used up a day. Not counted are the
+preferences, which take the place of those there were, and whatever does not
+come in as one of these calls: what the commands write, and a repo in a space
+that is [brought as an archive](spaces.md#what-is-bounded), as a move does it.
+Uploads are not counted either. Those that no record refers to may come to 1 GiB
+for an account, but an app that writes the records as well can still fill the disk
+with what they refer to. The reference takes 1,000 uploads from an account in a
+day, whatever their size.
 
 ## passing requests on
 
 Most of what the Bluesky app shows comes from the AppView, and it asks for
 it through the account's own server, which passes the request on as the
-account. Solar PDS does this as the reference does: every request for a
+account. Solar PDS does this as the reference does: a request for a
 method this server does not answer itself is passed on, to the service an
-`atproto-proxy` header names, as `did#service`, or else to the AppView;
-`com.atproto.moderation.createReport` goes to Bluesky's moderation service
-and `tools.ozone.*` nowhere, since no moderation service of one's own is
-configured. A method this server does answer, such as
-`app.bsky.actor.getPreferences`, is answered here whatever service the
-request names. `com.atproto.identity.resolveHandle` and
-`com.atproto.repo.getRecord` are answered here for an account hosted here,
-and for anyone else's are passed on for a signed-in client and not found
-for anyone else; the reference passes on the second without a token too. A browser's preflight is
-answered here, whatever it is for.
+`atproto-proxy` header names, as `did#service`, or to the AppView if there is
+no such header or nothing in it. What is about an account or its server is
+[not](#what-is-never-passed-on). `com.atproto.moderation.createReport` then
+goes to Bluesky's moderation service, and `tools.ozone.*` nowhere, since no
+moderation service of one's own is configured. A method this server does
+answer, such as
+`com.atproto.repo.createRecord`, is answered here whatever service the
+request names. Preferences are the one exception: an app someone signed in
+to with OAuth that names another service for them has them from there. A name
+that begins like those of spaces and is not answered here is [never asked of the
+AppView](spaces.md#what-it-answers), which has no part in them.
+`com.atproto.identity.resolveHandle` and `com.atproto.repo.getRecord` are
+answered here for an account hosted here, and for anyone else's are passed
+on for a signed-in client and not found for anyone else; the reference
+passes on the second without a token too. A browser's preflight is answered
+here, whatever it is for.
 
 Before anything is sent, the access token is checked as for any signed-in
-request, the account-management methods no service token may be made for
-are refused, and `chat.bsky.*` needs a privileged app password. Both lists
-are compared without regard to case, as the reference compares them, and a
+request, and `chat.bsky.*` needs a privileged app password; without one the
+answer is the reference's, 400 `InvalidToken`.
+That is compared without regard to case, as the reference compares it, and a
 method's name is passed on only in its normal form, lowercase but for its
 last part: a service built on the reference's code reads
 `CHAT.bsky.convo.sendMessage` as `chat.bsky.convo.sendMessage`. The
@@ -213,9 +357,14 @@ up to 150 KiB, with its type and encoding. Cookies and anything else stay
 here. What comes back: the status, the body as it was given, compressed if
 the client asked for that, and the headers `content-type`,
 `content-encoding`, `content-language`, `atproto-repo-rev`,
-`atproto-content-labelers` and `retry-after`. A service that cannot be
-reached is 502 `UpstreamFailure`, one that takes longer than 30 s for any
-read is 504 `UpstreamTimeout`.
+`atproto-content-labelers` and `retry-after`. To a browser it is then this
+server that says it, whatever the service has it be, so a policy goes with it
+under which a page can do nothing (`default-src 'none'; sandbox`). A service that cannot be
+reached is 502 `UpstreamFailure`. One that takes longer than 30 s to begin its
+answer, or then for any 64 KiB of it, is 504 `UpstreamTimeout`: that is the pace
+a client has to take answers at here, and without one a service that sent a byte
+now and then would keep its turn for as long as it liked. The log is told of
+the first nine of these in five minutes.
 
 The answer is held whole until it has been sent back, up to 2 MiB; a
 larger one is 502. Answers in transit share 16 MiB: each counts as 2 MiB
@@ -236,6 +385,58 @@ with a stand-in AppView that checks the tokens with the reference's own
 verifier. The real AppView has not been asked: it would look up the
 account's DID, and the test accounts here are not in the PLC directory.
 
+### what is never passed on
+
+A call to delete an account has its password in it. The reference answers every
+such method itself; this server has fewer of them, since much of it is done by
+commands, and must not hand the rest to the AppView. So whatever begins with
+`com.atproto.server.`, `.admin.`, `.repo.`, `.sync.`, `.identity.` or `.temp.`
+stays here, also a method that nobody has thought of yet, in whatever capitals it
+is written, and whichever service the request names. The body is not read. What
+goes on all the same looks up something public, as in the reference:
+`resolveHandle` and `getRecord` as above, `identity.resolveDid`,
+`resolveIdentity` and `refreshIdentity`, `sync.getHostStatus`, `listHosts` and
+`listReposByCollection`, and `temp.fetchLabels` and `dereferenceScope`. Some that
+the reference would pass on, having no answer either, stay here:
+`admin.searchAccounts`, `admin.updateAccountSigningKey`, `sync.notifyOfUpdate`,
+`sync.requestCrawl`, and of those under `com.atproto.temp.` every other but
+`checkSignupQueue`, which it answers. They can carry an email address, a birth
+date or a telephone number. One of them, `checkHandleAvailability`, is asked while
+somebody signs up, so without a token. Nothing is passed on without one, and it
+is refused like the rest. What one server tells another of a space is passed on
+for no app either.
+
+What stays and is not answered here is a 501 `MethodNotImplemented`, with or
+without a token, and the message says what to do instead, for an app to show:
+
+| what is asked for | what the message names |
+| --- | --- |
+| making, listing or revoking an app password | the page at `/account/passwords`, and `solarpds app-password` |
+| a new password | the same for an app password, and `solarpds password` for the account's |
+| activating or deactivating the account | `solarpds activate`, `solarpds deactivate` |
+| a new account | `solarpds create-account`, `solarpds move-in`, and `solarpds let-in` for a tool |
+| moving, and signing what the directory is told, for whoever has no [door](identity.md#an-account-that-a-tool-brings) | `solarpds move-in`, `solarpds move-out`, and `solarpds let-in` and `solarpds let-out` for a tool |
+| another handle | `solarpds plc change`, and `solarpds identity` for a `did:web` |
+| deleting the account | `solarpds delete-account`, and `solarpds deactivate` before that |
+| an email address, or anything sent by email | that there is none |
+| invite codes | that there are none, and `solarpds create-account` |
+| a relay's visit | `solarpds serve --crawl`, `solarpds request-crawl` |
+| telling another server of a space, by way of this one | that this server does so itself |
+| anything of an admin | that whoever runs the server uses its commands |
+
+The reference tells an app password's session 400 `InvalidToken` for many of
+these. The Bluesky app, as we remember it, turns that into advice to sign in
+with the main password, which would not help here; its source was not at hand to
+check, and nor has the app been seen to show the words above. An app that uses
+OAuth is given the same 501 with the same words. Only a token or a proof that is
+no good is a 401 first, as anywhere, for the app to ask again with a good one.
+
+Checked by [`crates/server/tests/own_methods.rs`](../crates/server/tests/own_methods.rs)
+with stand-ins for every service there is, which must not hear of any of it, and
+by [`tools/compare-client.sh`](../tools/compare-client.sh), which reads in the
+reference's own source which methods it answers itself, asks for each, and
+fails if one arrives at the AppView.
+
 ## what it refuses
 
 The server sits behind a proxy, and the classic attack on that arrangement
@@ -255,7 +456,7 @@ The head is split into method, target and headers by `httparse`, a small
 and widely used crate that does only that. Which requests are acceptable is
 decided here, on top of it.
 
-Nothing served yet takes a body. A request that has one is answered and the
+A request that has a body where none is taken is answered and the
 connection closed, since what follows it could not be told from the body.
 Before closing, the server reads and discards what the client goes on
 sending for up to 2 s. Closing with input unread resets the connection, and
@@ -277,9 +478,42 @@ taken, which goes out before anything has been read.
 Each commit's event is written in the same transaction as the commit, as
 the frame the firehose sends, so the log and the repo cannot disagree and
 serving the firehose is reading frames back. A subscriber gets every event
-after its cursor, then each new one. A cursor ahead of the newest event gets
-`FutureCursor` and the close; one older than the oldest kept, `OutdatedCursor`
-and everything from the oldest on. Events are kept for three days.
+after its cursor, then each new one. Events are kept for three days. If one after
+the cursor has been trimmed, at the start or because trimming overtook a slow
+reader, it gets `OutdatedCursor` before the first that is left. A gap between two
+numbers is no reason: [they go by the clock](store.md#the-numbers-of-events).
+
+A cursor past the newest event is one from another store, as when a copy was put
+back or a new store is behind the name. Up to five minutes past the clock it is
+answered with every event from now on, whatever its number. If it is further
+ahead than that, the subscriber gets `FutureCursor` and the close, as the event
+stream specification has it, and the log a line: who it was, its cursor, the
+newest number here, the time its cursor is from, and what to do if it is a relay
+that one has asked. That is [`solarpds
+number-past`](store.md#the-numbers-of-events). The same cursor from the same
+address is said once a day, since a relay comes back with it each time it is asked.
+Anybody can ask with any cursor, so no more than ten lines are written in five
+minutes.
+
+What Bluesky's relay does with this was read in its code (indigo's `cmd/relay`),
+and on 25 December 2026 that code did all of it in [a closed
+network](trying-it.md#what-was-tried-and-what-was-not). It keeps the last number
+it read, also one that is lower than what it had, and says nothing of it. While
+it runs, it comes back after a lost connection with the highest number that it
+has read. So if the clock was up to five minutes behind that number, and the
+connection is lost before the numbers here have passed it, the relay does not
+get what was written while it was gone. After `FutureCursor` it does not come
+back by itself. It does once it is asked to crawl this host, with the same
+cursor, and is turned away again until that time has come, or until `number-past`.
+What was written in between has lower numbers than its cursor and never gets
+there. It passes over `OutdatedCursor`.
+
+Two more things it did there matter to what is sent. It drops a commit whose
+revision is not past the last one it has of the account, and refuses one whose
+revision is more than five minutes ahead of its clock, and takes neither later. So
+[a clock that was ahead](store.md#the-numbers-of-events) costs posts. And it takes
+2,500 events in an hour from one host, and 50 more for each account there. The
+rest waits, and comes after.
 
 A subscription is two threads. One reads what the client sends: it answers
 pings and honours the close. The other sends events, and when there are
@@ -290,12 +524,16 @@ its idle window.
 Commits are made by the command line, a separate process, so the server
 has to hear of them. After each commit the store sends one byte to a Unix
 socket beside it, `<store>.poke`, which the server listens on with a thread
-that sleeps until a datagram comes. The server does not take the byte's
+that sleeps until a datagram comes. One byte in particular says that an account
+has become active, and [has writers elsewhere asked](spaces.md#while-this-one-sleeps)
+what they wrote meanwhile. For the rest the server does not take the byte's
 word for anything: it asks SQLite whether another connection has committed
 since it last asked (`PRAGMA data_version`), and only then wakes the
 subscribers. A client's frame sets off the same question, which covers a
 write whose byte was lost, as when the socket cannot be made because the
-store's path is too long for one. Asking first matters: a client pinging as
+store's path is too long for one. That is asked four times a second at most for
+each client, however much it sends, since the store has to be had for it, which
+every request needs. Asking first matters: a client pinging as
 fast as it could, with seven others connected, used to wake all eight
 senders each time, and took the median time of an HTTP request from 0.09 ms
 to 3.93 ms. It is now 0.19 ms against 0.11 ms with nobody pinging.
@@ -325,6 +563,11 @@ place still in use is never taken this way, or clients behind one address,
 or neighbours in one block of addresses, would throw each other out for
 ever.
 
+A place is given back before its reader is told that this is the end: that
+its cursor is in the future, or that its close was heard. Whoever comes back
+at once then finds it free, though the old connection may take two seconds
+more to end.
+
 When all 16 places are taken, a newcomer takes the place of the subscriber
 whose client has said nothing for longest, if that is over a minute. A
 relay pings every 30 seconds and the reference consumer every 10, so
@@ -347,12 +590,17 @@ all 16 places come to well under a megabyte.
 
 | | default | why |
 | --- | --- | --- |
-| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one, or to go after an answer that ends it; if every one is in the middle of an answer, the new one is told 503 and closed. A connection closing on a client still sending, as one sending a body it was refused, keeps its place for up to 2 s, so that the client can read the refusal, while fewer than a quarter of the places are kept so |
-| exports and videos at once | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past a second; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
+| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one, or to go after an answer that ends it. If none has waited for two seconds, it takes the place of one whose client has let its answer wait for longest, past two seconds: that answer is cut off, which its client can tell. If every one is in the middle of an answer that is being taken, the new one is told 503 and closed. A connection closing on a client still sending, as one sending a body it was refused, keeps its place for up to 2 s, so that the client can read the refusal, while fewer than a quarter of the places are kept so. What an app signed in to with OAuth is sending gives up its place last, while such bodies have no more than a quarter of the places |
+| exports and videos at once, those out of spaces with them | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past two seconds; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
+| repos taken in at once | 1 | [a tool that brings an account](identity.md#an-account-that-a-tool-brings) sends it. It goes to a file as it comes, and from there into the store over a connection of its own, so everybody else is answered and can read. A write waits while the repo is [put in its place](store.md#how-an-import-works). Any number may be on their way here, two through one door at the most, and whichever has come waits in its file for its turn. The caches take 2 MiB, which is given back, and what is known of each record afterwards 16 bytes: the process went from 6.0 MB to 7.4 at the most with 1,000 records, to 11 with 100,000 and to 18 with 400,000, on x86-64 on 26 December 2026. A record can name any number of files besides, and a repo of 400 MB can name millions: how many of them are not here yet is counted over a connection of its own as well, without any being held |
+| what the PLC directory is asked about one account for a tool that moves it | 30 times a minute, what is sent to it among them | the directory is somebody else's, and turns away who asks too much. An answer is good for a minute, but a tool may just have sent something, and some of its calls have the directory asked again each time. What is more is told 503 and to come back. A move as goat does it took four |
+| lines in the log about what a tool at a door asks | one of each sort in ten seconds | whoever has the pass can ask the same as often as they like, and the log is on the SD card. An operation that was signed is one line for good |
+| uploads that no record names yet | 1 GiB for each account | an app could fill the disk. For an account that a tool brings they are counted at its door instead, against what `let-in --most` allows, 20 GB if nothing is said: the files may come before the posts that name them. Each file counts there as 4 KiB at least, which is what the disk has for one, and what comes of a repo counts as it is written, every 8 MiB or ten seconds, also if the rest never does. The door is looked at each time, so closing it ends what is on its way. A file that is cut off is not kept and not counted |
 | a request's head | 16 KiB, 30 s from its first byte | a request sent a byte at a time is given up on |
 | a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |
 | a connection with no request on it, after its first | 120 s | closed without a word |
 | the rate a client must take a response at | each 64 KiB within 30 s | one that reads more slowly is let go |
+| the rate another service must answer at | 30 s to begin, then each 64 KiB within 30 s | one that sends more slowly is [given up on](#passing-requests-on) |
 | the kernel's send buffer for a connection | 64 KiB, which Linux doubles | see below |
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
 | a piece of an export | 64 KiB | the store is held for one piece, never while waiting on the client |
@@ -361,24 +609,41 @@ all 16 places come to well under a megabyte.
 
 There are no timers in the process. Each wait is a blocking call with a
 timeout the kernel keeps, and when nothing is asked of the server no thread
-runs at all. Taking a waiting connection's place is done by the thread that
-accepts connections: it shuts the waiting connection's socket, which wakes
-that connection's thread.
+runs at all. Two threads wait for a time of their own, and each does so only
+while it has something to do: the one that [asks relays](#asking-relays),
+which waits for the next write once all is asked for, and the one that tells
+other servers what was written in a [space](spaces.md), which ends when they
+have all heard. A third, which [looks at the identities](#looking-at-the-identities),
+is there for as long as a look takes and waits only for answers. Taking a
+waiting connection's place is done by the thread that accepts connections: it
+shuts the waiting connection's socket, which wakes that connection's thread.
 
-A connection waiting on its client holds nothing anyone else needs, so
-neither a crowd of silent connections nor one that keeps the start of its
-next request always in flight keeps anyone out. What does hold a place is an
-answer being taken. The rate limit decides how slow a taker may be, and it
-can only measure a rate if the kernel wakes the writer often: Linux wakes a
-writer waiting on a full buffer once a third of it has drained, and lets a
-buffer grow to 4 MiB, so with its default a write waited for 1.3 MB to
-drain whatever it was writing, and readers twenty times faster than the
-floor were cut off. Each connection's buffer is therefore set small. That
+A connection waiting on its client holds nothing anyone else needs, so neither a
+crowd of silent connections nor one that keeps the start of its next request
+always in flight keeps anyone out. What does hold a place is an answer being
+taken. Its writer waits while the client has not made room for the next 64 KiB
+at the most, and once it has waited for two seconds its place goes to whoever
+needs it. So a crowd that asks for large listings and reads none of them keeps
+nobody out either, but for the first two seconds. One that asks anew before
+those are over still can. A client that takes less than some 80 KiB in a second
+can have an answer cut off, and only while every place is taken and no
+connection has been idle for two seconds. The rate limit decides how slow a
+taker may be, and it can only measure a rate if the kernel wakes the writer
+often: Linux wakes a writer waiting on a full buffer once a third of it has
+drained, and lets a buffer grow to 4 MiB, so with its default a write waited for
+1.3 MB to drain whatever it was writing, and readers twenty times faster than
+the floor were cut off. Each connection's buffer is therefore set small. That
 also bounds what an abandoned connection holds in the kernel, and costs no
 speed, since the proxy in front is on the same machine. Setting it needs
 `socket2`, which brought the crate count to its ceiling. The server still
 listens on this machine only, and expects a proxy to be the only thing that
-connects.
+connects. Told with `--listen` to take connections from a home network without
+one, it takes what a machine there writes in `X-Forwarded-For` for the word of a
+proxy, since it cannot tell the two apart. Whoever is on that network can then
+say they come from anywhere, and so get past whatever is counted by address or by
+network, here and in [spaces](spaces.md#what-is-bounded): places at the firehose,
+turns at having an app's document read, and large repos read whole out of a space,
+among others.
 
 ## how it is checked
 
@@ -424,9 +689,21 @@ connects.
   with a WebSocket client written for the test: replay from a cursor, a
   commit from another connection arriving at once through the socket, one
   whose word was lost found on the client's ping, which is answered, the
-  close, both kinds of cursor out of range and a negative one, the cap on
+  close, both kinds of cursor out of range and a negative one, a cursor from the
+  store before this one, `OutdatedCursor` for what was trimmed and never for a
+  gap, at the start and on the way, the cap on
   subscribers and a quiet subscriber giving up its place, refused
   handshakes, and a frame a client may not send ending the subscription.
+- **Asking relays** ([`crates/server/src/crawl_tests.rs`](../crates/server/src/crawl_tests.rs)):
+  when each is asked and what is said of it, with the time made up, over weeks
+  of a relay that is there, says no and is gone by turns; that nothing is waited
+  for once all is asked for; that nothing is asked while writes are closed, and
+  that the store is free while a relay takes its time; where a relay begins that
+  comes without a cursor. The program itself, with stand-in relays that say yes,
+  refuse or do not answer, and as it wakes, is in
+  [`crates/cli/tests/crawl.rs`](../crates/cli/tests/crawl.rs). That a request
+  ends after a minute, whichever part of its answer a relay is slow with, is in
+  [`review40_asking_limits.rs`](../crates/cli/tests/review40_asking_limits.rs).
 - **The reference's firehose consumer and a relay's own check**
   ([`tools/compare-firehose.sh`](../tools/compare-firehose.sh)):
   `@atproto/sync` reads random commits from the server, checks each message
@@ -441,7 +718,8 @@ connects.
   new images and updates to what a record already is. Before this review,
   10,101 commits were verified by the consumer alone; with both, CI runs
   1,100 on each change.
-- All of it runs for 64-bit and 32-bit ARM under emulation as well.
+- It runs for 64-bit and 32-bit ARM under emulation as well: see
+  [targets.md](targets.md#arm-linux).
 - **The reference implementation as the client**
   ([`tools/compare-server.sh`](../tools/compare-server.sh)). Bluesky's own
   TypeScript library fetches a repo from the running server and verifies
@@ -461,22 +739,42 @@ library checks the data, not the manners.
 
 Measured by [`tools/measure-server.py`](../tools/measure-server.py) on the
 static x86-64 build, with the made-up 20,001-record repo, and held to
-ceilings in [`budgets.toml`](../budgets.toml). Last measured at e712020;
-the program grew by about 0.8 MB when outbound HTTPS came in, and most of
-the growth in memory since the first figures is its own pages, mapped from
-the file, which the kernel can drop:
+ceilings in [`budgets.toml`](../budgets.toml), which has the story of each
+number. Last measured on 26 December 2026, at 7e76b83, ten times: a figure here
+is the highest of them, and none was higher once more on 27 December 2026, at 9aa36f4.
+The size of the file is from there. This is a server nobody uses spaces on: what they
+cost one that does is in [spaces.md](spaces.md). Nor does it
+[look at the identities](#looking-at-the-identities): its name is one for tests, and its
+account is made up. A server that has looked has some 60 to 110 KiB more of the program's
+file resident, for as long as the kernel keeps them, and has allocated no more.
 
 | | measured | the plan's target |
 | --- | --- | --- |
-| resident after 200 requests, nothing connected | 3.0 MiB (3,104 KiB) | 8 MiB idle |
-| resident with 16 connections open, after each has taken a listing and a whole export | 5.5 MiB (5,644 KiB), of which about 2 MiB is SQLite's cache | |
+| resident after 200 requests, nothing connected | 3.8 MiB (3,892 KiB), of which 392 KiB is what the server allocated | 8 MiB idle |
+| resident with 16 connections open, after each has taken a listing and a whole export | 6.3 MiB (6,484 KiB), of which 2,980 KiB is what the server allocated, and about 2 MiB of that SQLite's cache | |
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
-| most ever resident, after 50 whole-repo exports | 5.5 MiB (5,636 KiB) | 64 MiB peak |
+| most ever resident, after 50 whole-repo exports | 6.6 MiB (6,716 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 3,010,304 bytes, with step 5's commands | 6 MB |
+| the static binary for 64-bit ARM | 3,712,584 bytes | 6 MB |
+
+The rest of what is resident is pages of the program's own file, which the
+kernel can drop and read again. How many of them it has mapped depends on how
+the file was read before the server was started: the same file has come out some
+500 KiB higher or lower, with what the server allocated unchanged. So the script
+starts the program with none of its file in memory, as after a boot. The totals
+of up to 5e56bf4 were measured without that, and are 350 to 450 KiB higher than
+with it, so do not hold those above against them. What the server allocated is
+the same either way.
+
+A server that [asks relays](#asking-relays) keeps a thread for it, which the
+table leaves out. Measured on 25 December 2026 with `--crawl`, the same way:
+44 KiB more that the server allocated, and no thread ran in 60 idle seconds
+once the relay had said yes. It runs once more after twenty minutes, to ask
+again.
 
 With the largest real repo to hand (220,262 records, 84 MB), four exports at
-once peaked at 4.5 MiB and took 1.3 s on loopback.
+once peaked at 4.5 MiB and took 1.3 s on loopback, as the server was on
+1 December 2026.
 
 These are x86-64 figures over loopback, with SQLite's cache at its default
 of 2 MiB. The board will differ, and an SD card will be far slower than
@@ -526,65 +824,333 @@ been traced. The board runs the static build.
 ## asking relays
 
 A relay starts reading a server's firehose when the server asks it to, with
-one HTTPS request to the relay's `com.atproto.sync.requestCrawl`, after
-which the relay comes back of its own accord. `solarpds request-crawl
-<relay> --hostname <host>` asks once. `solarpds serve --crawl <relay>`
-asks each relay named once the server is listening, and twice more, a
-minute and ten minutes later, if the first try fails, as when the network
-is not up yet at boot; then the thread that asked ends.
+one HTTPS request to the relay's `com.atproto.sync.requestCrawl`. After a
+short break the relay comes back of its own accord. After a longer one it
+does not: Bluesky's relay marks a server offline after some five minutes out
+of reach, by its code (`cmd/relay/relay/slurper.go` in indigo), and reads it
+no more until it is asked again. A home line that is down for that long is
+enough, and what is written afterwards would then stay on this server.
+
+`solarpds request-crawl <relay> --hostname <host>` asks once. `solarpds
+serve --crawl <relay>` asks for as long as the server runs, each relay named
+on its own:
+
+| when | what happens |
+| --- | --- |
+| the server starts | the relay is asked once the server is listening |
+| the relay has said yes | it is asked again if something has been written since, and no sooner than 20 minutes after that ask. What is written within them is asked for when they are over |
+| it has said yes to the first ask, or to one after a write or after an ask that failed | it is asked once more 20 minutes later, though nothing has been written |
+| no answer comes from it | it is asked again after a minute, then after ten, then every hour, until it says yes. What is written meanwhile is asked for at once, or when a minute has gone by since the last try, and the waits begin again with a minute |
+| it answers, and not with a yes | it is asked again after the same waits, but they do not begin again with what is written. That is asked for 20 minutes after the last ask, if the wait is longer |
+| [writes are closed](power.md), while the box winds down, sleeps or wakes | nothing is asked. What is due by then is asked when they open |
+| a write is refused since [the clock is held for ahead](#a-clock-that-is-wrong) | that counts as something written, until one relay has been asked |
+| the store cannot be read | it is looked at again after ten minutes, or when something is written |
+
+So a relay that had gone is asked within twenty minutes for what was written
+while the line is up, and within an hour of the line coming back for what was
+written before. The relays are asked one after another, and a request is given
+up after a minute, so that one that hangs holds the others up no longer.
+
+It is asked once more because a yes may mean nothing. Bluesky's relay says yes
+and does nothing for a server that it still counts among those it reads, and it
+counts one so for half a minute after the last try, before it gives it up. A
+relay that says no was reached and has decided, so it is not asked every minute
+while people write.
+
+There is one exception to [the firehose](#the-firehose) for this. By the
+[specification](https://atproto.com/specs/event-stream) a reader without a
+cursor begins with what is written next, and that is the rule here. But a relay
+that has read nothing from this server yet has no cursor, so it would not be
+told of the very post that it was asked for. So where `--crawl` is given, a
+reader without a cursor that comes while a relay is being asked, or within a
+minute after, whatever the answer, is told of every event that is kept, however
+often the relay has said yes before. So is one that comes before the first ask,
+since a relay that has lost the server dials it by itself, and that lasts for as
+long as writes stay closed after a start. The server cannot tell the relay from a
+stranger here either: a stranger's reader is then told of older public events
+too, which does no harm, and which it could have had by giving a cursor. With a
+relay in the list that never answers this is so nearly always while people write,
+since that relay is asked again a minute after a write. A reader that gives a
+cursor gets what it asks for, as always.
+
+If a relay takes longer than a minute to come, or comes because another process
+asked it, as `request-crawl` and `wake --crawl` do, the rule holds: it is told of
+what is written next. As long as it has read nothing yet (at the relay, `seq` is
+-1), start the server again, with `--crawl`, to have it told of the rest. Once it
+has read something it has a cursor, and the rest does not get to it.
+
+Whether anybody reads the firehose makes no difference. The server cannot
+tell a relay from any other reader, and a stranger's reader must not hide
+that the relay has gone. The reference asks after a write too, at most every
+20 minutes; what is written within them it asks for only at the next write
+after, where this server asks when they are over.
+
+This costs one request out for each ask, and one in, since the relay looks
+whether the server is there. A relay that has others beside it passes the ask on
+to them, and each of them looks as well (`cmd/relay/forward.go` in indigo). That
+makes three asks an hour for each relay while people write, one more after the
+last of them, and none while nobody does. A relay that does not answer is tried
+once an hour, and up to once a minute while people write. One that says no is
+asked no more than three times an hour, after the first few minutes. Nothing
+waits for a time once all is asked for: the thread that asks sleeps until
+something is written.
+
+What is written elsewhere, as by `solarpds write` in another process, counts
+as far as the server hears of it, by the socket beside the store or by a
+reader's ping ([the firehose](#the-firehose)). Where there is neither, it counts
+once this server writes something itself. That writes are open again after
+`solarpds wake` it hears in the same way.
+
+On standard error the server says that a relay was asked the first time and
+after a failure. It says a failure when the ask before went well, when it
+differs from the one said last, and when that one is a day old, but no more
+than five for one relay in a day. That the store could not be read is said as
+seldom. An ask after a write that goes well is not worth a line.
+
+An ask that went well says that the relay will read the server, not that it
+does. `com.atproto.sync.getHostStatus` at the relay says how the server
+stands there.
 
 Outbound requests are [`crates/fetch`](../crates/fetch): one HTTP/1.1
 request a connection, over TLS 1.3 only with `rustls` and `ring`, trusting
 Mozilla's roots, compiled in. Every part has a limit: ten seconds to
 connect, thirty for any read or write, a megabyte for the answer. The
-AppView and the PLC directory will be asked through the same crate. It
-added 8 crates, taking the program from 39 to 47, and 747,520 bytes to the
-static program for 64-bit ARM, where the plan had estimated about 1.0 MB.
+AppView and the PLC directory are asked through the same crate. An address
+that came from a stranger, as OAuth's do, is asked for in a stricter way:
+only over HTTPS, only at public addresses, looked up once and connected to
+as found, with one deadline for the whole of it.
+
+The server asks the PLC directory for the documents of people who live elsewhere,
+for [spaces](spaces.md) and for the lists of permissions that apps name, and for the
+[operations of its own accounts](#looking-at-the-identities). That is
+`https://plc.directory`, asked in the stricter way too, unless `solarpds serve --plc
+<url>` gives another: an `https://` address, or `http://` on this machine only, as for
+trying things out where nothing may reach the internet. Whoever keeps that directory
+says who everybody with a `did:plc` is, so it is not a thing to change on a server that
+people use. `wake` and `delete-account` go by the directory that the last server on the
+store went by. The other commands that ask one have a `--plc` of their own, and are not
+told by this one.
+
+A directory on this machine is a way in for nobody else. Of all that the server reads
+only the documents of `did:plc`s are asked for at an address that need not be public,
+and that address is put together from what the owner gave and the 24 letters of the DID
+([`directory.rs`](../crates/server/src/oauth/directory.rs)). An address that comes from
+anybody else, of an app, of a `did:web`, of a handle's server or of what a document from
+that very directory names, is refused as before, also when it reads word for word as the
+directory's. [Checked](../crates/cli/tests/serve_plc.rs) with something real that listens
+there and writes down who comes.
+
+When outbound requests were first put in they added 8 crates, taking the program
+from 39 to 47, and 747,520 bytes to the static program for 64-bit ARM, where the
+plan had estimated about 1.0 MB.
 Reading the system's roots instead of compiling Mozilla's in was measured
 too: 37,760 bytes smaller and one crate more, at the price of a box whose
 trust depends on what its system holds. Compiled in, they change with each
 release of the program.
 
+## looking at the identities
+
+What a DID says can change without this server: its owner moves the account with a tool
+of others, somebody has a rotation key who should not, or the whole store is a copy that
+was put back and older than what the directory has. So the server looks at the DID of
+every account ([what it holds against what](identity.md#an-operation-on-its-way)) as it
+starts, and once a day beside a request of any kind. There is no timer for it: a server
+that nobody asks anything does not wake.
+
+- **Nobody waits for it.** It has a thread of its own, which ends with it, and the store
+  is taken only once an answer is there. With a directory that sends a byte at a time,
+  posts and reading go on as ever.
+- **One account after the other**, ten seconds for each at the most. After 25 seconds
+  of waiting for nothing the rest are left for the next time.
+- **Only an answer is a look.** Whoever could not be read is asked for again after a
+  minute, then after ten, then every hour, each time beside a request. The log says
+  that once. The others have their next look a day after the last all the same.
+- **What it finds is a line in the log**, with the command that sees to it, and
+  `solarpds accounts` shows it too. An account whose DID names another key takes no
+  writes from then on: 503 with `Retry-After`. That is taken back by a look which
+  finds the DID naming its key again.
+- **Other rotation keys than it is to have are told for as long as the DID has them**,
+  beside its address and whatever else is changed: there are 72 hours in which that can be
+  undone. It is to have those that it had when it was first read here, or that the last
+  operation of `plc change`, `recover` or a move gave it, so each of these settles it. The
+  line names the keys that came and went, so that a second change does not read as the first.
+  If you put one there yourself with another tool, `solarpds plc change <store> <did>
+  --recovery-key <that key>` shows them once more, asks, and settles it too. Where
+  somebody else changed the DID and the keys are the same, what is named is `plc change
+  --new-keys`: there is nothing to have back, but somebody can sign.
+- **What was sent from here is no alarm**, also if it landed while writes were closed and
+  names new keys that are not in use yet: it is settled once they are open.
+- **What was on its way is settled**, and a door that is over is closed. If the command
+  that sent it was cut off, the line in the log also says what that would have said is
+  left: to restart the server for new keys, or to run the move again.
+- **Not while the store sleeps or winds down**: it may be being copied.
+
+Before the first request the server also says by what the store has, so without waiting
+for anybody, which accounts have a door, which have an operation on its way, and which
+take no writes and why.
+
+`solarpds wake` looks before it opens writes, so that a copy which was put back takes no
+post for an account that has moved away since. It asks for four accounts at once and
+waits ten seconds for all of them together. Without an answer it says so and opens. It
+goes by the address and the directory that the last server on the store noted as it
+started. On a store that no server has noted anything in, it does not look.
+
+A server whose name is one of those kept for tests, such as `pds.test` or
+`pds.example.com`, asks for nobody unless it was given a directory with `--plc`. No DID
+can name it, and nothing that is tried out should ask the public directory.
+
+[Tried](../crates/cli/tests/looking.rs) with the program against a directory on this
+machine: with nobody there, with one that drips, with thirty accounts at one that takes
+0.4 seconds for each answer, which `wake` was through with in some three seconds, and
+with a copy put back after the account had moved. Measured with thirty accounts, after a
+look that was answered, one that dripped and one with nobody there: no thread ran in the
+30 seconds after it. The server's own memory, after a thousand requests, was 400 to 424
+KiB, and 412 to 432 in the version before that did not look. For that, what SQLite keeps
+of statements and pages is given back after each look: some 20 KiB that nobody asks for
+again until the next day.
+
+## a store that another program is writing to
+
+One program at a time can write to the store. Most commands take a moment, and an
+import of a large repo takes minutes. SQLite would wait for that by itself, for five
+seconds, and here with the lock in hand that every answer needs.
+
+So before a request that writes is answered, the server tries whether a write could
+begin (`BEGIN IMMEDIATE`, and back). If not, it lets go of the lock and tries again
+after a few milliseconds, then after a tenth of a second each time, for five seconds. Whoever
+only reads is answered meanwhile, and so are those of this server's [own
+pages](oauth.md#the-places) on which nothing can be changed. After that the answer is 503 with `Retry-After: 5`,
+and with OAuth `temporarily_unavailable`. What the server writes by itself waits for a
+minute.
+
+Between the trying and the write another program can still get in first. Then that
+one request waits as before, and is told the same if it takes too long.
+[Checked](../crates/cli/tests/busy_store.rs) with the store held for three seconds and
+for ten.
+
+## a clock that is wrong
+
+One post written while the clock is a year ahead keeps everything the account
+writes after it from everybody [for a year](store.md#the-numbers-of-events), and
+nothing on the machine can tell that its clock is wrong. So the server learns
+the time from answers that it gets anyway. Nearly each has a `Date`. One that
+comes over TLS from a host that the owner has named, a relay, the PLC directory
+or the AppView, is believed, and the last one counts. One from a host that a
+stranger has named is not, nor one that came out of a cache, which an `Age`
+tells. Nobody is asked for the time, and there is no timer for it. From that
+answer on, the server knows the time by how long the machine has run
+(`/proc/uptime`), so it also notices a clock that is put ahead later, and one
+that is put right.
+
+While the clock is more than five minutes ahead by that, which is what Bluesky's
+relay bears, every write is refused with 503 and `Retry-After: 300`, as it is
+while [the box winds down](power.md). The log has one line, in capitals, with
+the host that says so, and at most one in an hour. `/xrpc/_status` says
+`"writes":false`. Reading what is public goes on, and so does signing in. Tokens
+for [spaces](spaces.md) are made and judged by the wrong clock meanwhile. So an app
+that was let in by another server may be told that its credential has run out,
+though it has not, and one that asks here for a token to be let in elsewhere gets
+one from the future, which may be refused there. What was given out here by the
+same clock is taken here. A clock that is
+behind is only told of in the log, since it does no such harm. `create-account`
+does not make an account with a clock that is ahead by what the directory says:
+it stops once the directory has the DID, and the same command goes on with it
+once the clock is right. Whatever is done by what the directory says of an account,
+such as opening [a door](store.md#an-identity-on-its-way) for it, is not done
+either while the clock is ahead, whether by a command or by the server.
+
+What this does not see:
+
+- **A clock that was months ahead when the server started.** Every certificate
+  looks as if it had run out, so no answer comes. All there is then is the failed
+  ask of a relay in the log, with `certificate expired` in it.
+- **The first moments after a start**, until a relay has answered.
+- **A server that asks nobody**, without `--crawl` and with an app that never asks
+  for a timeline.
+- **The other commands that write**, such as `solarpds write` and `move-in`. They
+  go by the clock of the machine, whatever it is.
+- **A machine without `/proc/uptime`**, which is any that does not run Linux.
+
+An app that signed in with an app password while the clock was ahead has an
+access token that is good until two hours after that wrong time, unless the app
+password is revoked. A date from before 2026 is not believed.
+
+A clock that is right can be held for ahead too: a host that is believed has the
+wrong time itself, or the machine stood still without counting it, as a rented one
+may that is moved, and the network has set its clock since. Then writes are closed
+until another answer says otherwise. An app that shows a timeline brings one. One
+that does nothing but write does not, so a relay is asked for a write that was
+refused, as it would have been [for one that was
+made](#asking-relays), within twenty minutes. A server that asks nobody
+by itself, without `--crawl`, has to be started again.
+
+All of it was tried in the [closed
+network](trying-it.md#what-was-tried-and-what-was-not) on 26 December 2026, with
+the relay's code and the reference's directory behind Caddy: the clock put ahead
+by twenty minutes and by five years while the server ran, a start with it twenty
+minutes ahead, and one with it five years ahead, which is the first case above.
+
 ## not done
 
-- **A crawl request has not reached a real relay.** It has been tested
-  against a stand-in on this machine. The TLS check has been seen to
-  refuse a certificate authority that is not Mozilla's, which is all this
-  session's network allowed; a request that a real relay answers is still
-  to be seen.
-- **The rest of step 4.** Checking records and preferences against their
-  lexicons.
+- **A crawl request has not reached a relay on the internet.** It has been
+  tested against stand-ins on this machine. The program refuses a certificate
+  authority that is not Mozilla's, so to try it on 25 December 2026 against
+  Bluesky's relay package, behind a small program of our own in a closed
+  network, it was built to trust one more. The line was down for nearly seven
+  minutes, the relay marked the server offline, and a post written soon after
+  it was back reached the relay when the twenty minutes were over. After a
+  second break, a post written once the line was back had the relay asked ten
+  seconds later, a minute after the last try, and the one written during the
+  break came with it. On the same day and in the same way a relay that came
+  without a cursor was tried. The proxy in front of the server came up after it,
+  somebody posted, and the relay had the account and the post with the next ask.
+  One that was asked by hand after a post did not get that post, and did once the
+  server was started again with `--crawl`. And with the server's clock for
+  asking twenty times as fast, a relay said yes to a post just before it gave the
+  server up, and got it with the ask that followed, though nothing more had been
+  written. With that clock four times as fast, a relay said yes three times and
+  could not read, since the proxy in front of the server passed no WebSocket on.
+  Once the proxy was put right the relay had every post with the next ask. Whether
+  bsky.network runs that code, and how often it lets itself be asked, is not known.
+- **Preferences and their lexicons.** They are kept as given. No app can set
+  the birth date, not even the Bluesky app: that takes a sign-in with the
+  account's main password, which there is not.
 - **Passing requests on, more fully.** Services are reached only at
   addresses this server was given; the reference looks up any DID a client
-  names, which needs a check that the address found is not on this
-  machine or its network. Answers are held whole rather than passed along
+  names. The check that needs, that the address found is not on this
+  machine or its network, came with OAuth ([docs/oauth.md](oauth.md)) and is
+  not used for this yet.
+  Answers are held whole rather than passed along
   as they arrive, and each request opens a new TLS connection; keeping one
   open to the AppView would save a handshake each time. The reference
   also patches a few AppView answers with the account's own writes that
   the AppView has not seen yet; here a post may take a moment to show up
   in one's own timeline.
-- **Looking things up.** A DID document is only what the owner gave, and
-  goes stale if the account's key or handle changes elsewhere.
-  `identity.resolveHandle` is not here.
-- **Fetching blobs.** After an import, the blobs the records need are
-  listed and not held. They are taken in from files.
+- **Looking things up.** The DID document of an account here is only what the
+  owner gave, and goes stale if the account's key or handle changes elsewhere. The
+  server [looks once a day](#looking-at-the-identities) whether that has happened, and says so.
+- **Fetching blobs.** After `solarpds import`, the blobs the records need are
+  listed and not held. They are taken in from files. Only [what moves an
+  account](moving.md) brings them.
 - **Stores on a disk without Unix permissions**, such as a USB stick
   formatted FAT or exFAT, report every file as readable by everyone, so a
   key is always refused there. Not tried.
-- **`#sync` after an import.** A migrated account is announced by its first
-  commit, not by a `#sync` event as the reference does when one is
-  activated. The firehose also carries the events of every account in the
-  store, imported ones whose document points elsewhere included; relays
-  check the host, so this is noise rather than harm.
+- **`#sync` after an import.** An account brought in with `solarpds import` is
+  announced by its first commit. The `#sync` event that the reference sends
+  when an account is activated is sent here too, but an import activates
+  nothing. The firehose also carries the events of every account in the store,
+  imported ones whose document points elsewhere included; relays check the
+  host, so this is noise rather than harm.
 - **An export overtaken by a write** stops, and the client sees a body with
   no final chunk. That is correct and crude, and now that there are writes
   it will happen to long exports of busy accounts. A long export will want a
   snapshot of its own, which means a second connection to the store.
-- **Stopping cleanly.** The process ends when it is killed. With nothing
-  written, nothing is lost by that.
-- **Account status beyond deactivation.** An account can be deactivated
-  and activated again (see [identity](identity.md#account-status)); nothing
-  is ever taken down or suspended.
+- **Stopping cleanly.** The process ends when it is killed. `solarpds
+  wind-down`, run before that, closes writes and leaves everything in the
+  store's file; see [power](power.md).
+- **Taking down and suspending.** An account can be deactivated, activated
+  again and deleted (see [identity](identity.md#account-status)); nothing is ever
+  taken down or suspended.
 
 ## what an independent review found
 
@@ -765,7 +1331,8 @@ now counts what it verifies, and the relay's check runs beside it in CI.
 Not changed, from its list of worries it could not prove: trimming is
 driven by writes, so a burst of events goes 64 per later write once it is
 three days old; a clock that jumps ahead leaves revisions ahead, which
-relays refuse until real time catches up, as with the reference; and the
+relays refuse until real time catches up, and do not take then either, as with
+the reference; and the
 `#sync` event after an import, under [not done](#not-done).
 
 ## what a review of those fixes found
@@ -955,9 +1522,10 @@ Thirteen findings, all dealt with:
    (`personalDetailsPref`) is neither shown to nor taken from an app
    password's session, privileged or not, as the reference does; one kept
    from before stays as it is. Since every session here is an app
-   password's, nothing can set it yet. The declared age, which the
-   reference works out from the birth date when preferences are read, is
-   not worked out here, and is dropped when given.
+   password's, nothing could set it then. The declared age, which the
+   reference works out from the birth date when preferences are read, was
+   not worked out here, and was dropped when given. A command sets the date
+   now, and [the age](#how-old-somebody-is) is worked out.
 9. **A write naming its repo by the handle in capitals was refused** as
    another account's. Handles are now compared without case.
 10. **Signing out with an expired refresh token was refused.** It is
@@ -1007,7 +1575,8 @@ Six findings, all dealt with:
    `resolveHandle` of someone else's handle works, which the client
    library asks for each mention in a post. A request with no token for a
    method this server does not answer is now 401 rather than 501, as in
-   the reference.
+   the reference. What is about an account or its server has since become 501
+   again, and [is not passed on](#what-is-never-passed-on).
 6. **A service's address was checked less than its comment said.**
    `http://` is now taken only for this machine, and a port must be one.
 
@@ -1055,8 +1624,9 @@ slow app holding the proxy's memory, as above; the hourly clearing of
 unused uploads, which removes each file with the store held and so takes
 longer the more small uploads there are (up to 1 GiB of them); the birth
 date, which no session here can set; account-management methods this
-server does not have, such as `listAppPasswords`, which are answered 400
-`InvalidToken` where they were 501; and a service token that expires in
+server does not have, such as `listAppPasswords`, which were answered 400
+`InvalidToken` where they were 501 before, and are [501 again
+now](#what-is-never-passed-on), with what to do instead; and a service token that expires in
 the very second it is checked, refused here and taken by the reference.
 
 A test of the listener's, `a_connection_waiting_for_nothing_gives_up_its_place`,
@@ -1153,11 +1723,12 @@ rather than keeping it going for ever; and control characters in what
 another server or the directory says are written as escapes before they
 reach the terminal ([`crates/cli/tests/moving_hostile.rs`](../crates/cli/tests/moving_hostile.rs)).
 A password can now be read from standard input with `--password -`.
-Left for now: a move interrupted after its operation went to the directory
-cannot be finished by running it again; and `--from` and `--to` take
-`http://`, which sends the password in the clear. The windows the reference has too, a write at the old
-server in the seconds a move finishes and the old server's commit served
-until the next write here, are as they are there.
+Two were left at that time: a move interrupted after its operation went to the
+directory, which running it again [finishes](identity.md#moving-in-and-out)
+since; and `--from` and `--to` take `http://`, which sends the password in the
+clear. So were two windows that the reference has too: a write at the old server
+in the seconds a move finishes, and the old server's commit served until the
+next write here, which is [signed anew](identity.md#account-status) since.
 
 ## what a review of 5799f60 found
 
@@ -1222,13 +1793,14 @@ held. Four findings, all dealt with; each has its test, named `review13_*`.
 4. **Control characters in a DID an old server named reached the
    terminal** (low). The DID is checked whole as a `did:plc` first.
 
-Its smaller notes are left as they are: an operation the directory took
-but whose answer was lost still leaves a move that cannot be run again,
-though the command now says what to do; the check that the directory names
-this server compares addresses exactly, which the revision check backs up;
-`move-in` signs in once, so a copy that takes more than two hours from
-another Solar server is run again; and the memory budgets count SQLite's
-32 KiB shared-memory mapping among the program's pages.
+Its smaller notes were left as they were: an operation the directory took
+but whose answer was lost still left a move that could not be run again,
+though the command said what to do; the check that the directory names
+this server compared addresses exactly, which the revision check backs up;
+`move-in` signed in once, so a copy that takes more than two hours had to be
+run again; and the memory budgets count SQLite's 32 KiB shared-memory mapping
+among the program's pages. The first three have been seen to since: see
+[identity](identity.md#moving-in-and-out).
 
 ## what a review of 95c974d found
 
@@ -1253,13 +1825,14 @@ with; each has its test, named `review14_*`.
    real directory, which is not run here.
 
 Of its smaller notes, one is taken: `move-in`'s second half says what to
-look at when the directory may have taken its operation. Left: a move whose
-operation the directory took but whose answer was lost is still not
-finished by running it again; the messages name the `--to` address, which
-the new server's recommended credentials may write differently; a 409 is
-taken as a refusal without reading the directory; and two differences from
-the reference outside these commits, `resolveHandle` refusing a bad token
-for a handle not hosted here and `repo.getRecord` of a deactivated repo.
+look at when the directory may have taken its operation. Left at that time: a
+move whose operation the directory took but whose answer was lost, which
+running it again [finishes](identity.md#moving-in-and-out) since; the messages
+name the `--to` address, which the new server's recommended credentials may
+write differently; a 409 taken as a refusal without reading the directory; and
+two differences from the reference outside these commits, `resolveHandle`
+refusing a bad token for a handle not hosted here and `repo.getRecord` of a
+deactivated repo.
 
 ## what a review of 3577c09 found
 
@@ -1310,9 +1883,10 @@ test, named `review16_*`.
    counts as a blob. It is now said and passed over, and the rest still
    come.
 
-Its notes left as they are: a `deactivateAccount` at the old server that
-fails after the account is active here is not sent again, and finishing a
-move needs the old server to answer.
+Its notes were left as they were: a `deactivateAccount` at the old server that
+failed after the account was active here was not sent again, and finishing a
+move needed the old server to answer. Neither is so any more: running the same
+command again [does both](identity.md#moving-in-and-out).
 
 ## what a review of 7a68956 found
 
@@ -1433,3 +2007,45 @@ opening the store always does, which is no longer so (fixed); and the
 account kept after publishing is still made in two transactions, so a
 handle taken between them leaves it without its handle or document until
 `solarpds identity` is run, as before.
+
+## what the reviews of what a first real run needs found
+
+Events numbered by the clock, relays that are asked until they say yes, keys that are
+kept before a new account is public, the owner's age, and the guide for trying it were
+read by thirteen reviewers, in three rounds and a last look, all of them AI agents, as
+the authors were. They found 42 things: none of high weight, seven of medium weight and
+the rest low or a matter of words. The relays were tried with the code of Bluesky's own, in a closed
+network. What was found, what held and what nobody has tried is in
+[`research/reviews/2026-12-25-499d901`](../research/reviews/2026-12-25-499d901).
+
+## what the review of the pages found
+
+The pages for people and for the owner of the box, the figures of the battery and the
+sun, and the helper that asks a power station were read by four reviewers and a fifth
+who doubted the mends, all of them AI agents, as the authors were. The four found 42
+things: one of high weight, nine of medium weight and the rest low or a matter of words.
+The fifth found four more. The one of high weight was a sentence: "Every app is signed
+out", where an app that had come in by an app password was not. No figure and no page could be had by somebody it
+was not meant for. What was found, what held and what nobody has tried is in
+[`research/reviews/2026-12-26-b891ea7`](../research/reviews/2026-12-26-b891ea7).
+
+## what the audit of the whole server found
+
+Six readers attacked fac7338 at the same time: the way in, who is let in, what is
+private in spaces, what is asked of others, the machine with its keys, files and clock,
+and bytes from strangers. Three more tried to refute what they found, and the mends were
+read by somebody new. All of them were AI agents, as the authors were. Nobody found a way
+for a stranger to take over an account, to write to one, or to read what is private in a
+space. One finding was of high weight: a single post with a language tag of 2 MB held up
+the whole server for more than two minutes. What was found, what held and what is left
+open is in [`research/reviews/2026-12-26-fac7338`](../research/reviews/2026-12-26-fac7338).
+
+## what the review of the moves found
+
+Every way of moving an account, and of having one back, was read by five reviewers, and
+the mends of what they found by three more and then, three times, by two, all of them AI
+agents, as the authors were. The first five found 56 things, four of them of high weight.
+The rounds after that found 49 more, most of them in the mends, and four of those were of
+high weight as well, which is why there were so many rounds. What was found, what became of each,
+and what nobody has tried is in
+[`research/reviews/2026-12-27-4102ca8`](../research/reviews/2026-12-27-4102ca8).

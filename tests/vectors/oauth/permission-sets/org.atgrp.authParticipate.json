@@ -1,0 +1,71 @@
+{
+  "uri": "at://did:plc:4pt2cnpyvfgn5b7uxwn2shwv/com.atproto.lexicon.schema/org.atgrp.authParticipate",
+  "cid": "bafyreib3vrkbu6k5dy4u4bmqq4e4xxmwdt24vy2fw47msti4cfp7gydcry",
+  "value": {
+    "$type": "com.atproto.lexicon.schema",
+    "defs": {
+      "main": {
+        "description": "For personal sessions, acting as the user rather than the group.",
+        "detail": "View and interact with your groups.",
+        "permissions": [
+          {
+            "action": [
+              "read"
+            ],
+            "authority": "*",
+            "resource": "space",
+            "skey": "self",
+            "spaceType": "org.atgrp.meta",
+            "type": "permission"
+          },
+          {
+            "action": [
+              "read",
+              "create",
+              "update",
+              "delete"
+            ],
+            "authority": "*",
+            "collection": [
+              "org.atgrp.confirmation"
+            ],
+            "resource": "space",
+            "skey": "self",
+            "spaceType": "org.atgrp.members",
+            "type": "permission"
+          },
+          {
+            "action": [
+              "read"
+            ],
+            "authority": "self",
+            "manage": [
+              "create"
+            ],
+            "resource": "space",
+            "skey": "self",
+            "spaceType": "org.atgrp.inbox",
+            "type": "permission"
+          },
+          {
+            "aud": "*",
+            "lxm": [
+              "org.atgrp.requestJoin",
+              "org.atgrp.cancelJoinRequest",
+              "org.atgrp.leaveGroup",
+              "org.atgrp.mod.submitReport",
+              "org.atgrp.mod.submitAppeal",
+              "org.atgrp.mod.querySelfHistory"
+            ],
+            "resource": "rpc",
+            "type": "permission"
+          }
+        ],
+        "title": "Groups",
+        "type": "permission-set"
+      }
+    },
+    "id": "org.atgrp.authParticipate",
+    "lexicon": 1
+  }
+}

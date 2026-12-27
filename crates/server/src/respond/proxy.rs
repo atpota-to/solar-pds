@@ -3,9 +3,10 @@
 //! service for reports.
 //!
 //! As the reference implementation does it: a client signed in here asks
-//! this server for any method it does not answer itself, naming the service
-//! in an `atproto-proxy` header as `did#service` (or not, and the AppView is
-//! meant, or Bluesky's moderation service for a report). This server checks the
+//! this server for any method it does not answer itself, but for those about an
+//! account or its server (see [`own`]), naming the service in an `atproto-proxy`
+//! header as `did#service` (or not, and the AppView is meant, or Bluesky's
+//! moderation service for a report). This server checks the
 //! access token, signs a service token with the account's own key for that
 //! service and that one method, valid for a minute, and sends the request
 //! on with it. The answer comes back as it was given.
@@ -14,9 +15,14 @@
 //! reference also resolves any other DID to find its service; that is not
 //! done here yet, and such a request is refused with a reason.
 
-use super::procedure::{self, Auth, Needs};
+use super::auth::{self, Auth, Credentials, Needs};
+use super::own::{self, GET_RECORD, RESOLVE_HANDLE};
+use super::procedure::{self, GET_PREFERENCES, PUT_PREFERENCES};
 use super::{App, Failure, Response, field, internal, invalid};
+use crate::moving;
+use crate::oauth::unix_secs;
 use solarpds_http::{Request, single};
+use solarpds_store::Account;
 use solarpds_syntax::{AtIdentifier, Did, Nsid, RecordKey};
 use std::borrow::Cow;
 
@@ -48,7 +54,7 @@ pub(crate) const KNOWN_SERVICES: [(&str, &str); 4] = [
 ];
 
 /// Where a request goes when it names no service, as the reference has it.
-const APPVIEW: &str = "did:web:api.bsky.app#bsky_appview";
+pub(super) const APPVIEW: &str = "did:web:api.bsky.app#bsky_appview";
 /// Where a report goes when it names no service.
 const REPORTS: &str = "did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler";
 
@@ -84,8 +90,8 @@ pub(crate) struct ProxyCall {
     pub query: Option<String>,
     /// The `atproto-proxy` header.
     pub proxy_to: Option<String>,
-    /// The `Authorization` header.
-    pub authorization: Option<String>,
+    /// Who it says it is from.
+    pub credentials: Credentials,
     /// The headers to pass on, the body's type and encoding among them.
     pub headers: Vec<(String, String)>,
 }
@@ -111,6 +117,8 @@ pub(crate) struct Prepared {
     /// For a custom feed, where to read the feed generator's record, whose
     /// `did` is whom the token is for.
     pub feed: Option<String>,
+    /// Whether it goes with no service token, as anyone could ask it.
+    pub unsigned: bool,
 }
 
 /// Whether a header's value can be sent on as it is.
@@ -120,23 +128,44 @@ fn printable(value: &str) -> bool {
         .all(|b| b == b'\t' || (b' '..=b'~').contains(&b))
 }
 
-/// Resolving a handle: answered here for a handle hosted here, and passed on
-/// for anyone else's.
-const RESOLVE_HANDLE: &str = "com.atproto.identity.resolveHandle";
-/// A record: answered here from a repo hosted here, and passed on for any
-/// other, as the reference passes it on.
-const GET_RECORD: &str = "com.atproto.repo.getRecord";
 /// A custom feed: the token goes to its feed generator, through the AppView.
 const GET_FEED: &str = "app.bsky.feed.getFeed";
 
+/// Whether an app someone signed in to with OAuth asks for preferences and
+/// names a service to ask. It has them from there, as in the reference, and
+/// never those kept here unless the service is the default AppView, whose
+/// they are in name. An app is often let ask its own service anything there
+/// is, and the person was not told that this would show it what they mute.
+///
+/// An app password's session has those kept here, whatever it names.
+pub(super) fn preferences_elsewhere(
+    request: &Request<'_>,
+    credentials: &Credentials,
+    nsid: &str,
+) -> bool {
+    matches!(nsid, GET_PREFERENCES | PUT_PREFERENCES)
+        && matches!(credentials, Credentials::Proved(_))
+        && proxy_named(request).is_some_and(|named| named != APPVIEW)
+}
+
+/// The service a request names in its `atproto-proxy` header. One with
+/// nothing in it names none, as in the reference.
+fn proxy_named<'r>(request: &Request<'r>) -> Option<&'r str> {
+    let named = request.header("atproto-proxy")?.trim();
+    (!named.is_empty()).then_some(named)
+}
+
 /// Whether a request is for another service: an XRPC method this server
-/// does not answer itself. As in the reference, every such method goes to
-/// a service, the one an `atproto-proxy` header names or else the AppView.
+/// does not answer itself, or [`preferences_elsewhere`]. As in the
+/// reference, every such method goes to a service, the one an
+/// `atproto-proxy` header names or else the AppView, but for those about an
+/// account or its server, which are nobody else's to hear: see [`own`].
 /// `hosted` says whether an account, by DID or handle, is hosted here:
 /// `resolveHandle` and `getRecord` are answered here for those, and for a
 /// client with no token.
 pub(crate) fn proxy_call(
     request: &Request<'_>,
+    credentials: &Credentials,
     hosted: &dyn Fn(&str) -> bool,
 ) -> Option<ProxyCall> {
     let nsid = request.path.strip_prefix("/xrpc/")?;
@@ -154,10 +183,12 @@ pub(crate) fn proxy_call(
             .ok()
             .flatten();
         let ours = named.as_deref().is_none_or(hosted);
-        if ours || request.header("authorization").is_none() {
+        if ours || matches!(credentials, Credentials::None) {
             return None;
         }
-    } else if super::answered_here(nsid) {
+    } else if own::stays_here(nsid)
+        || (super::answered_here(nsid) && !preferences_elsewhere(request, credentials, nsid))
+    {
         return None;
     }
     let mut headers = Vec::new();
@@ -176,8 +207,8 @@ pub(crate) fn proxy_call(
         nsid: nsid.to_owned(),
         method: request.method.to_owned(),
         query: request.query.map(str::to_owned),
-        proxy_to: request.header("atproto-proxy").map(str::to_owned),
-        authorization: request.header("authorization").map(str::to_owned),
+        proxy_to: proxy_named(request).map(str::to_owned),
+        credentials: credentials.clone(),
         headers,
     })
 }
@@ -206,14 +237,6 @@ fn named_service(proxy_to: &str) -> Result<(&str, &str), Failure> {
     Ok((did, service))
 }
 
-fn bad_token_method() -> Failure {
-    Failure {
-        status: 400,
-        error: "InvalidToken",
-        message: "Bad token method".into(),
-    }
-}
-
 /// Checks a request for another service and makes what it is sent with,
 /// short of the service token, which [`sign`] adds.
 pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> {
@@ -223,9 +246,6 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         _ => return Err(invalid("XRPC requests only supports GET and POST")),
     };
     let lxm = call.nsid.as_str();
-    if procedure::protected_method(lxm) {
-        return Err(bad_token_method());
-    }
     let target: Cow<'_, str> = match &call.proxy_to {
         Some(named) => named.trim().into(),
         None if lxm.starts_with("tools.ozone.") => {
@@ -235,10 +255,23 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         None => APPVIEW.into(),
     };
     let (did, _) = named_service(&target)?;
-    let auth = procedure::authenticate(app, call.authorization.as_deref(), Needs::Access)?
+    let auth = auth::authenticate(app, lxm, &call.credentials, Needs::Access)?
         .ok_or_else(|| internal("a token was checked and gave no one"))?;
-    if procedure::privileged_method(lxm) && !auth.privileged {
-        return Err(bad_token_method());
+    // Nothing is passed on for a session of a move, whatever its table says of the name.
+    if auth.moving().is_some() {
+        return Err(moving::not_for_a_move());
+    }
+    moving::not_leaving(app, &auth.account)?;
+    if auth.lacks_privilege(lxm) {
+        // The reference's own words. The Bluesky app, as we remember it, goes
+        // by them, and tells the owner that this is not for an app password.
+        return Err(Failure::new(400, "InvalidToken", "Bad token method"));
+    }
+    // Another account's record or handle is anyone's to read. An OAuth app
+    // may ask without a scope for it, and then goes as nobody.
+    let unsigned = auth.is_oauth() && (lxm == GET_RECORD || lxm == RESOLVE_HANDLE);
+    if !unsigned {
+        may_pass_on(&auth, &target, did, lxm)?;
     }
     // All but the last part of a method's name is a domain name, which is
     // the same in capitals. Only its normal form, lowercase, is passed on:
@@ -285,7 +318,28 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         aud: did.to_owned(),
         lxm: lxm.to_owned(),
         feed,
+        unsigned,
     })
+}
+
+/// Checks that whoever `auth` is may have `lxm` passed on to `target`, the
+/// service of `did` the request goes to.
+fn may_pass_on(auth: &Auth, target: &str, did: &str, lxm: &str) -> Result<(), Failure> {
+    // Bluesky's notifications are a service of their own at the same DID,
+    // and apps ask for one or the other.
+    if matches!(
+        lxm,
+        "app.bsky.notification.registerPush" | "app.bsky.notification.unregisterPush"
+    ) && auth.may_call(&format!("{did}#bsky_notif"), lxm).is_ok()
+    {
+        return Ok(());
+    }
+    auth.may_call(target, lxm)?;
+    // The app reads the feed, and the token goes to who makes it.
+    if lxm == GET_FEED {
+        auth.may_call(target, FEED_SKELETON)?;
+    }
+    Ok(())
 }
 
 /// Where the AppView serves a feed generator's record, from the `feed`
@@ -341,7 +395,13 @@ pub(crate) fn feed_generator(answer: solarpds_fetch::Answer) -> Result<String, B
 /// Adds the service token to a prepared request, now that whom it is for
 /// is known. A custom feed's is for its generator and the skeleton.
 pub(crate) fn sign(app: &App, prepared: &mut Prepared) -> Result<(), Failure> {
-    let token = service_token(app, &prepared.auth, &prepared.aud, &prepared.lxm)?;
+    // The store was let go of while a body came in.
+    prepared.auth.still_there(app)?;
+    moving::not_leaving(app, &prepared.auth.account)?;
+    if prepared.unsigned {
+        return Ok(());
+    }
+    let token = service_token(app, &prepared.auth.account, &prepared.aud, &prepared.lxm)?;
     prepared
         .headers
         .push(("authorization".into(), format!("Bearer {token}")));
@@ -352,12 +412,19 @@ pub(crate) fn sign(app: &App, prepared: &mut Prepared) -> Result<(), Failure> {
 pub(crate) const FEED_SKELETON: &str = "app.bsky.feed.getFeedSkeleton";
 
 /// A service token for one method of one service, signed with the account's
-/// key: the audience is the service's DID alone, as the reference makes it.
-fn service_token(app: &App, auth: &Auth, aud: &str, lxm: &str) -> Result<String, Failure> {
-    let now = procedure::now_secs();
+/// key. The audience, `aud`, is what the caller gives: the service's DID alone
+/// for what is passed on, as the reference makes it, and the DID with the
+/// service behind a `#` for what is asked or told about a space.
+pub(crate) fn service_token(
+    app: &App,
+    account: &Account,
+    aud: &str,
+    lxm: &str,
+) -> Result<String, Failure> {
+    let now = unix_secs();
     let jti: String = procedure::new_token_id()?.chars().take(32).collect();
     let mut claims = format!("{{\"iat\":{now},").into_bytes();
-    field(&mut claims, "iss", &auth.account.did);
+    field(&mut claims, "iss", &account.did);
     claims.push(b',');
     field(&mut claims, "aud", aud);
     claims.extend_from_slice(format!(",\"exp\":{}", now + SERVICE_TOKEN_SECS).as_bytes());
@@ -367,8 +434,8 @@ fn service_token(app: &App, auth: &Auth, aud: &str, lxm: &str) -> Result<String,
     field(&mut claims, "jti", &jti);
     claims.push(b'}');
     app.store
-        .sign_service_token(&auth.account, &claims)?
-        .ok_or_else(|| internal("the store holds no key for a signed-in account"))
+        .sign_service_token(account, &claims)?
+        .ok_or_else(|| internal("the store holds no key for the account"))
 }
 
 /// The answer a service gave, to send back as it is.
@@ -381,8 +448,15 @@ pub(crate) fn passed_back(answer: solarpds_fetch::Answer) -> Response {
             "the service gave an answer that could not be passed on",
         );
     }
-    let mut headers: Vec<(&'static str, Cow<'static, str>)> =
-        vec![("access-control-allow-origin", "*".into())];
+    // It comes to a browser from this server's own address, whatever the
+    // service says it is. A page among them must be able to do nothing here.
+    let mut headers: Vec<(&'static str, Cow<'static, str>)> = vec![
+        ("access-control-allow-origin", "*".into()),
+        (
+            "content-security-policy",
+            "default-src 'none'; sandbox".into(),
+        ),
+    ];
     for name in PASSED_BACK {
         if let Some(value) = answer.header(name).filter(|v| printable(v)) {
             headers.push((name, value.to_owned().into()));
@@ -425,19 +499,25 @@ pub(crate) fn not_passed_back(e: &solarpds_fetch::Error) -> Response {
     }
 }
 
-/// Checks the address given for a service: `https://` and a host, or
-/// `http://` and this machine (`localhost` or 127.x.x.x), as for a test or a
-/// service beside this one; perhaps a port; nothing more. Plain HTTP
-/// anywhere else would send service tokens in clear.
+/// Checks what is given for a service: how clients name it, and its address.
 pub(crate) fn check_service(target: &str, url: &str) -> Result<(), String> {
     named_service(target).map_err(|f| format!("{target:?}: {}", f.message))?;
+    check_address("a service", url)
+}
+
+/// Checks the address that the owner gives of `what`, such as "a service":
+/// `https://` and a host, or `http://` and this machine (`localhost` or
+/// 127.x.x.x), as for a test or a service beside this one; perhaps a port;
+/// nothing more. Plain HTTP anywhere else would send service tokens in clear,
+/// and let whoever is on the way say who has a DID.
+pub(crate) fn check_address(what: &str, url: &str) -> Result<(), String> {
     let (tls, rest) = if let Some(rest) = url.strip_prefix("https://") {
         (true, rest)
     } else if let Some(rest) = url.strip_prefix("http://") {
         (false, rest)
     } else {
         return Err(format!(
-            "{url:?}: a service's address starts https://, or http:// on this machine"
+            "{url:?}: {what}'s address starts https://, or http:// on this machine"
         ));
     };
     let authority = rest.trim_end_matches('/');
@@ -448,7 +528,7 @@ pub(crate) fn check_service(target: &str, url: &str) -> Result<(), String> {
     let fine = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-');
     if host.is_empty() || !host.chars().all(fine) {
         return Err(format!(
-            "{url:?}: a service's address is a host and perhaps a port, with no path"
+            "{url:?}: {what}'s address is a host and perhaps a port, with no path"
         ));
     }
     if let Some(port) = port
@@ -462,7 +542,7 @@ pub(crate) fn check_service(target: &str, url: &str) -> Result<(), String> {
             .is_ok_and(|address| address.is_loopback());
     if !tls && !this_machine {
         return Err(format!(
-            "{url:?}: plain http:// is only for a service on this machine; use https://"
+            "{url:?}: plain http:// is only for {what} on this machine; use https://"
         ));
     }
     Ok(())

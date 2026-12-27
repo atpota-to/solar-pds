@@ -12,6 +12,7 @@ mod old_versions;
 
 use common::{Repo, TempDir, post_with_image};
 use solarpds_drisl::Cid;
+use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::{Account, BlobAdded, BlobError, Error, ImportOptions, Store};
 use solarpds_syntax::Tid;
 use std::collections::BTreeMap;
@@ -217,6 +218,69 @@ fn handles_and_did_documents() {
         store.set_identity("did:plc:cccccccccccccccccccccccc", None, b"x", 1),
         Err(Error::NoSuchAccount)
     ));
+}
+
+/// An account that moves in is given its document and made active in one step, or
+/// neither: one with a new document that is not active was active here before.
+#[test]
+fn a_document_and_the_activation_come_together_or_not_at_all() {
+    let dir = TempDir::new("identity-active");
+    let mut store = Store::open(&dir.file("s.db")).unwrap();
+    let other = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    for (did, seed) in [(DID, 1), (other, 2)] {
+        let car = Repo::build(did, 5, seed).car();
+        store
+            .import_repo(&mut &car[..], &ImportOptions::default())
+            .unwrap();
+    }
+    store
+        .set_identity(other, Some("alice.test"), b"x", 1)
+        .unwrap();
+    let account = store.account(DID).unwrap().unwrap();
+    let key = SigningKey::from_bytes(Curve::K256, &[7; 32]).unwrap();
+    store.set_signing_key(DID, &key).unwrap();
+    store.set_identity(DID, None, b"old", 1).unwrap();
+    store.deactivate(DID, 1).unwrap();
+    let is = |store: &Store| {
+        let active = store.account_status(&account).unwrap().is_none();
+        (store.did_doc(&account).unwrap().unwrap(), active)
+    };
+
+    // Somebody else has the name.
+    assert!(matches!(
+        store.activate_as(DID, Some("alice.test"), b"new", 2),
+        Err(Error::HandleTaken(_))
+    ));
+    assert_eq!(is(&store), (b"old".to_vec(), false));
+    // Its head cannot be signed: this is what comes after the document.
+    let conn = rusqlite::Connection::open(dir.file("s.db")).unwrap();
+    let head: Vec<u8> = conn
+        .query_row(
+            "SELECT commit_bytes FROM account WHERE did = ?1",
+            [DID],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let set = |bytes: &[u8]| {
+        conn.execute(
+            "UPDATE account SET commit_bytes = ?2 WHERE did = ?1",
+            (DID, bytes),
+        )
+        .unwrap();
+    };
+    set(b"no commit");
+    store
+        .activate_as(DID, Some("bob.test"), b"new", 3)
+        .unwrap_err();
+    assert_eq!(is(&store), (b"old".to_vec(), false));
+    set(&head);
+    for now in [4, 5] {
+        store
+            .activate_as(DID, Some("Bob.Test"), b"new", now)
+            .unwrap();
+        assert_eq!(is(&store), (b"new".to_vec(), true));
+    }
+    assert!(store.account_by_handle("bob.test").unwrap().is_some());
 }
 
 /// A store from before blobs were known finds the references its records

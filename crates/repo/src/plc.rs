@@ -14,7 +14,7 @@
 //! the directory's work, with its rule that a higher rotation key may undo
 //! a lower one's operation within 72 hours.
 
-use crate::keys::{PublicKey, SigningKey};
+use crate::keys::{PublicKey, SigningKey, multibase_decode};
 use crate::token::{base64url, from_base64url};
 use alloc::borrow::ToOwned;
 use alloc::string::{String, ToString};
@@ -114,6 +114,24 @@ impl State {
                 },
             )],
         }
+    }
+
+    /// The same with one more key, `key` by the name `name`, in the place of
+    /// one of that name if there is one. The keys are left in the order an
+    /// operation is written in, so that a state read back from the directory
+    /// is equal to the one that was sent.
+    pub fn with_method(mut self, name: &str, key: &PublicKey) -> State {
+        let key = key.to_did_key();
+        let methods = &mut self.verification_methods;
+        match methods.iter_mut().find(|(known, _)| known == name) {
+            Some((_, old)) => *old = key,
+            None => {
+                let is_before = |known: &str| (known.len(), known) < (name.len(), name);
+                let place = methods.iter().position(|(known, _)| !is_before(known));
+                methods.insert(place.unwrap_or(methods.len()), (name.to_owned(), key));
+            }
+        }
+        self
     }
 
     /// The operation that sets this state, unsigned: after `prev`, or the
@@ -310,14 +328,20 @@ fn texts(value: Option<&Value>, name: &'static str) -> Result<Vec<String>, PlcEr
         .collect()
 }
 
-fn prev_of(op: &Map) -> Result<Option<Cid>, PlcError> {
-    match op.get("prev") {
-        Some(Value::Null) => Ok(None),
-        Some(Value::Text(text)) => Cid::parse(text)
-            .map(Some)
-            .map_err(|_| PlcError::Malformed("prev")),
-        _ => Err(PlcError::Malformed("prev")),
-    }
+/// The operation that this one follows. The directory compares CIDs and not how they are
+/// written, so it takes one in any base that the reference's library reads, and with padding.
+/// One that is not read here would hide from an account's owner what somebody did to its DID.
+pub fn prev_of(op: &Map) -> Result<Option<Cid>, PlcError> {
+    let text = match op.get("prev") {
+        Some(Value::Null) => return Ok(None),
+        Some(Value::Text(text)) => text,
+        _ => return Err(PlcError::Malformed("prev")),
+    };
+    let usual = Cid::parse(text.trim_end_matches('=')).ok();
+    usual
+        .or_else(|| Cid::from_bytes(&multibase_decode(text)?).ok())
+        .map(Some)
+        .ok_or(PlcError::Malformed("prev"))
 }
 
 /// What a set of fields says a DID is: the four an operation sets, as a
@@ -402,12 +426,29 @@ fn parse(op: &Map) -> Result<Parsed, PlcError> {
     }
 }
 
+/// The rotation keys that an operation of a checked chain gives, the most powerful first, the
+/// oldest form of a first operation among them. A tombstone gives none.
+pub fn rotation_keys(op: &Value) -> Vec<String> {
+    let text = |value: &Value| match value {
+        Value::Text(text) => Some(text.clone()),
+        _ => None,
+    };
+    if let Some(Value::Array(keys)) = op.get("rotationKeys") {
+        return keys.iter().filter_map(text).collect();
+    }
+    ["recoveryKey", "signingKey"]
+        .into_iter()
+        .filter_map(|name| op.get(name).and_then(text))
+        .collect()
+}
+
 /// Checks that one of `keys` signed `op`, and says which.
 pub fn signed_by<'k>(keys: &'k [String], op: &Value) -> Result<&'k str, PlcError> {
     let Value::Map(op) = op else {
         return Err(PlcError::Malformed("an operation is an object"));
     };
-    let sig = field_text(op, "sig")?;
+    // An older library of the reference takes the padding as well.
+    let sig = field_text(op, "sig")?.trim_end_matches('=');
     let sig = from_base64url(sig).ok_or(PlcError::Signature)?;
     let bytes = signed_bytes(op).ok_or(PlcError::Malformed("an operation holds a bad link"))?;
     keys.iter()

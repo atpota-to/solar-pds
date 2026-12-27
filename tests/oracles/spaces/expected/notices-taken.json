@@ -1,0 +1,177 @@
+{
+ "a space": {
+  "body": {
+   "space": "at:space/<alice>/test.solar.room/club"
+  },
+  "status": 200
+ },
+ "a member with a server of her own": {
+  "status": 200
+ },
+ "a notice": {
+  "list": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
+   },
+   "moved": true,
+   "repo": "<erin>",
+   "repoRev": "<the first rev>"
+  },
+  "status": 200
+ },
+ "a later one, addressed to the authority alone": {
+  "list": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
+   },
+   "moved": true,
+   "repo": "<erin>",
+   "repoRev": "<the second rev>"
+  },
+  "status": 200
+ },
+ "an earlier one, which changes nothing": {
+  "list": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
+   },
+   "moved": false,
+   "repo": "<erin>",
+   "repoRev": "<the second rev>"
+  },
+  "status": 200
+ },
+ "the same again": {
+  "list": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
+   },
+   "moved": false,
+   "repo": "<erin>",
+   "repoRev": "<the second rev>"
+  },
+  "status": 200
+ },
+ "one from a time to come": {
+  "error": "FutureRev",
+  "message": "Repo revision is in the future",
+  "status": 400
+ },
+ "one from a little ahead": {
+  "list": {
+   "$type": "com.atproto.space.defs#repoWrite",
+   "data": {
+    "$bytes": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE"
+   },
+   "moved": true,
+   "repo": "<erin>",
+   "repoRev": "<a rev a little ahead>"
+  },
+  "status": 200
+ },
+ "one with a rev that is none": {
+  "error": "InvalidRequest",
+  "message": "Invalid TID string (got \"nonsense\") at $.repoRev",
+  "status": 400
+ },
+ "about another's repo": {
+  "error": "Forbidden",
+  "message": "Notification iss does not match the repo",
+  "status": 403
+ },
+ "for another audience": {
+  "error": "Forbidden",
+  "message": "Notification aud does not match the space authority",
+  "status": 403
+ },
+ "for another service of the authority": {
+  "error": "Forbidden",
+  "message": "Notification aud does not match the space authority",
+  "status": 403
+ },
+ "for another method": {
+  "error": "BadJwtLexiconMethod",
+  "message": "bad jwt lexicon method (\"lxm\"). must match: com.atproto.space.notifyRepoUpdate",
+  "status": 401
+ },
+ "for no method": {
+  "error": "BadJwtLexiconMethod",
+  "message": "missing jwt lexicon method (\"lxm\"). must match: com.atproto.space.notifyRepoUpdate",
+  "status": 401
+ },
+ "that has ended": {
+  "error": "JwtExpired",
+  "message": "jwt expired",
+  "status": 401
+ },
+ "of another type": {
+  "error": "BadJwtType",
+  "message": "Invalid jwt type \"at+jwt\"",
+  "status": 401
+ },
+ "by a DID nobody has": {
+  "error": "InternalServerError",
+  "message": "Internal Server Error",
+  "status": 500
+ },
+ "by a DID the directory does not have": {
+  "error": "AuthenticationRequired",
+  "message": "could not resolve iss did",
+  "status": 401
+ },
+ "signed by somebody else": {
+  "error": "BadJwtSignature",
+  "message": "jwt signature does not match jwt issuer",
+  "status": 401
+ },
+ "with nothing to say who sends it": {
+  "error": "MissingJwt",
+  "message": "missing jwt",
+  "status": 401
+ },
+ "with what is no token": {
+  "error": "BadJwt",
+  "message": "poorly formatted jwt",
+  "status": 401
+ },
+ "a space that is not there": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "a space of an authority that is not here": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ },
+ "by somebody who is no member": {
+  "error": "Forbidden",
+  "message": "Repo is not authorized to write to the space",
+  "status": 403
+ },
+ "a personal space, by somebody": {
+  "error": "Forbidden",
+  "message": "Repo is not authorized to write to the space",
+  "status": 403
+ },
+ "after she is taken off": {
+  "error": "Forbidden",
+  "message": "Repo is not authorized to write to the space",
+  "status": 403
+ },
+ "a neighbour who is a member writes, and it is known at once": {
+  "data": {
+   "$bytes": "njAaNpxMsjmiVzmtyewm7JuISarPEoKfQMDowgJg2jQ"
+  },
+  "repo": "<dora>"
+ },
+ "after the space is deleted": {
+  "error": "SpaceNotFound",
+  "message": "Space not found",
+  "status": 400
+ }
+}

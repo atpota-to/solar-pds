@@ -194,7 +194,7 @@ fn a_write_killed_at_any_moment_leaves_a_whole_repo() {
         longest = longest.max(began.elapsed());
         existing.push(rkey);
     }
-    let spread = u64::try_from(longest.as_micros()).unwrap().max(1000) * 6 / 5;
+    let mut spread = u64::try_from(longest.as_micros()).unwrap().max(1000) * 6 / 5;
     let mut rng = Rng::new(0x6b69_6c6c);
     let mut commits = check(&dir, &key);
     let (mut killed_with_effect, mut killed_without) = (0, 0);
@@ -223,7 +223,10 @@ fn a_write_killed_at_any_moment_leaves_a_whole_repo() {
         let now = check(&dir, &key);
         // The write happened or it did not; never half of it.
         assert!(now == commits || now == commits + 1, "{commits} then {now}");
+        // The computer may be busier by now than it was for the first three, so how late
+        // the kills come follows what came of the last.
         if now > commits {
+            spread = (spread * 19 / 20).max(1000);
             killed_with_effect += 1;
             if args[3] == "create" {
                 existing.push(target);
@@ -231,6 +234,7 @@ fn a_write_killed_at_any_moment_leaves_a_whole_repo() {
                 existing.retain(|k| *k != target);
             }
         } else {
+            spread = spread * 21 / 20;
             killed_without += 1;
         }
         commits = now;

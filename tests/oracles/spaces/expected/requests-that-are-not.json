@@ -1,0 +1,207 @@
+{
+ "a blob": {
+  "body": {
+   "blob": {
+    "$type": "blob",
+    "mimeType": "image/png",
+    "ref": {
+     "$link": "bafkreichr2cejdopqz4jvmbmctaz3v2orcjwavzykgxmohgab7zrt4kqta"
+    },
+    "size": 33
+   }
+  },
+  "status": 200
+ },
+ "a room": {
+  "body": {
+   "space": "at:space/<me>/test.solar.room/main"
+  },
+  "status": 200
+ },
+ "a note in it": {
+  "body": {
+   "cid": "bafyreifnyhem5auaaj4f2tshy3fimskgguanmvqpfftxybq7kpjdxt6m2a",
+   "uri": "at:space/<me>/test.solar.room/main/<me>/test.solar.note/one",
+   "validationStatus": "unknown"
+  },
+  "status": 200
+ },
+ "getSpace with one word": {
+  "error": "InvalidToken",
+  "message": "Malformed authorization header",
+  "status": 400
+ },
+ "getSpace with three words": {
+  "error": "InvalidToken",
+  "message": "Malformed authorization header",
+  "status": 400
+ },
+ "getSpace with a scheme nobody has": {
+  "error": "InvalidToken",
+  "message": "Unsupported authorization type: Digest",
+  "status": 400
+ },
+ "getSpace with no token at all in it": {
+  "error": "InvalidToken",
+  "message": "Token could not be verified",
+  "status": 400
+ },
+ "getSpace with a space credential as a bearer": {
+  "error": "InvalidToken",
+  "message": "Token could not be verified",
+  "status": 400
+ },
+ "getSpace with a DPoP token and no proof": {
+  "error": "invalid_token",
+  "message": "Malformed token",
+  "status": 401
+ },
+ "getRecord with one word": {
+  "error": "InvalidToken",
+  "message": "Malformed authorization header",
+  "status": 400
+ },
+ "getRecord with three words": {
+  "error": "InvalidToken",
+  "message": "Malformed authorization header",
+  "status": 400
+ },
+ "getRecord with a scheme nobody has": {
+  "error": "InvalidToken",
+  "message": "Unsupported authorization type: Digest",
+  "status": 400
+ },
+ "getRecord with no token at all in it": {
+  "error": "InvalidToken",
+  "message": "Token could not be verified",
+  "status": 400
+ },
+ "getRecord with a space credential as a bearer": {
+  "error": "InvalidToken",
+  "message": "Token could not be verified",
+  "status": 400
+ },
+ "getRecord with a DPoP token and no proof": {
+  "error": "invalid_token",
+  "message": "Malformed token",
+  "status": 401
+ },
+ "getSpace with a space credential": {
+  "error": "InvalidToken",
+  "message": "Unexpected authorization type",
+  "status": 400
+ },
+ "getSpace with a space credential, its scheme in small letters": {
+  "error": "InvalidToken",
+  "message": "Unexpected authorization type",
+  "status": 400
+ },
+ "a method that reads, asked to write": {
+  "error": "InvalidRequest",
+  "message": "Incorrect HTTP method (POST) expected GET",
+  "status": 400
+ },
+ "a method that writes, asked to read": {
+  "error": "InvalidRequest",
+  "message": "Incorrect HTTP method (GET) expected POST",
+  "status": 400
+ },
+ "space.nothing, which is not served": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"rpc:com.atproto.space.nothing?aud=did:web:appview.invalid%23bsky_appview\"",
+  "status": 403
+ },
+ "space.confirmRegistration, which is not served": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"rpc:com.atproto.space.confirmRegistration?aud=did:web:appview.invalid%23bsky_appview\"",
+  "status": 403
+ },
+ "space.notifySpaceUpdate, which is not served": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"rpc:com.atproto.space.notifySpaceUpdate?aud=did:web:appview.invalid%23bsky_appview\"",
+  "status": 403
+ },
+ "managedspace.checkAccess, which is not served": {
+  "error": "ScopeMissingError",
+  "message": "Missing required scope \"rpc:com.atproto.managedspace.checkAccess?aud=did:web:appview.invalid%23bsky_appview\"",
+  "status": 403
+ },
+ "no space named": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.getSpace params: Missing required key \"space\"",
+  "status": 400
+ },
+ "a space that is no space": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.getSpace params: Invalid space-ref (got \"at://nonsense\")",
+  "status": 400
+ },
+ "a record in the place of a space": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.getSpace params: Invalid space-ref (got \"at:space/<me>/test.solar.room/main/<me>/test.solar.note/one\")",
+  "status": 400
+ },
+ "a repo that is no DID": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.listRecords params: Invalid DID (got \"<me's handle>\")",
+  "status": 400
+ },
+ "a page of none": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.listRecords params: integer too small (minimum 1, got 0)",
+  "status": 400
+ },
+ "a page of too many": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.listRecords params: integer too big (maximum 1000, got 1001)",
+  "status": 400
+ },
+ "a page of a word": {
+  "error": "InvalidRequest",
+  "message": "Invalid com.atproto.space.listRecords params: Expected integer value type (got \"many\")",
+  "status": 400
+ },
+ "a body that is no JSON": {
+  "error": "SyntaxError",
+  "message": "Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+  "status": 400
+ },
+ "a body without what it must have": {
+  "error": "InvalidRequest",
+  "message": "Missing required key \"record\" at $",
+  "status": 400
+ },
+ "a body packed in a way nobody knows": {
+  "error": "UnsupportedMediaTypeError",
+  "message": "unsupported content encoding \"nonsense\"",
+  "status": 415
+ },
+ "no body": {
+  "error": "InvalidRequest",
+  "message": "Request encoding (Content-Type) required but not provided",
+  "status": 400
+ },
+ "an archive said to be JSON": {
+  "error": "InvalidRequest",
+  "message": "Wrong request encoding (Content-Type): application/json",
+  "status": 400
+ },
+ "a method with another service named, which is answered here all the same": {
+  "body": {
+   "policy": {
+    "$type": "com.atproto.memberspace.policy",
+    "publicRead": false,
+    "publicWrite": false,
+    "publishMembers": false,
+    "publishPolicy": false
+   },
+   "space": "at:space/<me>/test.solar.room/main"
+  },
+  "status": 200
+ },
+ "a session that has ended": {
+  "error": "ExpiredToken",
+  "message": "Token has expired",
+  "status": 400
+ }
+}

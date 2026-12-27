@@ -1,0 +1,621 @@
+{
+ "about": "structured-headers 1.0.1 parseDictionary, then serializeDictionary. A field that is not there is not the same as an empty one: that is for the caller.",
+ "made_by": "structured-fields.mjs",
+ "reference": "@atproto/space 0.1.3, star 0.1.2, crypto 0.5.9, syntax 0.8.0, structured-headers 1.0.1",
+ "cases": [
+  {
+   "input": "",
+   "accepted": true,
+   "canonical": ""
+  },
+  {
+   "input": "   ",
+   "accepted": true,
+   "canonical": ""
+  },
+  {
+   "input": "a",
+   "accepted": true,
+   "canonical": "a"
+  },
+  {
+   "input": "a=1",
+   "accepted": true,
+   "canonical": "a=1"
+  },
+  {
+   "input": "a=1,b=2",
+   "accepted": true,
+   "canonical": "a=1, b=2"
+  },
+  {
+   "input": "a=1 , b=2",
+   "accepted": true,
+   "canonical": "a=1, b=2"
+  },
+  {
+   "input": "a=1\t,\tb=2",
+   "accepted": true,
+   "canonical": "a=1, b=2"
+  },
+  {
+   "input": "a=1,   b",
+   "accepted": true,
+   "canonical": "a=1, b"
+  },
+  {
+   "input": " a=1 ",
+   "accepted": true,
+   "canonical": "a=1"
+  },
+  {
+   "input": "a=1\t",
+   "accepted": true,
+   "canonical": "a=1"
+  },
+  {
+   "input": "a=?1",
+   "accepted": true,
+   "canonical": "a"
+  },
+  {
+   "input": "a=?0",
+   "accepted": true,
+   "canonical": "a=?0"
+  },
+  {
+   "input": "a;x",
+   "accepted": true,
+   "canonical": "a;x"
+  },
+  {
+   "input": "a=?1;x=?1;y=?0",
+   "accepted": true,
+   "canonical": "a;x;y=?0"
+  },
+  {
+   "input": "a=1;x;y=2",
+   "accepted": true,
+   "canonical": "a=1;x;y=2"
+  },
+  {
+   "input": "a=1; x;  y=2",
+   "accepted": true,
+   "canonical": "a=1;x;y=2"
+  },
+  {
+   "input": "a=1, b=2, a=3",
+   "accepted": true,
+   "canonical": "a=3, b=2"
+  },
+  {
+   "input": "a=1;x=1;y=2;x=3",
+   "accepted": true,
+   "canonical": "a=1;x=3;y=2"
+  },
+  {
+   "input": "*a=1",
+   "accepted": true,
+   "canonical": "*a=1"
+  },
+  {
+   "input": "a_-.*9=1",
+   "accepted": true,
+   "canonical": "a_-.*9=1"
+  },
+  {
+   "input": "a=()",
+   "accepted": true,
+   "canonical": "a=()"
+  },
+  {
+   "input": "a=(  )",
+   "accepted": true,
+   "canonical": "a=()"
+  },
+  {
+   "input": "a=(\"x\")",
+   "accepted": true,
+   "canonical": "a=(\"x\")"
+  },
+  {
+   "input": "a=( \"x\"  \"y\" );z",
+   "accepted": true,
+   "canonical": "a=(\"x\" \"y\");z"
+  },
+  {
+   "input": "a=(\"x\";p=1 y;q);z=:YQ==:",
+   "accepted": true,
+   "canonical": "a=(\"x\";p=1 y;q);z=:YQ==:"
+  },
+  {
+   "input": "a=-0",
+   "accepted": true,
+   "canonical": "a=0"
+  },
+  {
+   "input": "a=007",
+   "accepted": true,
+   "canonical": "a=7"
+  },
+  {
+   "input": "a=-15",
+   "accepted": true,
+   "canonical": "a=-15"
+  },
+  {
+   "input": "a=999999999999999",
+   "accepted": true,
+   "canonical": "a=999999999999999"
+  },
+  {
+   "input": "a=-999999999999999",
+   "accepted": true,
+   "canonical": "a=-999999999999999"
+  },
+  {
+   "input": "a=1.5",
+   "accepted": true,
+   "canonical": "a=1.5"
+  },
+  {
+   "input": "a=1.50",
+   "accepted": true,
+   "canonical": "a=1.5"
+  },
+  {
+   "input": "a=01.250",
+   "accepted": true,
+   "canonical": "a=1.25"
+  },
+  {
+   "input": "a=0.001",
+   "accepted": true,
+   "canonical": "a=0.001"
+  },
+  {
+   "input": "a=999999999999.999",
+   "accepted": true,
+   "canonical": "a=999999999999.999"
+  },
+  {
+   "input": "a=tok",
+   "accepted": true,
+   "canonical": "a=tok"
+  },
+  {
+   "input": "a=*t:/k!#$%&'*+-.^_`|~",
+   "accepted": true,
+   "canonical": "a=*t:/k!#$%&'*+-.^_`|~"
+  },
+  {
+   "input": "a=\"q\\\"b\\\\\"",
+   "accepted": true,
+   "canonical": "a=\"q\\\"b\\\\\""
+  },
+  {
+   "input": "a=\"\"",
+   "accepted": true,
+   "canonical": "a=\"\""
+  },
+  {
+   "input": "a=::",
+   "accepted": true,
+   "canonical": "a=::"
+  },
+  {
+   "input": "a=:YQ==:",
+   "accepted": true,
+   "canonical": "a=:YQ==:"
+  },
+  {
+   "input": "a=\"~ !\"",
+   "accepted": true,
+   "canonical": "a=\"~ !\""
+  },
+  {
+   "input": "a=1.0",
+   "accepted": true,
+   "canonical": "a=1",
+   "rfc9651": "canonical a=1.0"
+  },
+  {
+   "input": "a=-0.0",
+   "accepted": true,
+   "canonical": "a=0",
+   "rfc9651": "canonical a=-0.0 or 0.0"
+  },
+  {
+   "input": "a=100.000",
+   "accepted": true,
+   "canonical": "a=100",
+   "rfc9651": "canonical a=100.0"
+  },
+  {
+   "input": "a=:YQ:",
+   "accepted": true,
+   "canonical": "a=:YQ:",
+   "rfc9651": "may be accepted; canonical a=:YQ==:"
+  },
+  {
+   "input": "a=:YR==:",
+   "accepted": true,
+   "canonical": "a=:YR==:",
+   "rfc9651": "may be accepted; canonical a=:YQ==:"
+  },
+  {
+   "input": "a=@1659578233",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 2",
+   "rfc9651": "a date, accepted"
+  },
+  {
+   "input": "a=%\"f%c3%bc\"",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 2",
+   "rfc9651": "a display string, accepted"
+  },
+  {
+   "input": "a=:Y:",
+   "accepted": true,
+   "canonical": "a=:Y:",
+   "rfc9651": "refused: not base64"
+  },
+  {
+   "input": "a=:=:",
+   "accepted": true,
+   "canonical": "a=:=:",
+   "rfc9651": "refused: not base64"
+  },
+  {
+   "input": "a=:YQ==YQ==:",
+   "accepted": true,
+   "canonical": "a=:YQ==YQ==:",
+   "rfc9651": "refused: not base64"
+  },
+  {
+   "input": "\ta=1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 0"
+  },
+  {
+   "input": "\ta",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 0"
+  },
+  {
+   "input": "a=1,",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Dictionary contained a trailing comma at offset 4"
+  },
+  {
+   "input": "a=1, ",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Dictionary contained a trailing comma at offset 5"
+  },
+  {
+   "input": ",a=1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 0"
+  },
+  {
+   "input": "a=1,,b=2",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 4"
+  },
+  {
+   "input": "A=1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 0"
+  },
+  {
+   "input": "aB=1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected , at offset 1"
+  },
+  {
+   "input": "1a=1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 0"
+  },
+  {
+   "input": "-a=1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 0"
+  },
+  {
+   "input": "a =1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected , at offset 2"
+  },
+  {
+   "input": "a= 1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 2"
+  },
+  {
+   "input": "a=",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected end of string at offset 2"
+  },
+  {
+   "input": "a=1 b=2",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected , at offset 4"
+  },
+  {
+   "input": "a=1;",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 4"
+  },
+  {
+   "input": "a=1;X=1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 4"
+  },
+  {
+   "input": "a=1 ;x",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected , at offset 4"
+  },
+  {
+   "input": "a=1;\tx",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 4"
+  },
+  {
+   "input": "a=1;x= 2",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 6"
+  },
+  {
+   "input": "a=(",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Could not find end of inner list at offset 3"
+  },
+  {
+   "input": "a=(\"x\"",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected a whitespace or ) after every item in an inner list at offset 6"
+  },
+  {
+   "input": "a=(\"x\"\"y\")",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected a whitespace or ) after every item in an inner list at offset 6"
+  },
+  {
+   "input": "a=(\"x\"\t\"y\")",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected a whitespace or ) after every item in an inner list at offset 6"
+  },
+  {
+   "input": "a=(\"x\",\"y\")",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected a whitespace or ) after every item in an inner list at offset 6"
+  },
+  {
+   "input": "a=((\"x\"))",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 3"
+  },
+  {
+   "input": "a=1000000000000000",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Exceeded maximum integer length at offset 18"
+  },
+  {
+   "input": "a=1234567890123.1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Exceeded maximum decimal length at offset 16"
+  },
+  {
+   "input": "a=1.",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Decimal cannot end on a period at offset 4"
+  },
+  {
+   "input": "a=1.1234",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Number of digits after the decimal point cannot exceed 3 at offset 8"
+  },
+  {
+   "input": "a=.5",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 2"
+  },
+  {
+   "input": "a=-",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected a digit (0-9) at offset 3"
+  },
+  {
+   "input": "a=--1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected a digit (0-9) at offset 3"
+  },
+  {
+   "input": "a=+1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 2"
+  },
+  {
+   "input": "a=1e3",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected , at offset 3"
+  },
+  {
+   "input": "a=\"x",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected end of input at offset 4"
+  },
+  {
+   "input": "a=\"\\x\"",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A backslash must be followed by another backslash or double quote at offset 5"
+  },
+  {
+   "input": "a=\"\\",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected end of input at offset 4"
+  },
+  {
+   "input": "a=\"é\"",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Strings must be in the ASCII range at offset 4"
+  },
+  {
+   "input": "a=\"\t\"",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Strings must be in the ASCII range at offset 4"
+  },
+  {
+   "input": "a=\"\"",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Strings must be in the ASCII range at offset 4"
+  },
+  {
+   "input": "a='x'",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 2"
+  },
+  {
+   "input": "a=:YQ==",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Could not find a closing \":\" character to mark end of Byte Sequence at offset 3"
+  },
+  {
+   "input": "a=:Y Q=:",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: ByteSequence does not contain a valid base64 string at offset 8"
+  },
+  {
+   "input": "a=:-_8=:",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: ByteSequence does not contain a valid base64 string at offset 8"
+  },
+  {
+   "input": "a=?2",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected character. Expected a \"1\" or a \"0\" at offset 4"
+  },
+  {
+   "input": "a=?",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected character. Expected a \"1\" or a \"0\" at offset 4"
+  },
+  {
+   "input": "a=?true",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected character. Expected a \"1\" or a \"0\" at offset 4"
+  },
+  {
+   "input": "a=é",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 2"
+  },
+  {
+   "input": "é=1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 0"
+  },
+  {
+   "input": "a=1\n",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected , at offset 3"
+  },
+  {
+   "input": "a=1\r\n",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected , at offset 3"
+  },
+  {
+   "input": "a=[1]",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 2"
+  },
+  {
+   "input": "a=1;x=()",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 6"
+  },
+  {
+   "input": "\"a\"=1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 0"
+  },
+  {
+   "input": "=1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: A key must begin with an asterisk or letter (a-z) at offset 0"
+  },
+  {
+   "input": "a==1",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Unexpected input at offset 2"
+  },
+  {
+   "input": "a=1\u0000",
+   "accepted": false,
+   "error": "Error",
+   "message": "Parse error: Expected , at offset 3"
+  }
+ ]
+}

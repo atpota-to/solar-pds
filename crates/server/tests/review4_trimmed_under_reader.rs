@@ -18,6 +18,10 @@
 //! (each trims up to 64 old events), and then reads everything. The
 //! numbers jump from the end of the first batch to the first event that was
 //! not trimmed, with no `#info` frame between.
+//!
+//! Changed since: event numbers follow the clock and have gaps, so a jump is
+//! no longer a loss by itself. What comes after an event is looked up in the
+//! list of all there were.
 
 #![allow(
     clippy::unwrap_used,
@@ -158,6 +162,12 @@ fn a_reader_is_told_when_events_it_had_not_reached_were_trimmed() {
     for n in 0..400 {
         post(&store, n, START + n);
     }
+    let mut all: Vec<i64> = store
+        .events_after(0, 1000)
+        .unwrap()
+        .into_iter()
+        .map(|(seq, _)| seq)
+        .collect();
     let address = start(&path);
 
     let mut stream = TcpStream::connect(address).unwrap();
@@ -186,17 +196,17 @@ fn a_reader_is_told_when_events_it_had_not_reached_were_trimmed() {
     client.pending.drain(..end + 4);
     // The first event, so the subscription is under way from cursor 0.
     let (_, first) = client.message().unwrap();
-    assert_eq!(first, Some(1));
+    assert_eq!(first, Some(all[0]));
     // The reader is slow: nothing more is read for a moment, and the sender
     // stops when the socket is full.
     std::thread::sleep(Duration::from_millis(500));
     // Four days on, eight writes trim the oldest events, up to 64 each.
     for n in 400..408 {
-        post(&store, n, START + 4 * DAY + n);
+        all.push(post(&store, n, START + 4 * DAY + n));
     }
     let (_, newest) = store.event_range().unwrap().unwrap();
 
-    let mut last = 1i64;
+    let mut last = all[0];
     let mut told = false;
     while let Some((kind, seq)) = client.message() {
         if kind == "#info" {
@@ -204,12 +214,11 @@ fn a_reader_is_told_when_events_it_had_not_reached_were_trimmed() {
             continue;
         }
         let seq = seq.unwrap();
+        let next = all.iter().find(|&&one| one > last);
         assert!(
-            seq == last + 1 || told,
-            "after event {last} came event {seq}: events {} to {} were trimmed before this \
-             reader reached them, and it was not told",
-            last + 1,
-            seq - 1
+            Some(&seq) == next || told,
+            "after event {last} came event {seq}: those from {next:?} on were trimmed before \
+             this reader reached them, and it was not told"
         );
         last = seq;
         if seq == newest {

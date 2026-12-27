@@ -34,7 +34,14 @@ pub fn from_base64url(text: &str) -> Option<Vec<u8>> {
     let mut acc: u32 = 0;
     let mut have = 0;
     for byte in text.bytes() {
-        let value = BASE64URL.iter().position(|&c| c == byte)? as u32;
+        let value = u32::from(match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => return None,
+        });
         acc = (acc << 6) | value;
         have += 6;
         if have >= 8 {
@@ -156,13 +163,31 @@ pub fn claims_unchecked(token: &str) -> Option<Vec<u8>> {
 /// service checks one, and returns its claims, as the JSON object they were
 /// signed as. The algorithm named must be the key's: ES256K for secp256k1,
 /// ES256 for P-256. A token typed as a session's access or refresh token,
-/// or as a DPoP proof, is refused, as the reference refuses them. What the
-/// claims say is for the caller to check.
+/// as a DPoP proof, or as one of the three tokens of spaces is refused, as
+/// the reference refuses them. What the claims say is for the caller to
+/// check.
 ///
 /// The signature must be the low-S one. The reference also takes the other,
 /// but every token an account signs is made by its server, and this one
 /// makes only low-S signatures.
 pub fn verify_service(token: &str, key: &crate::PublicKey) -> Result<Vec<u8>, TokenError> {
+    service_claims(token, key, crate::PublicKey::verify)
+}
+
+/// The same for a token another server made, whose signature may be the
+/// high-S one.
+pub fn verify_service_either(token: &str, key: &crate::PublicKey) -> Result<Vec<u8>, TokenError> {
+    service_claims(token, key, crate::PublicKey::verify_either)
+}
+
+/// One of [`crate::PublicKey`]'s two ways to check a signature.
+type Check = fn(&crate::PublicKey, &[u8], &[u8]) -> Result<(), crate::BadSignature>;
+
+fn service_claims(
+    token: &str,
+    key: &crate::PublicKey,
+    check: Check,
+) -> Result<Vec<u8>, TokenError> {
     let mut parts = token.split('.');
     let (Some(header), Some(claims), Some(signature), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())
@@ -184,15 +209,23 @@ pub fn verify_service(token: &str, key: &crate::PublicKey) -> Result<Vec<u8>, To
         let Value::Text(typ) = typ else {
             return Err(TokenError::Malformed);
         };
-        if ["at+jwt", "refresh+jwt", "dpop+jwt"].contains(&typ.as_str()) {
+        if [
+            "at+jwt",
+            "refresh+jwt",
+            "dpop+jwt",
+            "atproto-space-delegation+jwt",
+            "atproto-space-credential+jwt",
+            "atproto-client-attestation+jwt",
+        ]
+        .contains(&typ.as_str())
+        {
             return Err(TokenError::Malformed);
         }
     }
     let signed_len = header.len() + 1 + claims.len();
     let signed = token.get(..signed_len).ok_or(TokenError::Malformed)?;
     let signature = from_base64url(signature).ok_or(TokenError::Malformed)?;
-    key.verify(signed.as_bytes(), &signature)
-        .map_err(|_| TokenError::BadSignature)?;
+    check(key, signed.as_bytes(), &signature).map_err(|_| TokenError::BadSignature)?;
     from_base64url(claims).ok_or(TokenError::Malformed)
 }
 

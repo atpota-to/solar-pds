@@ -1,0 +1,47 @@
+{
+  "uri": "at://did:plc:4v4y5r3lwsbtmsxhile2ljac/com.atproto.lexicon.schema/app.bsky.authCreatePosts",
+  "cid": "bafyreiazggqsq23uhmsarktpirabebhydpuhrxplxz2o3deb4aangsmfni",
+  "value": {
+    "$type": "com.atproto.lexicon.schema",
+    "defs": {
+      "main": {
+        "detail": "Can not update or delete posts.",
+        "detail:lang": {},
+        "permissions": [
+          {
+            "inheritAud": true,
+            "lxm": [
+              "app.bsky.video.uploadVideo",
+              "app.bsky.video.getJobStatus",
+              "app.bsky.video.getUploadLimits",
+              "app.bsky.video.startUpload",
+              "app.bsky.video.uploadPart",
+              "app.bsky.video.finishUpload",
+              "app.bsky.video.abortUpload",
+              "app.bsky.video.getUploadStatus"
+            ],
+            "resource": "rpc",
+            "type": "permission"
+          },
+          {
+            "action": [
+              "create"
+            ],
+            "collection": [
+              "app.bsky.feed.post",
+              "app.bsky.feed.postgate",
+              "app.bsky.feed.threadgate"
+            ],
+            "resource": "repo",
+            "type": "permission"
+          }
+        ],
+        "title": "Create Bluesky Posts",
+        "title:lang": {},
+        "type": "permission-set"
+      }
+    },
+    "id": "app.bsky.authCreatePosts",
+    "lexicon": 1
+  }
+}

@@ -30,8 +30,9 @@ use common::{TempDir, post_with_image};
 use solarpds_drisl::Cid;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::{RecordWrite, Store};
+use solarpds_testkit::run;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 const DID: &str = "did:plc:kkkkkkkkkkkkkkkkkkkkkkkk";
@@ -87,7 +88,7 @@ fn a_cleanup_cut_short_leaves_no_row_without_its_file() {
             tx.commit().unwrap();
         }
         // The other process cleans up, and is killed once files start to go.
-        let mut child = Command::new(std::env::current_exe().unwrap())
+        let mut child = run::command(std::env::current_exe().unwrap())
             .args([
                 "--exact",
                 "other_process_opens_the_store",

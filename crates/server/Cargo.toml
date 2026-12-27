@@ -12,16 +12,22 @@ solarpds-syntax.workspace = true
 solarpds-drisl.workspace = true
 solarpds-mst.workspace = true
 solarpds-repo.workspace = true
+solarpds-space.workspace = true
 solarpds-store.workspace = true
 solarpds-http.workspace = true
 # Records checked against their lexicons as they are written.
 solarpds-lexicon.workspace = true
 # Requests passed on to the AppView and other services.
 solarpds-fetch.workspace = true
+# The rules of signing in with OAuth, and the check of each proof's signature.
+solarpds-oauth.workspace = true
+ring.workspace = true
 # Sets each connection's send buffer, which the standard library cannot.
 socket2.workspace = true
 
 [dev-dependencies]
+# The public half of the keys the tests sign with, as OAuth writes them.
+p256.workspace = true
 solarpds-testkit.workspace = true
 serde_json.workspace = true
 # To change a store behind the server's back, as a write would.

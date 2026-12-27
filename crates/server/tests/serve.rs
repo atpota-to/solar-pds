@@ -449,7 +449,13 @@ fn a_request_with_a_body_is_answered_and_the_connection_ends() {
         for (target, status, error) in [
             // Not answered here, so for the AppView, as in the reference,
             // which needs a token: refused before the body is read.
-            ("com.atproto.server.createAccount", 401, "AuthMissing"),
+            ("app.bsky.video.uploadVideo", 401, "AuthMissing"),
+            // Not answered here, and nobody else's to answer.
+            (
+                "com.atproto.server.createAccount",
+                501,
+                "MethodNotImplemented",
+            ),
             // Taken, but not without a token: refused before it is read.
             ("com.atproto.repo.createRecord", 401, "AuthMissing"),
         ] {
