@@ -162,11 +162,12 @@ the commands and for the server: `move-in` and `move-out`, `let-in` and `let-out
 A look compares what the DID says with what is here and writes down the first of these
 that is so: the DID names this server, which has no key for the account; it was ended;
 it names another key while the account is active, which stops its writes; it names
-this server, and the account is not active; it names this server by another address;
-it was changed by an operation that this store knows nothing of, and whether that gave
-it other rotation keys. An account that has just come here is left out of that last
-one: a tool or its old server sent the operation, as was wanted. A command that reads
-the DID before the look does writes that last one down in its place, since what it has
+this server, and the account is not active; it was changed by an operation that this
+store knows nothing of, and whether that gave it other rotation keys. That it names this
+server by another address comes last, and is said beside such a change too. An account
+that has just come here is not told of one: a tool or its old server sent the operation,
+as was wanted. A command that reads the DID before the look does writes such a change
+down in its place, since what it has
 read is known from then on. It stays until the DID changes again. Of an account that
 was deleted here it is only asked whether its DID names this server. Who looks, and
 when, is under [looking at the identities](server.md#looking-at-the-identities).

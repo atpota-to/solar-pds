@@ -173,10 +173,9 @@ pub fn finding(
         "{did}{NAMES_IT_AS}{server}, and here it is {address}: solarpds plc change \
          --hostname"
     );
-    // Whoever has changed the keys may have changed the address too, and then to change that
-    // back is not what helps.
-    let other_keys = changed.filter(|changed| has_other_keys(changed));
-    Some(other_keys.map_or_else(|| moved.clone(), |keys| format!("{keys}. {moved}")))
+    // Whoever has changed something may have changed the address too, and then to change that
+    // back is not all that helps.
+    Some(changed.map_or_else(|| moved.clone(), |changed| format!("{changed}. {moved}")))
 }
 
 /// What somebody has to see to if a DID was changed by an operation that this store knows

@@ -602,6 +602,35 @@ fn what_the_servers_key_did_unseen_is_asked_about_before_it_is_signed_anew() {
     }
 }
 
+/// The same where it is this server's address that they changed. A look has two things to say
+/// then, and says both.
+#[test]
+fn an_address_that_somebody_else_gave_is_asked_about_after_a_look_too() {
+    for has_looked in [false, true] {
+        let (scene, did) = one("their-address", &[1]);
+        let ours = scene.store_key("here.db");
+        let away = |state: &mut plc::State| {
+            state.services[0].1.endpoint = "https://thief.test".to_owned();
+        };
+        scene.change(&did, &ours, None, away).unwrap();
+        if has_looked {
+            let found = scene.looks(&did).unwrap();
+            says(&found, "somebody has one of its keys");
+            says(&found, "names this server as https://thief.test");
+            assert_eq!(scene.looks(&did).unwrap(), found);
+        }
+        let args = change(&did, &["--handle", "b.example.com"]);
+        let words = ["nothing here tells of it afterwards", "nothing was sent"];
+        scene.run(&args).stopped(&words);
+        assert_eq!(scene.operations(&did), 2);
+        // Whoever says yes is told no more of what they said it to, and of the address still.
+        scene.run_saying(&args, "yes\n").done();
+        let found = scene.looks(&did).unwrap();
+        says(&found, "names this server as https://thief.test");
+        assert!(!found.contains("somebody has"), "{found}");
+    }
+}
+
 /// Keys that were put in with another tool are told of until whoever did that says so, and
 /// others that come later are told of by their names.
 #[test]
