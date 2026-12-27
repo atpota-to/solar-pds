@@ -146,13 +146,15 @@ the commands and for the server: `move-in` and `move-out`, `let-in` and `let-out
   exception: if a key below ours changed the DID in between, and the account was
   given new keys after that, all of it is undone, and `recover` has the DID back.
   After a no to an operation that has the account leave, it is taken back.
-- **Taking back** sends another operation in its place. It follows the same one,
-  says what was so before and is signed by the same key, so the directory can
-  take only one of the two. Once it shows this one, the first can never land, and the
-  account is as it was. An operation that has the account arrive is somebody
-  else's to send, so it is only let go of. Nor does anything have to be sent if the
-  owner says with `--close --forget` that it is to go: whoever has it can still send
-  it then.
+- **Taking back** sends another operation in its place. It follows the same one and is
+  signed by the same key, so the directory can take only one of the two. It says what the
+  DID said before, or what it says now if somebody else changed it since and its keys are
+  what they were. Of other keys nobody here knows whose they are: those go, and it is said
+  that this undoes what was done with the DID meanwhile. Once the directory shows it, the
+  first can never land, and the account is as it was. An operation that has the account
+  arrive is somebody else's to send, so it is only let go of. Nor does anything have to be
+  sent if the owner says with `--close --forget` that it is to go: whoever has it can still
+  send it then.
 - **One that is overtaken** by an operation of a lower key can still undo it for 72
   hours. How long ago an operation came is only asked then, with `/log/audit`, and
   told by the clock of the directory's own answer. An hour more is waited.
@@ -193,14 +195,17 @@ that very key.
 
 That alone is not enough. A key can undo what a lower one signed within the 72 hours, and
 with it all that came after, so also the change that took it out. So a change by which a
-key goes that could do that does not follow the last operation. It follows the earliest
-that its own key can follow, says all that the DID says by then, and so undoes only the
-signatures of the lower keys. Nobody can get behind it after that but by a key that ranks
-above the one that signed. Where there is one, or the first of these operations is within
-an hour of the 72, the run says who can still undo it and for how long, and so does `plc
-look` of each operation. If it is taken back with `--close`, the DID says what it said
-when the change was made. Before `--hostname` it asks the new address whether this very
-server answers there and has the account.
+key goes that could do that need not follow the last operation. Of those that its own key
+can follow it takes the one after which the key that goes can do something for the shortest
+time, and next those that went earlier. It says all that the DID says by then, and so undoes
+only the signatures of the lower keys. Nobody can get behind it after that but by a key that
+ranks above the one that signed. Where there is one, or the first of these operations is
+within an hour of the 72, the run says who can still undo it and for how long, and so does
+`plc look` of each operation. If the directory does not say when the operations came, such
+a change is not sent: the key that goes signs its own end only once, and there is no second
+try. A run that was cut off goes on after the operation that the first one followed, whatever
+somebody with a lower key has done since. Before `--hostname` it asks the new address whether
+this very server answers there and has the account.
 
 **New keys** are for a store that somebody else may have a copy of. With `--new-keys`
 the store gets another rotation key and each account another signing key and another
@@ -230,9 +235,10 @@ given other rotation keys. It asks nobody but the directory. What it does, in or
    copy of the store. That is whatever is undone, and whatever came after all was last well,
    if the account is still active: this store makes one inactive before it signs that it
    leaves. All was well while the DID named the key here and had no rotation key but this
-   store's, those that are given, and those that the store knew with nothing to see to. The
-   store gets another rotation key and other secrets, and the account new keys, all in the
-   one operation.
+   store's, those that are given, and those that the store knows it is to have, whatever a
+   look has seen since. The store gets another rotation key and other secrets, and the
+   account new keys, all in the one operation. Keys that waited for `--new-keys --send` are
+   not used for that: they are in every copy made since.
 4. The repo comes from a file. It has to be this account's, signed by a key that the DID has
    named, and no older than what is here. Its pictures come from a folder, which may be a
    copy of the one beside a store.
@@ -242,8 +248,13 @@ On a machine that has no store yet it makes one, if it was given a key. If there
 nothing to recover, it says so, and whether the last operation was signed with the store's
 own key and not known here. Then `plc change --new-keys` is what is needed.
 
-`plc change` asks for a yes too while somebody else's change of the rotation keys has not
-been seen to: what it sends goes on top of that, and the word of it ends there.
+`plc change` asks for a yes too while somebody else's change of the DID has not been seen
+to: what it sends goes on top of that, and the word of it ends there. If the rotation keys
+are others, they are named. An owner who has put one there with another tool gives that very
+one with `--recovery-key`: nothing has to be sent, and with the yes the keys are taken to be
+right. Whatever else the DID names, such as the service and the key of a labeler, is shown
+with the change and by `plc look`: whoever has those can act for the account, and a former
+server can have put them there.
 
 For a `did:web` it prints the document that its owner has to publish, and goes on once
 that is there.

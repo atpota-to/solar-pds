@@ -409,7 +409,9 @@ impl Settling<'_> {
             let (settled, now) = self.settle(did)?;
             match &now.before.operation {
                 Some(kept) if stays(&settled) => {
-                    return Err(Halt::Store(Error::OnItsWay(kept.maker)));
+                    let maker = kept.maker;
+                    by_others(now)?;
+                    return Err(Halt::Store(Error::OnItsWay(maker)));
                 }
                 Some(kept) => (self.say)(&told(did, kept, &settled, &now.seen)),
                 // Keys that had waited may be in use since.
@@ -700,9 +702,11 @@ impl Settling<'_> {
         }
     }
 
-    /// The operation that takes back one that is on its way: it follows the same one, says
-    /// what the DID said when that was kept, and is signed by the same key, so that only one of
-    /// the two can ever land. The same bytes each time that it is made.
+    /// The operation that takes back one that is on its way: it follows the same one, and is
+    /// signed by the same key, so that only one of the two can ever land. It says what the DID
+    /// said when that was kept, or what it says now if somebody has done something else since
+    /// and left its keys as they were. Of other keys nobody here knows whose they are: that is
+    /// undone, and said. The same bytes each time that it is made of the same.
     fn undoing(
         &self,
         now: &Present,
@@ -720,7 +724,21 @@ impl Settling<'_> {
         let last = kept.followed.links().last();
         let was = last.and_then(|last| up_to(&last.cid));
         let was = was.and_then(|log| plc::check_log(&now.before.did, log).ok()?);
-        let was = was.ok_or_else(|| unfit("the operation follows none that can be read"))?;
+        let mut was = was.ok_or_else(|| unfit("the operation follows none that can be read"))?;
+        if now.seen.chain.links().last() != last {
+            let has_its_keys = |state: &&State| {
+                state.signing_key() == was.signing_key() && state.rotation_keys == was.rotation_keys
+            };
+            match now.state.as_ref().filter(has_its_keys) {
+                Some(state) => was = state.clone(),
+                None => (self.say)(&format!(
+                    "to take it back undoes what was done with {} since it was made. If that was \
+                     not you, somebody has one of its keys, or a copy of this store: solarpds plc \
+                     change --new-keys",
+                    now.before.did
+                )),
+            }
+        }
         let listed = up_to(prev).and_then(<[Value]>::last);
         let listed = listed.map(plc::rotation_keys).unwrap_or_default();
         let named = listed.get(usize::from(kept.signed.place()));

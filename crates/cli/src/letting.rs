@@ -23,7 +23,7 @@ use crate::settling::{halted, settling, taken_back};
 use crate::{ToEnd, USAGE, creating, now_micros, open, open_to_end};
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{PDS_KIND, PDS_SERVICE, Service, State};
-use solarpds_server::identity::{Halt, Present, same_address};
+use solarpds_server::identity::{Halt, Present, SPACES_METHOD, same_address};
 use solarpds_store::{DOOR_BYTES, Door, Error, MAX_DOOR_HOURS, Maker, Store, Terms};
 use solarpds_syntax::{Did, Handle};
 
@@ -343,7 +343,8 @@ pub(crate) fn other_name(store: &Store, address: &str) -> Option<String> {
 }
 
 /// Says what the directory has of a DID: its handle, its server, and its rotation keys, the
-/// most powerful first, each with what `becomes` of it.
+/// most powerful first, each with what `becomes` of it. And whatever else it names: who has such
+/// a service or a key can act for the account, and servers and tools put it there unasked.
 pub(crate) fn show(did: &str, state: &State, becomes: &mut dyn FnMut(&String) -> &'static str) {
     let shown = |text| shown(text, "nothing");
     let who = match did.starts_with("did:web:") {
@@ -355,6 +356,28 @@ pub(crate) fn show(did: &str, state: &State, becomes: &mut dyn FnMut(&String) ->
     println!("  server  {}", shown(state.pds()));
     for (key, n) in state.rotation_keys.iter().zip(1..) {
         println!("  key {n}   {}: {}", shown(Some(key)), becomes(key));
+    }
+    show_else(state);
+}
+
+/// Says whatever a DID names beside its handle, its server and their keys.
+pub(crate) fn show_else(state: &State) {
+    let names = state.also_known_as.iter();
+    let handle = names.clone().position(|name| name.starts_with("at://"));
+    for (_, name) in names.enumerate().filter(|(n, _)| Some(*n) != handle) {
+        println!("  another name   {}", shown(Some(name), ""));
+    }
+    let services = state.services.iter();
+    let services = services.map(|(name, service)| (name, &service.endpoint));
+    let methods = state.verification_methods.iter();
+    for (name, what) in services.chain(methods.map(|(name, key)| (name, key))) {
+        if ![PDS_SERVICE, "atproto", SPACES_METHOD].contains(&name.as_str()) {
+            println!(
+                "  also   {}: {}",
+                shown(Some(name), ""),
+                shown(Some(what), "")
+            );
+        }
     }
 }
 

@@ -124,7 +124,7 @@ fn a_new_handle_takes_the_place_of_the_old_one_and_all_else_stays() {
         .unwrap();
     let before = scene.directory.state(&did);
     let said = scene
-        .run(&change(&did, &["--handle", "Ann.Example.com"]))
+        .run(&change(&did, &["--handle", "Ann.Example.com", "--yes"]))
         .done();
     says(&said, &format!("_atproto.ann.example.com \"did={did}\""));
     let after = scene.directory.state(&did);
@@ -165,7 +165,7 @@ fn a_handle_that_another_account_here_has_is_not_taken_from_it() {
         says(&said, &bob);
         assert_eq!(scene.has("here.db", &ann).0.handle, None);
     }
-    let said = run(&["--recovery-key", &did_key(2)]).done();
+    let said = run(&["--recovery-key", &did_key(2), "--yes"]).done();
     says(&said, "has no handle here");
     let said = run(&["--handle", "ann.here.test"]).done();
     assert!(!said.contains("SEE TO THIS"), "{said}");
@@ -423,6 +423,215 @@ fn a_key_that_can_undo_that_it_went_is_named_with_the_time_that_is_left() {
     says(&look, "Nobody can undo that.");
 }
 
+/// Whether an operation that somebody would undo can still be undone hangs on when it came. As
+/// long as the directory does not say that, a key that is to go stays: it signs its own end
+/// once, and what is sent after the wrong operation cannot be sent again.
+#[test]
+fn a_key_does_not_go_while_it_is_not_known_what_it_can_undo() {
+    for (status, body) in [(404, "{}"), (200, "[]")] {
+        let (scene, did) = one("no-ages", &[1]);
+        let run = |more: &[&str]| scene.run(&change(&did, more));
+        scene.twist(
+            move |_, asked: &Asked| match asked.path.ends_with("/audit") {
+                true => How::Says(Answer::json(status, body)),
+                false => How::Usual,
+            },
+        );
+        // Without anything that it could undo nothing has to be asked.
+        run(&["--recovery-key", &did_key(3)]).done();
+        run(&["--drop-key", &did_key(3), "--key", &scene.key_file(3)]).done();
+        run(&["--handle", "a.example.com"]).done();
+        let file = scene.key_file(1);
+        let (old, new) = (did_key(1), did_key(2));
+        let args = ["--drop-key", &old, "--recovery-key", &new, "--key", &file];
+        run(&args).stopped(&["when each of its operations came", "Nothing was sent"]);
+        assert_eq!(scene.operations(&did), 4);
+        assert!(scene.store("here.db").operations().unwrap().is_empty());
+        scene.straight();
+        run(&args).done();
+        assert_eq!(can_follow(&scene, &did, &key(1)), [0usize; 0]);
+    }
+}
+
+/// Once a key is out it gets no more time by a change that has nothing to do with it.
+#[test]
+fn a_key_that_went_before_is_not_given_more_time() {
+    let (scene, did) = one("more-time", &[1, 2]);
+    let run = |more: &[&str]| scene.run(&change(&did, more));
+    run(&["--handle", "a.example.com"]).done();
+    run(&["--drop-key", &did_key(1), "--yes"]).done();
+    let second = scene.key_file(2);
+    run(&["--recovery-key", &did_key(3), "--key", &second]).done();
+    scene.later(HOUR * 40);
+    assert_eq!(can_follow(&scene, &did, &key(1)), [0, 1]);
+    run(&["--drop-key", &did_key(3), "--key", &second]).done();
+    scene.later(HOUR * 33);
+    assert_eq!(can_follow(&scene, &did, &key(1)), [0usize; 0]);
+    // One that goes now and can act is worth that all the same.
+    run(&["--recovery-key", &did_key(3)]).done();
+    run(&["--handle", "b.example.com"]).done();
+    run(&["--drop-key", &did_key(3), "--key", &second]).done();
+    assert_eq!(can_follow(&scene, &did, &key(3)), [0usize; 0]);
+}
+
+/// A change whose answer was lost, and then somebody with a lower key did something else. The
+/// same command goes on all the same, and what was done meanwhile stays.
+#[test]
+fn a_change_that_was_cut_off_goes_on_after_what_a_lower_key_did() {
+    let (scene, did) = one("lower", &[1, 2]);
+    let first = scene.key_file(1);
+    let labels = |state: &mut plc::State| {
+        let service = plc::Service {
+            kind: "AtprotoLabeler".to_owned(),
+            endpoint: "https://labels.test".to_owned(),
+        };
+        state.services.push(("atproto_labeler".to_owned(), service));
+    };
+    let cut_off = |handle: &str| {
+        scene.twist(|_, asked: &Asked| match asked.is_post() {
+            true => How::HangsUp,
+            false => How::Usual,
+        });
+        scene
+            .run(&change(&did, &["--handle", handle, "--key", &first]))
+            .stopped(&["The same command goes on with it"]);
+        scene.straight();
+    };
+    cut_off("b.example.com");
+    scene.change(&did, &key(2), None, labels).unwrap();
+    let args = ["--handle", "b.example.com", "--key", &first];
+    let ran = scene.run(&change(&did, &args));
+    ran.stopped(&["nothing here tells of it afterwards"]);
+    scene.run_saying(&change(&did, &args), "yes\n").done();
+    let state = scene.directory.state(&did);
+    assert_eq!(state.handle(), Some("b.example.com"));
+    assert_eq!(state.services.len(), 2);
+    assert_eq!(scene.operations(&did), 2);
+
+    // To take it back takes back no more than that.
+    cut_off("c.example.com");
+    let handle = |state: &mut plc::State| {
+        state.also_known_as = vec!["at://d.example.com".to_owned()];
+    };
+    scene.change(&did, &key(2), None, handle).unwrap();
+    let said = scene
+        .run(&change(&did, &["--close", "--key", &first]))
+        .done();
+    assert!(!said.contains("undoes"), "{said}");
+    let state = scene.directory.state(&did);
+    assert_eq!(state.handle(), Some("d.example.com"));
+    assert_eq!(state.services.len(), 2);
+
+    // But if the keys are others, that goes with it, and is said.
+    cut_off("e.example.com");
+    let ours = scene.store_key("here.db");
+    scene.change(&did, &ours, None, stolen).unwrap();
+    let said = scene
+        .run(&change(&did, &["--close", "--key", &first]))
+        .done();
+    says(&said, "undoes what was done with");
+    says(
+        &said,
+        "a copy of this store: solarpds plc change --new-keys",
+    );
+    assert_eq!(scene.directory.state(&did).handle(), Some("d.example.com"));
+}
+
+/// The first of what is undone gets older while the answer is waited for.
+#[test]
+fn a_change_that_was_cut_off_goes_on_when_the_time_to_spare_is_over() {
+    let (scene, did) = one("to-spare", &[1]);
+    let run = |more: &[&str]| scene.run(&change(&did, more));
+    run(&["--handle", "a.example.com"]).done();
+    scene.later(HOUR * 70 + HOUR / 2);
+    let file = scene.key_file(1);
+    let (old, new) = (did_key(1), did_key(2));
+    let args = ["--drop-key", &old, "--recovery-key", &new, "--key", &file];
+    scene.twist(|_, asked: &Asked| match asked.is_post() {
+        true => How::HangsUp,
+        false => How::Usual,
+    });
+    run(&args).stopped(&["The same command goes on with it"]);
+    scene.straight();
+    scene.later(HOUR);
+    run(&args).done();
+    assert_eq!(can_follow(&scene, &did, &key(1)), [0usize; 0]);
+}
+
+/// Somebody with a copy of the store had the DID name a service of theirs. An exchange of the
+/// owner's key takes the place of that operation, and would sign what it says for good.
+#[test]
+fn what_the_servers_key_did_unseen_is_asked_about_before_it_is_signed_anew() {
+    let (scene, did) = one("unseen", &[1]);
+    let ours = scene.store_key("here.db");
+    let labels = |state: &mut plc::State| {
+        let service = plc::Service {
+            kind: "AtprotoLabeler".to_owned(),
+            endpoint: "https://labels.test".to_owned(),
+        };
+        state.services.push(("atproto_labeler".to_owned(), service));
+        let theirs = ("atproto_label".to_owned(), did_key(66));
+        state.verification_methods.push(theirs);
+        state.also_known_as.push("https://thief.test".to_owned());
+    };
+    scene.change(&did, &ours, None, labels).unwrap();
+    let file = scene.key_file(1);
+    let (old, new) = (did_key(1), did_key(2));
+    let args = ["--drop-key", &old, "--recovery-key", &new, "--key", &file];
+    let shown = [
+        "atproto_labeler: https://labels.test",
+        &format!("atproto_label: {}", did_key(66)),
+        "https://thief.test",
+    ];
+    let look = scene.run(&["plc", "look", "here.db", &did]).done();
+    for one in shown {
+        says(&look, one);
+    }
+    for has_looked in [false, true] {
+        if has_looked {
+            assert!(scene.looks(&did).is_some());
+        }
+        scene
+            .run(&change(&did, &args))
+            .stopped(&["nothing here tells of it afterwards", "nothing was sent"]);
+    }
+    // As it is, and as it is to be.
+    let said = scene.run_saying(&change(&did, &args), "yes\n").done();
+    for one in shown {
+        assert_eq!(said.matches(one).count(), 2, "{said}");
+    }
+}
+
+/// Keys that were put in with another tool are told of until whoever did that says so, and
+/// others that come later are told of by their names.
+#[test]
+fn keys_that_the_owner_put_in_with_another_tool_can_be_said_to_be_right() {
+    let (scene, did) = one("own-tool", &[1]);
+    let add = |n: u8| move |state: &mut plc::State| state.rotation_keys.insert(1, did_key(n));
+    scene.change(&did, &key(1), None, add(2)).unwrap();
+    let second = did_key(2);
+    let args = ["--recovery-key", &second];
+    says(&scene.looks(&did).unwrap(), &format!("came: {second}"));
+    scene
+        .run(&change(&did, &args))
+        .stopped(&["nothing here tells of it", &format!("came: {second}")]);
+    assert!(scene.looks(&did).is_some());
+    let said = scene.run_saying(&change(&did, &args), "yes\n").done();
+    says(&said, "nothing was sent");
+    assert_eq!(scene.looks(&did), None);
+    assert_eq!(scene.operations(&did), 2);
+    let accounts = scene.plain(&["accounts", "here.db"], "").done();
+    says(&accounts, "nothing to see to");
+
+    scene.change(&did, &key(1), None, add(66)).unwrap();
+    let found = scene.looks(&did).unwrap();
+    says(&found, &format!("came: {}", did_key(66)));
+    assert!(!found.contains(&second), "{found}");
+    let gone = |state: &mut plc::State| state.rotation_keys.retain(|key| *key != did_key(2));
+    scene.change(&did, &key(1), None, gone).unwrap();
+    says(&scene.looks(&did).unwrap(), &format!("went: {second}"));
+}
+
 /// The commit that an account's repo stands at.
 fn head(scene: &Scene, did: &str) -> Commit {
     let store = scene.store("here.db");
@@ -613,6 +822,54 @@ fn new_keys_that_come_too_late_say_that_recover_is_the_way() {
     assert_eq!(scene.operations(&did), 2);
 }
 
+/// In one run as in two: new keys that are put on top of what a thief changed leave the thief
+/// in, so that is asked about.
+#[test]
+fn new_keys_without_a_copy_do_not_go_on_top_of_somebody_elses_unasked() {
+    let (scene, did) = one("no-copy-on-top", &[1]);
+    let ours = scene.store_key("here.db");
+    let theirs = |state: &mut plc::State| {
+        state.rotation_keys.push(did_key(66));
+        state.services[0].1.endpoint = "https://thief.test".to_owned();
+    };
+    scene.change(&did, &ours, None, theirs).unwrap();
+    let file = scene.key_file(1);
+    let args = ["--new-keys", "--no-copy", "--key", &file];
+    for has_looked in [false, true] {
+        if has_looked {
+            scene.looks(&did);
+        }
+        scene
+            .run(&change(&did, &args))
+            .stopped(&["goes on top of that", "nothing was sent"]);
+        assert_eq!(scene.operations(&did), 2);
+        assert_eq!(scene.store("here.db").plc_rotation_keys().unwrap().len(), 1);
+    }
+    scene.run_saying(&change(&did, &args), "yes\n").done();
+}
+
+/// Somebody with a key below the server's signed something almost three days ago, too long to
+/// have it undone and not long enough for the old key to be of no use.
+#[test]
+fn old_keys_that_can_still_act_are_not_said_to_be_of_no_use() {
+    let (scene, did) = one("still-acts", &[1]);
+    let below = |state: &mut plc::State| state.rotation_keys.push(did_key(5));
+    scene.change(&did, &key(1), None, below).unwrap();
+    let handle = |state: &mut plc::State| {
+        state.also_known_as = vec!["at://d.example.com".to_owned()];
+    };
+    scene.change(&did, &key(5), None, handle).unwrap();
+    scene.later(HOUR * 71 + HOUR / 2);
+    let file = scene.key_file(1);
+    let args = ["--new-keys", "--no-copy", "--yes", "--key", &file];
+    let old = scene.store_key("here.db");
+    let said = scene.run(&change(&did, &args)).done();
+    assert_eq!(can_follow(&scene, &did, &old), [1]);
+    assert!(!said.contains("can do nothing any more"), "{said}");
+    says(&said, "until nobody named above can undo that");
+    says(&said, "1. Restart the server");
+}
+
 /// While an account is begun or a door is open, the store's old key may be about to go into
 /// a DID.
 #[test]
@@ -676,7 +933,7 @@ fn what_makes_no_sense_is_refused_before_anything_is_done() {
         .done();
     says(
         &said,
-        "for another one it has to move to another server, and back",
+        "for another one it has to move to another server, be deleted here",
     );
 }
 

@@ -211,7 +211,7 @@ fn what_somebody_else_changed_is_said_by_whichever_command_comes_first() {
     says(&scene.run(&["activate", "here.db", &did]).done(), words);
     says(&scene.looks(&did).unwrap(), words);
     let same = ["plc", "change", "here.db", "--recovery-key", &did_key(1)];
-    says(&scene.run(&same).done(), words);
+    scene.run(&same).stopped(&[words]);
     says(&scene.looks(&did).unwrap(), words);
     let drop = ["plc", "change", "here.db", "--drop-key", &did_key(66)];
     let said = scene.run_saying(&drop, "yes\n").done();

@@ -6,7 +6,7 @@
 //! it can be undone. Nothing is written down of what it finds: that is for the look that the
 //! server has, which would else take it for seen.
 
-use crate::letting::{show, shown};
+use crate::letting::{show, show_else, shown};
 use crate::moving::typed;
 use crate::recovering::asking::lines;
 use crate::settling::settling;
@@ -22,27 +22,43 @@ use std::time::Duration;
 pub(super) const WINDOW: Duration = Duration::from_secs(72 * 60 * 60);
 
 /// The keys whose holders can still undo the operation of a DID that stands at this place in
-/// its log, and for how long the last of them can. Not only those that rank above its signer:
-/// whoever can undo one before it undoes it as well. One without an age may have come just now.
+/// its log, each with how long it can. Not only those that rank above its signer: whoever can
+/// undo one before it undoes it as well. One without an age may have come just now.
+pub(super) fn each_undoer(
+    log: &[Value],
+    links: &[Link],
+    ages: &[(Cid, Duration)],
+    place: usize,
+) -> Vec<(String, Duration)> {
+    let mut all: Vec<(String, Duration)> = Vec::new();
+    for (before, link) in log.iter().zip(links.iter().skip(1)).take(place) {
+        let age = ages.iter().find(|(cid, _)| *cid == link.cid);
+        let more = WINDOW.saturating_sub(age.map_or(Duration::ZERO, |(_, age)| *age));
+        if more.is_zero() {
+            continue;
+        }
+        let above = plc::rotation_keys(before);
+        for key in above.into_iter().take(usize::from(link.place)) {
+            match all.iter_mut().find(|(known, _)| *known == key) {
+                Some((_, left)) => *left = more.max(*left),
+                None => all.push((key, more)),
+            }
+        }
+    }
+    all
+}
+
+/// The same keys, and for how long the last of them can.
 pub(crate) fn undoers(
     log: &[Value],
     links: &[Link],
     ages: &[(Cid, Duration)],
     place: usize,
 ) -> (Vec<String>, Duration) {
-    let (mut keys, mut left) = (Vec::new(), Duration::ZERO);
-    for (before, link) in log.iter().zip(links.iter().skip(1)).take(place) {
-        let age = ages.iter().find(|(cid, _)| *cid == link.cid);
-        let more = WINDOW.saturating_sub(age.map_or(Duration::ZERO, |(_, age)| *age));
-        let above = plc::rotation_keys(before);
-        for key in above.into_iter().take(usize::from(link.place)) {
-            if !more.is_zero() && !keys.contains(&key) {
-                keys.push(key);
-            }
-            left = left.max(more);
-        }
-    }
-    (keys, left)
+    let all = each_undoer(log, links, ages, place);
+    let left = all.iter().map(|(_, left)| *left).max();
+    let keys = all.into_iter().map(|(key, _)| key).collect();
+    (keys, left.unwrap_or_default())
 }
 
 /// The command.
@@ -201,12 +217,16 @@ fn lately(now: &Present, ours: &[String]) {
     }
 }
 
-/// Says who can still undo what was done with a DID last, if there is anybody.
-pub(crate) fn say_undoers(now: &Present, path: &str) {
+/// Says who can still undo what was done with a DID last, if there is anybody, and gives their
+/// keys.
+pub(crate) fn say_undoers(now: &Present, path: &str) -> Vec<String> {
     let did = &now.before.did;
     let ages = match plc_directory::ages(&now.directory, did, None) {
         Ok(ages) => ages,
-        Err(why) => return println!("Whether somebody can still undo that is not known: {why}."),
+        Err(why) => {
+            println!("Whether somebody can still undo that is not known: {why}.");
+            return Vec::new();
+        }
     };
     let last = now.log.len().saturating_sub(1);
     let (keys, left) = undoers(&now.log, now.seen.chain.links(), &ages, last);
@@ -219,6 +239,7 @@ pub(crate) fn say_undoers(now: &Present, path: &str) {
             typed(path)
         );
     }
+    keys
 }
 
 /// How long something is, as one says it.
@@ -261,4 +282,5 @@ pub(crate) fn show_change(did: &str, was: &State, wanted: &State, ours: &[String
         };
         println!("  key {n}   {}{whose}", shown(Some(key), ""));
     }
+    show_else(wanted);
 }

@@ -304,7 +304,9 @@ impl Wish<'_> {
         let (did, path) = (self.did, typed(self.path));
         match plan {
             Some(plan) => plan.say_who_can_undo(),
-            None if !now.log.is_empty() => say_undoers(now, self.path),
+            None if !now.log.is_empty() => {
+                say_undoers(now, self.path);
+            }
             None => {}
         }
         if let Some(first) = now.seen.chain.rotation_keys().first()

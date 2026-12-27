@@ -20,7 +20,7 @@
 mod tests;
 
 use super::keys::KeyFile;
-use super::look::{WINDOW, say_undoers, show_change, undoers};
+use super::look::{WINDOW, each_undoer, say_undoers, show_change};
 use crate::creating::{Internet, Led, Names, led};
 use crate::letting::{MOST_KEYS, host_of, is_below, key_given};
 use crate::moving::{handle_free, server_did, typed, writes_open};
@@ -31,8 +31,8 @@ use solarpds_drisl::{Cid, Value};
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, PDS_KIND, PDS_SERVICE, Service, State};
 use solarpds_server::identity::{
-    self, End, Halt, Present, SPACES_METHOD, Settling, canonical, has_other_keys, key_of_ours,
-    names, same_address, unended,
+    self, End, Halt, Present, SPACES_METHOD, Settling, canonical, changed_by_others,
+    has_other_keys, key_of_ours, names, same_address, unended,
 };
 use solarpds_server::plc_directory::{self, DEFAULT};
 use solarpds_store::{By, Error, Here, Link, Maker, Store, Then};
@@ -228,15 +228,21 @@ impl<'a> Wish<'a> {
             store.new_secrets().map_err(|e| e.to_string())?;
         }
         let (mut failed, mut has_landed) = (Vec::new(), false);
+        let mut can_act = false;
         for now in &all {
             match self.at_one(&store, path, &settling, &now.before.did) {
-                Ok(it_has) => has_landed |= it_has,
+                Ok(Some(undoers)) => {
+                    has_landed = true;
+                    let ours = our_keys(&store)?;
+                    can_act |= undoers.iter().any(|key| ours.contains(key));
+                }
+                Ok(None) => {}
                 Err(why) => failed.push(why),
             }
         }
         // Also where the server or a `wake` has seen them land, which say none of this.
         if self.keys.is_some() && (has_landed || failed.is_empty()) {
-            self.say_new_keys();
+            self.say_new_keys(can_act);
         }
         if !failed.is_empty() {
             return Err(failed.join("\n"));
@@ -272,8 +278,8 @@ impl<'a> Wish<'a> {
             } else {
                 let keys = match self.keys {
                     Some(_) => {
-                        ". It keeps its key: for another one it has to move to another server, and \
-                         back"
+                        ". It keeps its key: for another one it has to move to another server, be \
+                         deleted here with `solarpds delete-account`, and come back"
                     }
                     None => "",
                 };
@@ -415,34 +421,75 @@ impl<'a> Wish<'a> {
     }
 
     /// Which of the DID's operations a change is to follow, by its place in the log. That is the
-    /// last one, but where a key goes that could still undo one before it, and with that the
-    /// change as well. Then it is the earliest that the key that signs can follow: what comes
-    /// after that is undone, and the change says all that it had said.
-    fn follows(now: &Present, wanted: &State, key: &SigningKey) -> usize {
-        let last = now.log.len().saturating_sub(1);
-        let goes = |key: &String| !wanted.rotation_keys.contains(key);
-        if !now.seen.chain.rotation_keys().iter().any(goes) {
-            return last;
-        }
-        // Without an answer it is as it would be otherwise, and is said at the end.
-        let Ok(ages) = plc_directory::ages(&now.directory, &now.before.did, None) else {
-            return last;
-        };
-        let links = now.seen.chain.links();
-        if !undoers(&now.log, links, &ages, last).0.iter().any(goes) {
-            return last;
-        }
+    /// last one, or the one that this command's operation follows which is on its way already:
+    /// of the two only one can land then.
+    ///
+    /// But where a key goes that could still undo one before it, and with that the change as
+    /// well, it is the one after which that key can act for the shortest time, and next those
+    /// that went earlier. What comes after that is undone, and the change says all that it had
+    /// said. Refused while it is not known when the operations came: the key that goes signs
+    /// its own end once.
+    fn follows(now: &Present, wanted: &State, key: &SigningKey) -> Result<usize, String> {
+        let (log, links) = (now.log.as_slice(), now.seen.chain.links());
+        let last = log.len().saturating_sub(1);
         let key = key.public().to_did_key();
-        let can_be = |(before, link): (&Value, &Link)| {
-            let place = plc::rotation_keys(before)
-                .iter()
-                .position(|one| *one == key);
-            // With an hour to spare: it may be a while on its way.
-            let is_young = |(cid, age): &(Cid, Duration)| *cid == link.cid && *age + HOUR < WINDOW;
-            place.is_some_and(|place| place < usize::from(link.place)) && ages.iter().any(is_young)
+        let above = |at: usize| {
+            let listed = log.get(at).map(plc::rotation_keys).unwrap_or_default();
+            let place = listed.iter().position(|one| *one == key)?;
+            Some(listed.into_iter().take(place).collect::<Vec<_>>())
         };
-        let mut pairs = now.log.iter().zip(links.iter().skip(1));
-        pairs.position(can_be).unwrap_or(last)
+        let next = |at: usize| links.get(at.saturating_add(1));
+        let ranks = |at: &usize| {
+            above(*at).is_some_and(|above| {
+                next(*at).is_none_or(|next| above.len() < usize::from(next.place))
+            })
+        };
+        let kept = now.before.operation.as_deref();
+        let kept = kept.and_then(|kept| {
+            let is_it = |link: &Link| link.cid == *kept.signed.prev();
+            links.iter().position(is_it)
+        });
+        let first = kept.filter(ranks).unwrap_or(last);
+
+        let listed = now.seen.chain.rotation_keys();
+        let is_out = |key: &String| !wanted.rotation_keys.contains(key);
+        let time = |ages: &[(Cid, Duration)], at: usize, goes: bool| {
+            let ranked = above(at).unwrap_or_default().into_iter();
+            let all = each_undoer(log, links, ages, at).into_iter();
+            all.chain(ranked.map(|key| (key, WINDOW)))
+                .filter(|(key, _)| is_out(key) && listed.contains(key) == goes)
+                .map(|(_, left)| left)
+                .max()
+        };
+        if time(&[], first, true).is_none() {
+            return Ok(first);
+        }
+        let did = &now.before.did;
+        let ages = plc_directory::ages(&now.directory, did, None).and_then(|ages| {
+            let is_told = |link: &Link| ages.iter().any(|(cid, _)| *cid == link.cid);
+            match links.iter().skip(1).all(is_told) {
+                true => Ok(ages),
+                false => Err("the PLC directory does not say it of all of them".into()),
+            }
+        });
+        let ages = ages.map_err(|why| {
+            format!(
+                "{did}: a key that goes could undo this for a while, and what shuts it out is not \
+                 known without when each of its operations came: {why}. Nothing was sent: run this \
+                 again"
+            )
+        })?;
+        // With an hour to spare: it may be a while on its way.
+        let is_young = |at: &usize| {
+            let is_it = |(cid, age): &&(Cid, Duration)| {
+                next(*at).is_some_and(|next| next.cid == *cid) && *age + HOUR < WINDOW
+            };
+            ages.iter().any(|one| is_it(&one))
+        };
+        let earlier = (0..first).filter(ranks).filter(is_young);
+        let all = std::iter::once(first).chain(earlier);
+        let best = all.min_by_key(|at| (time(&ages, *at, true), time(&ages, *at, false)));
+        Ok(best.unwrap_or(first))
     }
 
     /// The rotation keys that a DID is to have. Those above the store's stay as they are,
@@ -560,24 +607,44 @@ impl<'a> Wish<'a> {
     }
 
     /// Asks before a key goes that ranks above the one that signs, since whoever has it can undo
-    /// that. Afterwards it is too late to sign with it. And before a DID is changed whose rotation
-    /// keys somebody else has changed: nobody would hear of that any more.
+    /// that. Afterwards it is too late to sign with it. And before a DID is changed that somebody
+    /// else has changed, or is said to have the right rotation keys: nobody would hear of that
+    /// any more.
     fn may_send(&self, store: &Store, world: &World<'_>, all: &[Present]) -> Result<(), String> {
         let (mut above, mut asks) = (Vec::new(), false);
+        let mut are_right = Vec::new();
+        let ours = our_keys(store)?;
+        let others = |keys: &[String]| {
+            let others = keys.iter().filter(|key| !ours.contains(key));
+            others.cloned().collect::<Vec<_>>()
+        };
         for now in all {
-            let Some((_, signer)) = self.wanted(store, now)? else {
-                continue;
-            };
-            let known = store.known(&now.before.did).map_err(|e| e.to_string())?;
-            if known.found.is_some_and(|found| has_other_keys(&found)) {
+            let wanted = self.wanted(store, now)?;
+            let did = now.before.did.as_str();
+            let known = store.known(did).map_err(|e| e.to_string())?;
+            let listed = now.seen.chain.rotation_keys();
+            let found = changed_by_others(now, &known, now.before.operation.as_deref());
+            let are_others = found.as_deref().is_some_and(has_other_keys);
+            // This store may be a copy from before other keys of its own came into use.
+            let are_ours = known.keys != listed && others(&known.keys) == others(listed);
+            // Where the rotation keys are what they were, new keys are the answer to it.
+            let goes_on_top = wanted.is_some() && self.keys.is_none();
+            if let Some(found) = found.filter(|_| goes_on_top || are_others && !are_ours) {
+                if known.found.as_ref() != Some(&found) {
+                    println!("{found}.");
+                }
                 println!(
-                    "What is sent for {} now goes on top of that, and nothing here tells of it \
-                     afterwards.",
-                    now.before.did
+                    "To go on takes that to be right: what is sent for {did} now goes on top of \
+                     that, and nothing here tells of it afterwards."
                 );
                 asks = true;
             }
-            let listed = now.seen.chain.rotation_keys();
+            let Some((_, signer)) = wanted else {
+                if are_others {
+                    are_right.push((did, listed));
+                }
+                continue;
+            };
             let signer = signer.public().to_did_key();
             for key in listed.iter().take_while(|key| **key != signer) {
                 if self.drop.contains(key) && !above.contains(&key) {
@@ -594,11 +661,14 @@ impl<'a> Wish<'a> {
             );
             asks = true;
         }
-        if !asks || (world.agrees)() {
-            Ok(())
-        } else {
-            Err(UNCHANGED.into())
+        if asks && !(world.agrees)() {
+            return Err(UNCHANGED.into());
         }
+        for (did, keys) in are_right {
+            let done = store.keys_are_right(did, keys);
+            done.map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// Refuses a name at which this server is not to be found yet: the accounts would be
@@ -708,11 +778,18 @@ impl<'a> Wish<'a> {
         words
     }
 
-    /// What is said once new keys are in use.
-    fn say_new_keys(&self) {
+    /// What is said once new keys are in use, and whether an old one `can_act` still.
+    fn say_new_keys(&self, can_act: bool) {
         let path = typed(self.plain.first().copied().unwrap_or_default());
+        let old = match can_act {
+            true => {
+                "This server's old key can act until nobody named above can undo that. Look again \
+                 then, and before"
+            }
+            false => "The old keys can do nothing any more",
+        };
         println!(
-            "The old keys can do nothing any more.\n\
+            "{old}.\n\
              Do now what is not done yet:\n  \
              1. Restart the server. It has new secrets for its sessions, and goes by the old ones \
              until then. Every app has to be signed in anew.\n  \
@@ -724,14 +801,15 @@ impl<'a> Wish<'a> {
         );
     }
 
-    /// Changes one account's DID, if there is anything to change. Gives whether there was.
+    /// Changes one account's DID, if there is anything to change, and gives the keys that can
+    /// undo that.
     fn at_one(
         &self,
         store: &Store,
         path: &str,
         settling: &Settling<'_>,
         did: &str,
-    ) -> Result<bool, String> {
+    ) -> Result<Option<Vec<String>>, String> {
         let (mut shown, mut handle) = (None, None);
         let end = settling.carry_out(did, By::PlcChange, &mut |now| {
             handle.clone_from(&now.seen.handle);
@@ -741,7 +819,7 @@ impl<'a> Wish<'a> {
             if let Some(new) = &self.handle {
                 handle = Some(new.clone());
             }
-            let after = Self::follows(now, &wanted, &key);
+            let after = Self::follows(now, &wanted, &key)?;
             let operation = signed(now.log.get(after), &wanted, &key)?;
             if shown.as_ref() != Some(&operation) {
                 if let Some(was) = &now.state {
@@ -761,13 +839,14 @@ impl<'a> Wish<'a> {
         } else if is_nothing {
             println!("{did} says all of that already, and nothing was sent.");
         }
+        let mut undoers = Vec::new();
         if let Some(now) = super::ended(path, did, end)?
             && !(self.drop.is_empty() && self.keys.is_none())
         {
-            say_undoers(&now, path);
+            undoers = say_undoers(&now, path);
         }
         super::without_its_handle(store, path, did, handle.as_deref())?;
-        Ok(!is_nothing)
+        Ok((!is_nothing).then_some(undoers))
     }
 
     /// Takes back what is on its way.

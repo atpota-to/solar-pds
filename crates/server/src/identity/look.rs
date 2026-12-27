@@ -17,23 +17,45 @@ pub struct Look {
     pub found: Option<String>,
 }
 
+/// What is said of a DID that somebody else changed begins with the DID and this.
+const UNKNOWN: &str = " was changed by an operation that this store knows nothing of";
+
+/// What is said of a DID that names another address begins with the DID and this.
+const NAMES_IT_AS: &str = " names this server as ";
+
 /// Is in what is said of a DID that somebody else changed if its rotation keys are others.
 const KEYS_TOO: &str = ", and it has other rotation keys than before";
 
 /// What is said if the DID was changed by an operation that this store knows nothing of. It
-/// may have been sent from here all the same, and let go of.
-fn by_others(did: &str, has_other_keys: bool) -> String {
-    let (keys, or_else) = match has_other_keys {
-        true => (KEYS_TOO, ": solarpds recover"),
+/// may have been sent from here all the same, and let go of. `keys` are the rotation keys that
+/// it was to have and those that it has, if they are others: they are named, so that what is
+/// changed later does not read as what was found before.
+fn by_others(did: &str, keys: Option<(&[String], &[String])>) -> String {
+    let (keys, or_else) = match keys {
+        Some((was, is)) => {
+            let mut told = KEYS_TOO.to_owned();
+            for (what, some, others) in [(" (came:", is, was), (" (went:", was, is)] {
+                let mut before = what;
+                for key in some.iter().filter(|key| !others.contains(key)) {
+                    told.push_str(before);
+                    told.push(' ');
+                    told.push_str(&solarpds_fetch::printable(key.as_bytes(), 200));
+                    before = ",";
+                }
+                if before != what {
+                    told.push(')');
+                }
+            }
+            (told, ": solarpds recover")
+        }
         // There is nothing to have back, and whoever did it can do it again.
-        false => (
-            "",
+        None => (
+            String::new(),
             ", somebody has one of its keys: solarpds plc change --new-keys",
         ),
     };
     format!(
-        "{did} was changed by an operation that this store knows nothing of{keys}. \
-         `solarpds plc look` shows what it is now. If that was not you{or_else}"
+        "{did}{UNKNOWN}{keys}. `solarpds plc look` shows what it is now. If that was not you{or_else}"
     )
 }
 
@@ -146,7 +168,7 @@ pub fn finding(
         return changed;
     }
     let moved = format!(
-        "{did} names this server as {server}, and here it is {address}: solarpds plc change \
+        "{did}{NAMES_IT_AS}{server}, and here it is {address}: solarpds plc change \
          --hostname"
     );
     // Whoever has changed the keys may have changed the address too, and then to change that
@@ -158,7 +180,8 @@ pub fn finding(
 /// What somebody has to see to if a DID was changed by an operation that this store knows
 /// nothing of, as far as it knew the DID before. That is so until the DID changes again:
 /// nobody is there to see what each look finds. That it has other rotation keys than it is to
-/// have is so for an account that is active here until somebody has said that these are right.
+/// have is so for an account that is active here until somebody has said that these are right
+/// ([`Store::keys_are_right`](solarpds_store::Store::keys_are_right)).
 pub fn changed_by_others(now: &Present, known: &Known, kept: Option<&Operation>) -> Option<String> {
     let did = &now.before.did;
     let (known_as, is) = (known.chain.as_ref()?, &now.seen.chain);
@@ -167,16 +190,22 @@ pub fn changed_by_others(now: &Present, known: &Known, kept: Option<&Operation>)
     // Of one that has landed and is not settled yet the store does not know it.
     let has_other_keys = !are_wanted(&known.keys)
         && !kept.is_some_and(|kept| are_wanted(&kept.signed.state().rotation_keys));
+    let told = |has_other_keys: bool| {
+        by_others(
+            did,
+            has_other_keys.then_some((known.keys.as_slice(), is.rotation_keys())),
+        )
+    };
     if has_other_keys && is_active {
-        return Some(by_others(did, true));
+        return Some(told(true));
     }
     if known_as == is {
-        let is_it = |found: &&String| {
-            [false, true]
-                .map(|keys| by_others(did, keys))
-                .contains(found)
-        };
-        return known.found.as_ref().filter(is_it).cloned();
+        let found = known.found.as_ref()?;
+        // Without what [`finding`] puts behind it, which is found anew.
+        let moved = [". ", did, NAMES_IT_AS].concat();
+        let found = found.split_once(&moved).map_or(found.as_str(), |it| it.0);
+        let is_it = found.starts_with(&[did, UNKNOWN].concat());
+        return is_it.then(|| found.to_owned());
     }
     // An account that has come from elsewhere: a tool or its old server had that done, and what
     // was done to the DID while it was there is nothing that this store was to know.
@@ -184,7 +213,7 @@ pub fn changed_by_others(now: &Present, known: &Known, kept: Option<&Operation>)
     {
         return None;
     }
-    is_by_others(now, known, kept).then(|| by_others(did, has_other_keys))
+    is_by_others(now, known, kept).then(|| told(has_other_keys))
 }
 
 /// What the command that made an operation would have said is left to do, had it not been cut

@@ -251,8 +251,8 @@ something was written at both, the command stops before it changes anything and
 
 To a server of another kind there are again two ways. Have a key of your own in the DID
 first: without one nobody but the new server could change it afterwards, and `move-out`
-asks for a yes before it goes on. It signs with this store's own key, so no code is
-needed:
+asks for a yes before it goes on, which `--yes` gives where the password comes by a pipe.
+It signs with this store's own key, so no code is needed:
 
 ```sh
 printf '%s\n' "$pw" | solarpds move-out store.db <did> --to https://new.example.com \
@@ -423,11 +423,12 @@ no recovery key both runs refuse to begin, since then only this one machine coul
 change its DID: give one along with `--recovery-key`, to each of the two. Afterwards
 delete the older copies, look at `solarpds app-password store.db <did> list` for
 what you did not make, and sign in to the apps anew. A [did:web](#a-didweb) is left as it
-is by this: for another signing key its account has to move to another server and come
-back. What was in the store, spaces
-and all, has been read, and nothing takes that back. [If a copy or the card is
-lost](power.md#if-a-copy-or-the-card-is-lost) says what each part of it was good
-for.
+is by this. For another signing key its account has to move to another server, be
+[deleted here](#from-one-solar-pds-to-another), and come back: one that comes back to a
+store which still has it gets its old key again, the one that somebody else has. What was
+in the store, spaces and all, has been read, and nothing takes that back. [If a copy or
+the card is lost](power.md#if-a-copy-or-the-card-is-lost) says what each part of it was
+good for.
 
 ### another recovery key
 
@@ -438,7 +439,8 @@ solarpds plc change store.db <did> --drop-key <the old key> \
 ```
 
 `--key` has the old key itself sign that it goes. Nobody can undo that, unless the
-command names who can and for how long. Without it the server's own key signs, which
+command names who can and for how long. If the directory does not say when the DID was
+changed, nothing is sent: run it again. Without `--key` the server's own key signs, which
 ranks below, and whoever has the old one could undo it for 72 hours. The command asks
 before it does that, which is for a key that you have lost and nobody has.
 

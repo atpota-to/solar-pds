@@ -971,7 +971,10 @@ that nobody asks anything does not wake.
 - **Other rotation keys than it is to have are told for as long as the DID has them**,
   beside its address and whatever else is changed: there are 72 hours in which that can be
   undone. It is to have those that it had when it was first read here, or that the last
-  operation of `plc change`, `recover` or a move gave it, so each of these settles it. Where
+  operation of `plc change`, `recover` or a move gave it, so each of these settles it. The
+  line names the keys that came and went, so that a second change does not read as the first.
+  If you put one there yourself with another tool, `solarpds plc change <store> <did>
+  --recovery-key <that key>` shows them once more, asks, and settles it too. Where
   somebody else changed the DID and the keys are the same, what is named is `plc change
   --new-keys`: there is nothing to have back, but somebody can sign.
 - **What was sent from here is no alarm**, also if it landed while writes were closed and

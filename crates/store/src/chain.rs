@@ -434,6 +434,20 @@ impl Store {
         known(&self.conn, did)
     }
 
+    /// Notes that these are the rotation keys that a DID is to have, for whoever is at the
+    /// machine and has seen them: also if somebody put them there with another program. If they
+    /// are those that it had when it was read last, what a look found is settled with that.
+    pub fn keys_are_right(&self, did: &str, keys: &[String]) -> Result<(), Error> {
+        let tx = self.changing()?;
+        is_to_have(&tx, did, keys)?;
+        let chain = known(&tx, did)?.chain;
+        if chain.is_some_and(|chain| chain.rotation_keys() == keys) {
+            Row::set(&tx, KNOWN, did, &[("found", Value::Null)])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Notes what was read of a DID and nothing else, for an answer that nothing could be
     /// done by since something here had changed: which of two answers is the later does not
     /// hang on that. Of a DID without operations nobody can say it, and nothing is noted.
