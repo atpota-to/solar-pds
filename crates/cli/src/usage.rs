@@ -34,16 +34,23 @@ fn lines(forms: &[&str]) -> String {
 pub fn asked(args: &[String]) -> Option<String> {
     let is_help = |word: &String| HELP.contains(&word.as_str());
     let of = match args {
+        [help] if is_help(help) => return Some(USAGE.to_owned()),
         [help, of @ ..] if is_help(help) => of,
         [_, help] if is_help(help) => args,
+        // The second word is one of the command's own.
+        [_, second, help]
+            if is_help(help)
+                && forms(args)
+                    .iter()
+                    .all(|form| form.split_whitespace().nth(1) == Some(second.as_str())) =>
+        {
+            args
+        }
         [.., last] if last == "--help" => args,
         _ => return None,
     };
     let forms = forms(of);
-    Some(match forms.is_empty() {
-        true => USAGE.to_owned(),
-        false => lines(&forms),
-    })
+    (!forms.is_empty()).then(|| lines(&forms))
 }
 
 /// The first flag that has to be given with a command of this form and was not: outside of all
@@ -59,8 +66,13 @@ fn lacks<'a>(form: &'a str, args: &[String]) -> Option<&'a str> {
 }
 
 /// What somebody is told whose command did not understand these words: the flag that it does
-/// not have, or the first that it needs, if it is that, and how the command is given.
+/// not have, or the first that it needs, or else those that were given, and how the command is
+/// given.
 pub fn misused(args: &[String]) -> String {
+    let args = match args {
+        [help, of @ ..] if !of.is_empty() && HELP.contains(&help.as_str()) => of,
+        _ => args,
+    };
     let forms = forms(args);
     let Some(first) = forms.first() else {
         return match args.first() {
@@ -71,17 +83,21 @@ pub fn misused(args: &[String]) -> String {
     let is_flag = |word: &&str| word.starts_with("--");
     let ends = |c: char| c.is_whitespace() || "[]|.".contains(c);
     let has = |form: &str, flag: &str| form.split(ends).any(|word| word == flag);
-    let name = args.iter().map(String::as_str);
-    let mut unknown = name.filter(|arg| is_flag(arg) && !forms.iter().any(|form| has(form, arg)));
-    let what = if let Some(flag) = unknown.next() {
+    let flags = args.iter().map(String::as_str).filter(is_flag);
+    let given: Vec<&str> = flags.collect();
+    let is_unknown = |flag: &&&str| !forms.iter().any(|form| has(form, flag));
+    let what = if let Some(flag) = given.iter().find(is_unknown) {
         format!("there is no {flag} here\n")
     } else if let (Some(flag), true) = (
         lacks(first, args),
         forms.iter().all(|form| lacks(form, args).is_some()),
     ) {
         format!("{flag} is missing\n")
-    } else {
+    } else if given.is_empty() {
         String::new()
+    } else {
+        let given = given.join(" ");
+        format!("something is missing, or does not go together with {given}\n")
     };
     what + &lines(&forms)
 }
@@ -132,6 +148,19 @@ mod tests {
                 assert!(other.contains(command), "{line}: {other}");
             }
         }
+        // Each of these is a flag of the command, and it is not taken like that.
+        for (line, given) in [
+            ("move-out s d --close --to u", "--close --to"),
+            (
+                "recover s d --hostname h --repo x --empty-repo",
+                "--hostname --repo --empty-repo",
+            ),
+            ("plc change s d --send", "--send"),
+        ] {
+            let said = misused(&words(line));
+            let words = format!("something is missing, or does not go together with {given}\n");
+            assert!(said.starts_with(&words), "{line}: {said}");
+        }
         // Where it is something else than a flag, the lines say how it is.
         for line in [
             "accounts",
@@ -150,7 +179,7 @@ mod tests {
 
     #[test]
     fn help_is_all_of_it_or_that_of_one_command() {
-        for line in ["help", "--help", "-h", "help frob"] {
+        for line in ["help", "--help", "-h"] {
             assert_eq!(asked(&words(line)).unwrap(), USAGE, "{line}");
         }
         for line in [
@@ -167,6 +196,15 @@ mod tests {
             assert!(said.len() < 600, "{line}: {said}");
         }
         assert_eq!(asked(&words("accounts s")), None);
+        for line in ["plc change -h", "help plc change", "plc change s d --help"] {
+            let said = asked(&words(line)).unwrap();
+            assert!(said.starts_with("usage:\n  solarpds plc change"), "{line}");
+        }
+        for line in ["help frob", "frob --help", "frob it -h"] {
+            assert_eq!(asked(&words(line)), None, "{line}");
+            let said = misused(&words(line));
+            assert!(said.starts_with("there is no command frob"), "{said}");
+        }
         // A record key can be called so, and a file.
         assert_eq!(asked(&words("write s d delete a.b.c -h")), None);
     }

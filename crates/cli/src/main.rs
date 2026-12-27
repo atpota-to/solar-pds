@@ -144,8 +144,8 @@
 //! path is too long for one, the events go out the next time each
 //! subscriber's client sends anything: a relay pings every 30 seconds.
 //!
-//! Only `import`, `create-account` and `let-in` create a store. The other commands
-//! need one that exists.
+//! Only `import`, `create-account`, `let-in`, `move-in` and `recover` create a store. The
+//! other commands need one that exists.
 //!
 //! `deactivate` deactivates an account, as when it has moved away: its repo
 //! stays, it takes no writes, and its repo is not served; relays are told.
@@ -842,6 +842,8 @@ fn blobs(args: &[String]) -> Result<(), String> {
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--mime" => mime = Some(rest.next().ok_or("--mime needs a value")?.as_str()),
+            // A file that is called so has `./` before it.
+            flag if flag.starts_with("--") => return Err(USAGE.into()),
             _ => plain.push(arg.as_str()),
         }
     }
