@@ -724,7 +724,7 @@ the account is not active there, what is there is held against what is here each
 what that server lacks is sent first, as after it was [put back to a
 copy](power.md#after-a-copy-is-put-back). If both have something that the other has not,
 or other settings, it stops before it changes anything and asks. If the account is active
-there, nothing is sent, and the records that are only here are named.
+there, nothing is sent, and the public records that are only here are named.
 
 What the account wrote in spaces stays in this store after it has moved, as its
 public repo does. Nobody is served it. [`delete-account`](#account-status) takes it
