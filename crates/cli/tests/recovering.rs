@@ -621,6 +621,45 @@ fn a_second_run_that_finds_it_done_says_what_is_left() {
     assert!(scene.has("here.db", &did).1);
 }
 
+/// The same of a change that `plc change` sent: whoever then asks `recover` is not told that
+/// somebody else had the DID's keys changed.
+#[test]
+fn a_change_of_ones_own_that_was_cut_off_is_nobody_elses() {
+    let scene = Scene::new("own-cut-off");
+    let did = scene.account("here.db", "ann.example.com", HOST, &[1, 2]);
+    let mine = scene.key_file(1);
+    let has_landed = std::sync::atomic::AtomicBool::new(false);
+    scene.twist(move |_, asked: &Asked| {
+        use std::sync::atomic::Ordering::Relaxed;
+        if asked.is_post() {
+            has_landed.store(true, Relaxed);
+            How::DoesAndSays(Answer::timeout())
+        } else if has_landed.load(Relaxed) {
+            How::HangsUp
+        } else {
+            How::Usual
+        }
+    });
+    let gone = did_key(2);
+    let change = [
+        "plc",
+        "change",
+        "here.db",
+        "--drop-key",
+        &gone,
+        "--key",
+        &mine,
+    ];
+    scene
+        .run(&change)
+        .stopped(&["The same command goes on with it"]);
+    scene.straight();
+    assert_eq!(scene.keys(&did).len(), 2);
+    let said = scene.run(&recover(&did, &["--key", &mine])).done();
+    says(&said, "nothing to recover");
+    assert!(!said.contains("SOMEBODY"), "{said}");
+}
+
 /// A file that turns up after the account has begun without one is not passed over in silence.
 #[test]
 fn a_repo_that_is_not_used_is_said_with_the_way_to_have_it() {

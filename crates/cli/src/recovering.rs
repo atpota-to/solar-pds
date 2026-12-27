@@ -34,7 +34,7 @@ use solarpds_server::identity::{
     has_other_keys, keys_before, same_address, to_follow,
 };
 use solarpds_server::plc_directory;
-use solarpds_store::{By, Here, Known, Maker, Store};
+use solarpds_store::{By, Here, Known, Maker, Operation, Store};
 use solarpds_syntax::{Did, Handle};
 use std::path::Path;
 use std::time::Duration;
@@ -183,8 +183,9 @@ impl<'a> Wish<'a> {
         writes_open(&store, path)?;
         // As it was known before anything is read of the DID now, and what was on its way.
         let known = store.known(did).map_err(|e| e.to_string())?;
-        let before = store.before(did).map_err(|e| e.to_string())?;
-        let begun = before.operation.filter(|kept| kept.maker == Maker::Recover);
+        let sent = store.before(did).map_err(|e| e.to_string())?.operation;
+        let sent = sent.as_deref();
+        let begun = sent.filter(|sent| sent.maker == Maker::Recover);
         let now = present(&self.settling(&store, world), did, |_| true)?;
         let is_plc = !now.log.is_empty();
         let is_here = now.before.is_named_by(&now.seen) && !now.is_ended();
@@ -197,7 +198,7 @@ impl<'a> Wish<'a> {
         // An account that was only waited for here has no rotation keys from before that could
         // be put back: whoever had its DID name the key that waits here is its owner.
         let plan = if is_plc && (has_repo || !is_here) {
-            self.plan(&store, &now, &known)?
+            self.plan(&store, &now, &known, sent)?
         } else {
             None
         };
@@ -209,7 +210,7 @@ impl<'a> Wish<'a> {
                 let is_copied = begun.new_key.is_some() && our_keys(&store)?.len() > 1;
                 return self.say_done(&store, &now, None, is_copied);
             }
-            self.nothing(&store, &now, &known)?;
+            self.nothing(&store, &now, &known, sent)?;
             return match self.blobs {
                 Some(folder) => self.bring_blobs(&store, folder),
                 None => Ok(()),
@@ -251,7 +252,7 @@ impl<'a> Wish<'a> {
         let there = match &plan {
             Some(plan) => {
                 let end = settling.carry_out(did, By::Recover, &mut |now| {
-                    self.operation(&store, now, &known, plan)
+                    self.operation(&store, now, &known, sent, plan)
                 });
                 ended(path, did, end.map_err(|why| halted(did, why))?)?
             }
@@ -311,15 +312,22 @@ impl<'a> Wish<'a> {
     }
 
     /// Finds out how the DID is to be had back: nothing if it names the account's key here
-    /// and its rotation keys are as they were.
-    fn plan(&self, store: &Store, now: &Present, known: &Known) -> Result<Option<Plan>, String> {
+    /// and its rotation keys are as they were. What was `sent` from here before this may have
+    /// landed since the DID was last `known`, and is nothing that somebody else did.
+    fn plan(
+        &self,
+        store: &Store,
+        now: &Present,
+        known: &Known,
+        sent: Option<&Operation>,
+    ) -> Result<Option<Plan>, String> {
         let is_here = now.before.is_named_by(&now.seen) && !now.is_ended();
         let listed = now.seen.chain.rotation_keys();
         let kept = now.before.operation.as_deref();
         let ours = our_keys(store)?;
         let mut before = None;
         if is_here {
-            let found = changed_by_others(now, known, kept);
+            let found = changed_by_others(now, known, kept.or(sent));
             // Of a DID that was never read here before nobody can say who changed it.
             let is_shut_out = known.chain.is_none() && ours.iter().all(|key| !listed.contains(key));
             let mut lists = now.log.iter().rev().map(plc::rotation_keys);
@@ -463,6 +471,7 @@ impl<'a> Wish<'a> {
         store: &Store,
         now: &Present,
         known: &Known,
+        sent: Option<&Operation>,
         agreed: &Plan,
     ) -> Result<Option<Value>, String> {
         let did = self.did;
@@ -490,7 +499,7 @@ impl<'a> Wish<'a> {
         if now.state.as_ref().map(canonical).as_ref() == Some(&wanted) {
             return Ok(None);
         }
-        let plan = self.plan(store, now, known)?;
+        let plan = self.plan(store, now, known, sent)?;
         if plan.is_none_or(|plan| plan.follow != agreed.follow) {
             return Err(format!(
                 "{did} was changed by somebody else at this moment. Nothing more was sent: run \

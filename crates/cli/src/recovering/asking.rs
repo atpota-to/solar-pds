@@ -10,7 +10,7 @@ use solarpds_drisl::Cid;
 use solarpds_repo::plc;
 use solarpds_server::identity::{Present, changed_by_others, same_address};
 use solarpds_server::plc_directory::DEFAULT;
-use solarpds_store::{Error, Here, Known, Link, Store};
+use solarpds_store::{Error, Here, Known, Link, Operation, Store};
 use std::io::Write;
 use std::time::Duration;
 
@@ -200,6 +200,7 @@ impl Wish<'_> {
         store: &Store,
         now: &Present,
         known: &Known,
+        sent: Option<&Operation>,
     ) -> Result<(), String> {
         let (did, path) = (self.did, typed(self.path));
         let is_plc = !now.log.is_empty();
@@ -229,7 +230,7 @@ impl Wish<'_> {
         let place = place.map_or(0, |link| usize::from(link.place));
         let signer = keys.as_ref().and_then(|keys| keys.get(place));
         let ours = our_keys(store)?;
-        if changed_by_others(now, known, now.before.operation.as_deref()).is_some()
+        if changed_by_others(now, known, now.before.operation.as_deref().or(sent)).is_some()
             && signer.is_some_and(|key| ours.contains(key))
         {
             println!(
