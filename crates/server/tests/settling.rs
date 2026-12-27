@@ -528,6 +528,32 @@ fn what_was_agreed_to_holds_over_what_was_done_here_and_over_nothing_else() {
     }
 }
 
+/// A command that asks nothing can go on top of what somebody else did, and is no yes to it: a
+/// key that nobody here put in does not pass for agreed to by that.
+#[test]
+fn a_key_that_another_command_only_went_over_is_not_agreed_to() {
+    let home = Home::new("settling-agreed-keys");
+    has_landed(change(&home, "first.example.org"));
+    let agreed = home.with(|s| s.ready(&home.did)).unwrap();
+    home.by_others(&home.ours, |state| {
+        state.rotation_keys.push(did_key(&a_key(9)));
+    });
+    has_landed(home.with(|s| {
+        s.carry_out(&home.did, By::SpacesOn, &mut |now| {
+            let mut state = now.state.clone().ok_or("it was ended")?;
+            call(&mut state, NAME);
+            Ok(Some(after(&now.log, &home.ours, &state)))
+        })
+    }));
+    let end = home.with(|s| {
+        s.carry_out(&home.did, By::PlcChange, &mut |now| {
+            s.is_as_agreed(&agreed, now).map(|()| None)
+        })
+    });
+    assert!(matches!(end, Err(Halt::Unfit(_))), "{end:?}");
+    assert!(home.store.known(&home.did).unwrap().found.is_some());
+}
+
 /// The directory is needed only for what may still land and has to be undone there.
 #[test]
 fn what_needs_no_directory_is_closed_without_one() {

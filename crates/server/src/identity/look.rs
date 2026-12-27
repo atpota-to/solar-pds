@@ -242,9 +242,13 @@ impl Settling<'_> {
             return Ok(());
         }
         // Nor is what another command here did meanwhile: the store knows that, and has nothing to
-        // say of it. If something was on its way it knows it from this very run, which settled that.
+        // say of it. One that asks nothing may have gone over somebody else's key by that, so the
+        // keys have to be those that the owner chose. If something was on its way the store knows
+        // it from this very run, which settled that.
         let known = self.place.store().known(did).map_err(|e| e.to_string())?;
-        let is_known = known.chain.as_ref() == Some(&now.seen.chain) && known.found.is_none();
+        let is_known = known.chain.as_ref() == Some(&now.seen.chain)
+            && known.found.is_none()
+            && changed_by_others(now, &known, None).is_none();
         if is_known && kept.is_none() {
             return Ok(());
         }
