@@ -423,6 +423,10 @@ solarpds plc change store.db --new-keys --send
 sudo systemctl restart solarpds
 ```
 
+If keys were waiting from an earlier run, the first of the two says so: whoever has a copy
+of the store from since then has those too. Send them, and then do both once more, which
+makes others.
+
 Until that has landed it is a race with whoever has the old ones. If an account has
 no recovery key both runs refuse to begin, since then only this one machine could
 change its DID: give one along with `--recovery-key`, to each of the two. Afterwards

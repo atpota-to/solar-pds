@@ -714,6 +714,7 @@ fn new_keys_are_made_in_one_run_and_sent_in_another() {
         "Nothing was sent, and the server goes on with the old keys",
     );
     says(&said, "solarpds plc change here.db --new-keys --send");
+    assert!(!said.contains("earlier run"), "{said}");
     let new = scene.store_key("here.db");
     assert_ne!(new.public(), old.public());
     // The account is written to as before, and once more makes no other keys.
@@ -728,7 +729,10 @@ fn new_keys_are_made_in_one_run_and_sent_in_another() {
         "a.json",
     ];
     scene.plain(&note, "").done();
-    scene.run(&change("", &["--new-keys"])).done();
+    // It does say that these are in whatever copy was made since, and how to come by others.
+    let said = scene.run(&change("", &["--new-keys"])).done();
+    says(&said, "an earlier run made some");
+    says(&said, "do the same once more: that makes others");
     assert_eq!(scene.store_key("here.db").public(), new.public());
     let next = scene.store("here.db").next_keys(&ann).unwrap().unwrap();
     let next = next.signing.public();

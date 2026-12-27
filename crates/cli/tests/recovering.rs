@@ -713,24 +713,62 @@ fn a_change_that_was_cut_off_does_not_keep_the_owner_from_recovering() {
 }
 
 /// Keys that were made for `--new-keys` and not sent yet are in every copy of the store since.
-/// Where somebody has such a copy they are worth nothing.
+/// Where somebody has such a copy they are worth nothing, to no account that is here.
 #[test]
 fn keys_that_waited_in_a_store_that_was_copied_are_not_used() {
     let (scene, did, mine, ours) = here("waited");
-    scene
-        .run(&["plc", "change", "here.db", "--new-keys"])
-        .done();
+    let bob = scene.account("here.db", "bob.example.com", HOST, &[1]);
+    let new_keys = ["plc", "change", "here.db", "--new-keys"];
+    scene.run(&new_keys).done();
     scene.copy("here.db", "thief.db");
     scene.change(&did, &ours, None, stolen).unwrap();
-    scene.run(&recover(&did, &["--key", &mine, "--yes"])).done();
+    let said = scene.run(&recover(&did, &["--key", &mine, "--yes"])).done();
+    assert!(!said.contains("made by an earlier run"), "{said}");
+    // As it says there, for the others.
+    says(&said, "`solarpds plc change here.db --new-keys`");
+    scene.run(&[&new_keys[..], &["--no-copy"]].concat()).done();
     let theirs = scene.store("thief.db");
-    let waited = theirs.next_keys(&did).unwrap().unwrap().signing.public();
-    assert_ne!(scene.signs_with("here.db", &did), waited.to_did_key());
-    let theirs = theirs.plc_rotation_keys().unwrap();
-    let keys = scene.keys(&did);
-    for key in theirs {
-        assert!(!keys.contains(&key.public().to_did_key()), "{keys:?}");
+    for did in [&did, &bob] {
+        let waited = theirs.next_keys(did).unwrap().unwrap().signing.public();
+        assert_ne!(scene.signs_with("here.db", did), waited.to_did_key());
+        let keys = scene.keys(did);
+        for key in theirs.plc_rotation_keys().unwrap() {
+            assert!(!keys.contains(&key.public().to_did_key()), "{keys:?}");
+        }
     }
+}
+
+/// But where an operation that names them is on its way, nothing else would do if it landed.
+/// So it is said what gives the account others after that.
+#[test]
+fn keys_that_have_to_be_used_from_a_store_that_was_copied_are_told_of() {
+    let (scene, did, mine, ours) = here("waited-and-sent");
+    let bob = scene.account("here.db", "bob.example.com", HOST, &[1]);
+    let new_keys = ["plc", "change", "here.db", "--new-keys"];
+    scene.run(&new_keys).done();
+    scene.twist(|_, asked: &Asked| match asked.is_post() {
+        true => How::HangsUp,
+        false => How::Usual,
+    });
+    let send = ["--new-keys", "--send", "--key", &mine];
+    scene
+        .run(&[&["plc", "change", "here.db", &did], &send[..]].concat())
+        .stopped(&["The same command goes on with it"]);
+    scene.straight();
+    let waited = scene.store("here.db").next_keys(&did).unwrap().unwrap();
+    let waited = waited.signing.public().to_did_key();
+    scene.change(&did, &ours, None, stolen).unwrap();
+    let said = scene.run(&recover(&did, &["--key", &mine, "--yes"])).done();
+    says(&said, "were made by an earlier run");
+    says(&said, "`solarpds plc change here.db --new-keys` once more");
+    assert_eq!(scene.signs_with("here.db", &did), waited);
+    // Once for the others, and once more.
+    for is_first in [true, false] {
+        let said = scene.run(&[&new_keys[..], &["--no-copy"]].concat()).done();
+        assert_eq!(said.contains("is left as it is until"), is_first, "{said}");
+    }
+    assert_ne!(scene.signs_with("here.db", &did), waited);
+    assert_eq!(scene.keys(&did), scene.keys(&bob));
 }
 
 /// Another key of the owner's goes only with a yes, wherever it stood. Whoever has none left

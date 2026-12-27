@@ -12,7 +12,7 @@ mod common;
 #[path = "common/did.rs"]
 mod did;
 
-use did::{HANDLE, HERE, NOW, PLC, World, a_key, did_key, way_in};
+use did::{HANDLE, HERE, NOW, PLC, World, a_key, did_key, name_key, way_in};
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, State};
 use solarpds_store::{
@@ -85,6 +85,43 @@ fn two_connections_are_given_the_same_keys() {
     });
     assert_eq!(did_key(&given[0].signing), did_key(&given[1].signing));
     assert_eq!(given[0].kem, given[1].kem);
+}
+
+/// Of a store that somebody has a copy of. What an operation on its way names has to stay, and
+/// so has what one may name that does not read.
+#[test]
+fn keys_that_wait_can_be_let_go_of_for_all_accounts_but_not_what_is_on_its_way() {
+    let world = World::new("keys-let-go");
+    let (named, odd) = (world.did.as_str(), "did:web:b.example");
+    let free = ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "did:web:a.example"];
+    for did in [named, odd].iter().chain(&free) {
+        world.store.next_keys_or_new(did).unwrap();
+    }
+    let next = world.store.next_keys(named).unwrap().unwrap();
+    let change = world.signed(&world.ours, |state| {
+        name_key(state, &next.signing.public());
+    });
+    world.keep(&change, By::PlcChange).unwrap();
+    let beside = rusqlite::Connection::open(world.path()).unwrap();
+    let row = "INSERT INTO secret (name, value) VALUES ('operation:' || ?1, x'01')";
+    beside.execute(row, [odd]).unwrap();
+    let waits = |did: &str| world.store.next_keys(did).unwrap().is_some();
+    for _ in 0..2 {
+        world.store.forget_next_keys().unwrap();
+        assert_eq!((waits(named), waits(odd)), (true, true));
+        assert_eq!(free.map(waits), [false, false]);
+    }
+    // One of another kind names none.
+    let mut world = World::new("keys-let-go-handle");
+    world.store.next_keys_or_new(&world.did).unwrap();
+    let change = world.signed(&world.ours, |state| {
+        state.also_known_as = vec!["at://b.example".to_owned()];
+    });
+    world.keep(&change, By::PlcChange).unwrap();
+    world.store.forget_next_keys().unwrap();
+    assert!(world.store.next_keys(&world.did).unwrap().is_none());
+    world.reopen();
+    world.store.next_keys_or_new(&world.did).unwrap();
 }
 
 /// The newest is first, and none is ever lost.

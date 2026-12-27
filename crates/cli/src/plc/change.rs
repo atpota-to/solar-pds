@@ -699,10 +699,12 @@ impl<'a> Wish<'a> {
     }
 
     /// Makes new keys: one for the store, unless the newest is not in every DID yet that has
-    /// one of ours, and two for each account that the newest is not in.
+    /// one of ours, and two for each account that the newest is not in. Those that wait from an
+    /// earlier run stay, since an operation may name them, and that is said.
     fn make_keys(&self, store: &Store, all: &[Present]) -> Result<(), String> {
         let ours = our_keys(store)?;
-        if !all.iter().any(|now| lists(now, &ours) == (false, true)) {
+        let mut are_older = all.iter().any(|now| lists(now, &ours) == (false, true));
+        if !are_older {
             let newest = store.plc_rotation_key().map_err(|e| e.to_string())?;
             let made = store.new_plc_rotation_key(&newest.public(), now_micros()?);
             made.map_err(|e| e.to_string())?;
@@ -717,10 +719,17 @@ impl<'a> Wish<'a> {
                 );
                 continue;
             }
-            store
-                .next_keys_or_new(did)
-                .map_err(|e| format!("{did}: {e}"))?;
+            let of_it = |e| format!("{did}: {e}");
+            are_older |= store.next_keys(did).map_err(of_it)?.is_some();
+            store.next_keys_or_new(did).map_err(of_it)?;
             println!("New keys for {did} are in the store.");
+        }
+        if are_older {
+            println!(
+                "Not all of these were made just now: an earlier run made some, and whoever has a \
+                 copy of the store from since then has those too. If somebody else may, have these \
+                 sent, and then do the same once more: that makes others."
+            );
         }
         Ok(())
     }

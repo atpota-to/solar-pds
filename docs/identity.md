@@ -211,10 +211,11 @@ this very server answers there and has the account.
 **New keys** are for a store that somebody else may have a copy of. With `--new-keys`
 the store gets another rotation key and each account another signing key and another
 one for spaces. They wait in `next:` and nothing is sent, so that a copy of the store can
-be made that has them. `--send` has the DID name them. The secrets that a server signs its
-sessions with go right before that, so that a run that is cut off leaves none of the old
-ones. Whoever has the old store can sign nothing after that. Until then it is a race, and
-if they were first it is for `recover`.
+be made that has them. Another run without `--send` makes no others while they wait, and
+says that whoever has a copy from since then has them too. `--send` has the DID name them.
+The secrets that a server signs its sessions with go right before that, so that a run that
+is cut off leaves none of the old ones. Whoever has the old store can sign nothing after
+that. Until then it is a race, and if they were first it is for `recover`.
 
 `recover` is for an account that its DID does not have here, or that somebody else has
 given other rotation keys. It asks nobody but the directory. What it does, in order:
@@ -239,8 +240,10 @@ given other rotation keys. It asks nobody but the directory. What it does, in or
    store knows it is to have, all of them and no others, in that order, whatever a look has
    seen since. If the store knows of none, it was well while there was none but this store's
    and those that are given. The store gets another rotation key and other secrets, and the
-   account new keys, all in the one operation. Keys that waited for `--new-keys --send` are
-   not used for that: they are in every copy made since.
+   account new keys, all in the one operation. Keys that waited for `--new-keys --send`,
+   of this account or another, are let go of: they are in every copy made since. Only those
+   stay that an operation on its way names, since that may land, and then it is said how the
+   account comes by others.
 4. The repo comes from a file. It has to be this account's, signed by a key that the DID has
    named, and no older than what is here. Its pictures come from a folder, which may be a
    copy of the one beside a store.

@@ -8,7 +8,7 @@
 use crate::row::{self, Row};
 use crate::session::random;
 use crate::write::{key_bytes, key_from_bytes};
-use crate::{Before, Error, Store};
+use crate::{Error, Operation, Store};
 use rusqlite::{Connection, Transaction};
 use solarpds_drisl::Value;
 use solarpds_repo::{Curve, PublicKey, SigningKey};
@@ -224,15 +224,20 @@ impl Store {
         Ok(keys)
     }
 
-    /// Lets go of them, for a store that somebody has a copy of. Not if an operation that is
-    /// on its way names them: it may land, and then nobody else could go on.
-    ///
-    /// Refused if anything changed since `before` ([`Error::Moved`]).
-    pub fn forget_next_keys(&self, before: &Before) -> Result<(), Error> {
+    /// Lets go of those of every account, for a store that somebody has a copy of. Not of those
+    /// that an operation on its way names: it may land, and then nobody else could go on.
+    pub fn forget_next_keys(&self) -> Result<(), Error> {
         let tx = self.changing()?;
-        let now = before.is_as_it_was(&tx)?;
-        if now.operation.is_none_or(|kept| kept.new_key.is_none()) {
-            Row::remove(&tx, NEXT, &before.did)?;
+        for (did, _) in Row::all(&tx, NEXT)? {
+            let is_free = match Operation::read(&tx, &did) {
+                Ok(kept) => kept.is_none_or(|kept| kept.new_key.is_none()),
+                // It may name them.
+                Err(Error::Corrupt(_)) => false,
+                Err(why) => return Err(why),
+            };
+            if is_free {
+                Row::remove(&tx, NEXT, &did)?;
+            }
         }
         tx.commit()?;
         Ok(())

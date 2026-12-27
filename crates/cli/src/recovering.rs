@@ -208,7 +208,7 @@ impl<'a> Wish<'a> {
             if let Some(begun) = begun.filter(|_| now.before.account == Here::Active) {
                 // A run before this one did it, and could not say so.
                 let is_copied = begun.new_key.is_some() && our_keys(&store)?.len() > 1;
-                return self.say_done(&store, &now, None, is_copied);
+                return self.say_done(&store, &now, None, is_copied, is_copied);
             }
             // Whether the file could be used is known before anything is said of it.
             if self.repo.is_some() {
@@ -244,6 +244,9 @@ impl<'a> Wish<'a> {
             return Err(asking::UNCHANGED.into());
         }
         let is_copied = plan.as_ref().is_some_and(|plan| plan.is_copied);
+        // What is on its way may land, and then only these keys will do.
+        let kept = now.before.operation.as_deref();
+        let are_older = kept.is_some_and(|kept| kept.new_key.is_some());
         if is_copied {
             self.new_store_key(&store, &now)?;
         }
@@ -278,16 +281,19 @@ impl<'a> Wish<'a> {
             Some(now) => now,
             None => take_up(path, &settling, did).map_err(|why| halted(did, why))?,
         };
-        self.say_done(&store, &there, plan.as_ref(), is_copied)
+        self.say_done(&store, &there, plan.as_ref(), is_copied, are_older)
     }
 
-    /// Brings the pictures of an account that is here now, and says what is left to do.
+    /// Brings the pictures of an account that is here now, and says what is left to do. If
+    /// somebody has a copy of this store, it counts whether the account's keys `are_older` than
+    /// this run.
     fn say_done(
         &self,
         store: &Store,
         now: &Present,
         plan: Option<&Plan>,
         is_copied: bool,
+        are_older: bool,
     ) -> Result<(), String> {
         println!(
             "{} is active here, and its DID names {}.",
@@ -304,7 +310,17 @@ impl<'a> Wish<'a> {
         let own = self.key.as_ref().map_or(&[][..], KeyFile::each);
         given.extend(own.iter().map(|key| key.public().to_did_key()));
         left_to_do(store, self.path, now, &given)?;
-        self.say_what_now(store, now, plan, is_copied)
+        self.say_what_now(store, now, plan, is_copied)?;
+        if is_copied && are_older {
+            println!(
+                "The keys that the account has now were made by an earlier run, and whoever has a \
+                 copy of the store from since then has them too. If somebody may: once the other \
+                 accounts have new ones, `solarpds plc change {} --new-keys` once more gives it \
+                 others as well.",
+                typed(self.path)
+            );
+        }
+        Ok(())
     }
 
     /// Whether the DID names the address that this server is to have.
@@ -510,8 +526,8 @@ impl<'a> Wish<'a> {
     }
 
     /// Gives the store another key, in the place of one that somebody else has. Keys that
-    /// waited there for `plc change --new-keys` may be in the same hands, and nothing has named
-    /// them yet.
+    /// waited there for `plc change --new-keys`, for whatever account, may be in the same hands,
+    /// and nothing has named them yet.
     fn new_store_key(&self, store: &Store, now: &Present) -> Result<(), String> {
         let newest = store
             .plc_rotation_key()
@@ -533,8 +549,7 @@ impl<'a> Wish<'a> {
             ));
         }
         if !is_made {
-            let gone = store.forget_next_keys(&now.before);
-            gone.map_err(|e| e.to_string())?;
+            store.forget_next_keys().map_err(|e| e.to_string())?;
         }
         store.new_secrets().map_err(|e| e.to_string())
     }
