@@ -239,6 +239,14 @@ pub fn told(did: &str, kept: &Operation, settled: &Settled, seen: &Seen) -> Stri
             "can never land and need not: the DID names the account's key here already, and \
              `solarpds activate` does the rest"
         }
+        // Whoever did that may have taken the account, and there is little time to undo it.
+        Settled::Dead { .. }
+            if kept.maker.then() == Then::Leave
+                && kept.followed.signing_key() != seen.chain.signing_key() =>
+        {
+            "can never land, and the DID names another key for the account than it had here. If \
+             that was not you, `solarpds recover` has the account back, within 72 hours of it"
+        }
         Settled::Dead { .. } => "can never land",
     };
     let maker = kept.maker.name();

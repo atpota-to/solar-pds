@@ -554,6 +554,38 @@ fn a_key_that_another_command_only_went_over_is_not_agreed_to() {
     assert!(home.store.known(&home.did).unwrap().found.is_some());
 }
 
+/// A move that was lost, and somebody else who took the account to a server of theirs in its
+/// place: whoever calls the move off hears what has the account back, as there are 72 hours
+/// for it. Not where the account still has its key here.
+#[test]
+fn a_lost_move_names_the_way_back_if_the_account_was_taken() {
+    for is_taken in [true, false] {
+        let home = Home::new("settling-taken");
+        no(&home);
+        stays(move_out(&home));
+        home.plc.usual();
+        home.by_others(&home.ours, |state| {
+            call(state, "else.example.com");
+            if is_taken {
+                name_key(state, &a_key(9).public());
+            }
+        });
+        let ending = match close(&home, false) {
+            Ok(End::Settled(ending)) => ending,
+            other => panic!("{other:?}"),
+        };
+        let said = told(
+            &home.did,
+            &ending.operation,
+            &ending.settled,
+            &ending.now.seen,
+        );
+        assert!(said.contains("can never land"), "{said}");
+        assert_eq!(said.contains("solarpds recover"), is_taken, "{said}");
+        assert_eq!(home.is_active(), !is_taken);
+    }
+}
+
 /// The directory is needed only for what may still land and has to be undone there.
 #[test]
 fn what_needs_no_directory_is_closed_without_one() {
