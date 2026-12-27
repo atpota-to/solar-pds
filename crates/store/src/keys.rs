@@ -223,6 +223,7 @@ impl Store {
         tx.commit()?;
         Ok(keys)
     }
+
     /// Lets go of them, for a store that somebody has a copy of. Not if an operation that is
     /// on its way names them: it may land, and then nobody else could go on.
     ///

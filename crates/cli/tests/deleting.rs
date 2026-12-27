@@ -12,7 +12,7 @@
 mod common;
 mod upkeep;
 
-use solarpds_store::RecordWrite;
+use solarpds_store::{RecordWrite, Stand};
 use std::process::Stdio;
 use upkeep::{
     Scene, app_password, dripping, hand_out, key, nobody, now, open, says, says_not, until,
@@ -75,6 +75,16 @@ fn nothing_is_deleted_unless_somebody_says_yes_to_what_goes() {
         scene.store().write(&did, &[create], now()).unwrap();
     };
     write("one");
+    // Once the other server stood where this one did. That says nothing of what was written
+    // since, which a tool may have taken there.
+    let there = "https://there.test";
+    let store = scene.store();
+    let account = store.account(&did).unwrap().unwrap();
+    let stand = Stand {
+        commit: account.commit,
+        rev: account.rev,
+    };
+    store.stands_elsewhere(&account, there, stand).unwrap();
     write("two");
     scene.moves_away(&did);
     scene.store().deactivate(&did, now()).unwrap();
@@ -89,9 +99,7 @@ fn nothing_is_deleted_unless_somebody_says_yes_to_what_goes() {
         assert!(scene.store().account(&did).unwrap().is_some());
     }
     // It is known where this very store has sent it.
-    let store = scene.store();
     let account = store.account(&did).unwrap().unwrap();
-    let there = "https://there.test";
     store.sending_elsewhere(&account, there).unwrap();
     store.arrived_elsewhere(&account, there).unwrap();
     let said = scene.run_saying(&delete, "yes\n").done();

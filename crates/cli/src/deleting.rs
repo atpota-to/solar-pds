@@ -8,6 +8,7 @@ use crate::letting::shown;
 use crate::recovering::asking::{UNCHANGED, agrees};
 use crate::settling::{halted, settling};
 use crate::{USAGE, no_account, now_micros, open_to_end};
+use solarpds_drisl::Cid;
 use solarpds_repo::plc;
 use solarpds_server::identity::{Halt, Present, address};
 use solarpds_server::plc_directory::DEFAULT;
@@ -146,11 +147,16 @@ fn show(store: &Store, did: &str, server: Option<&str>) -> Result<(), Error> {
         return Ok(());
     };
     let known = store.elsewhere(&account, &address(server))?;
-    // What was sent there stands there, once that server was seen to have it.
-    let is_there = match known.sent.or(known.there.map(|there| there.commit)) {
-        Some(sent) if sent == account.commit => "to which all of its posts were sent from here",
-        Some(_) => "and what was posted here since it was sent there last is in this store alone",
-        None => "and whether that server has all of it is not known here: look at it there first",
+    // What was sent there stands there, once that server was seen to have it. A tool may have
+    // taken there what was written since.
+    let at = |commit: Option<Cid>| commit == Some(account.commit);
+    let is_there = if at(known.sent) || at(known.there.map(|there| there.commit)) {
+        "to which all of its posts were sent from here. If that server was put back to a copy since, \
+         look at it there first"
+    } else if known.sent.is_some() {
+        "and what was posted here since it was sent there last may be in this store alone"
+    } else {
+        "and whether that server has all of it is not known here: look at it there first"
     };
     println!("Its DID names {}, {is_there}.", shown(Some(server), ""));
     Ok(())
