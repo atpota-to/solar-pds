@@ -446,7 +446,8 @@ fn goes(tx: &Transaction<'_>, account: i64) -> Result<(u64, Option<String>), Err
 /// of it too.
 ///
 /// A DID that names this very server has come home already, and what is here is a copy from
-/// before that. Any server may have had all of it then: whoever made that move was asked.
+/// before that. Any server may have had all of it then: whoever made that move was asked, but
+/// for the one who went past a refusal, which `docs/identity.md` tells of.
 fn is_known_there(tx: &Transaction<'_>, account: i64, did: &str, rev: i64) -> Result<bool, Error> {
     let known = crate::chain::known(tx, did)?;
     let kept = known.import.as_ref().map(|cid| cid.as_bytes().as_slice());

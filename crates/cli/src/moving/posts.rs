@@ -57,8 +57,8 @@ pub(super) struct Found {
     /// What the owner is to say or do if what is here is to take its place, where something
     /// there would be lost by that.
     pub(super) lost: Option<String>,
-    /// Whether something is here that is not there, or not known to be later there.
-    pub(super) lacks: bool,
+    /// Whether it does not have just the records that are here.
+    pub(super) differs: bool,
 }
 
 /// What `move-out` is told to do about preferences, where both have changed.
@@ -215,8 +215,9 @@ impl<'a> Posts<'a> {
     }
 
     /// Looks at what is there and would be gone if what is here took its place. Says
-    /// all that there is to say of it. Nothing has been changed by then.
-    pub(super) fn look(&self) -> Result<Found, String> {
+    /// all that there is to say of it. Nothing has been changed by then. To an account that
+    /// `has_left` nothing can be brought, nor written.
+    pub(super) fn look(&self, has_left: bool) -> Result<Found, String> {
         let (did, to) = (self.account.did.as_str(), self.at.base.as_str());
         let looked = || {
             let Some(now) = self.stand()? else {
@@ -235,11 +236,14 @@ impl<'a> Posts<'a> {
         let mut found = Found {
             stand,
             lost: None,
-            lacks: stand.is_none_or(|now| now.commit != self.account.commit),
+            differs: stand.is_none_or(|now| now.commit != self.account.commit),
         };
         let Some(compared) = compared else {
             return Ok(found);
         };
+        // It may have a record as it was here before, or one that has been deleted here since,
+        // and nothing below tells of either.
+        found.differs = compared.data != self.account.data;
         let mut brings = Vec::new();
         for how in [Differs::New, Differs::Changed, Differs::Only] {
             brings.push(self.tell(&compared, how)?);
@@ -249,9 +253,6 @@ impl<'a> Posts<'a> {
             stay += self.tell(&compared, how)?;
         }
         let only_here = self.tell(&compared, Differs::OnlyHere)?;
-        // It may have a record as it was here before, which nothing above tells of.
-        let lacks = compared.not_as_here(0);
-        found.lacks = lacks.map_err(|e| e.to_string())?.0 != 0;
         let only = brings.pop().unwrap_or_default();
         let sure: u64 = brings.iter().sum();
         if sure + only + stay == 0 {
@@ -262,7 +263,7 @@ impl<'a> Posts<'a> {
             return Ok(found);
         }
         let mut ways = Vec::new();
-        if sure + only != 0 {
+        if !has_left && sure + only != 0 {
             ways.push(format!(
                 "`solarpds bring-posts {} {did} {} --password -{}` fetches here what was \
                  written there{}. ",
@@ -276,7 +277,7 @@ impl<'a> Posts<'a> {
                 }
             ));
         }
-        if stay != 0 {
+        if !has_left && stay != 0 {
             ways.push(
                 "What is at both, or was deleted there, is for its owner to decide: it can be \
                  changed or deleted here, in an app, to be as it is there. "

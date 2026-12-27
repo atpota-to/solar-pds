@@ -375,7 +375,8 @@ Then:
    `move-out` to here was not done when the copy was made, that command brings the
    rest: `solarpds let-in` here gives another pass, and with it the same `move-out` runs
    once more at the other machine. It says that it finishes the move, sends what is
-   newer than the copy, asks where it cannot tell, and makes the account active here.
+   newer than the copy, takes out of the public posts what was deleted since, asks where
+   it cannot tell, and makes the account active here.
    If it is stopped halfway, the same line goes on. Do that before anything is
    deleted there, and not `solarpds activate`, which makes it active as it is in the
    copy. `plc look`, the log and `accounts` name both, as they cannot tell which it

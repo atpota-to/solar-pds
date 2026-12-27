@@ -68,15 +68,17 @@ fn recommended(server: &Remote) -> Result<State, Failed> {
 }
 
 /// The same as it was said. Of an account whose DID is a `did:web` no server says a word of
-/// rotation keys, since that has none.
-fn recommends(said: Value) -> Result<State, PlcError> {
-    plc::state_of(&match said {
-        Value::Map(mut said) if said.get("rotationKeys").is_none() => {
-            said.insert("rotationKeys".into(), Value::Array(Vec::new()));
-            Value::Map(said)
+/// rotation keys, since that has none. The server of this program that an account leaves says
+/// only what of the DID is its own, and the names are not.
+fn recommends(mut said: Value) -> Result<State, PlcError> {
+    if let Value::Map(said) = &mut said {
+        for list in ["rotationKeys", "alsoKnownAs"] {
+            if said.get(list).is_none() {
+                said.insert(list.into(), Value::Array(Vec::new()));
+            }
         }
-        said => said,
-    })
+    }
+    plc::state_of(&said)
 }
 
 /// The DID that the server at an address says is its own.
