@@ -89,7 +89,10 @@ fn a_name_that_is_not_here_changes_nothing() {
     let how = "usage:\n  solarpds owner <store> [<handle or DID> | --nobody]\n";
     for (args, what) in [
         (&["--noone"][..], "there is no --noone here\n"),
-        (&[ADA, "--nobody"], ""),
+        (
+            &[ADA, "--nobody"],
+            "something is missing, or does not go together with --nobody\n",
+        ),
         (&[ADA, BO], ""),
     ] {
         let refused = owner(&dir, args).unwrap_err();

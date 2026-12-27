@@ -162,7 +162,7 @@ fn a_door_in_is_opened_changed_shown_and_closed() {
     says(&said, "It takes in 20 GB at most");
     says(
         &said,
-        "A tool that signs out does not: solarpds let-in here.db",
+        "which a tool that signs out does not: solarpds let-in here.db",
     );
     says(
         &said,
