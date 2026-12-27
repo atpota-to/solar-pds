@@ -429,6 +429,13 @@ The copy also has the [readings of its day](#readings-of-the-battery-and-the-pan
 and the account that was the box's owner then. If that has changed since, `solarpds
 owner` names the right one again.
 
+Nor does the copy know of recovery keys that you changed with `plc change` since. The log
+and `accounts` say then that the DID has other rotation keys than before, and name
+`recover`. That is not for this: it would take the new keys out again, and says that
+somebody has a copy of the store. If `solarpds plc look` shows the keys that you chose,
+`solarpds plc change <store> <did> --recovery-key <did:key>` with one of them says that
+they are right. It asks first and sends nothing, and the word of it ends there.
+
 The public repo needs no such step. Its events are [numbered by the
 clock](store.md#the-numbers-of-events), so a relay takes what is written from now
 on, if the machine had the right time at the first step. There are two cases in
