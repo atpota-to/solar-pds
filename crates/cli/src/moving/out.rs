@@ -346,6 +346,22 @@ fn place(state: &State, server: &Remote) -> String {
     }
 }
 
+/// The first thing in what a server would have a DID say with a [character that nobody
+/// sees](solarpds_syntax::is_unseen) in it. All of it is shown before it is signed, and no
+/// name, key or address has a use for one.
+fn unseen(state: &State) -> Option<&str> {
+    let methods = &state.verification_methods;
+    let methods = methods.iter().flat_map(|(name, key)| [name, key]);
+    let services = &state.services;
+    let services = services
+        .iter()
+        .flat_map(|(name, it)| [name, &it.kind, &it.endpoint]);
+    let names = state.also_known_as.iter().chain(&state.rotation_keys);
+    let mut all = names.chain(methods).chain(services);
+    all.find(|text| text.contains(solarpds_syntax::is_unseen))
+        .map(String::as_str)
+}
+
 impl Going<'_> {
     /// All of it: goes on with what an earlier run has sent, finishes a move that is made, or
     /// makes one.
@@ -879,6 +895,13 @@ impl Going<'_> {
     fn wanted(&self, now: &Present, its: &State) -> Result<(Its, State), String> {
         let (did, to) = (self.account.did.as_str(), self.given.to.as_str());
         let was = said_by(now);
+        if let Some(odd) = unseen(its) {
+            return Err(format!(
+                "{to} would have {did} say something with characters in it that nobody sees, or \
+                 that a terminal could take for commands, and that is not signed: {}",
+                shown(Some(odd), "")
+            ));
+        }
         let key = |key: Option<&str>| key.and_then(|key| PublicKey::from_did_key(key).ok());
         let address = its
             .pds()

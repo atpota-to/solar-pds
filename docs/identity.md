@@ -517,7 +517,8 @@ What the two have in common:
   `--allow-http` is for one that is elsewhere and has none. An address is a name or a
   number and nothing else, in what is typed and in what the DID names, and what another
   server writes is shown with control characters, and those that nobody sees or that turn
-  a line round, written out.
+  a line round, written out. If one of them is in what a new server would have the DID
+  say, that is not signed.
 - Every answer has a time to come in: a small one five minutes in all, and a large one
   two minutes for each 64 KiB. Sending a repo takes as long as it takes, and the other
   server then has five minutes to take it in before it says something. A server that

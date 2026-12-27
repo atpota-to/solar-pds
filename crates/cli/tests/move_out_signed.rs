@@ -117,6 +117,69 @@ fn the_new_server_gets_the_place_of_this_one_and_no_other() {
     );
 }
 
+/// Whoever runs the new server chose each word of what it recommends, and all of that is shown
+/// before it is signed. What would drive the terminal, or look like something else than it is,
+/// is refused, wherever it stands.
+#[test]
+fn nothing_that_a_new_server_recommends_drives_the_terminal() {
+    const FORGED: &str = "x\u{1b}]52;c;Y3VybA==\u{7}\u{1b}[2J\u{202e}\nsolarpds: all went well";
+    let other = |kind: &str, at: &str| json!({ "type": kind, "endpoint": at });
+    let wants: [(&str, &str, Json); 9] = [
+        (
+            "services",
+            "atproto_pds",
+            other("AtprotoPersonalDataServer", FORGED),
+        ),
+        ("services", "other", other("Other", FORGED)),
+        ("services", "other", other(FORGED, "https://a.test")),
+        ("services", FORGED, other("Other", "https://a.test")),
+        ("verificationMethods", FORGED, json!(did_key(0x65))),
+        ("verificationMethods", "other", json!(FORGED)),
+        ("alsoKnownAs", "", json!(["at://mover.test", FORGED])),
+        ("alsoKnownAs", "", json!([format!("at://{FORGED}")])),
+        ("rotationKeys", "", json!([did_key(0x65), FORGED])),
+    ];
+    for (n, (field, name, value)) in wants.into_iter().enumerate() {
+        let scene = Scene::going(&format!("unseen-{n}"));
+        let operations = scene.directory.log(&scene.did).len();
+        recommends(&scene, move |said| match name {
+            "" => said[field] = value.clone(),
+            name => said[field][name] = value.clone(),
+        });
+        let said = scene
+            .leave(&[])
+            .stopped(&["is not signed: ", r"\u{1b}[2J\u{202e}\n"]);
+        let is_raw = |c: char| c != '\n' && solarpds_syntax::is_unseen(c);
+        assert!(!said.contains(is_raw), "{field} {name:?}: {said:?}");
+        assert!(
+            !said.contains("\nsolarpds: all went well"),
+            "{field}: {said:?}"
+        );
+        assert_eq!(scene.directory.log(&scene.did).len(), operations, "{field}");
+    }
+}
+
+/// So is what an old server signed, where that is not what it was asked for.
+#[test]
+fn nor_does_an_operation_that_an_old_server_signed() {
+    let scene = Scene::coming("unseen-signed");
+    scene.copy().done();
+    let old = scene.other.clone();
+    scene.other.twist(move |req| {
+        (req.nsid == "com.atproto.identity.signPlcOperation").then(|| {
+            let mut said: Json = serde_json::from_slice(&old.answer(req).body).unwrap();
+            let keys = said["operation"]["rotationKeys"].as_array_mut().unwrap();
+            keys.push(json!("did:key:\u{1b}[2J\u{202e}"));
+            Reply::json(&said)
+        })
+    });
+    let said = scene.finish().stopped(&[
+        "does not say what was asked of it",
+        r"did:key:\u{1b}[2J\u{202e}",
+    ]);
+    assert!(!said.contains(['\u{1b}', '\u{202e}']), "{said:?}");
+}
+
 /// A server that names another address than the one it was given is not taken for that one,
 /// unless whoever moves says so.
 #[test]

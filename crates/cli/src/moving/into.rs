@@ -1190,7 +1190,7 @@ impl MoveIn<'_> {
                 return Err(format!(
                     "the operation for {did} does not say what was asked of it, and is not sent. \
                      It has these rotation keys: {}. If one is yours, give it with --recovery-key",
-                    made.rotation_keys.join(" ")
+                    shown(Some(&made.rotation_keys.join(" ")), "none")
                 ));
             }
             signed = Some(operation.clone());
