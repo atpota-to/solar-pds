@@ -19,7 +19,7 @@ use super::{Call, Caller, Given, Office};
 use crate::oauth::unix_micros;
 use crate::respond::budget::{CREATE, DELETE, To, UPDATE, batch_points};
 use crate::respond::procedure::{
-    deactivated, next_rkey, read_then, record_field, validate_field, write_failure,
+    deactivated, next_rkey, old_blob, read_then, record_field, validate_field, write_failure,
 };
 use crate::respond::{
     App, Auth, Failure, JSON, Response, failed, field, internal, invalid, named, with,
@@ -315,30 +315,19 @@ impl Record {
                 bytes.len()
             )));
         }
-        if let Some(cid) = holder.get(name).and_then(old_blob) {
+        if let Some(cid) = holder.get(name).and_then(first_old_blob) {
             return Err(invalid(format!("Legacy blobs are not allowed ({cid})")));
         }
         Ok(Record { bytes, status })
     }
 }
 
-/// The CID of the first reference to a blob of the old kind in a value, which
-/// is a map of `cid` and `mimeType` and nothing else.
-fn old_blob(value: &Value) -> Option<&str> {
+/// The CID of the first reference to a blob of the old kind in a value.
+fn first_old_blob(value: &Value) -> Option<&str> {
     // As deep as JSON is let be, which was seen to when it was read.
     match value {
-        Value::Array(items) => items.iter().find_map(old_blob),
-        Value::Map(map) => {
-            if map.len() == 2
-                && let Some(Value::Text(cid)) = map.get("cid")
-                && let Some(Value::Text(mime)) = map.get("mimeType")
-                && !mime.is_empty()
-                && solarpds_lexicon::formats::cid(cid)
-            {
-                return Some(cid);
-            }
-            map.values().find_map(old_blob)
-        }
+        Value::Array(items) => items.iter().find_map(first_old_blob),
+        Value::Map(map) => old_blob(value).or_else(|| map.values().find_map(first_old_blob)),
         _ => None,
     }
 }

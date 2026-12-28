@@ -21,7 +21,7 @@ use crate::age::{self, DECLARED_AGE, Day, PERSONAL_DETAILS};
 use crate::moving;
 use crate::oauth::sets::host;
 use crate::oauth::{random, unix_micros, unix_secs};
-use solarpds_drisl::{Cid, Key, Value, from_json, json_string, to_json};
+use solarpds_drisl::{Cid, Key, Map, Value, from_json, json_string, to_json};
 use solarpds_fetch::clock::TOLERATED;
 use solarpds_lexicon::Checked;
 use solarpds_oauth::scope::Action;
@@ -898,6 +898,50 @@ pub(crate) fn record_field(
     Ok((bytes, status))
 }
 
+/// The CID in a reference to a blob of the old kind, which is a map of `cid` and
+/// `mimeType` and nothing else.
+pub(crate) fn old_blob(value: &Value) -> Option<&str> {
+    let (Some(Value::Text(cid)), Some(Value::Text(mime))) =
+        (value.get("cid"), value.get("mimeType"))
+    else {
+        return None;
+    };
+    let is_all = matches!(value, Value::Map(map) if map.len() == 2);
+    (is_all && !mime.is_empty() && solarpds_lexicon::formats::cid(cid)).then_some(cid)
+}
+
+/// The record that `body` brings for a profile, in a map as it is in there, if
+/// its picture or its banner is named as it was in the network's first months:
+/// then with today's form in its place. Profiles from then still have it, and an
+/// app that changes the name in one sends the picture back as it found it, which
+/// the lexicon has since come to refuse. The type and the size are those of the
+/// blob here, since the next check holds the record against them.
+fn mended_pictures(app: &App, auth: &Auth, body: &Value) -> Result<Option<Value>, Failure> {
+    let Some(Value::Map(record)) = body.get("record") else {
+        return Ok(None);
+    };
+    let mut mended: Option<Map> = None;
+    for name in ["avatar", "banner"] {
+        let old = record.get(name).and_then(old_blob);
+        let Some(cid) = old.and_then(|cid| Cid::parse(cid).ok()) else {
+            continue;
+        };
+        let held = app.store.blob_held(&auth.account, &cid)?;
+        let (mime, size) = held.ok_or_else(|| write_failure(WriteError::BlobNotFound(0, cid)))?;
+        let mut json = Vec::new();
+        blob_json(&mut json, &cid, &mime, size.unsigned_abs());
+        let blob = from_json(&json).map_err(internal)?;
+        mended
+            .get_or_insert_with(|| record.clone())
+            .insert(Key(name.to_owned()), blob);
+    }
+    Ok(mended.map(|record| {
+        let mut body = Map::new();
+        body.insert(Key("record".to_owned()), Value::Map(record));
+        Value::Map(body)
+    }))
+}
+
 /// What one write of a batch does, by its `$type`: in this file's word for
 /// it, and in the word of the scopes.
 fn action_of(write: &Value) -> Result<(&'static str, Action), Failure> {
@@ -1023,6 +1067,12 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &Value) -> Handled {
             if body.get("swapRecord").is_some() {
                 expect.records.push((0, cid_field(body, "swapRecord")?));
             }
+            let mended = if exists && collection == "app.bsky.actor.profile" {
+                mended_pictures(app, auth, body)?
+            } else {
+                None
+            };
+            let body = mended.as_ref().unwrap_or(body);
             let (record, status) =
                 record_field(app, body, "record", (&collection, &rkey), validate)?;
             asked.push(Asked {
@@ -1344,12 +1394,19 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
         }
         Err(e) => return upload_failed("finishing an upload", &e),
     };
-    let mut out = b"{\"blob\":{\"$type\":\"blob\",\"ref\":{\"$link\":".to_vec();
-    json_string(&info.cid.to_string(), &mut out);
-    out.extend_from_slice(b"},\"mimeType\":");
-    json_string(&info.mime, &mut out);
-    out.extend_from_slice(format!(",\"size\":{}}}}}", info.size).as_bytes());
+    let mut out = b"{\"blob\":".to_vec();
+    blob_json(&mut out, &info.cid, &info.mime, info.size);
+    out.push(b'}');
     with(200, JSON, out)
+}
+
+/// A blob as a record names it, in JSON.
+fn blob_json(out: &mut Vec<u8>, cid: &Cid, mime: &str, size: u64) {
+    out.extend_from_slice(b"{\"$type\":\"blob\",\"ref\":{\"$link\":");
+    json_string(&cid.to_string(), out);
+    out.extend_from_slice(b"},\"mimeType\":");
+    json_string(mime, out);
+    out.extend_from_slice(format!(",\"size\":{size}}}").as_bytes());
 }
 
 /// The answer when an upload fails for a reason that is here and not in what was sent. The

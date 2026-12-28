@@ -833,11 +833,7 @@ impl Store {
     /// A row whose file is gone is not a blob that is here. A cleanup cut
     /// short can leave one, and a record must not take it up: the client
     /// is told the blob is not here, and takes it in again.
-    pub(crate) fn blob_held(
-        &self,
-        account: &Account,
-        cid: &Cid,
-    ) -> Result<Option<(String, i64)>, Error> {
+    pub fn blob_held(&self, account: &Account, cid: &Cid) -> Result<Option<(String, i64)>, Error> {
         let found: Option<(String, i64)> = self
             .conn
             .prepare_cached("SELECT mime, size FROM blob WHERE account = ?1 AND cid = ?2")?

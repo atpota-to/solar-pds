@@ -337,9 +337,17 @@ Some of what apps send is put right, as the reference does it:
   has there. So does all that [a tool brings](identity.md#an-account-that-a-tool-brings)
   in a move: a profile that has called a PNG `image/jpeg` for years can be saved
   again.
+- **A profile picture from the network's first months.** Records then named a file
+  by `cid` and `mimeType` alone, and an app that changes the name in such a profile
+  sends the picture back as it found it, which the lexicon refuses. With
+  `putRecord`, for the `avatar` and `banner` of a profile that is there already,
+  today's form is put in its place, with the type and size that the file has here.
+  If the file is not here it is a 400 `BlobNotFound`. In a batch, in a space or in
+  any other record nothing is changed.
 
 Checked by [`crates/server/tests/what_apps_send.rs`](../crates/server/tests/what_apps_send.rs).
-The files there are beginnings made by hand. Not tried: files from real cameras and phones.
+The files there are beginnings made by hand. Not tried: files from real cameras and phones,
+and a profile that is really from 2023.
 
 ### how much may be written
 

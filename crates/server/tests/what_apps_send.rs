@@ -1,7 +1,8 @@
 //! What apps send that is not quite as it should be, and what comes of it: a like
-//! that is made twice, a picture that is sent as something else, and a record that
-//! says of its picture what it is not. As the reference answers each of them, but
-//! where a test says otherwise.
+//! that is made twice, a picture that is sent as something else, a profile whose
+//! picture is named as in the network's first months, and a record that says of
+//! its picture what it is not. As the reference answers each of them, but where a
+//! test says otherwise.
 
 #![allow(
     clippy::unwrap_used,
@@ -355,6 +356,68 @@ fn a_picture_that_came_under_a_wrong_name_keeps_it() {
     let reply = app.save(&profile, json!({}));
     assert_eq!(reply.status, 200, "{}", reply.text());
     assert_eq!(app.profile(), profile);
+}
+
+#[test]
+fn a_profile_from_the_first_months_can_be_saved_again() {
+    let server = start("first-months");
+    let app = App::new(&server);
+    let avatar = app.upload("Content-Type: image/png\r\n", PNG);
+    let banner = app.upload("Content-Type: image/jpeg\r\n", &file("jpeg"));
+    let old = |blob: &Value, mime: &str| json!({"cid": blob["ref"]["$link"], "mimeType": mime});
+    let mut profile = json!({
+        "$type": PROFILE,
+        "avatar": old(&avatar, "image/png"),
+        "banner": old(&banner, "image/jpeg"),
+        "displayName": "Ann",
+    });
+    // The first profile that an account has here cannot be from then.
+    let refused = app.save(&profile, json!({}));
+    assert_eq!(refused.error(), (400, "InvalidRequest".into()));
+    bring(&server, PROFILE, "self", &profile);
+
+    // Her app shows her the profile as it is, she changes her name, and it sends all
+    // of it back.
+    profile["displayName"] = json!("Ann of the hills");
+    for (more, status) in [
+        (json!({}), json!("valid")),
+        (json!({"validate": false}), Value::Null),
+    ] {
+        // What the old form calls it counts for nothing beside what is here.
+        profile["avatar"] = old(&avatar, "image/jpeg");
+        profile["banner"] = old(&banner, "image/jpeg");
+        let reply = app.save(&profile, more);
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        assert_eq!(reply.json()["validationStatus"], status);
+        profile["avatar"] = avatar.clone();
+        profile["banner"] = banner.clone();
+        assert_eq!(app.profile(), profile);
+        profile["displayName"] = json!("Ann of the sea");
+    }
+
+    // Only what is exactly of that form, and only a picture that is here.
+    let before = app.profile();
+    let mut odd = old(&avatar, "image/png");
+    odd["alt"] = json!("me");
+    let gone = json!({"cid": Cid::of_raw(b"gone").to_string(), "mimeType": "image/png"});
+    for (avatar, error) in [
+        (odd, "InvalidRequest"),
+        (
+            json!({"cid": "nonsense", "mimeType": "image/png"}),
+            "InvalidRequest",
+        ),
+        (
+            json!({"cid": avatar["ref"]["$link"], "mimeType": ""}),
+            "InvalidRequest",
+        ),
+        (gone, "BlobNotFound"),
+    ] {
+        let mut sent = profile.clone();
+        sent["avatar"] = avatar;
+        let refused = app.save(&sent, json!({}));
+        assert_eq!(refused.error(), (400, error.into()), "{sent}");
+    }
+    assert_eq!(app.profile(), before);
 }
 
 #[test]
