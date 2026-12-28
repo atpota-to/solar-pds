@@ -1405,6 +1405,7 @@ minutes ahead, and one with it five years ahead, which is the first case above.
 - **Looking things up.** The DID document of an account here is only what the
   owner gave, and goes stale if the account's key or handle changes elsewhere. The
   server [looks once a day](#looking-at-the-identities) whether that has happened, and says so.
+  A new handle is taken over by [`solarpds announce`](identity.md#account-status).
 - **Fetching blobs.** After `solarpds import`, the blobs the records need are
   listed and not held. They are taken in from files. Only [what moves an
   account](moving.md) brings them.
@@ -1414,9 +1415,10 @@ minutes ahead, and one with it five years ahead, which is the first case above.
 - **`#sync` after an import.** An account brought in with `solarpds import` is
   announced by its first commit. The `#sync` event that the reference sends
   when an account is activated is sent here too, but an import activates
-  nothing. The firehose also carries the events of every account in the store,
-  imported ones whose document points elsewhere included; relays check the
-  host, so this is noise rather than harm.
+  nothing. `solarpds announce` sends it, once the DID names the account here. The
+  firehose also carries the events of every account in the store, imported ones
+  whose document points elsewhere included; relays check the host, so this is
+  noise rather than harm.
 - **An export under a clearing out.** Whoever deletes old records, fifty or more,
   while an export goes on [may end it](#an-export-while-the-account-writes), and the client
   sees a body with no final chunk. That is correct, and it can be asked for again.
