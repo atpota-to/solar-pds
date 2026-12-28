@@ -141,6 +141,14 @@ fn reach() -> Reach {
     }
 }
 
+/// The same with a rule for the addresses, which these are within.
+fn guarded() -> Reach {
+    Reach {
+        allowed: Some(|_| true),
+        ..reach()
+    }
+}
+
 /// Limits as those of the server, for small answers.
 fn limits() -> Limits {
     Limits {
@@ -865,6 +873,54 @@ fn when_one_fails_the_others_are_closed_too() {
     }
 }
 
+/// But for one that a stranger may have put up, which can fail as often as it likes: that
+/// closes those of such services, and never the ones to the services of the owner's choice.
+#[test]
+fn a_strangers_service_that_fails_has_no_other_opened_anew() {
+    let guarded = guarded();
+    for says in [&b""[..], LATE] {
+        let (owners, strangers) = (
+            Stand::start(true, |_, _| stays(HI)),
+            Stand::start(true, |_, _| stays(HI)),
+        );
+        let fails = Stand::start(true, move |before, _| match before {
+            0 => stays(HI),
+            _ => ends(says),
+        });
+        let kept = none_kept();
+        let ask = |stand: &Stand, reach: &Reach| {
+            let url = stand.url("/");
+            let target = target(&url).unwrap();
+            let _ = kept.request_to("GET", &target, &[], &[], &limits(), reach);
+        };
+        ask(&owners, &reach());
+        ask(&strangers, &guarded);
+        ask(&fails, &guarded);
+        assert_eq!(how_many(&kept), 3);
+        ask(&fails, &guarded);
+        assert_eq!((fails.connections(), how_many(&kept)), (2, 1));
+        ask(&owners, &reach());
+        ask(&strangers, &guarded);
+        assert_eq!((owners.connections(), strangers.connections()), (1, 2));
+    }
+    // One of the owner's that fails has all of them closed: it may well be this home that has
+    // a new address.
+    let fails = Stand::start(true, |before, _| match before {
+        0 => stays(HI),
+        _ => ends(""),
+    });
+    let strangers = Stand::start(true, |_, _| stays(HI));
+    let kept = none_kept();
+    let url = strangers.url("/");
+    let target = target(&url).unwrap();
+    let got = kept.request_to("GET", &target, &[], &[], &limits(), &guarded);
+    assert_eq!(got.unwrap().status, 200);
+    get(&kept, &fails.url("/"), &limits()).unwrap();
+    assert_eq!(how_many(&kept), 2);
+    get(&kept, &fails.url("/"), &limits()).unwrap_err();
+    assert_eq!(how_many(&kept), 0);
+}
+
 /// A connection leads to one place: a name, a port, and with TLS or without.
 #[test]
 fn another_place_never_gets_a_connection_that_leads_elsewhere() {
@@ -908,10 +964,7 @@ fn a_connection_opened_under_one_rule_is_never_used_under_the_other() {
     let stand = Stand::start(true, |_, _| stays(HI));
     let kept = none_kept();
     let url = stand.url("/");
-    let guarded = Reach {
-        allowed: Some(|_| true),
-        ..reach()
-    };
+    let guarded = guarded();
     let get = |reach: &Reach| {
         let target = target(&url).unwrap();
         let got = kept.request_to("GET", &target, &[], &[], &limits(), reach);
@@ -963,6 +1016,33 @@ fn an_address_a_stranger_gave_is_held_to_the_bounds_for_those() {
     };
     let why = ask(&long, &over);
     assert!(matches!(why, Error::Connect(_)), "{why:?}");
+}
+
+/// Whether an address is asked within those bounds shows in which connection is used, with one
+/// opened under each rule. Both are said to be for a name that nobody has to look up.
+#[test]
+fn whoever_asks_for_a_stranger_is_given_only_what_was_opened_within_bounds() {
+    let kept = none_kept();
+    let stands = [(reach(), &b"open"[..]), (guarded(), b"held")].map(|(reach, says)| {
+        let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", says.len());
+        let stand = Stand::start(true, move |_, _| stays([head.as_bytes(), says].concat()));
+        let url = stand.url("/");
+        let target = target(&url).unwrap();
+        let got = kept.request_to("GET", &target, &[], &[], &limits(), &reach);
+        assert_eq!(got.unwrap().body, says);
+        stand
+    });
+    for idle in &mut *kept.all() {
+        idle.port = 443;
+    }
+    let url = "https://a.example.com/";
+    for _ in 0..2 {
+        let got = kept.request_public("GET", url, &[], &[], &limits());
+        assert_eq!(got.unwrap().body, b"held");
+        let got = kept.request("GET", url, &[], &[], &limits());
+        assert_eq!(got.unwrap().body, b"open");
+    }
+    assert_eq!(stands.map(|stand| stand.connections()), [1, 1]);
 }
 
 /// Nobody uses one that has waited for too long, and whoever comes by has it closed.

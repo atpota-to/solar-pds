@@ -126,8 +126,10 @@ impl Kept {
                 // An end, an error, or the 408 that nobody in particular was told.
                 failed => {
                     // What is wrong with this one is most likely wrong with the others too. If
-                    // nobody answers on them, each would cost somebody the whole wait.
-                    self.all().clear();
+                    // nobody answers on them, each would cost somebody the whole wait. But a
+                    // stranger's service may fail when it likes: it closes none of the owner's.
+                    let of_a_stranger = reach.is_guarded();
+                    self.all().retain(|idle| of_a_stranger && !idle.guarded);
                     if let Err(e) = failed
                         && !is_to_be_repeated(&mut *input, &e)
                     {
