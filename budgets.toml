@@ -125,8 +125,9 @@ riscv32_with_http_flash_bytes = 183000
 # Measured: 3,721,032, at b4eaa27. Twelve small things that the reference does
 # (research/what-the-reference-has.md) added 12,928, with what the reviews of them
 # had changed, and no crate; no thread and no timer came with them either. Measured:
-# 3,733,960, at f9eb882. The ceiling stayed where it was, with 6,040 left. The
-# plan's ceiling is 6 MB.
+# 3,733,960, at f9eb882. That nobody waits any more while what the server writes by
+# itself waits for another program (docs/server.md) added 4,608. Measured: 3,738,568,
+# with 1,432 left under the ceiling. The plan's ceiling is 6 MB.
 aarch64_static_bytes = 3740000
 
 [walk]

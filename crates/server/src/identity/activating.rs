@@ -76,9 +76,10 @@ impl Settling<'_> {
         let mut done = Done::default();
         let now = self.acting(did, &mut |now| {
             let time = (self.now)();
-            let store = self.place.store();
-            may(&store, now)?;
-            done = store.take_up(&now.before, &now.seen, time)?;
+            done = self.place.write(&mut |store| {
+                may(store, now)?;
+                Ok(store.take_up(&now.before, &now.seen, time)?)
+            })?;
             Ok(())
         })?;
         Ok((now, done))

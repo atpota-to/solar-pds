@@ -1,6 +1,7 @@
 //! A store that another program is writing to, as while a repo is taken in at the command line:
 //! the server waits for that with whoever wants to write, for a while, and whoever only reads
-//! is answered meanwhile. `wind-down` waits as well, and says for what.
+//! is answered meanwhile, also if it is the server itself that wants to write. `wind-down`
+//! waits as well, and says for what.
 
 #![allow(
     clippy::unwrap_used,
@@ -16,7 +17,7 @@ mod upkeep;
 use rusqlite::Connection;
 use solarpds_store::PowerState;
 use std::time::{Duration, Instant};
-use upkeep::{Scene, app_password, says};
+use upkeep::{Scene, app_password, says, until};
 
 /// Another program that is writing to the store: this one.
 fn writer(scene: &Scene) -> Connection {
@@ -95,6 +96,33 @@ fn whoever_writes_is_told_when_to_come_back_after_five_seconds() {
     });
     other.execute_batch("ROLLBACK").unwrap();
     assert_eq!(server.post(&did, &access).0, 200);
+}
+
+/// A server looks at the identities as it starts, beside whoever asks it something, and tries
+/// that again after a minute.
+#[test]
+fn a_look_that_cannot_be_written_down_has_nobody_wait_and_is_put_off() {
+    let scene = Scene::new("busy-look");
+    let did = scene.account("ann.example.org");
+    assert_eq!(scene.store().known(&did).unwrap().looked, None);
+    scene.asked();
+    // Long enough for the other program to begin before the answer is there.
+    scene.slow(Duration::from_secs(1));
+    let server = scene.serve();
+    until("the look has asked", || !scene.asked().is_empty());
+    let other = writer(&scene);
+    let began = Instant::now();
+    // Longer than a request waits and than SQLite does by itself, one after the other and twice.
+    while began.elapsed() < Duration::from_secs(13) {
+        let asked = Instant::now();
+        assert_eq!(server.get("/xrpc/com.atproto.sync.listRepos").0, 200);
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    other.execute_batch("ROLLBACK").unwrap();
+    server.says("the identities of 1 of 1 accounts could not be looked at");
+    server.says("That is done again beside a request");
+    assert_eq!(scene.store().known(&did).unwrap().looked, None);
 }
 
 #[test]

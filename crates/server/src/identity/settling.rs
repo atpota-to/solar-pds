@@ -11,7 +11,7 @@
 //! directory's own operations say that, read back as patiently as in [`super::PAUSES`].
 
 use super::{Answers, PAUSES, changed_by_others, own_host};
-use crate::busy::{self, to_write};
+use crate::busy;
 use crate::oauth::hold;
 use crate::plc_directory::{self, SubmitError};
 use crate::respond::App;
@@ -41,11 +41,12 @@ pub enum Place<'a> {
     /// A command has it open for itself.
     Store(&'a Store),
     /// In a server it is behind the lock that every answer waits for. It is held for one
-    /// transaction at a time, and never while the directory is asked.
+    /// transaction at a time, and never while the directory is asked, nor while another
+    /// program is writing to the store: that is waited for as long as a request does.
     Server(&'a Mutex<App>),
 }
 
-/// The store for a moment.
+/// The store for a moment, to read in it.
 pub(super) enum Held<'a> {
     Store(&'a Store),
     Server(MutexGuard<'a, App>),
@@ -63,14 +64,27 @@ impl Deref for Held<'_> {
 }
 
 impl<'a> Place<'a> {
-    /// Takes the store. What this gives has to be gone before anybody else is asked.
+    /// Takes the store to read in it. What this gives has to be gone before anybody else is
+    /// asked.
     pub(super) fn store(self) -> Held<'a> {
         match self {
             Place::Store(store) => Held::Store(store),
-            // If it cannot be had for a write, whoever only reads can still have it.
-            Place::Server(app) => {
-                Held::Server(to_write(app, busy::REQUEST).unwrap_or_else(|_| hold(app)))
-            }
+            Place::Server(app) => Held::Server(hold(app)),
+        }
+    }
+
+    /// Has `act` write to the store. It is one transaction, with what is read for it, and is
+    /// done anew if another program was writing.
+    pub(super) fn write<T>(
+        self,
+        act: &mut dyn FnMut(&Store) -> Result<T, Halt>,
+    ) -> Result<T, Halt> {
+        match self {
+            Place::Store(store) => act(store),
+            Place::Server(app) => busy::write(app, busy::REQUEST, &mut |store| match act(store) {
+                Err(Halt::Store(why)) => Err(why),
+                done => Ok(done),
+            })?,
         }
     }
 }
@@ -191,7 +205,7 @@ pub struct Ending {
 }
 
 /// Whether an operation is still on its way after it was settled.
-fn stays(settled: &Settled) -> bool {
+pub(super) fn stays(settled: &Settled) -> bool {
     matches!(settled, Settled::Waits | Settled::InTheWay(_))
 }
 
@@ -367,7 +381,8 @@ impl Settling<'_> {
             tries += 1;
             if tries > TRIES {
                 if matches!(why, Error::Moved) {
-                    self.place.store().heard(did, &now.seen)?;
+                    let heard = &mut |store: &Store| Ok(store.heard(did, &now.seen)?);
+                    self.place.write(heard)?;
                 }
                 return Err(Halt::Store(why));
             }
@@ -380,8 +395,8 @@ impl Settling<'_> {
     fn settle_by(&self, now: &Present) -> Result<Settled, Halt> {
         let settle = |is_past| {
             let time = (self.now)();
-            let store = self.place.store();
-            store.settle(&now.before, &now.seen, is_past, time)
+            self.place
+                .write(&mut |store| Ok(store.settle(&now.before, &now.seen, is_past, time)?))
         };
         let settled = settle(false)?;
         let Settled::InTheWay(cid) = &settled else {
@@ -393,7 +408,7 @@ impl Settling<'_> {
         let ages = ages.and_then(|()| plc_directory::ages(&now.directory, did, self.until));
         let is_past = |(one, age): &(Cid, Duration)| one == cid && *age > WINDOW + TO_SPARE;
         if ages.is_ok_and(|ages| ages.iter().any(is_past)) {
-            return Ok(settle(true)?);
+            return settle(true);
         }
         Ok(settled)
     }
@@ -425,8 +440,9 @@ impl Settling<'_> {
         let by_others = |now: Box<Present>| {
             if let Some(found) = changed_by_others(&now, &known, kept.as_deref()) {
                 let time = (self.now)();
-                let store = self.place.store();
-                store.looked(&now.before, &now.seen, Some(&found), time)?;
+                self.place.write(&mut |store| {
+                    Ok(store.looked(&now.before, &now.seen, Some(&found), time)?)
+                })?;
                 (self.say)(&found);
             }
             Ok(now)
@@ -465,8 +481,9 @@ impl Settling<'_> {
         let signed = Signed::checked(&now.log, operation)
             .map_err(|e| Halt::Unfit(format!("the operation for {}: {e}", now.before.did)))?;
         let time = (self.now)();
-        let store = self.place.store();
-        Ok(store.keep(&now.before, &now.seen, &signed, by, &now.directory, time)?)
+        self.place.write(&mut |store| {
+            Ok(store.keep(&now.before, &now.seen, &signed, by, &now.directory, time)?)
+        })
     }
 
     /// Makes an operation, keeps it, sends it and reads back what became of it. What is on its
@@ -523,8 +540,8 @@ impl Settling<'_> {
                 let is_here = now.before.account == Here::Active;
                 if maker.then() == Then::Change && is_here && now.before.is_named_by(&now.seen) {
                     let time = (self.now)();
-                    let store = self.place.store();
-                    store.take_up(&now.before, &now.seen, time)?;
+                    self.place
+                        .write(&mut |store| Ok(store.take_up(&now.before, &now.seen, time)?))?;
                 }
                 return Ok(());
             };
@@ -559,7 +576,7 @@ impl Settling<'_> {
     /// Writes down that somebody else changed the DID since an operation was made that is over
     /// now, and gives that. Not if it was to have the account arrive and is not what did: what is
     /// done with a DID whose account is elsewhere is nothing that this store was to know.
-    fn others_since(&self, kept: &Operation, now: &Present) -> Result<Option<String>, Error> {
+    fn others_since(&self, kept: &Operation, now: &Present) -> Result<Option<String>, Halt> {
         let mut links = now.seen.chain.links().iter();
         if kept.maker.then() == Then::Arrive && links.all(|link| link.cid != *kept.signed.cid()) {
             return Ok(None);
@@ -572,12 +589,12 @@ impl Settling<'_> {
 
     /// Sends what is kept, and reads back.
     fn send(&self, did: &str, kept: Box<Operation>, is_first: bool) -> Result<End, Halt> {
-        let is_kept = is_first || {
-            let store = self.place.store();
-            let before = store.before(did)?;
-            let is_it = |there: &Operation| there.signed.cid() == kept.signed.cid();
-            before.operation.as_deref().is_some_and(is_it) && store.send_again(&before)?
-        };
+        let is_kept = is_first
+            || self.place.write(&mut |store| {
+                let before = store.before(did)?;
+                let is_it = |there: &Operation| there.signed.cid() == kept.signed.cid();
+                Ok(before.operation.as_deref().is_some_and(is_it) && store.send_again(&before)?)
+            })?;
         // What is not kept any more is not sent. What became of it is read all the same.
         let refused = match is_kept.then(|| self.submit(did, &kept, kept.signed.bytes())) {
             None | Some(Ok(()) | Err(SubmitError::Unknown(_))) => None,
@@ -603,7 +620,9 @@ impl Settling<'_> {
             return Ok(End::Stays(why));
         }
         let time = (self.now)();
-        let is_gone = self.place.store().not_taken(&now.before, &now.seen, time)?;
+        let is_gone = self
+            .place
+            .write(&mut |store| Ok(store.not_taken(&now.before, &now.seen, time)?))?;
         if is_gone {
             return Ok(End::Refused(why));
         }
@@ -700,7 +719,8 @@ impl Settling<'_> {
         key: Option<&SigningKey>,
         forget: bool,
     ) -> Result<End, Halt> {
-        if forget && self.place.store().let_go_of_odd(did)? {
+        let let_go = &mut |store: &Store| Ok(store.let_go_of_odd(did)?);
+        if forget && self.place.write(let_go)? {
             (self.say)(&format!(
                 "what was kept of {did} and its way could not be read, and is gone"
             ));
@@ -828,16 +848,17 @@ impl Settling<'_> {
     /// Has the store let go of what is on its way and close the door. If it is about a change
     /// and none is on its way, nothing is done.
     fn let_go(&self, did: &str, is_change: bool, forget: bool) -> Result<End, Halt> {
-        let store = self.place.store();
-        let before = store.before(did)?;
-        let kept = before.operation.as_ref().map(|kept| kept.maker);
-        match kept {
-            Some(maker) if (maker.then() == Then::Change) != is_change => {
-                return Err(Halt::Store(Error::OnItsWay(maker)));
+        self.place.write(&mut |store| {
+            let before = store.before(did)?;
+            let kept = before.operation.as_ref().map(|kept| kept.maker);
+            match kept {
+                Some(maker) if (maker.then() == Then::Change) != is_change => {
+                    return Err(Halt::Store(Error::OnItsWay(maker)));
+                }
+                None if is_change => {}
+                _ => store.close_door(&before, forget)?,
             }
-            None if is_change => {}
-            _ => store.close_door(&before, forget)?,
-        }
-        Ok(kept.map_or(End::Nothing, End::LetGo))
+            Ok(kept.map_or(End::Nothing, End::LetGo))
+        })
     }
 }

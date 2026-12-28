@@ -60,3 +60,23 @@ fn whether_somebody_else_is_writing_is_known_without_waiting() {
     other.execute_batch("ROLLBACK").unwrap();
     store.ready_to_write().unwrap();
 }
+
+#[test]
+fn a_write_at_once_does_not_wait_and_the_next_does_again() {
+    let dir = TempDir::new("at-once");
+    let path = dir.file("s.db");
+    let store = Store::open(&path).unwrap();
+    let other = Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let began = std::time::Instant::now();
+    let done = store.at_once(|| store.serve_as(&served("one.test")));
+    assert!(done.unwrap().unwrap_err().is_busy());
+    assert!(began.elapsed() < std::time::Duration::from_secs(1));
+    let lets_go = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        other.execute_batch("ROLLBACK").unwrap();
+    });
+    store.serve_as(&served("one.test")).unwrap();
+    lets_go.join().unwrap();
+    assert_eq!(store.served().unwrap(), Some(served("one.test")));
+}

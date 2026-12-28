@@ -1124,7 +1124,7 @@ as long as the kernel keeps them, and has allocated no more.
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 6.6 MiB (6,716 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 8 KiB | |
-| the static binary for 64-bit ARM | 3,733,960 bytes | 6 MB |
+| the static binary for 64-bit ARM | 3,738,568 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how
@@ -1394,13 +1394,28 @@ begin (`BEGIN IMMEDIATE`, and back). If not, it lets go of the lock and tries ag
 after a few milliseconds, then after a tenth of a second each time, for five seconds. Whoever
 only reads is answered meanwhile, and so are those of this server's [own
 pages](oauth.md#the-places) on which nothing can be changed. After that the answer is 503 with `Retry-After: 5`,
-and with OAuth `temporarily_unavailable`. What the server writes by itself waits for a
-minute.
+and with OAuth `temporarily_unavailable`. What the server writes by itself waits for five
+seconds or for a minute, and is tried again later if that was for nothing.
 
 Between the trying and the write another program can still get in first. Then that
-one request waits as before, and is told the same if it takes too long.
+one request waits as before, for five seconds at the most and with everybody behind it,
+and is told the same if it takes too long.
 [Checked](../crates/cli/tests/busy_store.rs) with the store held for three seconds and
 for ten.
+
+What the server writes by itself has no such gap: the looks at the identities, what came
+of telling other servers, and who wrote in a space that is here. Nor has what is noted of
+a DID while a tool moves its account, but for the account that `createAccount` makes. There
+the write itself is tried, and SQLite is told not to wait for it
+([`busy.rs`](../crates/server/src/busy.rs)). It is one transaction, so one that was too
+late has done nothing, and is done anew once the lock was free for the others.
+
+*Since 28 December 2026.* Before that a [look at the identities](#looking-at-the-identities)
+could have everybody wait for five seconds: if another program began to write in the
+moment before the look was written down, and always if that program took longer than ten
+seconds. The test above failed by it on GitHub, where the emulated machine is slow enough
+for the first look to be still under way when the test begins to write. Who wrote in a space
+was written down without any trying before it.
 
 ## a clock that is wrong
 

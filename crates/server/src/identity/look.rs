@@ -2,7 +2,7 @@
 
 use super::activating::changing;
 use super::same_address;
-use super::settling::{Halt, Present, Settling, told};
+use super::settling::{Halt, Present, Settling, stays, told};
 use solarpds_drisl::Value;
 use solarpds_repo::plc;
 use solarpds_store::{Chain, Error, Here, Known, Maker, Operation, Settled, Then};
@@ -269,17 +269,18 @@ impl Settling<'_> {
         now: &Present,
         was: &Chain,
         kept: Option<&Operation>,
-    ) -> Result<Option<String>, Error> {
-        let store = self.place.store();
-        let known = Known {
-            chain: Some(was.clone()),
-            ..store.known(&now.before.did)?
-        };
-        let found = changed_by_others(now, &known, kept);
-        if found.is_some() {
-            store.looked(&now.before, &now.seen, found.as_deref(), (self.now)())?;
-        }
-        Ok(found)
+    ) -> Result<Option<String>, Halt> {
+        self.place.write(&mut |store| {
+            let known = Known {
+                chain: Some(was.clone()),
+                ..store.known(&now.before.did)?
+            };
+            let found = changed_by_others(now, &known, kept);
+            if found.is_some() {
+                store.looked(&now.before, &now.seen, found.as_deref(), (self.now)())?;
+            }
+            Ok(found)
+        })
     }
 
     /// Looks at the DID of an account: settles what is on its way, unless writes are closed,
@@ -313,18 +314,25 @@ impl Settling<'_> {
                 }
             }
         }
-        self.acting(did, &mut |now| {
-            // What a command has done meanwhile is known by now.
-            if kept.is_none() {
-                known = self.place.store().known(did)?;
-            }
-            let found = finding(now, &known, kept.as_deref(), address);
-            let time = (self.now)();
-            let store = self.place.store();
-            store.looked(&now.before, &now.seen, found.as_deref(), time)?;
-            look.found = found;
+        let looked = self.acting(did, &mut |now| {
+            look.found = self.place.write(&mut |store| {
+                // What a command has done meanwhile is known by now.
+                if kept.is_none() {
+                    known = store.known(did)?;
+                }
+                let found = finding(now, &known, kept.as_deref(), address);
+                store.looked(&now.before, &now.seen, found.as_deref(), (self.now)())?;
+                Ok(found)
+            })?;
             Ok(())
-        })?;
-        Ok(look)
+        });
+        if looked.is_err()
+            && let Some((_, settled, told)) = &look.settled
+            && !stays(settled)
+        {
+            // The store has nothing of it any more, so no other look can say it.
+            (self.say)(told);
+        }
+        looked.map(|_| look)
     }
 }

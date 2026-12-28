@@ -15,8 +15,9 @@ use solarpds_space::Policy;
 use solarpds_store::space::{Hosted, Listener as Registered};
 use solarpds_syntax::{Did, SpaceRef, Tid};
 use solarpds_testkit::run::is_emulated;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// The method a space's host is told with.
 pub(in crate::space) const REPO_UPDATE: &str = "com.atproto.space.notifyRepoUpdate";
@@ -1456,6 +1457,36 @@ fn a_policy_that_changes_while_the_app_is_asked_is_what_counts() {
     until("the app is not asked", || world.count_asked(CHECK) == 1);
     settle(&home);
     assert_eq!((writers(&home, &space), owed(&home)), (vec![], vec![]));
+}
+
+/// Another program begins to write while the app is asked. What the app said is
+/// written down after that, and nobody who reads waits with it.
+#[test]
+fn what_an_app_said_waits_for_another_program_and_nobody_waits_with_it() {
+    let (world, home, _, ben, space) = managed();
+    let other = rusqlite::Connection::open(&home.server.path).unwrap();
+    let other = Arc::new(Mutex::new(other));
+    let begins = other.clone();
+    world.does(CHECK, move |_| {
+        hold(&begins).execute_batch("BEGIN IMMEDIATE").unwrap();
+        says(200, json!({"read": true, "write": true}))
+    });
+    let path = "com.example.note/a";
+    let rev = home.server.write(&ben, &space, path, &note("a"));
+    until("the app is not asked", || world.count_asked(CHECK) == 1);
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(3) {
+        let asked = Instant::now();
+        assert_eq!(owed(&home), [0]);
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    hold(&other).execute_batch("ROLLBACK").unwrap();
+    until("what the app said is lost", || {
+        writers(&home, &space) == [(ben.did.clone(), rev.clone())]
+    });
+    settle(&home);
+    assert!(owed(&home).is_empty());
 }
 
 /// Ann has an account here that is not active, with her space, as when she is

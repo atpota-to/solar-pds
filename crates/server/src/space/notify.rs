@@ -15,6 +15,7 @@ use super::managed::access;
 use super::memory::short;
 use super::notifier::News;
 use super::{Call, Caller, Given, Office, caller, passing};
+use crate::busy;
 use crate::oauth::{Errand, Missing, hold};
 use crate::respond::procedure::nothing;
 use crate::respond::{Failure, Response, internal, invalid, named};
@@ -300,17 +301,15 @@ pub(super) fn accept(
     for _ in 0..TRIES {
         let policy = hosted.policy().ok_or(Refused::No)?;
         let asked = may(office, errand, &hosted, policy, word, member)?;
-        let app = office.app();
-        let now = office.memory.spaces.now_micros();
-        let store = app.store();
-        if store.account_status(&hosted.account)?.is_some() {
-            // It was turned off while the app was asked, by a command, which
-            // is a program of its own.
-            return Err(Refused::Here(caller::not_active()));
-        }
-        match store.space_wrote(&hosted, asked, word.repo, word.rev, &word.data, now) {
-            Ok(step) => {
-                if let Some(step) = step {
+        let written = busy::write(office.mutex(), busy::REQUEST, &mut |store| {
+            if store.account_status(&hosted.account)?.is_some() {
+                return Ok(None);
+            }
+            let now = office.memory.spaces.now_micros();
+            let step = store.space_wrote(&hosted, asked, word.repo, word.rev, &word.data, now);
+            Ok(Some(match step {
+                Ok(None) => Ok(()),
+                Ok(Some(step)) => {
                     let news = News::Wrote {
                         did: word.repo.as_str().into(),
                         rev: word.rev,
@@ -319,13 +318,20 @@ pub(super) fn accept(
                     // With the store in hand, so that steps are told of in
                     // the order they were made in.
                     office.notifier.changed(&hosted.uri, news, step);
+                    Ok(())
                 }
-                return Ok(());
-            }
+                Err(SpaceError::Store(why)) => return Err(why),
+                Err(why) => Err(why),
+            }))
+        })?;
+        match written {
+            // It was turned off while the app was asked, by a command, which
+            // is a program of its own.
+            None => return Err(Refused::Here(caller::not_active())),
+            Some(Ok(())) => return Ok(()),
             // It is no longer the policy that the app was asked under.
-            Err(SpaceError::NotJudged) => drop(app),
-            Err(why) => {
-                drop(app);
+            Some(Err(SpaceError::NotJudged)) => {}
+            Some(Err(why)) => {
                 if let SpaceError::TooMany(_) = why {
                     let line = format!(
                         "word of a writer was turned away from {}: {why}",
