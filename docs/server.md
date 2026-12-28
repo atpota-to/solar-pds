@@ -136,7 +136,7 @@ either.
 | `com.atproto.server.refreshSession` | new tokens for a refresh token, which is used up; one used twice at once, as by two requests racing, gives the same replacement both times |
 | `com.atproto.server.getSession`, `deleteSession` | who is signed in; signing out, which ends the refresh token. A session that a tool has at the [door](identity.md#an-account-that-a-tool-brings) of a move is not ended by it: that is as good as the door, and `solarpds let-in` or `let-out` with `--close` ends both |
 | `com.atproto.server.listAppPasswords`, `revokeAppPassword` | what the account's app passwords are called, when each was made and whether it is privileged, newest first; taking one away, which is a 200 also if there is none by that name. An app that signed in with OAuth may do neither. See [below](#what-one-app-password-can-do-to-another) |
-| `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must keep to the data model, and its `$type`, if it has one, must be its collection; one without is given it. Then it is checked against its lexicon, as [below](#records-and-their-lexicons) says |
+| `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must keep to the data model, and its `$type`, if it has one, must be its collection; one without is given it. Then it is checked against its lexicon, as [below](#records-and-their-lexicons) says. A like, repost, follow or block that `createRecord` makes [takes the place of an older one](#what-is-put-right) |
 | `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them. Also taken with a service token in place of a session, as Bluesky's video service uploads a video: one the account signed (see `getServiceAuth`) for this server and this method, not expired, checked against the key the account's DID document names, as the reference checks it |
 | `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given, but for the birth date and [how old somebody is](#how-old-somebody-is). Each must name its kind; unlike the reference, they are not checked against the lexicon |
 | `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management, nor for what one server tells another of a space; for direct messages, only with a privileged app password. The reference gives any app password a token for the service that has them if it names no method, which would do for all of them; here that takes a privileged one too |
@@ -176,14 +176,14 @@ over real connections, and by the reference's own client library,
 `@atproto/api`, which the Bluesky app is built on
 ([`tools/compare-client.sh`](../tools/compare-client.sh)): it signed in,
 posted, uploaded an image and posted it, edited the profile twice as the
-app does, liked and unliked, deleted a post, kept preferences through its
-own helpers, was told how old the account's owner is and not their birth
-date, asked for a service token, which the reference's own
+app does, liked and unliked, liked twice and unliked once, deleted a post, kept
+preferences through its own helpers, was told how old the account's owner is and
+not their birth date, asked for a service token, which the reference's own
 verifier accepted, read its timeline and its direct messages through the
 server (see [passing requests on](#passing-requests-on)), was refused what
 is about the account with the command that does it, listed the app passwords
 and revoked one, uploaded a video with a service token and no session, as the
-video service does, and posted it, refreshed and signed out, nineteen checks in
+video service does, and posted it, refreshed and signed out, twenty checks in
 all; then Bluesky's relay code read every commit it made, with no failures. The
 video service itself has not been asked: it would look up the account's DID.
 
@@ -301,6 +301,27 @@ from compiled code. Integers are held, as the reference holds them in records,
 to what a JavaScript number keeps exactly; `$type` inside a record is taken as
 the reference takes it, both where a field names an object and in a union; and
 `applyWrites` takes 200 writes at most.
+
+### what is put right
+
+Some of what apps send is put right, as the reference does it:
+
+- **A like that is there already.** A like, repost, follow or block made with
+  `createRecord` takes the place of any older one of the same post or account. An
+  app that lost the answer and asks again would otherwise leave two, and taking
+  one back would leave the other. The older ones are deleted in the commit that
+  makes the new one, before it, and the answer is that of the new one alone. It
+  counts as one new record, and an app that may make likes and not delete any may
+  do this. With `validate: false` nothing gives way, nor for what `putRecord`,
+  `applyWrites` or the command line writes, nor in a space.
+
+  Only the newest hundred of the collection are looked at, and 256 KiB of them at
+  most: an older one stays beside the new one, where the reference finds it however
+  old it is. And a new one at the very record key of the old is refused, where the
+  reference deletes one and makes the other at the same place in one commit:
+  Bluesky's relay code takes no commit that names a place twice.
+
+Checked by [`crates/server/tests/what_apps_send.rs`](../crates/server/tests/what_apps_send.rs).
 
 ### how much may be written
 

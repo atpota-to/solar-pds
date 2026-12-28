@@ -714,6 +714,8 @@ impl<'a> Posts<'a> {
                     .map(|(one, _)| one.here)
                     .enumerate()
                     .collect(),
+                // What came is what the other server has, doubles and all.
+                is_only_one: false,
             };
             match self
                 .store

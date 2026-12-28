@@ -14,7 +14,7 @@ use common::{Repo, TempDir};
 use solarpds_drisl::{Cid, Encoder, Value};
 use solarpds_mst::{MemoryStore, Visit, WalkOptions, walk};
 use solarpds_repo::{CarReader, Commit, Curve, RepoOp, SigningKey, invert};
-use solarpds_store::{ImportOptions, RecordWrite, Store, WriteError};
+use solarpds_store::{Expect, ImportOptions, RecordWrite, Store, WriteError};
 use solarpds_syntax::Tid;
 use solarpds_testkit::Rng;
 use std::collections::BTreeMap;
@@ -995,4 +995,157 @@ fn deactivated_and_activated() {
     assert!(reader.next().is_none());
     // And it takes writes again.
     store.write(DID, &write, START + 7).unwrap();
+}
+
+const FOLLOW: &str = "app.bsky.graph.follow";
+
+/// A follow of an account, `filler` bytes longer than it has to be.
+fn follow(whom: &str, filler: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    Encoder::new(&mut out)
+        .map(3)
+        .text("$type")
+        .text(FOLLOW)
+        .text("filler")
+        .text(&"f".repeat(filler))
+        .text("subject")
+        .text(whom);
+    out
+}
+
+/// The follows of a store, oldest first.
+fn follows(store: &Store) -> Vec<String> {
+    let paths = exported(store).into_keys();
+    paths
+        .filter_map(|path| Some(path.strip_prefix(FOLLOW)?.trim_matches('/').to_owned()))
+        .collect()
+}
+
+/// Writes a follow that is to be the only one of its account.
+fn follow_once(
+    store: &Store,
+    rkey: &str,
+    record: &[u8],
+    at: u64,
+) -> Result<solarpds_store::Committed, WriteError> {
+    let write = RecordWrite::Create {
+        collection: FOLLOW,
+        rkey,
+        record,
+    };
+    let expect = Expect {
+        is_only_one: true,
+        ..Expect::default()
+    };
+    store.write_expecting(DID, &[write], at, &expect)
+}
+
+/// The older ones go in the commit that brings the new one, before it, and a relay finds
+/// that commit good.
+#[test]
+fn a_new_follow_takes_the_place_of_older_ones() {
+    let dir = TempDir::new("follows");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let made = store.create_account(DID, &key(), START).unwrap();
+    let create = |rkey: &'static str, record: &'static [u8]| RecordWrite::Create {
+        collection: FOLLOW,
+        rkey,
+        record,
+    };
+    let ann: &'static [u8] = Box::leak(follow("did:plc:ann", 0).into_boxed_slice());
+    let ann_again: &'static [u8] = Box::leak(follow("did:plc:ann", 1).into_boxed_slice());
+    let bo: &'static [u8] = Box::leak(follow("did:plc:bo", 0).into_boxed_slice());
+    // Whoever does not ask for it gets both.
+    let several = [create("a", ann), create("b", bo), create("c", ann_again)];
+    let first = store.write(DID, &several, START + 1).unwrap();
+    assert_eq!(follows(&store), ["a", "b", "c"]);
+
+    let second = follow_once(&store, "d", ann, START + 2).unwrap();
+    assert_eq!(follows(&store), ["b", "d"]);
+    // The answer has the one record that was asked for, and the event all three.
+    assert_eq!(second.records, [Some(Cid::of_drisl(ann))]);
+    let path = |rkey: &str| format!("{FOLLOW}/{rkey}");
+    let ops = [
+        RepoOp::Delete {
+            path: path("c"),
+            prev: Cid::of_drisl(ann_again),
+        },
+        RepoOp::Delete {
+            path: path("a"),
+            prev: Cid::of_drisl(ann),
+        },
+        RepoOp::Create {
+            path: path("d"),
+            cid: Cid::of_drisl(ann),
+        },
+    ];
+    assert_eq!(second.ops, ops);
+    let events = store.events_after(made.seq.unwrap(), 100).unwrap();
+    assert_eq!(events.len(), 2);
+    let seq = |made: &solarpds_store::Committed| made.seq.unwrap();
+    let start = {
+        let events = store.events_after(0, 100).unwrap();
+        let (_, frame) = events
+            .iter()
+            .find(|(n, _)| *n == made.seq.unwrap())
+            .unwrap();
+        check_commit_event(frame, seq(&made), &key(), None).0
+    };
+    let before = (start.rev, start.data);
+    let (then, _) = check_commit_event(&events[0].1, seq(&first), &key(), Some(before));
+    let (_, told) = check_commit_event(
+        &events[1].1,
+        seq(&second),
+        &key(),
+        Some((then.rev, then.data)),
+    );
+    assert_eq!(told, ops);
+
+    // One at the very same place is refused as ever, and takes nothing with it.
+    store
+        .write(DID, &[create("e", ann_again)], START + 3)
+        .unwrap();
+    let refused = follow_once(&store, "e", ann, START + 4).unwrap_err();
+    assert!(
+        format!("{refused:?}").contains("AlreadyExists"),
+        "{refused:?}"
+    );
+    assert_eq!(follows(&store), ["b", "d", "e"]);
+}
+
+/// The newest hundred are looked at, and no more than 256 KiB of them: an older one stays
+/// beside the new one.
+#[test]
+fn a_follow_from_long_ago_is_not_looked_for() {
+    let dir = TempDir::new("follows-from-long-ago");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    store.create_account(DID, &key(), START).unwrap();
+    let write = |rkey: &str, whom: &str, filler: usize, at: u64| {
+        let record = follow(whom, filler);
+        let write = RecordWrite::Create {
+            collection: FOLLOW,
+            rkey,
+            record: &record,
+        };
+        store.write(DID, &[write], START + at).unwrap();
+    };
+    write("a", "did:plc:ann", 0, 1);
+    write("b", "did:plc:bo", 0, 2);
+    for n in 0..99 {
+        write(&format!("c{n:02}"), &format!("did:plc:{n}"), 0, 3 + n);
+    }
+    // Bo's is the hundredth, and Ann's the one before it.
+    follow_once(&store, "d", &follow("did:plc:bo", 0), START + 200).unwrap();
+    let kept = follows(&store);
+    assert!(!kept.contains(&"b".to_owned()) && kept.contains(&"d".to_owned()));
+    follow_once(&store, "e", &follow("did:plc:ann", 0), START + 201).unwrap();
+    assert!(follows(&store).contains(&"a".to_owned()));
+
+    write("f", "did:plc:cy", 0, 202);
+    write("g", "did:plc:dee", 200_000, 203);
+    write("h", "did:plc:eve", 100_000, 204);
+    follow_once(&store, "i", &follow("did:plc:cy", 0), START + 205).unwrap();
+    follow_once(&store, "j", &follow("did:plc:dee", 0), START + 206).unwrap();
+    let kept = follows(&store);
+    assert!(kept.contains(&"f".to_owned()) && !kept.contains(&"g".to_owned()));
 }

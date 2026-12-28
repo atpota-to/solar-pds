@@ -984,7 +984,7 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &Value) -> Handled {
     }
     let mut expect = Expect {
         commit: cid_field(body, "swapCommit")?,
-        records: Vec::new(),
+        ..Expect::default()
     };
     let validate = validate_field(body)?;
     let mut asked = Vec::new();
@@ -996,6 +996,10 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &Value) -> Handled {
             let rkey = rkey_field(body, false)?.unwrap_or_else(next_rkey);
             let (record, status) =
                 record_field(app, body, "record", (&collection, &rkey), validate)?;
+            // As the reference has it: of one like, repost, follow or block sent twice, or
+            // by two devices, one is left, so that taking it back takes it back. Being let
+            // make one is enough for that. An app that wants nothing checked gets both.
+            expect.is_only_one = validate != Some(false);
             asked.push(Asked {
                 action: "create",
                 collection,

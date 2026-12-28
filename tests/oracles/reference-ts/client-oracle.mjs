@@ -91,6 +91,19 @@ await assert.rejects(
 )
 check('like and unlike')
 
+// A like that is made once more, as by an app that lost the answer to the first:
+// one is left, and taking that back leaves none.
+await agent.like(withImage.uri, withImage.cid)
+const second = await agent.like(withImage.uri, withImage.cid)
+const likes = async () => {
+  const listed = await agent.com.atproto.repo.listRecords({ repo: did, collection: 'app.bsky.feed.like' })
+  return listed.data.records.map((record) => record.uri)
+}
+assert.deepEqual(await likes(), [second.uri])
+await agent.deleteLike(second.uri)
+assert.deepEqual(await likes(), [])
+check('like twice, and unlike once')
+
 // Deleting the first post.
 await agent.deletePost(posted.uri)
 await assert.rejects(agent.com.atproto.repo.getRecord({ repo: did, collection: 'app.bsky.feed.post', rkey }))
