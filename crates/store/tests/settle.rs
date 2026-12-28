@@ -692,6 +692,36 @@ fn an_account_whose_did_gives_no_handle_goes_on_by_the_one_that_it_has() {
     assert_eq!(world.account().handle.as_deref(), Some(HANDLE));
 }
 
+/// Relays are told once more of an account that is active. Nothing else about it changes, and
+/// none is told of one that is not active or is just being copied to another server.
+#[test]
+fn relays_are_told_again_of_an_account_that_is_active() {
+    let world = World::new("settle-tell-again");
+    world.post().unwrap();
+    let (account, before) = (world.account(), world.before());
+    let events = world.events();
+    let tell = || world.store.tell_again(&world.before(), &world.seen(), NOW);
+    assert_eq!(tell().unwrap(), Done::default());
+    let all = ["#account", "#identity", "#sync"];
+    assert_eq!(told(&world, events), all);
+    assert_eq!((world.account(), world.before()), (account, before));
+
+    let run = [1; 16];
+    world
+        .store
+        .hold_writes(&world.did, &run, false, NOW)
+        .unwrap();
+    assert!(matches!(tell(), Err(Error::NoWrites(_))));
+    world.store.let_writes(&world.did, &run).unwrap();
+    assert_eq!(told(&world, events), all);
+
+    world.store.deactivate(&world.did, NOW).unwrap();
+    let events = world.events();
+    assert!(matches!(tell(), Err(Error::NoSuchAccount)));
+    assert_eq!(world.events(), events);
+    assert!(matches!(world.before().account, Here::Inactive(_)));
+}
+
 /// With new keys the head is signed anew and relays are told of it: they would believe no
 /// commit of the old key once the DID names the new one.
 #[test]

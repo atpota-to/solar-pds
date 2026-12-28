@@ -71,6 +71,7 @@ solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>
 solarpds create-account <store> --forget <did>
 solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
 solarpds activate <store> <did> [--without-asking] [--plc <url>]
+solarpds announce <store> <did> [--plc <url>]
 solarpds deactivate <store> <did>
 solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
 solarpds spaces on <store> <did> [--plc <url>]
@@ -392,6 +393,28 @@ is signed anew then with the account's key here, over the same tree and at the
 next revision: only that key is in the DID document by now, for relays and for
 the next server to check it by. Activation is refused while the DID names another key
 than the one the store signs with, since relays would refuse the repo.
+
+`solarpds announce <store> <did>` has relays told the same three things again of an
+account that is active, for when they have an old handle for it, think that it is not
+active, or miss what it wrote last. It asks the directory first, as `activate` does, and
+takes over the handle and the document that the DID has now. A server that runs on the
+store sends the events at once. Nothing in the repo changes, and only a commit that is
+not signed with the account's key here is signed anew. It is refused, and nothing is told,
+
+- if the account is not active here: `solarpds activate` tells relays as well;
+- if its DID names another key than the store signs with, or another server than the one
+  that ran on this store last, since relays take nothing of it from here then;
+- while an operation of its DID is on its way, the account is being moved away, or writes
+  are closed, and where the directory cannot be asked.
+
+What a relay does with it was tried with Bluesky's relay code in a closed network, on 28
+December 2026. It forgets what it knew of the DID, looks it up again, and passes on that
+there is something new to look up, and that the account is active. Where it stands, it
+passes on only if that is newer than what it has. So one that had missed the newest
+revision, or knew nothing of the account, had it afterwards, and passed that on. One that
+has everything passes on no more than the first two, and so an app that has lost a post
+on the way from there does not get it by this. No relay on the internet was told, and no
+AppView.
 
 A deactivated account, as in the reference: `getRepoStatus` and `listRepos`
 say `active: false` and `status: deactivated`; the sync calls and

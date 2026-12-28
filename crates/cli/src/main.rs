@@ -30,6 +30,7 @@
 //! solarpds sessions <store> <did> revoke-all
 //! solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
 //! solarpds activate <store> <did> [--without-asking] [--plc <url>]
+//! solarpds announce <store> <did> [--plc <url>]
 //! solarpds deactivate <store> <did>
 //! solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
 //! solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
@@ -153,6 +154,12 @@
 //! the key the store signs with, which it asks for; relays are told it is
 //! active, who it is and where its repo stands. `--without-asking` goes by the
 //! DID document that the store has.
+//!
+//! `announce` tells relays the same three things again of an account that is active, for
+//! when they or an app have an old handle for it, or its posts do not show. It asks the
+//! directory as `activate` does, and takes over the handle that the DID has now. It refuses
+//! an account that is not active here, or whose DID names another key, or another server
+//! than the one that runs on this store.
 //!
 //! `delete-account` takes an account that is not active, and all that is kept of it, out of
 //! the store for good. It refuses while a door is open for the account or an operation of
@@ -451,6 +458,7 @@ const USAGE: &str = "usage:
   solarpds sessions <store> <did> revoke-all
   solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
   solarpds activate <store> <did> [--without-asking] [--plc <url>]
+  solarpds announce <store> <did> [--plc <url>]
   solarpds deactivate <store> <did>
   solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
   solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
@@ -1560,6 +1568,7 @@ fn run() -> ExitCode {
                 "let-in" => letting::let_in,
                 "let-out" => letting::let_out,
                 "activate" => activating::activate,
+                "announce" => activating::announce,
                 "deactivate" => deactivate,
                 "delete-account" => deleting::delete_account,
                 "power" => power::power,

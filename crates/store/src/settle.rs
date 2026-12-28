@@ -353,6 +353,26 @@ impl Store {
     /// ([`Error::OtherKey`]). That the DID names this server's address, and that a repo has
     /// come, is for the caller.
     pub fn take_up(&self, before: &Before, seen: &Seen, now_micros: u64) -> Result<Done, Error> {
+        self.taking_up(before, seen, false, now_micros)
+    }
+
+    /// The same for an account that is active, of which relays are told once more all that
+    /// they were told when it became so.
+    ///
+    /// Refused as [`Store::take_up`] is, for an account that is not active
+    /// ([`Error::NoSuchAccount`]), and while it takes no writes ([`Error::NoWrites`]).
+    pub fn tell_again(&self, before: &Before, seen: &Seen, now_micros: u64) -> Result<Done, Error> {
+        self.taking_up(before, seen, true, now_micros)
+    }
+
+    /// Both of these.
+    fn taking_up(
+        &self,
+        before: &Before,
+        seen: &Seen,
+        is_told_again: bool,
+        now_micros: u64,
+    ) -> Result<Done, Error> {
         let tx = self.changing()?;
         let now = before.stands(&tx, seen, now_micros)?;
         let id = now.id.ok_or(Error::NoSuchAccount)?;
@@ -361,6 +381,9 @@ impl Store {
             return Err(Error::OtherKey);
         }
         let is_new = now.account != Here::Active;
+        if is_new && is_told_again {
+            return Err(Error::NoSuchAccount);
+        }
         let mut done = Done::default();
         let kept: Option<Vec<u8>> = tx
             .prepare_cached("SELECT did_doc FROM account WHERE id = ?1")?
@@ -371,6 +394,10 @@ impl Store {
         if is_new {
             crate::status::activate_in(&tx, id, &now.did, now_micros)?;
             chain::is_to_have(&tx, &now.did, seen.chain.rotation_keys())?;
+        } else if is_told_again {
+            // This may sign a commit, and what a move copies meanwhile would be of the one before.
+            crate::still::takes_writes(&tx, &now.did, Some(now_micros))?;
+            crate::status::tell_in(&tx, id, &now.did, now_micros)?;
         }
         self.finish(tx, is_new, before, &now)?;
         Ok(done)

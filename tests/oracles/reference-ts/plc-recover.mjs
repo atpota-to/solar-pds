@@ -306,6 +306,7 @@ for (const [hours, inTime] of [[71, true], [73, false]]) {
     '--repo', 'last.car'])
   assert.equal(host(did), 'new.test')
   await stopped(['activate', store, did], 'names https://new.test as its server')
+  await stopped(['announce', store, did], 'names https://new.test as its server')
   say('new keys shut out whoever has the old ones, and the owner\'s key brings the account elsewhere')
 }
 
@@ -327,6 +328,9 @@ for (const [hours, inTime] of [[71, true], [73, false]]) {
   await done(['plc', 'change', store, did, '--handle', 'other.example.com'])
   await done(['plc', 'change', store, did, '--handle', 'other.example.com'])
   assert.deepEqual(last(did).alsoKnownAs, ['at://other.example.com'])
+  const now = last(did)
+  assert.match(await done(['announce', store, did]), /its handle is other\.example\.com/)
+  assert.deepEqual(last(did), now)
   say('keys come and go, a handle changes, and the directory has it all')
 }
 

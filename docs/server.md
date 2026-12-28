@@ -635,7 +635,7 @@ without a token, and the message says what to do instead, for an app to show:
 | deleting the account | `solarpds delete-account`, and `solarpds deactivate` before that |
 | an email address, or anything sent by email | that there is none |
 | invite codes | that there are none, and `solarpds create-account` |
-| a relay's visit | `solarpds serve --crawl`, `solarpds request-crawl` |
+| a relay's visit | `solarpds serve --crawl`, `solarpds request-crawl`. For one that reads here and has an old handle, or not all of an account, there is [`solarpds announce`](identity.md#account-status) |
 | telling another server of a space, by way of this one | that this server does so itself |
 | anything of an admin | that whoever runs the server uses its commands |
 
@@ -1156,7 +1156,9 @@ If a relay takes longer than a minute to come, or comes because another process
 asked it, as `request-crawl` and `wake --crawl` do, the rule holds: it is told of
 what is written next. As long as it has read nothing yet (at the relay, `seq` is
 -1), start the server again, with `--crawl`, to have it told of the rest. Once it
-has read something it has a cursor, and the rest does not get to it.
+has read something it has a cursor, and the rest does not get to it. [`solarpds
+announce`](identity.md#account-status) then tells it of an account, and where its repo
+stands.
 
 Whether anybody reads the firehose makes no difference. The server cannot
 tell a relay from any other reader, and a stranger's reader must not hide
