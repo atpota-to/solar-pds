@@ -3,7 +3,7 @@
 //! nothing waited for that can be given.
 
 use super::*;
-use solarpds_fetch::Answer;
+use solarpds_fetch::{Answer, Error, Kept};
 use std::net::Ipv4Addr;
 
 /// A DID's document in the PLC directory.
@@ -395,6 +395,31 @@ fn one_slow_app_leaves_everybody_a_turn_and_a_place_to_wait_in_at_the_next_app()
     }
 }
 
+/// Three people whose apps name services that hang have every turn to find one, and
+/// fewer never do. How long that takes is the services' doing, and is held against nobody.
+#[test]
+fn it_takes_three_people_to_have_every_turn_to_find_a_service() {
+    let memory = World::default().memory();
+    let turns = &memory.service_turns;
+    let room = |n: u8, service| hold(&turns.state).has_room(at(service, known(n)));
+    let mut held = Vec::new();
+    for n in 1..=3 {
+        for service in [n, 10 + n].map(u64::from) {
+            assert!(room(n, service));
+            held.push(turns.take(at(service, known(n)), 0).ok().unwrap());
+            // Not one more for the same service, nor a third for another.
+            assert!(!room(n, service));
+        }
+        assert!(!room(n, 20));
+    }
+    assert!(!room(4, 20));
+    for turn in &mut held {
+        turn.began -= Duration::from_secs(3600);
+    }
+    drop(held);
+    assert_eq!(turns.take(at(20, known(1)), 0).err(), None);
+}
+
 /// How many are asked about is counted for each person who is known, at each
 /// network they are asked for from, and for each network of the others. Nobody
 /// uses up what another may have, nor one app of a person what the next may.
@@ -554,6 +579,16 @@ fn the_network_is_asked_at_public_names_over_https_and_not_once_time_is_up() {
             };
             assert!(unasked, "{url}: {refused:?}");
         }
+        // Its time is over, so that nobody would be asked by a way that is open.
+        let limits = solarpds_fetch::Limits {
+            deadline: Some(Instant::now()),
+            ..Default::default()
+        };
+        let kept = Kept::up_to(WHOLE_TURN);
+        let passed_on = Network.pass_on(&kept, "GET", url, &[], &[], &limits);
+        let why = passed_on.err();
+        let unasked = matches!(&why, Some(Error::NotPublic(_) | Error::Url));
+        assert!(unasked, "{url}: {why:?}");
     }
     let began = Instant::now();
     let asked = Network.ask(&notice(WEB), began);

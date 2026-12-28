@@ -346,6 +346,48 @@ fn whoever_has_used_up_their_own_look_ups_is_judged_by_no_old_document() {
     assert!(identity(office, &mut errand, did, false).is_ok());
 }
 
+/// The services that apps name are found by the same documents, for as long. Each person's
+/// apps may have three hundred looked up in five minutes.
+#[test]
+fn a_service_is_gone_by_for_ten_minutes_and_nobody_uses_up_the_look_ups_of_another() {
+    let here = here(&[]);
+    let view = Person::new("view", "view.test");
+    view.publish(&here.world);
+    let (one, other) = (
+        Person::new("one", "one.test"),
+        Person::new("other", "one.test"),
+    );
+    let ask = |who: &Person, did: &str| {
+        let office = Office::new(&here.app, &here.memory, &here.notifier);
+        let found = crate::respond::find_service(office, &who.did, &format!("{did}#atproto_pds"));
+        found.map_err(|refused| refused.status)
+    };
+    let found = Ok("https://view.test".to_owned());
+    for (later, asked) in [(0, 1), (A_WHILE - 60_000, 0), (60_000, 1)] {
+        here.memory.skip_ms(later);
+        assert_eq!(ask(&one, &view.did), found);
+        assert_eq!(here.asked().len(), asked);
+    }
+    // If the document cannot be had again, the last there was serves.
+    here.world.make("plc.directory", Ill::Down);
+    here.memory.skip_ms(A_WHILE);
+    assert_eq!(ask(&one, &view.did), found);
+    here.world.heal("plc.directory");
+
+    here.memory.skip_ms(A_WHILE);
+    let nobody = |n: usize| Person::new(&format!("nobody{n}"), "none.test").did;
+    for n in 0..300 {
+        assert_eq!(ask(&one, &nobody(n)), Err(503), "{n}");
+    }
+    assert_eq!(here.asked().len(), 301);
+    assert_eq!(ask(&one, &nobody(300)), Err(429));
+    // Not for whoever has used up theirs, as with people.
+    assert_eq!(ask(&one, &view.did), Err(429));
+    assert!(here.asked().is_empty());
+    assert_eq!(ask(&other, &view.did), found);
+    assert_eq!(ask(&one, &view.did), found);
+}
+
 #[test]
 fn a_look_that_found_no_turn_is_not_the_one_look_of_that_minute() {
     let here = here(&[]);
