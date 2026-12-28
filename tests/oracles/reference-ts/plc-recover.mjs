@@ -329,7 +329,7 @@ for (const [hours, inTime] of [[71, true], [73, false]]) {
   await done(['plc', 'change', store, did, '--handle', 'other.example.com'])
   assert.deepEqual(last(did).alsoKnownAs, ['at://other.example.com'])
   const now = last(did)
-  assert.match(await done(['announce', store, did]), /its handle is other\.example\.com/)
+  assert.match(await done(['announce', store, did]), /its handle, which is other\.example\.com by its DID/)
   assert.deepEqual(last(did), now)
   say('keys come and go, a handle changes, and the directory has it all')
 }
