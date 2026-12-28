@@ -858,23 +858,20 @@ fn a_service_is_looked_up_only_for_an_app_that_may_ask_it() {
         missing(&app.ask("GET", lxm, &to, ""), &rpc(lxm, service), &scope);
         assert!(world.asked().is_empty(), "{scope}");
     }
-    // Nor is one for what an app may ask of the services that are known with no scope for it.
+    // Nor is one for a record, which an app may ask of the services that are known with no
+    // scope for it.
     let app = App::new(&server, "atproto");
-    for (lxm, query) in [
-        (
-            "com.atproto.repo.getRecord",
-            "repo=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa&collection=app.bsky.feed.post&rkey=a",
-        ),
-        (
-            "com.atproto.identity.resolveHandle",
-            "handle=someone.example.com",
-        ),
-    ] {
-        world.asked();
-        let reply = app.ask("GET", &format!("{lxm}?{query}"), &to, "");
-        missing(&reply, &rpc(lxm, service), lxm);
-        assert!(world.asked().is_empty(), "{lxm}");
-    }
+    world.asked();
+    let record = "com.atproto.repo.getRecord";
+    let query = "repo=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa&collection=app.bsky.feed.post&rkey=a";
+    let reply = app.ask("GET", &format!("{record}?{query}"), &to, "");
+    missing(&reply, &rpc(record, service), record);
+    assert!(world.asked().is_empty());
+    // A handle is asked of the AppView, whatever service is named.
+    let handle = "com.atproto.identity.resolveHandle?handle=someone.example.com";
+    assert_eq!(app.ask("GET", handle, &to, "").status, 200);
+    assert_eq!(stand.only().header("authorization"), None);
+    assert!(world.asked().is_empty());
     let app = App::new(&server, &format!("atproto {}", rpc(lxm, service)));
     world.asked();
     // There is nothing at that address.

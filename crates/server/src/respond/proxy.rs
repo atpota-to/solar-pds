@@ -28,7 +28,8 @@ use solarpds_syntax::{AtIdentifier, Did, Nsid, RecordKey};
 use std::borrow::Cow;
 
 /// The largest body a request to another service may have, in bytes: what
-/// the reference allows a JSON body.
+/// the reference allows a JSON body that it reads itself. It has no bound on
+/// one that it passes on.
 pub(crate) const MAX_PROXY_BODY: usize = 150 * 1024;
 
 /// The largest answer taken from another service, in bytes, head and body
@@ -91,7 +92,8 @@ pub(crate) struct ProxyCall {
     pub method: String,
     /// What follows the `?`, as sent.
     pub query: Option<String>,
-    /// The `atproto-proxy` header.
+    /// The `atproto-proxy` header, but for a method that goes to the AppView
+    /// whatever that says.
     pub proxy_to: Option<String>,
     /// Who it says it is from.
     pub credentials: Credentials,
@@ -169,7 +171,8 @@ fn proxy_named<'r>(request: &Request<'r>) -> Option<&'r str> {
 /// account or its server, which are nobody else's to hear: see [`own`].
 /// `hosted` says whether an account, by DID or handle, is hosted here:
 /// `resolveHandle` and `getRecord` are answered here for those, and for a
-/// client with no token.
+/// client with no token. A handle that is not here is asked of the AppView,
+/// whatever the header names.
 pub(crate) fn proxy_call(
     request: &Request<'_>,
     credentials: &Credentials,
@@ -214,7 +217,10 @@ pub(crate) fn proxy_call(
         nsid: nsid.to_owned(),
         method: request.method.to_owned(),
         query: request.query.map(str::to_owned),
-        proxy_to: proxy_named(request).map(str::to_owned),
+        // The reference has its own AppView resolve a handle, whatever service is named.
+        proxy_to: proxy_named(request)
+            .filter(|_| nsid != RESOLVE_HANDLE)
+            .map(str::to_owned),
         credentials: credentials.clone(),
         headers,
     })

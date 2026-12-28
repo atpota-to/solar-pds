@@ -192,11 +192,11 @@ What a session may do is fixed when it is approved. Each method the server
 answers itself has a line in one table that says which permission it needs;
 one with no line is refused. A method it passes on needs leave to call that
 method at that service, whatever it is. Only `getRecord` and `resolveHandle`,
-for an account that is not here, go without that to the services this server
-[was told of](server.md#passing-requests-on), and those are not told who asks.
-A write is judged before any of it is written, each record of an `applyWrites`
-by itself. What is refused is a 403 `ScopeMissingError` that names the scope, as
-the reference has it.
+for an account that is not here, go without that, the first only to the services
+this server [was told of](server.md#passing-requests-on) and the second to the
+AppView, and those are not told who asks. A write is judged before any of it is
+written, each record of an `applyWrites` by itself. What is refused is a 403
+`ScopeMissingError` that names the scope, as the reference has it.
 An OAuth session can never make, list or revoke an app password, change the
 account, or get a service token for a method it was not given.
 
@@ -406,6 +406,9 @@ On purpose, each for the reason given:
     person whose request it is had typed their password. Where there are several
     accounts and the app named none, the page does not know whose it will be, and
     says that a request was answered already only after the password is typed.
+25. An app needs a scope to have another account's record asked of [a service that is
+    looked up](server.md#services-that-are-looked-up). The reference asks for none, and
+    passes `getRecord` on to whatever server the request names.
 
 And like the reference, looser than the specification:
 

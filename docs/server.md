@@ -437,9 +437,10 @@ that begins like those of spaces and is not answered here is [never asked of the
 AppView](spaces.md#what-it-answers), which has no part in them.
 `com.atproto.identity.resolveHandle` and `com.atproto.repo.getRecord` are
 answered here for an account hosted here, and for anyone else's are passed
-on for a signed-in client and not found for anyone else; the reference
-passes on the second without a token too. A browser's preflight is answered
-here, whatever it is for.
+on for a signed-in client and not found for anyone else, where the reference
+answers both without a token too. A handle is always asked of the AppView,
+whatever service the request names, as at the reference. A browser's preflight
+is answered here, whatever it is for.
 
 Before anything is sent, the access token is checked as for any signed-in
 request, and `chat.bsky.*` needs a privileged app password; without one the
@@ -459,6 +460,11 @@ and the token is for the DID it names and for
 `app.bsky.feed.getFeedSkeleton`, which the AppView hands on to the
 generator so that it knows who is asking.
 
+`app.bsky.notification.registerPush` and `unregisterPush` go by the header like any
+other method. The reference goes by the `serviceDid` in the body instead. So an app with
+a push service of its own has to name that in the header here as well, as
+`did#bsky_notif`.
+
 The address of these services is known:
 
 | service, as clients name it | address |
@@ -473,22 +479,21 @@ These are what the services' DID documents gave on 1 December 2026.
 `https://` address, or `http://` on this machine only. Any other service is
 [looked up](#services-that-are-looked-up).
 
-What goes on: the method, `GET` or `POST` (`HEAD` goes as `GET`, so the
-length sent back is the body's), the query as given, the headers
-`accept-encoding`, `accept-language`, `atproto-accept-labelers`,
-`x-bsky-topics` and any starting `x-atproto-`, and for a `POST` its body,
-up to 150 KiB, with its type and encoding. Cookies and anything else stay
-here. What comes back: the status, the body as it was given, compressed if
-the client asked for that, and the headers `content-type`,
-`content-encoding`, `content-language`, `atproto-repo-rev`,
-`atproto-content-labelers` and `retry-after`. To a browser it is then this
-server that says it, whatever the service has it be, so a policy goes with it
-under which a page can do nothing (`default-src 'none'; sandbox`). A service that cannot be
-reached is 502 `UpstreamFailure`. One that takes longer than 30 s to begin its
-answer, or then for any 64 KiB of it, is 504 `UpstreamTimeout`: that is the pace
-a client has to take answers at here, and without one a service that sent a byte
-now and then would keep its turn for as long as it liked. The log is told of
-the first nine of these in five minutes.
+What goes on: the method, `GET` or `POST` (`HEAD` goes as `GET`, so the length sent
+back is the body's), the query as given, the headers `accept-encoding`,
+`accept-language`, `atproto-accept-labelers`, `x-bsky-topics` and any starting
+`x-atproto-`, and for a `POST` its body, up to 150 KiB, where the reference has no
+bound, with its type and encoding. Cookies and anything else stay here. What comes
+back: the status, the body as it was given, compressed if the client asked for that,
+and the headers `content-type`, `content-encoding`, `content-language`,
+`atproto-repo-rev`, `atproto-content-labelers` and `retry-after`. To a browser it is
+then this server that says it, whatever the service has it be, so a policy goes with
+it under which a page can do nothing (`default-src 'none'; sandbox`). A service that
+cannot be reached is 502 `UpstreamFailure`. One that takes longer than 30 s to begin
+its answer, or then for any 64 KiB of it, is 504 `UpstreamTimeout`: that is the pace a
+client has to take answers at here, and without one a service that sent a byte now and
+then would keep its turn for as long as it liked. The log is told of the first nine of
+these in five minutes.
 
 A [service that was looked up](#services-that-are-looked-up) has 30 s for
 the whole of its answer.
@@ -524,9 +529,9 @@ of the host it names. An account that is active here is read from the store.
 That is done after everything this server can refuse by itself, such as a token
 that is no good, an app that has no scope for the service, or a method that is [never
 passed on](#what-is-never-passed-on). An app that signed in with OAuth needs that scope
-for `getRecord` and `resolveHandle` as well, which it may ask of the services above
-without one. It is done before the body is read, with the store free, and without a
-turn that another request may be waiting for.
+for `getRecord` as well, which it may ask of the services above without one. It is done
+before the body is read, with the store free, and without a turn that another request
+may be waiting for.
 
 The name has to be the document's, letter for letter. Of a document the first sixteen
 services are read, with names of up to 128 bytes and addresses of up to 512. Whoever

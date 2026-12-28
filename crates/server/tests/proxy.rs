@@ -499,11 +499,12 @@ fn the_appview_by_default_and_its_errors_as_given() {
         "",
     );
     assert_eq!(reply.error(), (400, "InvalidRequest".into()));
+    // It is asked whatever service the app names.
     let reply = call(
         &server,
         "GET",
         "com.atproto.identity.resolveHandle?handle=someone.else.test",
-        &auth,
+        &format!("{auth}atproto-proxy: did:web:elsewhere.test#bsky_appview\r\n"),
         "",
     );
     assert_eq!(
