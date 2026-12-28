@@ -1105,12 +1105,29 @@ fn a_new_follow_takes_the_place_of_older_ones() {
     store
         .write(DID, &[create("e", ann_again)], START + 3)
         .unwrap();
-    let refused = follow_once(&store, "e", ann, START + 4).unwrap_err();
-    assert!(
-        format!("{refused:?}").contains("AlreadyExists"),
-        "{refused:?}"
+    let refused = |rkey: &str, record: &[u8]| {
+        let refused = follow_once(&store, rkey, record, START + 4).unwrap_err();
+        assert_eq!(follows(&store), ["b", "d", "e"]);
+        refused.to_string()
+    };
+    // And whoever asked for one write is told of that one, not of the second in a commit
+    // that they know nothing of.
+    assert_eq!(refused("e", ann), "write 0: a record already exists there");
+    assert_eq!(refused("e/f", ann), "write 0: not a valid repo path");
+    let away = Cid::of_raw(b"a picture");
+    let mut shows = Vec::new();
+    let mut e = Encoder::new(&mut shows);
+    e.map(3).text("$type").text(FOLLOW).text("picture").map(4);
+    e.text("ref").cid(&away).text("size").int(9);
+    e.text("$type")
+        .text("blob")
+        .text("mimeType")
+        .text("image/png");
+    e.text("subject").text("did:plc:ann");
+    assert_eq!(
+        refused("f", &shows),
+        format!("write 0: blob {away} is not here")
     );
-    assert_eq!(follows(&store), ["b", "d", "e"]);
 }
 
 /// The newest hundred are looked at, and no more than 256 KiB of them: an older one stays

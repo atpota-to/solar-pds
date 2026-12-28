@@ -1021,6 +1021,9 @@ impl Store {
                 .collect();
             &all
         };
+        // The position that whoever asked knows a write by: they know nothing of those
+        // put before it.
+        let asked = |i: usize| i.saturating_sub(older.len());
 
         // The records, each checked, and the paths and CIDs the tree needs.
         let paths: Vec<String> = writes
@@ -1037,7 +1040,7 @@ impl Store {
                 continue;
             };
             let (collection, _) = write.place();
-            self.check_record(&account, i, collection, record)?;
+            self.check_record(&account, asked(i), collection, record)?;
             records.push(Some(Cid::of_drisl(record)));
         }
 
@@ -1079,7 +1082,13 @@ impl Store {
             .collect();
 
         let change = apply_writes(&mut self.nodes(&account), Some(&account.data), &tree_writes)
-            .map_err(WriteError::Tree)?;
+            .map_err(|e| {
+                WriteError::Tree(match e {
+                    TreeWriteError::InvalidPath(i) => TreeWriteError::InvalidPath(asked(i)),
+                    TreeWriteError::AlreadyExists(i) => TreeWriteError::AlreadyExists(asked(i)),
+                    e => e,
+                })
+            })?;
         let rev = Tid::next(Some(account.rev), now_micros, CLOCK_ID).ok_or(WriteError::Clock)?;
         let rev_number = rev_value(rev).ok_or(WriteError::Clock)?;
         let (commit_cid, commit_bytes) = signed(did, rev, change.root, &key);
