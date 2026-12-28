@@ -59,10 +59,10 @@ except OSError: out["dropped"] = False
 # The AppView that a timeline is asked of is pdsload itself. Each server is told so by its own setting for
 # it: arguments, or variables. Cocoon (server/handle_proxy.go, origin) and rsky ("Invalid service url") take
 # none but at https, so they have none here; of the others that are not named nobody has looked.
-VIEW = "127.0.0.1:2590"; VIEW_DID = "did:web:api.bsky.app"
+VIEW = "100.64.0.1:2590" if name == "millipds" else "127.0.0.1:2590"; VIEW_DID = "did:web:api.bsky.app"
 SEEN = {"ours": ["--service", f"{VIEW_DID}#bsky_appview=http://{VIEW}"], "vlpds": ["--appview", f"http://{VIEW},{VIEW_DID}"],
         "reference": {"PDS_BSKY_APP_VIEW_URL": "http://" + VIEW, "PDS_BSKY_APP_VIEW_DID": VIEW_DID},
-        "zds": {"ZDS_PROXY_SERVICE_URL": "http://" + VIEW}, "pdsjs": {}}
+        "zds": {"ZDS_PROXY_SERVICE_URL": "http://" + VIEW}, "pdsjs": {}, "millipds": {}}  # millipds has it in its database, from its adapter
 if name == "pdsjs":  # its settings are lines of the program that starts it
     t = open(state + "/serve.mjs").read(); u = t.replace("  plcUrl:", f'  appviewUrl: "http://{VIEW}", appviewDid: "{VIEW_DID}",\n  plcUrl:'); assert t != u; open(state + "/serve.mjs", "w").write(u)
 slowing = False
