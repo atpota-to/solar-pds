@@ -158,8 +158,9 @@ fn of_a_like_made_twice_one_is_left() {
     ] {
         let collection = record["$type"].as_str().unwrap();
         let first = app.make(&record, json!({}));
-        // The answer is that of any new record: it has a place of its own.
-        let second = app.make(&record, json!({}));
+        // The answer is that of any new record: it has a place of its own. That it is to
+        // be checked in any case changes nothing.
+        let second = app.make(&record, json!({"validate": true}));
         assert_ne!(first, second);
         let left = app.keys(collection);
         assert_eq!(left, std::slice::from_ref(&second), "{collection}");

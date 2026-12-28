@@ -302,11 +302,11 @@ they are `unknown`. The checker, [`crates/lexicon`](../crates/lexicon), takes
 the official vectors for records and for the string formats, and
 [`tools/compare-validation.sh`](../tools/compare-validation.sh) makes the same
 writes to the reference PDS (0.7.3) and to this server, valid and invalid, and
-compares the answers: all agree but the one of a type the reference knows only
-from compiled code. Integers are held, as the reference holds them in records,
-to what a JavaScript number keeps exactly; `$type` inside a record is taken as
-the reference takes it, both where a field names an object and in a union; and
-`applyWrites` takes 200 writes at most.
+compares the answers: what the check finds is the same for all but the one of a
+type the reference knows only from compiled code. Integers are held, as the
+reference holds them in records, to what a JavaScript number keeps exactly;
+`$type` inside a record is taken as the reference takes it, both where a field
+names an object and in a union; and `applyWrites` takes 200 writes at most.
 
 ### what is put right
 

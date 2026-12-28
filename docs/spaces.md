@@ -641,8 +641,8 @@ On purpose, these are the ones an app or a person may notice:
    refused.
 6. A name for spaces that is not served is [never handed to the
    AppView](#what-it-answers).
-7. A body that is no JSON, or too large, is `InvalidRequest`. A packed
-   (`Content-Encoding`) body is a 415.
+7. A body that is no JSON is `InvalidRequest`, and one that is too large a 413
+   `PayloadTooLarge`. A packed (`Content-Encoding`) body is a 415.
 8. A scope is given back in the words it was asked for.
 9. After a sleep this server asks the writers what they have. The reference
    waits to be told.

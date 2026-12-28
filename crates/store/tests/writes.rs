@@ -1159,8 +1159,8 @@ fn a_follow_from_long_ago_is_not_looked_for() {
     assert!(follows(&store).contains(&"a".to_owned()));
 
     write("f", "did:plc:cy", 0, 202);
-    write("g", "did:plc:dee", 200_000, 203);
-    write("h", "did:plc:eve", 100_000, 204);
+    write("g", "did:plc:dee", 100_000, 203);
+    write("h", "did:plc:eve", 200_000, 204);
     follow_once(&store, "i", &follow("did:plc:cy", 0), START + 205).unwrap();
     follow_once(&store, "j", &follow("did:plc:dee", 0), START + 206).unwrap();
     let kept = follows(&store);
