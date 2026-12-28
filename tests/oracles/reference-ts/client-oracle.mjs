@@ -1,11 +1,12 @@
 // Signs in to a running Solar PDS with the reference's own client library,
 // `@atproto/api`, which the Bluesky app is built on, and does what the app
 // does with the server itself: posts, uploads an image and posts it, edits
-// the profile, likes and unlikes, keeps preferences, refreshes the session
-// and signs out. Each answer is read back and checked. The account has a
+// the profile, likes and unlikes, keeps preferences, lists the app passwords
+// and revokes one, refreshes the session and signs out. Each answer is read back and checked. The account has a
 // birth date, 1990-05-17, which `solarpds birth-date` gave it.
 //
 //   node client-oracle.mjs <http:// base URL> <handle> <app password> <did> <did:key> <privileged app password>
+//     <one that is called spare, to be revoked>
 //
 // What the client asks the AppView and the chat service goes through the
 // server to `appview-standin.mjs`, which the server must have been pointed
@@ -18,7 +19,7 @@ import fs from 'node:fs'
 import { AtpAgent } from '@atproto/api'
 import { verifyJwt } from '@atproto/xrpc-server'
 
-const [, , service, handle, password, did, didKey, privilegedPassword] = process.argv
+const [, , service, handle, password, did, didKey, privilegedPassword, sparePassword] = process.argv
 if (!service || !handle || !password || !did || !didKey) {
   console.error('usage: node client-oracle.mjs <http:// base> <handle> <app password> <did> <did:key>')
   process.exit(2)
@@ -158,6 +159,22 @@ await assert.rejects(agent.com.atproto.server.createAppPassword({ name: 'another
 })
 assert.equal(agent.session?.did, did)
 check('an account call refused with the command that does it')
+
+// The app passwords, newest first, and one taken away, twice. What had signed in
+// with it is signed out at once.
+const spare = new AtpAgent({ service })
+await spare.login({ identifier: handle, password: sparePassword })
+const names = async () => {
+  const { data } = await agent.com.atproto.server.listAppPasswords()
+  for (const one of data.passwords) assert.ok(!Number.isNaN(Date.parse(one.createdAt)))
+  return data.passwords.map((one) => [one.name, one.privileged])
+}
+assert.deepEqual(await names(), [['spare', true], ['owner', true], ['oracle', false]])
+await agent.com.atproto.server.revokeAppPassword({ name: 'spare' })
+await agent.com.atproto.server.revokeAppPassword({ name: 'spare' })
+assert.deepEqual(await names(), [['owner', true], ['oracle', false]])
+await assert.rejects(spare.com.atproto.server.getSession())
+check('app passwords listed, and one revoked')
 
 // Everything that the reference answers itself about accounts and servers, by
 // its own source, is asked for here with a good token, and none of it reaches

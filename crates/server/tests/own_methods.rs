@@ -36,7 +36,7 @@ const SECRET: &str = "the-password-itself";
 
 /// What the reference registers under these names, in its `dist/api`, and this
 /// server does not answer.
-const REFERENCE_HAS: [&str; 49] = [
+const REFERENCE_HAS: [&str; 47] = [
     "com.atproto.admin.deleteAccount",
     "com.atproto.admin.disableAccountInvites",
     "com.atproto.admin.disableInviteCodes",
@@ -67,7 +67,6 @@ const REFERENCE_HAS: [&str; 49] = [
     "com.atproto.server.deactivateAccount",
     "com.atproto.server.deleteAccount",
     "com.atproto.server.getAccountInviteCodes",
-    "com.atproto.server.listAppPasswords",
     "com.atproto.server.requestAccountDelete",
     "com.atproto.server.requestEmailConfirmation",
     "com.atproto.server.requestEmailUpdate",
@@ -75,7 +74,6 @@ const REFERENCE_HAS: [&str; 49] = [
     "com.atproto.server.reserveKemKey",
     "com.atproto.server.reserveSigningKey",
     "com.atproto.server.resetPassword",
-    "com.atproto.server.revokeAppPassword",
     "com.atproto.server.updateEmail",
     "com.atproto.sync.getBlocks",
     "com.atproto.sync.getCheckout",
@@ -193,6 +191,19 @@ fn what_is_asked_about_an_account_is_never_passed_on() {
                 let headers = format!("{service}{who}");
                 not_here(&request(&server, "GET", &path, &headers, ""), &what);
             }
+        }
+    }
+    // Two that are answered here stay here as well, whatever service they name.
+    let body = json!({"name": SECRET}).to_string();
+    for service in &services {
+        let headers = format!("{service}{token}{JSON}");
+        for (method, name, body) in [
+            ("GET", "listAppPasswords", ""),
+            ("POST", "revokeAppPassword", &body),
+        ] {
+            let path = format!("/xrpc/com.atproto.server.{name}");
+            let reply = request(&server, method, &path, &headers, body);
+            assert_eq!(reply.status, 200, "{name} {service:?}");
         }
     }
     assert_eq!(heard.try_iter().collect::<Vec<_>>(), [""; 0]);
@@ -336,9 +347,7 @@ fn a_refusal_says_what_does_the_work_here_if_anything_does() {
     };
     for (name, words) in [
         ("server.createAppPassword", "`solarpds app-password`"),
-        ("server.listAppPasswords", "`solarpds app-password`"),
         ("server.createAppPassword", "at /account/passwords"),
-        ("server.revokeAppPassword", "at /account/passwords"),
         ("server.requestPasswordReset", "at /account/passwords"),
         ("server.requestPasswordReset", "`solarpds password`"),
         ("server.deactivateAccount", "`solarpds deactivate`"),

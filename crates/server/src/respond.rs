@@ -1249,13 +1249,15 @@ fn power_status(app: &App, _: &Params<'_>) -> Handled {
 /// The refusal of a write while the power state closes writes, or the clock is
 /// known to be ahead, before anything of the request is read: 503, and when to
 /// come back. Signing in, refreshing and signing out are not writes to the
-/// repo, and are taken.
+/// repo, and are taken. Nor is revoking an app password, which the page does
+/// then too.
 pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
     if matches!(
         nsid,
         "com.atproto.server.createSession"
             | "com.atproto.server.refreshSession"
             | "com.atproto.server.deleteSession"
+            | procedure::REVOKE_APP_PASSWORD
     ) {
         return None;
     }

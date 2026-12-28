@@ -196,8 +196,8 @@ for an account that is not here, go without that to the services this server
 A write is judged before any of it is written, each record of an `applyWrites`
 by itself. What is refused is a 403 `ScopeMissingError` that names the scope, as
 the reference has it.
-An OAuth session can never make an app password, change the account, or get
-a service token for a method it was not given.
+An OAuth session can never make, list or revoke an app password, change the
+account, or get a service token for a method it was not given.
 
 ### permission sets
 
@@ -397,7 +397,8 @@ On purpose, each for the reason given:
 23. What is done here with a command or on a page, such as making an app password, is
     a 501 [that names it](server.md#what-is-never-passed-on). The reference
     says that OAuth is not supported for it, which here would send people to
-    look for another way to sign in.
+    look for another way to sign in. Listing and revoking app passwords are a 403
+    here as there, since an app password may do both, and the words name the page.
 24. A request's `code_challenge` is used up for the account that approved it,
     and at the reference for everybody. It can be read in the page's address, so
     anybody with an account here who saw that could have it used up before the
@@ -437,7 +438,7 @@ And like the reference, looser than the specification:
   app asks for spaces as well, and uses them from its page with
   `@atproto/lex-space`. The rest of the internet is played on the same
   machine.
-- **The reference PDS itself.** The same script puts 85 requests to it and to
+- **The reference PDS itself.** The same script puts 87 requests to it and to
   this server, right ones and wrong ones, and compares the answers. Those
   that differ are in a list with the reason for each
   ([`oauth-oracle.mjs`](../tests/oracles/reference-pds/oauth-oracle.mjs)),

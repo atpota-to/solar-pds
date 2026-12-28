@@ -265,7 +265,9 @@ A++F++++TT com.atproto.server.deleteSession
 ++++++++++ com.atproto.server.describeServer
 A+++FFF+TT com.atproto.server.getServiceAuth
 A+++++++TT com.atproto.server.getSession
+A++FFFFFTT com.atproto.server.listAppPasswords
 A++F++++TT com.atproto.server.refreshSession
+A++FFFFFTT com.atproto.server.revokeAppPassword
 ATT+FFFFTT com.atproto.space.applyWrites
 ++++++++++ com.atproto.space.authorizeSpaceSync
 ATT+FFFFTT com.atproto.space.clearRecords

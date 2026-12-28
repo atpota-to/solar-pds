@@ -1,5 +1,6 @@
 //! What a signed-in account can ask: signing in and out, writes to its
-//! repo, blob uploads and its preferences for the app.
+//! repo, blob uploads, its preferences for the app, and which app passwords
+//! there are.
 //!
 //! An account signs in with an app password, and is given two tokens, as
 //! the reference implementation gives them: an access token for two hours
@@ -12,8 +13,8 @@
 use super::auth::{Auth, Credentials, Grant, Needs, OAUTH_SESSION, auth_failure, blob_type};
 use super::budget::{To, repo_points};
 use super::{
-    App, Failure, Handled, JSON, Params, Response, field, internal, invalid, named, went_wrong,
-    with,
+    App, Failure, Handled, JSON, Params, Response, field, internal, invalid, log, named,
+    went_wrong, with,
 };
 use crate::age::{self, DECLARED_AGE, Day, PERSONAL_DETAILS};
 use crate::moving;
@@ -23,10 +24,10 @@ use solarpds_drisl::{Cid, Key, Value, from_json, json_string, to_json};
 use solarpds_fetch::clock::TOLERATED;
 use solarpds_lexicon::Checked;
 use solarpds_oauth::scope::Action;
-use solarpds_repo::token;
+use solarpds_repo::{datetime, token};
 use solarpds_store::{
-    Account, BlobAdded, BlobError, Expect, Intake, PasswordShape, RecordWrite, WriteError,
-    password_shape,
+    Account, AppPassword, BlobAdded, BlobError, Expect, Intake, PasswordShape, RecordWrite,
+    WriteError, password_shape,
 };
 use solarpds_syntax::{AtIdentifier, Nsid, RecordKey, Tid};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -51,6 +52,11 @@ pub(crate) const GET_PREFERENCES: &str = "app.bsky.actor.getPreferences";
 /// Replacing them.
 pub(crate) const PUT_PREFERENCES: &str = "app.bsky.actor.putPreferences";
 
+/// The app passwords that the account has.
+pub(crate) const LIST_APP_PASSWORDS: &str = "com.atproto.server.listAppPasswords";
+/// Taking one away.
+pub(crate) const REVOKE_APP_PASSWORD: &str = "com.atproto.server.revokeAppPassword";
+
 /// What a procedure's body is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Takes {
@@ -63,7 +69,7 @@ pub(crate) enum Takes {
 /// The procedures this server answers, with what each takes and needs. One
 /// that needs an access token has a line in [`Auth::may_ask`] too, to say
 /// what an app signed in with OAuth needs for it.
-pub(crate) const PROCEDURES: [(&str, Takes, Needs); 9] = [
+pub(crate) const PROCEDURES: [(&str, Takes, Needs); 10] = [
     (
         "com.atproto.server.createSession",
         Takes::Json(MAX_SMALL_BODY),
@@ -105,6 +111,11 @@ pub(crate) const PROCEDURES: [(&str, Takes, Needs); 9] = [
         Needs::AccessOrService,
     ),
     (PUT_PREFERENCES, Takes::Json(MAX_WRITE_BODY), Needs::Access),
+    (
+        REVOKE_APP_PASSWORD,
+        Takes::Json(MAX_SMALL_BODY),
+        Needs::Access,
+    ),
 ];
 
 /// What a procedure takes and needs, if this server answers it.
@@ -120,10 +131,11 @@ type SignedIn = fn(&App, &Auth, &Params<'_>) -> Handled;
 
 /// The queries that need an access token. Each has a line in
 /// [`Auth::may_ask`], as above.
-pub(crate) const SIGNED_IN: [(&str, SignedIn); 3] = [
+pub(crate) const SIGNED_IN: [(&str, SignedIn); 4] = [
     ("com.atproto.server.getSession", get_session),
     (GET_PREFERENCES, get_preferences),
     ("com.atproto.server.getServiceAuth", get_service_auth),
+    (LIST_APP_PASSWORDS, list_app_passwords),
 ];
 
 /// What answers a query that needs an access token, if this server does.
@@ -323,6 +335,7 @@ pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, sent: Sen
         ("com.atproto.server.refreshSession", Some(auth)) => refresh_session(app, auth),
         ("com.atproto.server.deleteSession", Some(auth)) => delete_session(app, auth),
         (PUT_PREFERENCES, Some(auth)) => put_preferences(app, auth, body()?),
+        (REVOKE_APP_PASSWORD, Some(auth)) => revoke_app_password(app, auth, body()?),
         (_, Some(auth)) => counted(app, call, auth, body()?, sent.1),
         _ => Err(auth_failure(401, "AuthMissing", "Authentication Required")),
     });
@@ -437,6 +450,44 @@ fn delete_session(app: &App, auth: &Auth) -> Handled {
 
 fn get_session(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
     session_answer(app, &auth.account, None)
+}
+
+/// The account's app passwords, newest first. The passwords themselves are not here to be
+/// told.
+fn list_app_passwords(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
+    let mut body = b"{\"passwords\":[".to_vec();
+    for one in app.store.app_passwords(&auth.account)?.iter().rev() {
+        body.extend_from_slice(if body.ends_with(b"[") { b"{" } else { b",{" });
+        field(&mut body, "name", &one.name);
+        body.push(b',');
+        field(&mut body, "createdAt", &datetime(one.created));
+        body.extend_from_slice(format!(",\"privileged\":{}}}", one.privileged).as_bytes());
+    }
+    body.extend_from_slice(b"]}");
+    Ok(with(200, JSON, body))
+}
+
+/// Takes an app password away, and with it every session that it opened, that of whoever
+/// asks among them if it is theirs. The answer is the same if there is none by that name.
+fn revoke_app_password(app: &App, auth: &Auth, body: &Value) -> Handled {
+    let name = text(body, "name").ok_or_else(|| invalid("name is required"))?;
+    let all = app.store.app_passwords(&auth.account)?;
+    if app.store.revoke_app_password(&auth.account, name)? {
+        log(format_args!("{}", noted(name, auth, &all)));
+    }
+    Ok(nothing())
+}
+
+/// What the log is told of an app password that another one revoked. Any of them can do that
+/// to any other, so whoever runs the server can see here which did: it may be in the wrong
+/// hands.
+fn noted(name: &str, auth: &Auth, all: &[AppPassword]) -> String {
+    let is_theirs =
+        |key: &str| matches!(&auth.grant, Grant::AppPassword { key: own, .. } if own == key);
+    let by = all.iter().find(|one| is_theirs(&one.token_key));
+    let by = by.map_or("", |one| &one.name);
+    let did = &auth.account.did;
+    format!("the app password called {name:?} of {did} was revoked by an app that has {by:?}")
 }
 
 /// Whether a preference's kind is the app's, as the reference has it:
@@ -1327,6 +1378,36 @@ mod tests {
         assert_eq!(made(Some(NOW + 4 * MINUTE)), NOW + 4 * MINUTE + 1);
         assert_eq!(made(Some(NOW + 6 * MINUTE)), NOW);
         assert_eq!(made(Some(NOW + 2_000_000 * MINUTE)), NOW);
+    }
+
+    #[test]
+    fn the_log_says_which_app_password_revoked_another_and_no_name_ends_its_line() {
+        let cid = Cid::of_drisl(b"");
+        let auth = Auth {
+            account: Account {
+                id: 1,
+                did: "did:web:ada.test".into(),
+                commit: cid,
+                rev: Tid::from_parts(1, 1).unwrap(),
+                data: cid,
+                handle: None,
+            },
+            grant: Grant::AppPassword {
+                privileged: false,
+                key: "two".into(),
+            },
+        };
+        let all = [("tablet", "one"), ("old\nphone", "two")].map(|(name, key)| AppPassword {
+            name: name.into(),
+            privileged: true,
+            created: 1,
+            token_key: key.into(),
+        });
+        assert_eq!(
+            noted("tab\"let", &auth, &all),
+            "the app password called \"tab\\\"let\" of did:web:ada.test was revoked by an app that \
+             has \"old\\nphone\""
+        );
     }
 
     /// An account that leaves has everybody signed out. An app that was let in before that,

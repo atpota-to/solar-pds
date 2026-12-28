@@ -8,6 +8,8 @@
 # day after the birthdays that count, and compares what an app that is signed
 # in with an app password is told of its preferences.
 #
+# Then has that app list and revoke the app passwords on each.
+#
 #   tools/compare-validation.sh
 #
 # Needs Node and Python 3. Fetches the reference packages from npm the first
@@ -245,6 +247,45 @@ for born in births:
         for server in got:
             print(f"            {server}: {json.dumps(got[server])[:400]}")
 
-print(f"{differ} different, {len(EXPECTED)} known to be")
+# App passwords: another one made on each, and then all of them listed, and that one
+# revoked, and one that is not there, and at last the one that asks.
+second = {"reference": xrpc(reference, "com.atproto.server.createAppPassword",
+                            {"name": "second", "privileged": True}, made["accessJwt"])[1]["password"]}
+said = subprocess.run([solar_bin, "app-password", solar_store, solar_did, "create", "second", "--privileged"],
+                      check=True, capture_output=True, text=True).stdout
+second["solar"] = next(line.split(": ")[1] for line in said.splitlines() if ": " in line)
+got = {}
+for server, (base, token) in apps.items():
+    def names():
+        status, body = xrpc(base, "com.atproto.server.listAppPasswords", None, token, "GET")
+        made_at = [datetime.datetime.fromisoformat(one.pop("createdAt")) for one in body["passwords"]]
+        return status, body, made_at == sorted(made_at, reverse=True)
+    def short(answer):
+        return answer[0], (answer[1] or {}).get("error")
+    def revoke(body, token=token):
+        return short(xrpc(base, "com.atproto.server.revokeAppPassword", body, token))
+    who = "checker.test" if server == "reference" else solar_did
+    opened = xrpc(base, "com.atproto.server.createSession", {"identifier": who, "password": second[server]})[1]
+    got[server] = {
+        "all of them": names(),
+        "one revoked by nobody": revoke({"name": "second"}, None),
+        "one without a name": revoke({}),
+        "one that is not there": revoke({"name": "other"}),
+        "one that is": revoke({"name": "second"}),
+        "and once more": revoke({"name": "second"}),
+        "all that are left": names(),
+        "its session refreshed": short(xrpc(base, "com.atproto.server.refreshSession", None, opened["refreshJwt"])),
+        "its access token": short(xrpc(base, "com.atproto.server.getSession", None, opened["accessJwt"], "GET")),
+        "the one that asks": revoke({"name": "oracle"}),
+    }
+ENDS_AT_ONCE = {"its access token": "revoking ends it here at once, and at the reference it goes on for its two hours"}
+for step, answer in got["reference"].items():
+    same, known = answer == got["solar"][step], ENDS_AT_ONCE.get(step)
+    print(f"{'same' if same else 'expected' if known else 'DIFFERENT':9} app passwords, {step}: {answer}")
+    if not same:
+        print(f"            solar: {got['solar'][step]}{f', as {known}' if known else ''}")
+    differ += same == bool(known)
+
+print(f"{differ} different, {len(EXPECTED) + len(ENDS_AT_ONCE)} known to be")
 sys.exit(1 if differ else 0)
 PY

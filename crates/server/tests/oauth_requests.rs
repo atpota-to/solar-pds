@@ -1396,7 +1396,6 @@ fn an_app_cannot_reach_what_an_app_passwords_session_is_made_with() {
     }
     for nsid in [
         "com.atproto.server.createAppPassword",
-        "com.atproto.server.revokeAppPassword",
         "com.atproto.server.deactivateAccount",
         "com.atproto.identity.updateHandle",
         "com.atproto.identity.signPlcOperation",
@@ -1410,8 +1409,23 @@ fn an_app_cannot_reach_what_an_app_passwords_session_is_made_with() {
         );
         marked(&reply, nsid);
     }
-    let reply = app.get("com.atproto.server.listAppPasswords");
-    assert_eq!(reply.error(), (501, "MethodNotImplemented".into()));
+    // These are answered here for an app password, and no app that uses OAuth may ask them,
+    // whatever it was let do. It is told where a person does it.
+    for reply in [
+        app.get("com.atproto.server.listAppPasswords"),
+        app.post(
+            "com.atproto.server.revokeAppPassword",
+            &json!({"name": "phone"}),
+        ),
+    ] {
+        assert_eq!(reply.error(), (403, "Forbidden".into()));
+        assert!(
+            reply.text().contains("/account/passwords"),
+            "{}",
+            reply.text()
+        );
+        marked(&reply, "app passwords");
+    }
     assert_eq!(stand.seen().len(), 0);
     // Signing in needs no token, and is not helped by one.
     let sign_in = |password: &str| {

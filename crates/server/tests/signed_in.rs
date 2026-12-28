@@ -1,6 +1,6 @@
 //! What a signed-in account can ask, over a real connection: signing in
 //! with an app password, writes, uploads, preferences, refreshing and
-//! signing out, and what is refused.
+//! signing out, which app passwords there are, and what is refused.
 
 #![allow(
     clippy::unwrap_used,
@@ -178,11 +178,15 @@ fn get(server: &Server, nsid_and_query: &str, token: Option<&str>) -> Reply {
 }
 
 fn sign_in(server: &Server) -> (String, String) {
+    sign_in_with(server, &server.password)
+}
+
+fn sign_in_with(server: &Server, password: &str) -> (String, String) {
     let reply = post(
         server,
         "com.atproto.server.createSession",
         None,
-        &json!({"identifier": "writer.test", "password": server.password}),
+        &json!({"identifier": "writer.test", "password": password}),
     );
     assert_eq!(
         reply.status,
@@ -649,6 +653,82 @@ fn preferences_are_kept() {
         get(&server, "app.bsky.actor.getPreferences", None).status,
         401
     );
+}
+
+/// Any app password shows all of them and takes any of them away, as in the reference, one
+/// that may read messages among them, and itself. It makes none.
+#[test]
+fn app_passwords_are_listed_and_revoked() {
+    const LIST: &str = "com.atproto.server.listAppPasswords";
+    const REVOKE: &str = "com.atproto.server.revokeAppPassword";
+    const SESSION: &str = "com.atproto.server.getSession";
+    let server = start("signed-in-app-passwords", Limits::default());
+    let store = Store::open_existing(&server.path).unwrap();
+    let account = store.account(DID).unwrap().unwrap();
+    let later = 1_800_000_060_000_000;
+    let chat = store
+        .create_app_password(&account, "chat \"at\" home", true, later)
+        .unwrap();
+    // Somebody else here has one by the same name.
+    let other = "did:plc:xxxxxxxxxxxxxxxxxxxxxxxx";
+    store.create_account(other, &key(), later).unwrap();
+    let other = store.account(other).unwrap().unwrap();
+    store
+        .create_app_password(&other, "phone", false, later)
+        .unwrap();
+    let (phone, phone_refresh) = sign_in(&server);
+    let (messages, messages_refresh) = sign_in_with(&server, &chat);
+
+    let names = |token: &str| {
+        let reply = get(&server, LIST, Some(token));
+        assert_eq!(reply.status, 200);
+        reply.json()
+    };
+    let first = json!({"name": "phone", "createdAt": "2027-01-15T08:00:00.000Z",
+                       "privileged": false});
+    let both = json!({"passwords": [
+        {"name": "chat \"at\" home", "createdAt": "2027-01-15T08:01:00.000Z", "privileged": true},
+        first,
+    ]});
+    assert_eq!(names(&phone), both);
+    assert_eq!(names(&messages), both);
+
+    // Nobody else hears of them, and a refresh token is for something else.
+    let name = json!({"name": "phone"});
+    for (token, error) in [
+        (None, (401, "AuthMissing".to_owned())),
+        (Some(&*phone_refresh), (400, "InvalidToken".to_owned())),
+    ] {
+        assert_eq!(error_of(&get(&server, LIST, token)), error);
+        assert_eq!(error_of(&post(&server, REVOKE, token, &name)), error);
+    }
+    let without = post(&server, REVOKE, Some(&phone), &json!({"names": ["phone"]}));
+    assert_eq!(error_of(&without), (400, "InvalidRequest".into()));
+    assert_eq!(names(&phone), both);
+
+    // One that is not there is as good as revoked, and then one that is.
+    for name in ["tablet", "chat \"at\" home", "chat \"at\" home"] {
+        let gone = post(&server, REVOKE, Some(&phone), &json!({"name": name}));
+        assert_eq!((gone.status, gone.body.len()), (200, 0));
+        assert_eq!(gone.header("content-type"), None);
+    }
+    assert_eq!(names(&phone), json!({"passwords": [first]}));
+    let ended = get(&server, SESSION, Some(&messages));
+    assert_eq!(error_of(&ended), (400, "InvalidToken".into()));
+    let refresh = "com.atproto.server.refreshSession";
+    let ended = post(&server, refresh, Some(&messages_refresh), &json!({}));
+    assert_eq!(error_of(&ended), (400, "ExpiredToken".into()));
+    assert_eq!(get(&server, SESSION, Some(&phone)).status, 200);
+
+    // It cannot make itself another, and ends with itself.
+    let create = "com.atproto.server.createAppPassword";
+    let made = post(&server, create, Some(&phone), &json!({"name": "next"}));
+    assert_eq!(error_of(&made), (501, "MethodNotImplemented".into()));
+    assert_eq!(post(&server, REVOKE, Some(&phone), &name).status, 200);
+    let ended = get(&server, LIST, Some(&phone));
+    assert_eq!(error_of(&ended), (400, "InvalidToken".into()));
+    assert!(store.app_passwords(&account).unwrap().is_empty());
+    assert_eq!(store.app_passwords(&other).unwrap().len(), 1);
 }
 
 #[test]

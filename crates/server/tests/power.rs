@@ -1,8 +1,8 @@
 //! The server in each power state, set from another connection to the
 //! store as `solarpds wind-down`, `wake` and `power` set it: writes refused
 //! with 503 and when to come back while winding down or waking, before
-//! anything of them is read; signing in and reading as ever; and the state
-//! told at /xrpc/_status. An account of which a copy is being taken somewhere
+//! anything of them is read; signing in, revoking an app password and reading
+//! as ever; and the state told at /xrpc/_status. An account of which a copy is being taken somewhere
 //! else is told the same while the rest goes on.
 
 #![allow(
@@ -224,6 +224,19 @@ fn writes_close_while_winding_down_and_waking() {
         br#"{"preferences":[]}"#,
     );
     assert_eq!(preferences.status, 503);
+    // Taking an app password away is not, as on the account's page: it may be a thief's.
+    let account = server.owner.account(DID).unwrap().unwrap();
+    server
+        .owner
+        .create_app_password(&account, "lost", false, NOW)
+        .unwrap();
+    let revoked = server.post(
+        "com.atproto.server.revokeAppPassword",
+        "application/json",
+        br#"{"name":"lost"}"#,
+    );
+    assert_eq!(revoked.status, 200, "{}", revoked.json);
+    assert_eq!(server.owner.app_passwords(&account).unwrap().len(), 1);
     // Signing in is not, and nor is reading.
     assert_eq!(server.sign_in().status, 200);
     let listed = server.get(&format!(

@@ -113,6 +113,7 @@ either.
 | `com.atproto.server.createSession` | with a handle or DID and an app password, an access token for two hours and a refresh token for ninety days, as the reference gives them: JSON Web Tokens signed with HMAC-SHA256 under a secret the store keeps |
 | `com.atproto.server.refreshSession` | new tokens for a refresh token, which is used up; one used twice at once, as by two requests racing, gives the same replacement both times |
 | `com.atproto.server.getSession`, `deleteSession` | who is signed in; signing out, which ends the refresh token. A session that a tool has at the [door](identity.md#an-account-that-a-tool-brings) of a move is not ended by it: that is as good as the door, and `solarpds let-in` or `let-out` with `--close` ends both |
+| `com.atproto.server.listAppPasswords`, `revokeAppPassword` | what the account's app passwords are called, when each was made and whether it is privileged, newest first; taking one away, which is a 200 also if there is none by that name. An app that signed in with OAuth may do neither. See [below](#what-one-app-password-can-do-to-another) |
 | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must keep to the data model, and its `$type`, if it has one, must be its collection; one without is given it. Then it is checked against its lexicon, as [below](#records-and-their-lexicons) says |
 | `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them. Also taken with a service token in place of a session, as Bluesky's video service uploads a video: one the account signed (see `getServiceAuth`) for this server and this method, not expired, checked against the key the account's DID document names, as the reference checks it |
 | `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given, but for the birth date and [how old somebody is](#how-old-somebody-is). Each must name its kind; unlike the reference, they are not checked against the lexicon |
@@ -123,7 +124,8 @@ tokens included: each request checks that the password is still there.
 So does a token `getServiceAuth` made for an upload to this server. Signing out
 ends less: the refresh token is of no use from then on, and the access token is
 good until its two hours are over, as at the reference. Whoever may have either
-of them is shut out by revoking the password.
+of them is shut out by revoking the password. At the reference an access token
+outlives that too.
 
 An upload's service token can be used again until its time is over, an hour at
 most, by whoever has it: this server remembers none of them, as the reference
@@ -157,11 +159,47 @@ own helpers, was told how old the account's owner is and not their birth
 date, asked for a service token, which the reference's own
 verifier accepted, read its timeline and its direct messages through the
 server (see [passing requests on](#passing-requests-on)), was refused what
-is about the account with the command that does it, uploaded a video
+is about the account with the command that does it, listed the app passwords
+and revoked one, uploaded a video
 with a service token and no session, as the video service does, and
-posted it, refreshed and signed out, eighteen checks in all; then Bluesky's
+posted it, refreshed and signed out, nineteen checks in all; then Bluesky's
 relay code read every commit it made, with no failures. The video service
 itself has not been asked: it would look up the account's DID.
+
+### what one app password can do to another
+
+Any app password lists all of them and revokes any of them, itself and a
+privileged one among them, whether it is privileged or not, as at the reference.
+So an app that has a page for app passwords can show them and take them away.
+It cannot make one: that is refused, with the page
+[`/account/passwords`](oauth.md#the-places) and the command named, since whoever
+has a stolen one could make it a successor.
+
+What does that leave to whoever has a stolen one, an ordinary one too? They can
+read what the others are called and when each was made, so a name should say no
+more than every app may know. And they can revoke them, so that every app which
+signed in with one is signed out, and again with each that is made anew. That is
+a nuisance and no way in: nothing is had by it that they did not have. What
+signed in with OAuth goes on, and so do the account's own password and its page,
+where the stolen one is revoked, as with `solarpds app-password <store> <did>
+revoke <name>`.
+
+An app password that is gone is on no list any more, so the server's log has a
+line when an app revoked one: which, of which account, and what the one is called
+that the app signed in with. If that was not you, it is the one to revoke. The
+page and the command leave no such line.
+
+While [writes are closed](power.md) for want of power, revoking goes on, as on
+the page: whoever is after a thief cannot wait for the sun. On [a full
+disk](store.md#what-is-there) only the command is sure to do it. A tool that moves
+an account, with a [door](identity.md#an-account-that-a-tool-brings), may neither
+list nor revoke.
+
+Whether an app that people use shows any of this has not been tried. The
+reference's own client library did both
+([`tools/compare-client.sh`](../tools/compare-client.sh)), and the answers were
+compared with the reference's
+([`tools/compare-validation.sh`](../tools/compare-validation.sh)).
 
 ### how old somebody is
 
@@ -567,7 +605,7 @@ without a token, and the message says what to do instead, for an app to show:
 
 | what is asked for | what the message names |
 | --- | --- |
-| making, listing or revoking an app password | the page at `/account/passwords`, and `solarpds app-password` |
+| making an app password | the page at `/account/passwords`, and `solarpds app-password` |
 | a new password | the same for an app password, and `solarpds password` for the account's |
 | activating or deactivating the account | `solarpds activate`, `solarpds deactivate` |
 | a new account | `solarpds create-account`, `solarpds move-in`, and `solarpds let-in` for a tool |
@@ -584,8 +622,11 @@ The reference tells an app password's session 400 `InvalidToken` for many of
 these. The Bluesky app, as we remember it, turns that into advice to sign in
 with the main password, which would not help here; its source was not at hand to
 check, and nor has the app been seen to show the words above. An app that uses
-OAuth is given the same 501 with the same words. Only a token or a proof that is
-no good is a 401 first, as anywhere, for the app to ask again with a good one.
+OAuth is given the same 501 with the same words. Listing and revoking app
+passwords are answered here, though not for such an app: it is told 403
+`Forbidden`, as at the reference, with the words for making one. Only a token or a
+proof that is no good is a 401 first, as anywhere, for the app to ask again with a
+good one.
 
 Checked by [`crates/server/tests/own_methods.rs`](../crates/server/tests/own_methods.rs)
 with stand-ins for every service there is, which must not hear of any of it, and
@@ -1840,8 +1881,9 @@ longer the more small uploads there are (up to 1 GiB of them); the birth
 date, which no session here can set; account-management methods this
 server does not have, such as `listAppPasswords`, which were answered 400
 `InvalidToken` where they were 501 before, and are [501 again
-now](#what-is-never-passed-on), with what to do instead; and a service token that expires in
-the very second it is checked, refused here and taken by the reference.
+now](#what-is-never-passed-on), with what to do instead, but for that one, which is
+[answered](#what-one-app-password-can-do-to-another) since; and a service token that
+expires in the very second it is checked, refused here and taken by the reference.
 
 A test of the listener's, `a_connection_waiting_for_nothing_gives_up_its_place`,
 failed once while every test ran at once beside ARM tests under emulation:

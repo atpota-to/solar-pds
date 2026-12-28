@@ -392,6 +392,8 @@ const questions = {
   'an image': async (s) => upload(s, 'image/png'),
   'a video': async (s) => upload(s, 'video/mp4'),
   'an app password': async (s) => call(s, 'com.atproto.server.createAppPassword', { name: 'more' }),
+  'the app passwords': async (s) => s.use((await s.tokens()).access_token, { at: '/xrpc/com.atproto.server.listAppPasswords' }),
+  'an app password taken away': async (s) => call(s, 'com.atproto.server.revokeAppPassword', { name: 'more' }),
   'a token for a service': async (s) => s.use((await s.tokens()).access_token, { at: '/xrpc/com.atproto.server.getServiceAuth?aud=did:web:example.com&lxm=com.example.x' }),
   'a list anyone may have': async (s) => {
     const answer = await s.use((await s.tokens()).access_token, { at: `/xrpc/com.atproto.repo.listRecords?repo=${s.did}&collection=app.bsky.feed.like` })
