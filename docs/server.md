@@ -331,13 +331,14 @@ Some of what apps send is put right, as the reference does it:
   shows it under a wrong name. So an upload is kept as what its first bytes say it
   is, and the answer gives that type. What begins as a JPEG, PNG, GIF, WebP or
   AVIF is kept as one whatever the header says, except that a PNG may be called
-  `image/apng`, as one that moves is. HEIC, MP4 and WebM each begin like others of
-  their kin, and there the header stands if it names what the beginning leaves
-  open: that the film is to be shown as a `video/mp4`, that there is only sound in
-  it, or which kind of HEIF a picture is. Under any other name it is kept as what
-  it begins as. The reference goes by the bytes alone, so it calls a QuickTime
-  film sent as `video/mp4` `video/quicktime`, which no post can show. It also
-  knows many other kinds, such as PDF, which are what their header says here, or
+  `image/apng`: whether it moves shows only further in, where the reference looks
+  and this server does not. HEIC, MP4 and WebM each begin like others of their
+  kin, and there the header stands if it names what the beginning leaves open:
+  that the film is to be shown as a `video/mp4`, that there is only sound in it,
+  or which kind of HEIF a picture is. Under any other name it is kept as what it
+  begins as. The reference goes by the bytes alone, so it calls a QuickTime film
+  sent as `video/mp4` `video/quicktime`, which no post can show. It also knows
+  many other kinds, such as PDF, which are what their header says here, or
   `application/octet-stream`.
 
   What an app may upload is still held to the header, as at the reference, since that
