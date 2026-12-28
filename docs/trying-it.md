@@ -511,8 +511,10 @@ Look at each of them: a proxy may do none of this unless it is told to.
   the internet, and that has been done only on one machine.
 - **What the app offers and this server does not do.** Changing the handle or the
   password, and deleting the account, are done at the machine: `solarpds plc change
-  … --handle`, `solarpds password` and `solarpds delete-account`. The app is told so
-  when it asks. There is no email address here.
+  … --handle`, `solarpds password` and `solarpds delete-account`. A new app password is
+  made on the page [`/account/passwords`](oauth.md#the-places) or with `solarpds
+  app-password`: an app can only list and revoke them. The app is told so when it asks.
+  There is no email address here.
 
 Anything that goes wrong is worth writing down with the commands that led
 to it, and with what the log had to say.

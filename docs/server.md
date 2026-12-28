@@ -62,13 +62,14 @@ command gives it one. Everything else it has to say goes to standard error.
 | `OPTIONS` anything | permission for a web page to ask |
 | any other `/xrpc/` name | [passed on](#passing-requests-on) to another service, for somebody who is signed in, unless it is [about an account or its server](#what-is-never-passed-on). That, and what is no method's name at all, is a 501 `MethodNotImplemented` |
 
-Errors are JSON in the shape XRPC uses, with the names the lexicons give:
-`RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`, and
-`InvalidMimeType` or `InvalidSize` for a record that gives a file another type or
-size than it has here. The
-wording of the messages is ours. A browser that asks for an address where there is
-nothing is given a page that says so instead, but never under `/xrpc/`, `/.well-known/`
-or `/oauth/`.
+Errors are JSON in the shape XRPC uses, with the names that the lexicons or the
+reference give: `RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`,
+and `InvalidMimeType` or `InvalidSize` for a record that gives a file another type or
+size than it has here. Three names are this server's own: `ServiceUnavailable` for most
+503s, where the reference has `NotEnoughResources`, `MethodNotAllowed` for a 405 and
+`RequestTimeout` for a 408. So is the wording of the messages. A browser that asks for an
+address where there is nothing is given a page that says so instead, but never under
+`/xrpc/`, `/.well-known/` or `/oauth/`.
 
 Every answer has `x-content-type-options: nosniff`. What answers a request with
 a token, what a procedure answers and what comes back from another service is
@@ -214,8 +215,8 @@ revoke <name>`.
 
 An app password that is gone is on no list any more, so the server's log has a
 line when an app revoked one: which, of which account, and what the one is called
-that the app signed in with. If that was not you, it is the one to revoke. The
-page and the command leave no such line.
+that the app signed in with. If that was not you, revoke the one that the app signed in
+with. The page and the command leave no such line.
 
 While [writes are closed](power.md) for want of power, revoking goes on, as on
 the page: whoever is after a thief cannot wait for the sun. On [a full
@@ -987,9 +988,10 @@ An export ends without its last chunk, so that its reader can tell and ask again
   error of the disk or of memory: then the write fails, as it would anywhere else;
 - if the repo changes in any other way: a command writes to the account, its repo
   is taken in anew, or it is deleted;
-- if the account was written to since the export began, and then is deactivated, or
-  its handle or its DID document is set anew. An export under which nobody wrote
-  goes on past those, as it always has.
+- if the account was written to since the export began, and then is deactivated, its
+  handle or its DID document is set anew, or [`solarpds
+  announce`](identity.md#account-status) tells relays of it again. An export under which
+  nobody wrote goes on past those, as it always has.
 
 `solarpds export` is not touched by any of this: it reads the repo from one
 moment.
@@ -1491,9 +1493,9 @@ minutes ahead, and one with it five years ahead, which is the first case above.
   along as they arrive. The reference also patches a few AppView answers with
   the account's own writes that the AppView has not seen yet; here a post may
   take a moment to show up in one's own timeline.
-- **Looking things up.** The DID document of an account here is only what the
-  owner gave, and goes stale if the account's key or handle changes elsewhere. The
-  server [looks once a day](#looking-at-the-identities) whether that has happened, and says so.
+- **Looking things up.** The DID document of an account here is what the owner or a
+  command gave it last, and goes stale if the account's key or handle changes elsewhere.
+  The server [looks once a day](#looking-at-the-identities) whether that has happened, and says so.
   A new handle is taken over by [`solarpds announce`](identity.md#account-status).
 - **Fetching blobs.** After `solarpds import`, the blobs the records need are
   listed and not held. They are taken in from files. Only [what moves an

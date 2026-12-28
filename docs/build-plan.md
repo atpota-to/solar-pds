@@ -501,5 +501,6 @@ first makes the box usable with more apps sooner.
   may leave them out. What each added is in [`budgets.toml`](../budgets.toml).
 
 Decided since: a method the server does not implement is
-[passed on](server.md#passing-requests-on) to the AppView, as Cirrus does, or to
-the service the request names.
+[passed on](server.md#passing-requests-on) to the service the request names or, if it
+names none, to the AppView, as Cirrus does. Messages go to Bluesky's chat service then,
+and reports to its moderation service.

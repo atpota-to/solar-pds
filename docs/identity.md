@@ -129,7 +129,7 @@ one that moves an account, or changes what its DID says, is kept in the
 [store](store.md#an-identity-on-its-way) before it is sent, and stays there until
 the directory's own operations show what became of it. `Settling` does this, for
 the commands and for the server: `move-in` and `move-out`, `let-in` and `let-out`,
-`plc change`, `recover`, `activate` and `spaces on` go by it.
+`plc change`, `recover`, `activate`, `announce` and `spaces on` go by it.
 
 - **What is here is read first, then the directory is asked, and then the store
   does what follows if nothing has changed since.** If something has, it is all
@@ -1258,10 +1258,10 @@ the refusal to sign has the document that its owner has to publish. The look at
   whoever then asks `getRepo` for what is new since the newer one is not given
   them, and has to read the whole repo once.
 - **Keeping the documents of the accounts here up to date** by itself.
-  `create-account`, `spaces on`, `plc change`, `recover`, `activate` and the moves keep
-  what the directory gives them, and any other change is given to the store with `solarpds identity`. The
-  server looks at the operations of its accounts once a day, but only for what
-  somebody has to see to.
+  `create-account`, `spaces on`, `plc change`, `recover`, `activate`, `announce` and the
+  moves keep what the directory gives them, and any other change is given to the store
+  with `solarpds identity`. The server looks at the operations of its accounts once a day,
+  but only for what somebody has to see to.
   The documents of other people are looked up where spaces and
   [OAuth](oauth.md) need them and for [services that apps
   name](server.md#services-that-are-looked-up), `did:web` among them.

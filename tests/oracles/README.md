@@ -47,7 +47,8 @@ take a genesis operation `solarpds plc genesis` made, and make the same one
 from the same key. `solarpds plc change`, `recover` and `activate` change DIDs at the
 reference directory while others do the same with keys of every rank, up to and after
 the 72 hours, and what they do and say has to be so there
-(`reference-ts/plc-recover.mjs`). Last, the PLC directory that the tests of moving and of new
+(`reference-ts/plc-recover.mjs`). `solarpds announce` is run there as well: it has to
+leave the DID as it was, and to refuse one that names another server. Last, the PLC directory that the tests of moving and of new
 accounts have in the place of the real one, `tools/testkit/src/plc.rs`, and the
 reference directory are put the same two thousand requests, with the clock moved
 on between them, and must give the same answers (`reference-ts/plc-replay.mjs`).
@@ -67,9 +68,11 @@ same records to it and to Solar PDS, valid and invalid, and compares the
 status, the error and what each says its lexicon check found. Then it uploads
 the same files to both under right and wrong names, makes likes and follows
 twice, saves a profile whose picture is named as in the network's first months,
-and writes as much at once as may be, and compares what is kept. Last it gives
+and writes as much at once as may be, and compares what is kept. Then it gives
 the account on each the same birth dates and compares what an app is told of
-the owner's age.
+the owner's age. Last it has that app list and revoke the app passwords on each,
+and compares what each server says of itself and where it sends whoever is to
+change a password.
 
 `tools/compare-oauth.sh` has three OAuth clients sign in to a running Solar
 PDS, use what they are given and sign out: the reference's for Node
