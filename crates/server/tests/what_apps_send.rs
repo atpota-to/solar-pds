@@ -1,8 +1,8 @@
 //! What apps send that is not quite as it should be, and what comes of it: a like
 //! that is made twice, a picture that is sent as something else, a profile whose
-//! picture is named as in the network's first months, and a record that says of
-//! its picture what it is not. As the reference answers each of them, but where a
-//! test says otherwise.
+//! picture is named as in the network's first months, a record that says of its
+//! picture what it is not, and a body that is too large. As the reference answers
+//! each of them, but where a test says otherwise.
 
 #![allow(
     clippy::unwrap_used,
@@ -441,4 +441,28 @@ fn a_record_is_told_what_it_has_wrong_about_a_picture() {
     }
     let reply = app.save(&json!({"$type": PROFILE, "avatar": right}), json!({}));
     assert_eq!(reply.status, 200, "{}", reply.text());
+}
+
+/// The bound is the reference's to the byte. What is over it is refused by another status
+/// here, with 400 where the reference has 413, and before it is read.
+#[test]
+fn a_write_is_a_million_bytes_at_most() {
+    let server = start("a-million-bytes");
+    let app = App::new(&server);
+    let post = |size: usize| {
+        let with = |text: &str| {
+            json!({
+                "repo": DID,
+                "collection": "com.example.note",
+                "record": {"$type": "com.example.note", "text": text},
+            })
+        };
+        let empty = with("").to_string().len();
+        app.post(CREATE, &with(&"a".repeat(size - empty)))
+    };
+    let most = post(1_000_000);
+    assert_eq!(most.status, 200, "{}", most.text());
+    let over = post(1_000_001);
+    assert_eq!(over.error(), (400, "InvalidRequest".into()));
+    assert!(over.text().contains("1000000 bytes"), "{}", over.text());
 }

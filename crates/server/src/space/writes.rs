@@ -29,9 +29,7 @@ use solarpds_drisl::{Cid, Value};
 use solarpds_oauth::scope::{Action, SpaceNeed};
 use solarpds_space::reserved;
 use solarpds_store::WriteError;
-use solarpds_store::space::{
-    MAX_SPACE_RECORD, MAX_SPACE_WRITES, SpaceCommitted, SpaceError, SpaceWrite,
-};
+use solarpds_store::space::{MAX_SPACE_WRITES, SpaceCommitted, SpaceError, SpaceWrite};
 use solarpds_syntax::{Did, Nsid, RecordKey, RepoPath, SpaceRef};
 use std::sync::MutexGuard;
 use std::time::Duration;
@@ -297,9 +295,10 @@ struct Record {
 
 impl Record {
     /// The record `holder` has by this name, for this place in a repo. It is
-    /// checked as one for a public repo is, and by two rules more: one of the
+    /// checked as one for a public repo is, and by one rule more: one of the
     /// old kind of reference to a blob is refused, since nobody could tell
-    /// whose blob it is, and so is one too large for a reader to take.
+    /// whose blob it is. None can be too large for a reader to take, which the
+    /// store would refuse as well: the body of a write holds less.
     fn of(
         app: &App,
         holder: &Value,
@@ -309,12 +308,6 @@ impl Record {
     ) -> Result<Record, Failure> {
         let at = (collection.as_str(), rkey);
         let (bytes, status) = record_field(app, holder, name, at, validate)?;
-        if bytes.len() > MAX_SPACE_RECORD {
-            return Err(invalid(format!(
-                "Record too large: {} bytes, max {MAX_SPACE_RECORD}",
-                bytes.len()
-            )));
-        }
         if let Some(cid) = holder.get(name).and_then(first_old_blob) {
             return Err(invalid(format!("Legacy blobs are not allowed ({cid})")));
         }

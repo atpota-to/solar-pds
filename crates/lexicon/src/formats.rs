@@ -304,7 +304,7 @@ pub fn language(s: &str) -> bool {
     {
         i += 1;
     }
-    // A set, not a list: a record may be two megabytes, and nothing says how
+    // A set, not a list: a record may be a million bytes, and nothing says how
     // long a tag in it may be. Compared with all those before it, each of a
     // few hundred thousand variants would keep the server busy for minutes.
     let mut variants: BTreeSet<[u8; 8]> = BTreeSet::new();

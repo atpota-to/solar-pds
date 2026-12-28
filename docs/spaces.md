@@ -490,10 +490,10 @@ says otherwise. The times in which things are told are
 
 | what | how much | where |
 | --- | --- | --- |
-| a record | 1 MiB | `MAX_SPACE_RECORD`, [`store/src/space/repo.rs`](../crates/store/src/space/repo.rs) |
+| a record | 1 MiB, though a request can bring no more than its body holds | `MAX_SPACE_RECORD`, [`store/src/space/repo.rs`](../crates/store/src/space/repo.rs) |
 | writes in one commit | 200 | `MAX_SPACE_WRITES`, the same |
 | spaces an account has written in whose hosts have never taken word of it | 256 | `MAX_UNHEARD`, the same |
-| the body of a write; of anything else | 2 MiB; 64 KiB | `MAX_WRITE_BODY`, `MAX_SMALL_BODY`, [`server/src/respond/procedure.rs`](../crates/server/src/respond/procedure.rs) |
+| the body of a write; of anything else | 1,000,000 bytes; 64 KiB | `MAX_WRITE_BODY`, `MAX_SMALL_BODY`, [`server/src/respond/procedure.rs`](../crates/server/src/respond/procedure.rs) |
 | spaces an account keeps, deleted ones not counted | 256 | `MAX_SPACES`, [`store/src/space/host.rs`](../crates/store/src/space/host.rs) |
 | members of a space | 10,000 | `MAX_MEMBERS`, [`store/src/space/members.rs`](../crates/store/src/space/members.rs) |
 | members put or removed in one request | 100 | `MOST_AT_ONCE`, [`server/src/space/host.rs`](../crates/server/src/space/host.rs) |

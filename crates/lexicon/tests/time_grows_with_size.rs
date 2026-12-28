@@ -1,6 +1,6 @@
 //! Checking a record takes time in proportion to its size, whatever it holds.
 //!
-//! A record may be two megabytes, and it is checked while everybody else waits
+//! A record may be a million bytes, and it is checked while everybody else waits
 //! for the store. A check that compares each part of a string with all the
 //! parts before it takes milliseconds for a post and minutes for a record of
 //! that size, so one small request would stop the server. Here every string

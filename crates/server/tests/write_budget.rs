@@ -150,7 +150,7 @@ fn an_account_may_not_send_more_than_64_megabytes_of_writes_in_an_hour() {
         "repo": ann.did,
         "collection": "com.example.note",
         "rkey": "none",
-        "more": "a".repeat(2_000_000),
+        "more": "a".repeat(900_000),
     });
     let delete = "com.atproto.repo.deleteRecord";
     let fit = 64 * 1024 * 1024 / body.to_string().len();
@@ -232,7 +232,7 @@ fn an_app_that_may_write_nothing_uses_nothing_up() {
         "repo": ann.did,
         "space": space,
         "collection": "com.example.note",
-        "record": {"text": "a".repeat(2_000_000)},
+        "record": {"text": "a".repeat(900_000)},
     });
     let scopes = [
         "atproto",
@@ -243,7 +243,7 @@ fn an_app_that_may_write_nothing_uses_nothing_up() {
         let app = Client::public(n);
         let session = server.sign_in(&ann, &app, scope);
         // More than there is for an hour, by the bytes.
-        for _ in 0..40 {
+        for _ in 0..80 {
             let reply = session.post("com.atproto.space.createRecord", &much);
             assert_eq!(reply.error(), (403, "ScopeMissingError".into()), "{scope}");
         }
@@ -272,7 +272,7 @@ fn an_app_let_into_spaces_cannot_keep_its_person_from_posting() {
     let scope = "atproto space:*?authority=*&collection=*";
     let app = Client::public(1);
     let session = server.sign_in(&ann, &app, scope);
-    // As large as a write may be, which 32 times is all there is. Refused for
+    // As large as a write may be, which 67 times is all there is. Refused for
     // what is in it, so that the disk of whoever runs this is spared.
     let with = |record: String| {
         json!({
@@ -282,10 +282,10 @@ fn an_app_let_into_spaces_cannot_keep_its_person_from_posting() {
             "record": record,
         })
     };
-    let most = 2 * 1024 * 1024;
+    let most = 1_000_000;
     let much = with("a".repeat(most - with(String::new()).to_string().len()));
     let ask = || session.post("com.atproto.space.createRecord", &much);
-    for _ in 0..32 {
+    for _ in 0..67 {
         assert_eq!(ask().status, 400);
     }
     let reply = ask();

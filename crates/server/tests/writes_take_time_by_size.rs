@@ -1,6 +1,6 @@
 //! A write takes time in proportion to its size, whatever is in it, from its
 //! first byte to its commit. Everybody else waits for the store meanwhile, and
-//! a body may be two megabytes. What checking a record against its lexicon
+//! a body may be a million bytes. What checking a record against its lexicon
 //! takes is tried more closely in `crates/lexicon/tests/time_grows_with_size.rs`;
 //! here are the ways a whole request can be made slow.
 #![allow(

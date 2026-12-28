@@ -313,43 +313,37 @@ fn a_record_is_held_to_its_lexicon_as_a_public_one_is() {
     assert_eq!(written.status, 200, "{}", written.text());
 }
 
+/// As much as for a public record. The store itself would take a record of 1 MiB, which no
+/// body can bring.
 #[test]
-fn a_record_can_be_a_mebibyte_long_and_no_longer() {
+fn a_write_can_be_a_million_bytes_long_and_no_longer() {
     let (server, ann, space) = ann();
     let app = Client::public(1);
     let own = Own::of(&server, &ann, &app, &space);
-    let most = 1024 * 1024;
-    let length = |record: &Value| {
-        let record = solarpds_drisl::from_json(record.to_string().as_bytes()).unwrap();
-        let mut bytes = Vec::new();
-        assert!(record.encode(&mut bytes));
-        bytes.len()
-    };
-    let round = length(&note(&"a".repeat(most))) - most;
-    let largest = note(&"a".repeat(most - round));
-    assert_eq!(length(&largest), most);
-    let over = note(&"a".repeat(most - round + 1));
-    let put = |record: &Value| {
-        own.post(
-            "putRecord",
-            json!({"collection": NOTE, "rkey": "big", "record": record}),
-        )
-    };
-    let refused = put(&over);
-    assert_eq!(refused.error(), (400, "InvalidRequest".into()));
-    assert_eq!(
-        refused.json()["message"],
-        "Record too large: 1048577 bytes, max 1048576"
-    );
+    let put = |record: &Value| json!({"repo": ann.did, "space": space, "collection": NOTE, "rkey": "big", "record": record});
+    let room = 1_000_000 - put(&note("")).to_string().len();
+    let largest = note(&"a".repeat(room));
+    let over = note(&"a".repeat(room + 1));
     let one = json!({
         "$type": "com.atproto.space.applyWrites#create",
         "collection": NOTE,
         "value": over,
     });
-    let batch = own.post("applyWrites", json!({"writes": [one]}));
-    assert_eq!(batch.error(), (400, "InvalidRequest".into()));
+    let batch = json!({"repo": ann.did, "space": space, "writes": [one]});
+    for (method, input) in [("putRecord", put(&over)), ("applyWrites", batch)] {
+        let name = format!("com.atproto.space.{method}");
+        let refused = own.session.post(&name, &input);
+        assert_eq!(refused.error(), (413, "PayloadTooLarge".into()), "{method}");
+        assert_eq!(
+            refused.json()["message"],
+            "the body is larger than 1000000 bytes"
+        );
+    }
     assert_eq!(own.commit(), Value::Null);
-    assert_eq!(put(&largest).status, 200);
+    let written = own
+        .session
+        .post("com.atproto.space.putRecord", &put(&largest));
+    assert_eq!(written.status, 200, "{}", written.text());
     // And it is read back whole, on a page of its own.
     own.put("small", "beside it");
     let page = own.get("listRecords", &[]).json();

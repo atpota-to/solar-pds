@@ -42,9 +42,10 @@ pub(crate) const REFRESH_SECS: u64 = 90 * 24 * 60 * 60;
 /// raced the first: two hours.
 const GRACE_SECS: u64 = 2 * 60 * 60;
 
-/// The largest JSON body of a write, in bytes. A record is at most a few
-/// hundred kilobytes in practice.
-pub(crate) const MAX_WRITE_BODY: usize = 2 * 1024 * 1024;
+/// The largest JSON body of a write, in bytes: the reference's bound, for the
+/// public repo and for one in a space. Preferences may be as large, where the
+/// reference stops at 300 KiB.
+pub(crate) const MAX_WRITE_BODY: usize = 1_000_000;
 /// The largest JSON body of anything else.
 pub(crate) const MAX_SMALL_BODY: usize = 64 * 1024;
 
@@ -309,9 +310,9 @@ pub(crate) fn turn_to_read() -> MutexGuard<'static, ()> {
 /// Reads a body that has to be a JSON object, and then takes the store by
 /// `take`.
 ///
-/// With the store free, since two megabytes of JSON take a small board a second
+/// With the store free, since a megabyte of JSON takes a small board half a second
 /// or more, and whoever only reads has no need to wait for that. But one body at
-/// a time: in lists in lists it takes some fifty times its size in memory until
+/// a time: in lists in lists it takes some thirty times its size in memory until
 /// it is written. So whoever gets a turn here keeps it until they have let go of
 /// the body, and of the store before that.
 pub(crate) fn read_then<S>(

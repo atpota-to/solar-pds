@@ -154,8 +154,8 @@ export const KEPT = [
   {
     chapter: 'writing',
     step: 'a record past what a request may hold',
-    answer: refusal(400, 'InvalidRequest'),
-    why: 'Solar PDS says so of a body or a record that is too large in its other methods too, and the name the reference has here is again that of a fault inside it',
+    answer: refusal(413, 'PayloadTooLarge'),
+    why: 'the name the reference has here is again that of a fault inside it. This one is what the answer is called in HTTP, and what Solar PDS says of an archive that is too large',
   },
 
   // ── Notices ──
