@@ -12,6 +12,7 @@
 
 use super::auth::{Auth, Credentials, Grant, Needs, OAUTH_SESSION, auth_failure, blob_type};
 use super::budget::{To, repo_points};
+use super::media::kept_as;
 use super::{
     App, Failure, Handled, JSON, Params, Response, field, internal, invalid, log, named,
     went_wrong, with,
@@ -1308,7 +1309,13 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
     if let Err(refused) = taken {
         return super::failed(&refused);
     }
-    let mime = blob_type(call.content_type.as_deref());
+    let mut mime = blob_type(call.content_type.as_deref());
+    // What the app was let upload went by the header, before a byte came. What a
+    // move brings stays what the server before this one called it: the account's
+    // records call it that too, and could not be saved again if it changed.
+    if auth.moving().is_none() {
+        mime = kept_as(mime, intake.start());
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))

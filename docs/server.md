@@ -137,7 +137,7 @@ either.
 | `com.atproto.server.getSession`, `deleteSession` | who is signed in; signing out, which ends the refresh token. A session that a tool has at the [door](identity.md#an-account-that-a-tool-brings) of a move is not ended by it: that is as good as the door, and `solarpds let-in` or `let-out` with `--close` ends both |
 | `com.atproto.server.listAppPasswords`, `revokeAppPassword` | what the account's app passwords are called, when each was made and whether it is privileged, newest first; taking one away, which is a 200 also if there is none by that name. An app that signed in with OAuth may do neither. See [below](#what-one-app-password-can-do-to-another) |
 | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `applyWrites` | one commit each, as the command line makes them, with `swapCommit` and `swapRecord` checked inside the commit's transaction. A record must keep to the data model, and its `$type`, if it has one, must be its collection; one without is given it. Then it is checked against its lexicon, as [below](#records-and-their-lexicons) says. A like, repost, follow or block that `createRecord` makes [takes the place of an older one](#what-is-put-right) |
-| `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them. Also taken with a service token in place of a session, as Bluesky's video service uploads a video: one the account signed (see `getServiceAuth`) for this server and this method, not expired, checked against the key the account's DID document names, as the reference checks it |
+| `com.atproto.repo.uploadBlob` | the bytes, streamed to a file as they arrive, kept for an hour for the record about to refer to them, as [what they begin as](#what-is-put-right). Also taken with a service token in place of a session, as Bluesky's video service uploads a video: one the account signed (see `getServiceAuth`) for this server and this method, not expired, checked against the key the account's DID document names, as the reference checks it |
 | `app.bsky.actor.getPreferences`, `putPreferences` | the app's preferences, kept as given, but for the birth date and [how old somebody is](#how-old-somebody-is). Each must name its kind; unlike the reference, they are not checked against the lexicon |
 | `com.atproto.server.getServiceAuth` | a token for another service to accept as the account, such as the video service before an upload: a JWT signed with the account's own key, which never leaves the store, with the reference's rules. A minute by default, an hour at most, a minute without a method; never for account management, nor for what one server tells another of a space; for direct messages, only with a privileged app password. The reference gives any app password a token for the service that has them if it names no method, which would do for all of them; here that takes a privileged one too |
 
@@ -320,8 +320,24 @@ Some of what apps send is put right, as the reference does it:
   old it is. And a new one at the very record key of the old is refused, where the
   reference deletes one and makes the other at the same place in one commit:
   Bluesky's relay code takes no commit that names a place twice.
+- **What a file is.** `curl --data-binary` calls a picture a form, and an app may
+  call every picture a JPEG. A post or a profile that then shows it is refused, or
+  shows it under a wrong name. So an upload is kept as what its first bytes say it
+  is, and the answer gives that type. JPEG, PNG, GIF and WebP are that whatever
+  the header says. AVIF, HEIC, MP4 with its kin, and WebM begin more like each
+  other, so there the header stands if it can be true. The reference goes by the
+  bytes for those as well, so it calls a QuickTime film sent as `video/mp4`
+  `video/quicktime`, which no post can show. It also knows many other kinds, such as
+  PDF, which are what their header says here, or `application/octet-stream`.
+
+  What an app may upload is still held to the header, since that is asked before
+  the first byte comes. A file that a record here names already keeps the type it
+  has there. So does all that [a tool brings](identity.md#an-account-that-a-tool-brings)
+  in a move: a profile that has called a PNG `image/jpeg` for years can be saved
+  again.
 
 Checked by [`crates/server/tests/what_apps_send.rs`](../crates/server/tests/what_apps_send.rs).
+The files there are beginnings made by hand. Not tried: files from real cameras and phones.
 
 ### how much may be written
 

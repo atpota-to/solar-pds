@@ -334,6 +334,20 @@ fn an_operation_that_the_directory_refuses_changes_nothing() {
     scene.is_here(&server);
 }
 
+/// A PNG that an app once sent as a JPEG is one in the records that name it, and one of those
+/// may be in a space, where only its owner finds out that it cannot be saved any more.
+#[test]
+fn what_a_move_brings_is_what_the_server_before_called_it() {
+    let scene = Scene::new("called");
+    let pass = scene.pass(&[]);
+    let server = scene.serve();
+    let session = access(&scene.create(&server, &pass).done());
+    let file = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01";
+    let sent = Some(("image/jpeg", &file[..]));
+    let kept = server.ask(("POST", UPLOAD), Some(&session), sent).done();
+    assert_eq!(kept.json()["blob"]["mimeType"], "image/jpeg");
+}
+
 /// Every call twice, one right after the other, as a tool does that lost an answer.
 #[test]
 fn the_same_call_twice_is_the_same_as_once() {

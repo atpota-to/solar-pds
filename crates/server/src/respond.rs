@@ -2,6 +2,7 @@
 
 pub(crate) mod auth;
 pub(crate) mod budget;
+mod media;
 mod own;
 pub(crate) mod procedure;
 mod proxy;

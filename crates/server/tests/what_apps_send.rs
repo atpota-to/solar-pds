@@ -1,6 +1,6 @@
 //! What apps send that is not quite as it should be, and what comes of it: a like
-//! that is made twice, for one. As the reference answers it, but where a test says
-//! otherwise.
+//! that is made twice, and a picture that is sent as something else. As the
+//! reference answers each of them, but where a test says otherwise.
 
 #![allow(
     clippy::unwrap_used,
@@ -11,13 +11,17 @@
 
 mod oauth_support;
 
-use oauth_support::{Client, DID, HANDLE, Reply, Server, request, start};
+use oauth_support::{Client, DID, HANDLE, Reply, Server, connect, now, read_reply, request, start};
 use serde_json::{Value, json};
 use solarpds_drisl::Cid;
+use solarpds_store::RecordWrite;
+use std::io::Write;
 
 const LIKE: &str = "app.bsky.feed.like";
+const PROFILE: &str = "app.bsky.actor.profile";
 const CREATE: &str = "com.atproto.repo.createRecord";
 const PUT: &str = "com.atproto.repo.putRecord";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
 
 /// An app that is signed in with an app password.
 struct App<'s> {
@@ -56,6 +60,23 @@ impl App<'_> {
         key_of(&reply.json()["uri"])
     }
 
+    /// Saves a profile.
+    fn save(&self, profile: &Value, more: Value) -> Reply {
+        let mut input =
+            json!({"repo": DID, "collection": PROFILE, "rkey": "self", "record": profile});
+        for (name, value) in more.as_object().unwrap() {
+            input[name] = value.clone();
+        }
+        self.post(PUT, &input)
+    }
+
+    /// The profile that is kept.
+    fn profile(&self) -> Value {
+        let target =
+            format!("/xrpc/com.atproto.repo.getRecord?repo={DID}&collection={PROFILE}&rkey=self");
+        request(self.server, "GET", &target, "", "").json()["value"].clone()
+    }
+
     /// The keys of a collection's records, newest first.
     fn keys(&self, collection: &str) -> Vec<String> {
         let target =
@@ -66,6 +87,24 @@ impl App<'_> {
             .iter()
             .map(|record| key_of(&record["uri"]))
             .collect()
+    }
+
+    /// Sends a file, with these lines of a head to say what it is, and gives the
+    /// blob in the answer.
+    #[track_caller]
+    fn upload(&self, says: &str, file: &[u8]) -> Value {
+        let mut stream = connect(self.server);
+        write!(
+            stream,
+            "POST /xrpc/com.atproto.repo.uploadBlob HTTP/1.1\r\nHost: a\r\n{}{says}Content-Length: {}\r\n\r\n",
+            self.bearer,
+            file.len()
+        )
+        .unwrap();
+        stream.write_all(file).unwrap();
+        let reply = read_reply(&mut stream, false);
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        reply.json()["blob"].clone()
     }
 }
 
@@ -85,6 +124,21 @@ fn like(post: &str) -> Value {
         LIKE,
         json!({"uri": uri, "cid": Cid::of_raw(b"a post").to_string()}),
     )
+}
+
+/// Puts a record there as no app may any more: straight into the store, as it is
+/// when an account has brought it along.
+fn bring(server: &Server, collection: &str, rkey: &str, record: &Value) {
+    let mut bytes = Vec::new();
+    let value = solarpds_drisl::from_json(record.to_string().as_bytes()).unwrap();
+    assert!(value.encode(&mut bytes));
+    let write = RecordWrite::Create {
+        collection,
+        rkey,
+        record: &bytes,
+    };
+    let time = now() * 1_000_000;
+    server.store().write(DID, &[write], time).unwrap();
 }
 
 #[test]
@@ -173,4 +227,131 @@ fn an_app_that_may_only_make_likes_replaces_one_too() {
         App::new(&server).keys(LIKE),
         [key_of(&made[1].json()["uri"])]
     );
+}
+
+/// How a file begins, by hand: enough of each to know it by.
+fn file(kind: &str) -> Vec<u8> {
+    let branded = |brand: &[u8; 4]| [b"\0\0\0\x18ftyp", &brand[..], b"\0\0\0\0mif1isom"].concat();
+    let ebml = |name: &[u8]| {
+        let length = 0x80 | u8::try_from(name.len()).unwrap();
+        let fields: &[u8] = b"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08\x42\x82";
+        [fields, &[length], name, b"\x42\x87\x81\x04\x42\x85\x81\x02"].concat()
+    };
+    match kind {
+        "jpeg" => b"\xff\xd8\xff\xe0\0\x10JFIF\0\x01\x01".to_vec(),
+        "jpeg-ls" => b"\xff\xd8\xff\xf7\0\x0b\x08\0\x01".to_vec(),
+        "png" => PNG.to_vec(),
+        "gif" => b"GIF89a\x01\0\x01\0\0\0\0".to_vec(),
+        "webp" => b"RIFF\x24\0\0\0WEBPVP8 ".to_vec(),
+        "webm" => ebml(b"webm"),
+        "mkv" => ebml(b"matroska"),
+        "text" => b"RIFF and GIF and ftyp are words".to_vec(),
+        "short" => b"\xff\xd8".to_vec(),
+        "nothing" => Vec::new(),
+        brand => branded(brand.as_bytes().try_into().unwrap()),
+    }
+}
+
+#[test]
+fn a_file_is_what_it_begins_as() {
+    let server = start("sent-as-something-else");
+    let app = App::new(&server);
+    let plain = "application/octet-stream";
+    let form = "application/x-www-form-urlencoded";
+    for (kind, says, kept) in [
+        // What only looks one way is that, whatever it is called.
+        ("jpeg", form, "image/jpeg"),
+        ("jpeg", "", "image/jpeg"),
+        ("jpeg", "image/png", "image/jpeg"),
+        ("jpeg", "image/jpg", "image/jpeg"),
+        ("png", plain, "image/png"),
+        ("png", "image/jpeg", "image/png"),
+        ("png", "text/html", "image/png"),
+        ("gif", "*/*", "image/gif"),
+        ("gif", "image/png; charset=utf-8", "image/gif"),
+        ("webp", "image/jpeg", "image/webp"),
+        // One that moves begins as one that does not.
+        ("png", "image/apng", "image/apng"),
+        // Of the others the header may know more, if it says anything that can be.
+        ("avif", form, "image/avif"),
+        ("avif", "image/jpeg", "image/avif"),
+        ("mif1", "image/avif", "image/avif"),
+        ("mif1", "", "image/heif"),
+        ("heic", plain, "image/heic"),
+        ("heic", "image/heif", "image/heif"),
+        ("isom", form, "video/mp4"),
+        ("isom", "image/png", "video/mp4"),
+        ("isom", "video/*", "video/mp4"),
+        ("isom", "video/webm", "video/mp4"),
+        ("isom", "audio/mp4", "audio/mp4"),
+        ("qt  ", plain, "video/quicktime"),
+        ("qt  ", "video/mp4", "video/mp4"),
+        ("M4A ", "", "audio/x-m4a"),
+        ("webm", form, "video/webm"),
+        ("webm", "video/mp4", "video/webm"),
+        ("webm", "audio/webm", "audio/webm"),
+        // What is not known here is what its header says, and so is what is too short.
+        ("mkv", "video/x-matroska", "video/x-matroska"),
+        ("jpeg-ls", "image/jls", "image/jls"),
+        ("crx ", "image/x-canon-cr3", "image/x-canon-cr3"),
+        ("text", "text/plain", "text/plain"),
+        ("text", "", plain),
+        ("short", "image/jpeg", "image/jpeg"),
+        ("nothing", "text/plain", "text/plain"),
+    ] {
+        let mut file = file(kind);
+        // Each is another file, since one that is here already is not taken in again.
+        if !matches!(kind, "short" | "nothing") {
+            file.extend_from_slice(says.as_bytes());
+        }
+        let header = match says {
+            "" => String::new(),
+            says => format!("Content-Type: {says}\r\n"),
+        };
+        let blob = app.upload(&header, &file);
+        assert_eq!(blob["mimeType"], kept, "{kind} as {says:?}");
+        assert_eq!(blob["size"], file.len());
+    }
+}
+
+/// `curl --data-binary` sends a picture as a form. A profile that shows it is good.
+#[test]
+fn a_picture_sent_as_a_form_can_be_shown() {
+    let server = start("sent-as-a-form");
+    let app = App::new(&server);
+    let form = "Content-Type: application/x-www-form-urlencoded\r\n";
+    let avatar = app.upload(form, PNG);
+    let profile = json!({"$type": PROFILE, "avatar": avatar});
+    let reply = app.save(&profile, json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(app.profile(), profile);
+}
+
+/// The server before this one took an app's word, and called a PNG a JPEG. The record that
+/// came with it does too, and is not to be changed by anyone but its owner.
+#[test]
+fn a_picture_that_came_under_a_wrong_name_keeps_it() {
+    let server = start("came-under-a-wrong-name");
+    let app = App::new(&server);
+    let store = server.store();
+    let account = store.account(DID).unwrap().unwrap();
+    let time = now() * 1_000_000;
+    store
+        .upload_blob(&account, &mut &PNG[..], "image/jpeg", time)
+        .unwrap();
+    let avatar = json!({
+        "$type": "blob",
+        "ref": {"$link": Cid::of_raw(PNG).to_string()},
+        "mimeType": "image/jpeg",
+        "size": PNG.len(),
+    });
+    let mut profile = json!({"$type": PROFILE, "avatar": avatar});
+    bring(&server, PROFILE, "self", &profile);
+    // An app that sends the same picture once more is told what it is here,
+    assert_eq!(app.upload("Content-Type: image/png\r\n", PNG), avatar);
+    // and one that changes something else can save the rest as it was.
+    profile["displayName"] = json!("Ann");
+    let reply = app.save(&profile, json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(app.profile(), profile);
 }

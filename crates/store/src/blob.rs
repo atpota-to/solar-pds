@@ -38,6 +38,11 @@ pub const MAX_BLOB_LEN: u64 = 128 * 1024 * 1024;
 /// again.
 pub const KEEP_UNUSED_MICROS: u64 = 60 * 60 * 1_000_000;
 
+/// How many of a blob's first bytes are kept while it is taken in, for whoever
+/// asks what it is: see [`Intake::start`]. The word that tells a WebM from the
+/// rest of its family stands within the first forty.
+const START_LEN: usize = 64;
+
 /// A blob that is here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobInfo {
@@ -326,6 +331,8 @@ pub struct Intake {
     file: File,
     hasher: CidHasher,
     size: u64,
+    /// The first bytes that came, up to [`START_LEN`] of them.
+    start: Vec<u8>,
     /// What [`Intake::settle`] found, once it has been called.
     settled: Option<Settled>,
 }
@@ -359,9 +366,18 @@ impl Intake {
             if self.size > MAX_BLOB_LEN {
                 return Err(BlobError::TooLarge);
             }
+            // They may come one at a time.
+            let wanted = START_LEN.saturating_sub(self.start.len());
+            self.start.extend(piece.iter().take(wanted));
             self.hasher.update(piece);
             self.file.write_all(piece).map_err(Error::from)?;
         }
+    }
+
+    /// How the blob begins, as far as it has come: up to 64 bytes, which say of
+    /// many files what they are.
+    pub fn start(&self) -> &[u8] {
+        &self.start
     }
 
     /// How many bytes have been taken.
@@ -678,6 +694,7 @@ impl Store {
             scratch,
             file,
             hasher: CidHasher::new(),
+            start: Vec::new(),
             settled: None,
             size: 0,
         })
