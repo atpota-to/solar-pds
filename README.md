@@ -11,18 +11,19 @@ cuts out.
 > need no signing in, blobs and handles included, and serves the firehose. The
 > owner makes accounts from the command line, and an account signs in with an
 > app password to post, upload and keep its preferences, and what the Bluesky
-> app asks of the AppView, the chat service and feed generators is passed on
-> as the account. Apps that use OAuth sign in on a page of the server's own.
-> They can also keep things in spaces, atproto's permissioned data: what is
-> written there is for the members of the space and not for everybody. All of
-> that has been tested with the reference's client libraries against stand-in
-> services, not yet with a real app. Accounts can be made with a new
-> `did:plc`, moved in from another PDS, on to another Solar PDS and back out,
-> and had back with a key of the owner's after a machine has died; that has been
-> done with the reference PDS and PLC directory on one machine, not over the
-> internet. [`docs/moving.md`](docs/moving.md) has what to type. Writes can be
-> closed before the power goes and opened once it is back. It builds for 64-bit
-> and 32-bit ARM and is tested there under emulation. Nothing has run on a board.
+> app asks of the AppView, the chat service, feed generators and any other
+> service it names is passed on as the account. Apps that use OAuth sign in on a
+> page of the server's own. They can also keep things in spaces, atproto's
+> permissioned data: what is written there is for the members of the space and
+> not for everybody. All of that has been tested with the reference's client
+> libraries against stand-in services, not yet with a real app. Accounts can be
+> made with a new `did:plc`, moved in from another PDS, on to another Solar PDS
+> and back out, and had back with a key of the owner's after a machine has died;
+> that has been done with the reference PDS and PLC directory on one machine,
+> not over the internet. [`docs/moving.md`](docs/moving.md) has what to type.
+> Writes can be closed before the power goes and opened once it is back. It
+> builds for 64-bit and 32-bit ARM and is tested there under emulation. Nothing
+> has run on a board.
 > [`docs/core.md`](docs/core.md),
 > [`docs/store.md`](docs/store.md), [`docs/server.md`](docs/server.md),
 > [`docs/spaces.md`](docs/spaces.md) and

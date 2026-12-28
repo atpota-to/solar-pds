@@ -1,9 +1,9 @@
 # where it builds, and what was checked there
 
-> **Status, 24 December 2026.** Everything here was built and run on one
+> **Status, 28 December 2026.** Everything here was built and run on one
 > x86-64 machine. ARM was reached through emulation, which tells you whether
 > the code is right and nothing about speed or power. No board has run any of
-> it. The sizes are of 24 December, and the rest is of 1 December unless it
+> it. The sizes are of 28 December, and the rest is of 1 December unless it
 > says otherwise. Nothing was built for the ESP32-S3's processor. Espressif's
 > compiler for it could not be installed in the session that tried, and stock
 > Rust's own Xtensa back end could not link the core: see [the
@@ -30,11 +30,13 @@ what the rules are, not how a processor counts. They are left out unless
 inside it do nothing under emulation and are counted as passed, because an
 emulator's clock is not the program's.
 
-The last full run was on 27 December 2026, of 9aa36f4, on an x86-64 machine with four
-cores. 2,681 tests passed for 64 bits and as many for 32, and none failed, in 30 minutes
-and in 34. The tests that begin with `review` were left out of both. A run for 32 bits
-earlier that day, of c31e427, had two that failed, both held to a time: each passed when it
-was run alone, and in the last run.
+The last full run was on 28 December 2026, of f9eb882, on an x86-64 machine with four
+cores. All 2,790 tests passed for 32 bits, in 32 minutes. For 64 bits 2,789 passed and one
+failed, in 27 minutes. That one was at fault itself: it put the clock ahead by 20 minutes to
+the second, and was told 19 when a second was up while it asked. It did the same on the
+machine itself once it was started at the right moment. It has half a minute to spare since,
+and passed 45 times out of 45 for 64 bits, started at such moments. The tests that begin with
+`review` were left out of both runs.
 
 The 32-bit run is there mostly because a 32-bit word is where arithmetic on
 lengths goes wrong, and none did.
@@ -46,7 +48,7 @@ check the export.
 
 | | 64-bit ARM | 32-bit ARM | 64-bit x86 |
 | --- | --- | --- | --- |
-| `solarpds`: the command line, the store, SQLite and the server | 3,712,584 bytes | 4,198,560 bytes | 4,623,488 bytes |
+| `solarpds`: the command line, the store, SQLite and the server | 3,733,960 bytes | 4,229,920 bytes | 4,657,408 bytes |
 | `repocheck`: the core and no SQLite | 577,336 bytes | 688,052 bytes | 685,032 bytes |
 
 The build plan's ceiling for the finished server is 6 MB. What each step added

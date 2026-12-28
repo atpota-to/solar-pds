@@ -82,7 +82,7 @@ held to as well: if the two say the same after all, or Solar PDS says
 something else again, that is a fault, and so is an entry no step fits. Put a
 difference there only when it is meant, with a reason a reader can judge.
 
-Every entry was seen to be true on 23 December 2026, with Solar PDS in the one
+Every entry was seen to be true on 28 December 2026, with Solar PDS in the one
 place, in the other and in both.
 
 Two things are left out of an answer rather than listed. The order in which a

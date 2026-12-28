@@ -50,7 +50,7 @@ riscv32_with_http_flash_bytes = 183000
 # 64-bit ARM Linux, with SQLite, musl, TLS and the server inside. The plan's
 # ceiling for the finished server is 6 MB. This one sits just above what was
 # measured, so that each thing added has to raise it on purpose. The 32-bit
-# ARM build is larger, 4,198,560 bytes at 9aa36f4: its unwinding tables stay
+# ARM build is larger, 4,229,920 bytes at f9eb882: its unwinding tables stay
 # (tools/build-static.sh). Handles, blobs and the JSON reader added 53,888
 # bytes. Writes, the firehose, WebSocket and the commands that write added
 # 119,040, which is what this ceiling was set low to make visible. The fixes
@@ -120,7 +120,13 @@ riscv32_with_http_flash_bytes = 183000
 # change of a DID from a thief's, and the questions and words for each place where
 # something could be lost. Measured: 3,712,584, at 9aa36f4. The ceiling went up once
 # for all of it, from 3,350,000, since moving, having an account back and deleting one
-# are what a person cannot do without. The plan's ceiling is 6 MB.
+# are what a person cannot do without. Exports that go on while the account posts, and
+# connections to other services that are kept and used again, added 8,448 to that.
+# Measured: 3,721,032, at b4eaa27. Twelve small things that the reference does
+# (research/what-the-reference-has.md) added 12,928, with what the reviews of them
+# had changed, and no crate; no thread and no timer came with them either. Measured:
+# 3,733,960, at f9eb882. The ceiling stayed where it was, with 6,040 left. The
+# plan's ceiling is 6 MB.
 aarch64_static_bytes = 3740000
 
 [walk]
@@ -222,7 +228,7 @@ import_written_per_file_byte = 5.5
 # ceilings of the totals went up so as to leave the same 300 KiB.
 # At 7e76b83, ten times, 3,860 to 3,892. With the pages alone it was 3,420 to 3,540:
 # the moves made the file larger, by 283 KB for ARM, and more of its pages are mapped
-# in. Of the 300 KiB for the layout next to nothing is left.
+# in. Of the 300 KiB for the layout next to nothing is left. 3,796 at f9eb882, once.
 # The look at identities is in none of these figures, since the script's server goes by a
 # name in `.test`. After one, some 60 to 110 KiB more of the pages are resident.
 settled_kib = 3900
@@ -271,7 +277,7 @@ peak_kib = 6750
 # How much the server's own memory grew between the fifth round of exports
 # and the twenty-fifth. This is here because of a real failure: built with
 # another C library's allocator, the same server grew by megabytes a round
-# and never stopped. Measured: 4.
+# and never stopped. Measured: 4, and 8 at f9eb882.
 export_growth_kib = 128
 
 [small_memory]

@@ -1107,15 +1107,15 @@ library checks the data, not the manners.
 ## what it costs
 
 Measured by [`tools/measure-server.py`](../tools/measure-server.py) on the
-static x86-64 build, with the made-up 20,001-record repo, and held to
-ceilings in [`budgets.toml`](../budgets.toml), which has the story of each
-number. Last measured on 26 December 2026, at 7e76b83, ten times: a figure here
-is the highest of them, and none was higher once more on 27 December 2026, at 9aa36f4.
-The size of the file is from there. This is a server nobody uses spaces on: what they
-cost one that does is in [spaces.md](spaces.md). Nor does it
-[look at the identities](#looking-at-the-identities): its name is one for tests, and its
-account is made up. A server that has looked has some 60 to 110 KiB more of the program's
-file resident, for as long as the kernel keeps them, and has allocated no more.
+static x86-64 build, with the made-up 20,001-record repo, and held to ceilings in
+[`budgets.toml`](../budgets.toml), which has the story of each number. Last measured on 26
+December 2026, at 7e76b83, ten times: a figure here is the highest of them. Once more on 28
+December 2026, at f9eb882, none was higher but the growth, 8 KiB where it had been 4. The
+size of the file is from there. This is a server nobody uses spaces on: what they cost one
+that does is in [spaces.md](spaces.md). Nor does it [look at the
+identities](#looking-at-the-identities): its name is one for tests, and its account is made
+up. A server that has looked has some 60 to 110 KiB more of the program's file resident, for
+as long as the kernel keeps them, and has allocated no more.
 
 | | measured | the plan's target |
 | --- | --- | --- |
@@ -1123,8 +1123,8 @@ file resident, for as long as the kernel keeps them, and has allocated no more.
 | resident with 16 connections open, after each has taken a listing and a whole export | 6.3 MiB (6,484 KiB), of which 2,980 KiB is what the server allocated, and about 2 MiB of that SQLite's cache | |
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 6.6 MiB (6,716 KiB) | 64 MiB peak |
-| growth in memory from the 5th round of exports to the 25th | 4 KiB | |
-| the static binary for 64-bit ARM | 3,712,584 bytes | 6 MB |
+| growth in memory from the 5th round of exports to the 25th | 8 KiB | |
+| the static binary for 64-bit ARM | 3,733,960 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how

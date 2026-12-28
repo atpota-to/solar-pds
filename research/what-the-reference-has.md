@@ -1,6 +1,8 @@
 # What the reference has and Solar PDS does not
 
 > Research note, 27 December 2026: every feature of Bluesky's own server that is missing here, and which of them could be added without making this server noticeably larger, hungrier or slower. The reference is `@atproto/pds` 0.7.3, the version in the [side-by-side measurements](measurements/side-by-side); ours is commit 05dfc93. Three AI agents went through the reference's code, one area each, method by method and setting by setting. Three others checked each entry against the code of both servers, corrected it and estimated its cost. Nothing on this list was built, so **every size below is an estimate**, made by comparison with earlier steps of this project whose size was measured. What is said about how the Bluesky app behaves is from memory unless it says otherwise.
+>
+> *Since:* on 28 December 2026 the twelve small ones were built. [What they came to](#what-they-came-to) has the size of each beside its estimate.
 
 ## In short
 
@@ -10,7 +12,9 @@ Twelve things look small enough and useful enough to add. Together they would co
 
 Two larger things are worth a thought later: showing one's own newest posts before Bluesky has read them, and changing the handle from the app.
 
-How much fits depends on one number. The ceiling for the ARM program is 3,740,000 bytes ([budgets.toml](../budgets.toml)) and at the commit above it had 27,416 left. The two changes being made now, to exports and to connections to the AppView, draw on the same room.
+How much fits depends on one number. The ceiling for the ARM program is 3,740,000 bytes ([budgets.toml](../budgets.toml)) and at the commit above it had 27,416 left. The two changes made after that commit, to exports and to connections to the AppView, drew on the same room.
+
+*Since:* those two took 8,448 bytes and the twelve 12,928, so 6,040 are left. Whatever comes next will need a higher ceiling, with a reason for it, or something taken out.
 
 ## Small and useful
 
@@ -30,6 +34,37 @@ In the order I would add them.
 | **Takes at most 1,000,000 bytes in one write** | Takes twice that. Bluesky's relay refuses a commit above 2,000,000 bytes, so a very large write could be kept here and never seen elsewhere | nothing: one number | A tool that sends larger batches would be refused, as it is at the reference |
 | **Leads a password manager to the page for changing the password** | Nothing at `/.well-known/change-password` | 0.2 KB | None |
 | **Has its own names for two errors**, a picture of the wrong type and one of the wrong size | One name stands for both and for a picture that is missing | 0.1 KB | None |
+
+### What they came to
+
+*Since:* all twelve are in the program as of f9eb882, 28 December 2026. In bytes on the static program for 64-bit ARM, each measured as it was added, in three branches that began at the same commit:
+
+| | estimated | measured |
+| --- | ---: | ---: |
+| any service an app names | 6,000 to 12,000 | 2,432 |
+| app passwords listed and revoked in the app | 1,000 to 2,000 | 1,024 |
+| one like in the place of an older one | 1,500 to 3,000 | 2,560 |
+| a picture's type from its first bytes | 500 to 1,500 | 1,280 |
+| a profile picture in the oldest form | 800 to 1,500 | 512 |
+| announcing an account again | 300 to 2,500 | 2,176 |
+| how large an upload may be | under 100 | 128 |
+| asking the database for the health | 100 to 300 | 640 |
+| messages that name no service | under 300 | 0 |
+| at most 1,000,000 bytes in one write | nothing | 128 less |
+| the page for changing the password | 200 | 1,408 less |
+| names of its own for two errors | 100 | 384 |
+
+That a feature takes bytes off means that the compiler laid out the rest differently when it came, so the small figures say little. Joined, and with what the reviews had changed, the twelve came to 12,928 bytes, where 11 to 24 KB had been expected. No crate, thread or timer was added. At rest the server is not woken, and what it keeps in memory stayed under its ceilings, which were not raised.
+
+Some of it is not quite as the table above has it:
+
+- An address that was looked up is good for ten minutes and not for an hour. A document that cannot be had again serves for up to a day.
+- A service that is slow, or never answers, could have kept others waiting for theirs. So looked-up services have half of the turns, and one person's apps have not all of those. [The server's page](../docs/server.md#services-that-are-looked-up) has the bounds.
+- An older like is found among the newest hundred of its kind, and no further back, where the reference finds it however old it is.
+- A picture's type is read for the common kinds only. What [differs from the reference](../docs/server.md#what-is-put-right) is written down.
+- An account is announced again with a command at the machine, [`solarpds announce`](../docs/identity.md#account-status), and not from a page or an app.
+
+Whether the Bluesky app still sends a profile picture in the oldest form was not tried, nor was any of this with a real app or a real service.
 
 ## Useful, and no code needed
 
