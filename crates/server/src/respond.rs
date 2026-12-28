@@ -239,7 +239,7 @@ impl App {
             .map(|(_, url)| url.as_str())
     }
 
-    /// Whether requests can be passed on to a service of this name.
+    /// Whether this server was given the address of a service of this name.
     pub(crate) fn knows_service(&self, target: &str) -> bool {
         self.service(target).is_some()
     }

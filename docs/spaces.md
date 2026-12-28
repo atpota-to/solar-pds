@@ -87,6 +87,10 @@ What others learn without being let in:
   and since when. It names no space. The directory also sees which DIDs this
   server looks up there, and those of the people it deals with in spaces are
   among them.
+- An app that somebody here signed in to, and that may ask [services of its own
+  choice](server.md#services-that-are-looked-up), can find out whether a DID has been
+  looked up here in the last ten minutes, since what was read is kept for all. It is
+  not told whether that was for a space, nor for whom.
 - The host of a space that you write in is told your DID, that your repo in
   it has changed, at what time, and a digest of what is in it. It is not told
   what you wrote.
@@ -449,7 +453,7 @@ they say is what the reference says, but for
   the one it needed, as [with every other method](oauth.md#how-a-session-works).
 - A name under `com.atproto.space.`, `memberspace.`, `managedspace.` or
   `personalspace.` that is not served is a 501 `MethodNotImplemented`, and is
-  passed on only if `atproto-proxy` names a service. What one
+  passed on only if `atproto-proxy` names a service this server knows. What one
   server tells another of a space, `notifyRepoUpdate`, `notifySpaceUpdate` and
   `notifyCredentialsRevoked`, is never passed on, in whatever capitals: whoever is
   told would take it for this server's word.

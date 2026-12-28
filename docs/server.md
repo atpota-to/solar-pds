@@ -302,9 +302,8 @@ method this server does not answer itself is passed on, to the service an
 no such header or nothing in it. What is about an account or its server is
 [not](#what-is-never-passed-on). Without a service named, `chat.bsky.*` goes to
 Bluesky's chat service, `com.atproto.moderation.createReport` to its moderation
-service, and `tools.ozone.*` nowhere, since no
-moderation service of one's own is configured. A method this server does
-answer, such as
+service, and `tools.ozone.*` nowhere, since no moderation service of one's own is
+configured. A method this server does answer, such as
 `com.atproto.repo.createRecord`, is answered here whatever service the
 request names. Preferences are the one exception: an app someone signed in
 to with OAuth that names another service for them has them from there. A name
@@ -398,8 +397,10 @@ of the host it names. An account that is active here is read from the store.
 
 That is done after everything this server can refuse by itself, such as a token
 that is no good, an app that has no scope for the service, or a method that is [never
-passed on](#what-is-never-passed-on). It is done before the body is read, with the
-store free, and without a turn that another request may be waiting for.
+passed on](#what-is-never-passed-on). An app that signed in with OAuth needs that scope
+for `getRecord` and `resolveHandle` as well, which it may ask of the services above
+without one. It is done before the body is read, with the store free, and without a
+turn that another request may be waiting for.
 
 The name has to be the document's, letter for letter. Of a document the first sixteen
 services are read, with names of up to 128 bytes and addresses of up to 512. Whoever
@@ -421,7 +422,8 @@ service at home there is `--service`, which takes `http://` on this machine or a
 | the service cannot be reached, or its name leads to an address that is not public | 502 `UpstreamFailure`; the log says which |
 
 If a document cannot be had again, the last there was serves for up to a day, or for an
-hour if it is only that everybody's turns are taken.
+hour if it is only that everybody's turns are taken. It does not serve a person whose
+apps have used up their 300.
 
 What a service says goes back as it is, a 401 about the token too, but without a
 `WWW-Authenticate`, which would be read as this server's.
@@ -429,20 +431,22 @@ What a service says goes back as it is, a 401 about the token too, but without a
 The token is for the DID, as for any service, and an app that signed in with OAuth
 needs a scope that names the service. Within that an app chooses which servers this
 one asks, and they learn the address of the home it is in, unless what it sends goes
-out some other way. A custom feed asked for through an AppView that was looked up still has its
-generator found through the AppView that this server knows.
+out some other way. A custom feed asked for through an AppView that was looked up still
+has its generator found through the AppView that this server knows.
 
 Six documents at once are looked up, two of them for one person's apps and one of
 those for one service. Of many requests that name a service at once, as when an app
 is opened, the first looks it up and up to sixteen more wait for that, five seconds at
 the most. So a server that never answers holds up only the requests of whoever named
 it, and of those only the ones for that service. An app that names several such servers
-holds up all that have to be looked up for the same person.
+holds up all that have to be looked up for the same person, and three people whose apps
+do that hold up everybody's.
 
 The services themselves have half of the eight turns, four at once, and the known ones
-always have the rest. One person whose app names slow services can fill that half for up to
-30 s, and then somebody else's request for a service that was looked up is told 503
-after ten.
+always have the rest. One person's apps have three of those four, so that a slow service
+leaves somebody else a turn at theirs. Two people whose apps go on asking slow ones can
+have all four, for as long as they go on. Whoever else asks for a service that was looked
+up is then told 503 after ten seconds.
 
 When such a request fails the log says where it was going: `passing on
 com.example.getThing to https://feeds.example.com`. It counts towards the nine that the
@@ -452,23 +456,30 @@ Checked by [`crates/server/tests/proxy_found.rs`](../crates/server/tests/proxy_f
 with a stand-in for the internet that has the documents and leads each address to a
 service on this machine, and by
 [`tools/compare-spaces.sh`](../tools/compare-spaces.sh), which asks the reference and
-this server for services that cannot be found. That the real way asks only public addresses is
-checked in [`crates/fetch`](../crates/fetch), without a name that leads to another.
-No service on the internet has been asked, no app has been used with an AppView
-that was looked up, and it is not known how many of them speak TLS 1.3.
+this server for services that cannot be found. The real way out is held to the stricter
+bounds by the tests of [`crates/fetch`](../crates/fetch), and
+[`crates/cli/tests/serve_plc.rs`](../crates/cli/tests/serve_plc.rs) has the program
+itself refuse a name that nobody can have. No test has a name that leads to an address
+at home, since that takes a hosts file. It was tried by hand on 28 December 2026, in a
+network closed off from every other: names for this machine, for one at home, for both
+at once with a public address, and for this server's own were each refused, and nothing
+connected to them. No service on the internet has been asked, no app has been used with
+an AppView that was looked up, and it is not known how many of them speak TLS 1.3.
 
 ### connections that are kept
 
 The connection that a `GET` was answered over is kept for the next `GET` to the
 same service, which then waits for no new connection and no TLS handshake. At most
 four are kept, for all services together, each until nobody has used it for 90
-seconds. [Services that were looked up](#services-that-are-looked-up) are among them, and
-each of those takes one of the four places from another, the AppView's too, if all are
-taken. One opened for a service that was looked up is never used for one that this
-server was told of, nor the other way about, though both have the same name: the
-first may lead only to public addresses. The next request may be another account's: each has a service token of
+seconds. The next request may be another account's: each has a service token of
 its own. A `POST` always has a connection to itself, since it must not arrive
 twice.
+
+[Services that were looked up](#services-that-are-looked-up) are among the four. If all
+places are taken, the connection that has waited longest makes room for the new one,
+the AppView's too, and that one is then opened anew. One opened for a service that was
+looked up is never used for one that this server was told of, nor the other way about,
+though both have the same name: the first may lead only to public addresses.
 
 One is kept only if the answer leaves no doubt where it ends: it is HTTP/1.1, gives
 either one length or chunks, has nothing after it, and says nothing of closing. A
@@ -490,7 +501,9 @@ connection.
 If a request fails over a kept connection before the head of its answer is there,
 or gets that 408, whatever else was kept is closed too. Where part of a service
 hangs, whoever asks once that wait is over gets a new connection. Requests made
-before then can each meet another of the four, and each of those is a 504.
+before then can each meet another of the four, and each of those is a 504. A service
+that was looked up closes only those of its kind, or it could have the AppView's
+opened anew as often as it liked.
 
 This asks two things of a service, which may matter for one on this machine. It has
 to take several connections at once: one that serves them in turn waits on the
@@ -511,7 +524,9 @@ the last client goes sooner than that, what it left stays until the next one goe
 Each takes some 8 KiB of memory if the service shows one small certificate and some
 10 if it shows three, since rustls keeps them, measured on x86-64 on 27 December 2026.
 It would be 28 more, but the look as it is put away has rustls give back the room it
-took for the answer.
+took for the answer. A stranger's service can show 64 KiB of certificates and no more.
+On 28 December 2026 such a connection took some 115 KiB more, both of its ends counted,
+so four of them are half a megabyte at the worst.
 
 Checked by [`crates/server/tests/proxy_kept.rs`](../crates/server/tests/proxy_kept.rs)
 and the tests of [`crates/fetch/src/kept.rs`](../crates/fetch/src/kept.rs), with
@@ -742,8 +757,8 @@ all 16 places come to well under a megabyte.
 | a connection with no request on it, after its first | 120 s | closed without a word |
 | the rate a client must take a response at | each 64 KiB within 30 s | one that reads more slowly is let go |
 | the rate another service must answer at | 30 s to begin, then each 64 KiB within 30 s; 30 s for all of it from a service that was looked up | one that sends more slowly is [given up on](#passing-requests-on) |
-| services looked up at once | 6; 2 for one person, 1 of those for one service | servers that never answer hold up [only whoever named them](#services-that-are-looked-up) |
-| requests to services that were looked up | 4 of the 8 at once | the AppView and the others this server was told of always have the rest |
+| services looked up at once | 6; 2 for one person, 1 of those for one service | servers that never answer hold up [only whoever named them](#services-that-are-looked-up), unless three people did |
+| requests to services that were looked up | 4 of the 8 at once, 3 for one person | the AppView and the others this server was told of always have the rest |
 | connections kept to other services | 4 in all, 90 s without use | the next request waits for [no new one](#connections-that-are-kept). The 90 s are less than the 120 above, since it is a client's connection ending that has them closed |
 | the kernel's send buffer for a connection | 64 KiB, which Linux doubles | see below |
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
@@ -1124,7 +1139,8 @@ only over HTTPS, only at public addresses, looked up once and connected to
 as found, with one deadline for the whole of it.
 
 The server asks the PLC directory for the documents of people who live elsewhere,
-for [spaces](spaces.md), for [services that apps name](#services-that-are-looked-up) and for the lists of permissions that apps name, and for the
+for [spaces](spaces.md), for [services that apps name](#services-that-are-looked-up)
+and for the lists of permissions that they name, and for the
 [operations of its own accounts](#looking-at-the-identities). That is
 `https://plc.directory`, asked in the stricter way too, unless `solarpds serve --plc
 <url>` gives another: an `https://` address, or `http://` on this machine only, as for
@@ -1318,10 +1334,10 @@ minutes ahead, and one with it five years ahead, which is the first case above.
 - **Preferences and their lexicons.** They are kept as given. No app can set
   the birth date, not even the Bluesky app: that takes a sign-in with the
   account's main password, which there is not.
-- **Passing requests on, more fully.** Answers are held whole rather than passed along as they arrive. The reference
-  also patches a few AppView answers with the account's own writes that
-  the AppView has not seen yet; here a post may take a moment to show up
-  in one's own timeline.
+- **Passing requests on, more fully.** Answers are held whole rather than passed
+  along as they arrive. The reference also patches a few AppView answers with
+  the account's own writes that the AppView has not seen yet; here a post may
+  take a moment to show up in one's own timeline.
 - **Looking things up.** The DID document of an account here is only what the
   owner gave, and goes stale if the account's key or handle changes elsewhere. The
   server [looks once a day](#looking-at-the-identities) whether that has happened, and says so.
