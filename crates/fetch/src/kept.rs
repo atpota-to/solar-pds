@@ -94,6 +94,7 @@ impl Kept {
         limits: &Limits,
         reach: &Reach,
     ) -> Result<Answer, Error> {
+        self.tidy();
         if method != "GET" || !body.is_empty() {
             return request_to(method, target, headers, body, limits, reach);
         }
@@ -144,7 +145,6 @@ impl Kept {
 
     /// Of the connections there, the one used last that is still good.
     fn take(&self, target: &Target<'_>, limits: &Limits) -> Option<Box<dyn ReadWrite>> {
-        self.tidy();
         let there = (target.tls, target.host, target.port);
         loop {
             let mut input = {

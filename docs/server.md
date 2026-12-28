@@ -412,7 +412,8 @@ connection.
 
 If a request fails over a kept connection before the head of its answer is there,
 or gets that 408, whatever else was kept is closed too. Where part of a service
-hangs, that makes one 504 and not one for each connection that led there.
+hangs, whoever asks once that wait is over gets a new connection. Requests made
+before then can each meet another of the four, and each of those is a 504.
 
 This asks two things of a service, which may matter for one on this machine. It has
 to take several connections at once: one that serves them in turn waits on the

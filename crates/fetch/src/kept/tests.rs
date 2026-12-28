@@ -925,6 +925,13 @@ fn one_that_nobody_uses_is_closed_after_a_while() {
     long_ago();
     get();
     assert_eq!((stand.connections(), how_many(&kept)), (3, 1));
+    // Also by a request that has no use for it.
+    long_ago();
+    let url = stand.url("/");
+    let there = target(&url).unwrap();
+    let posted = kept.request_to("POST", &there, &[], b"{}", &limits(), &reach());
+    assert_eq!(posted.unwrap().status, 200);
+    assert_eq!((stand.connections(), how_many(&kept)), (4, 0));
 }
 
 /// Four at a time over and over, to a stand-in that closes every fifth connection right

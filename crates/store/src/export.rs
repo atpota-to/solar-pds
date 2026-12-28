@@ -396,9 +396,10 @@ impl Store {
     /// are required to cope with that.
     ///
     /// This writes the same bytes as taking the export in pieces with
-    /// [`Store::export_next`]. It does not go through that, because it can
-    /// do better: with a writer that takes everything at once there is no
-    /// need to find the place again for each piece, or to hold a piece.
+    /// [`Store::export_next`], if the account is not written to meanwhile. It
+    /// does not go through that, because it can do better: with a writer that
+    /// takes everything at once there is no need to find the place again for
+    /// each piece, or to hold a piece.
     pub fn export_repo(&self, did: &str, out: &mut dyn Write) -> Result<ExportReport, Error> {
         // One read transaction, so every query sees the same snapshot.
         let tx = self.conn.unchecked_transaction()?;

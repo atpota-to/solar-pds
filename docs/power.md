@@ -24,9 +24,12 @@ A store that has never been told is awake, so a server with no supervisor
 behaves as it did before. The state is kept in the store (schema version
 10), so the server and the command line, two processes, agree on it; the
 server reads it as each write or long answer comes in, and nothing in it
-wakes on a timer. With it goes the kernel's name for the boot of the
-machine it was set in (`/proc/sys/kernel/random/boot_id`), so that a state
-left from before the machine last started is told from one set since.
+wakes on a timer. So exports and videos that began while awake go on to their
+end when the box becomes thrifty, up to four of them. Until the last is done a
+new one is told 503, unless the reader of one has stopped. With the state goes
+the kernel's name for the boot of the machine it was set in
+(`/proc/sys/kernel/random/boot_id`), so that a state left from before the
+machine last started is told from one set since.
 
 A write refused for want of power is turned away before anything of it is
 read: no token checked, no body taken in. Writes are `createRecord`,
