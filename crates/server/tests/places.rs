@@ -663,6 +663,45 @@ fn what_is_not_there_is_a_page_for_a_browser_and_says_no_address_back() {
     assert_eq!(other.header("content-type"), Some("application/json"));
 }
 
+/// A password manager has one address at every site for whoever is to change a password.
+/// Here that leads to the page which says how a new one is made, from the address of a
+/// handle too.
+#[test]
+fn a_password_manager_finds_the_page_that_a_new_password_is_made_by() {
+    const PATH: &str = "/.well-known/change-password";
+    let server = start("places-change-password");
+    for (method, host) in [("GET", HOST), ("HEAD", HOST), ("GET", HANDLE)] {
+        let mut stream = connect(&server);
+        write!(
+            stream,
+            "{method} {PATH} HTTP/1.1\r\nHost: {host}\r\n{OPENS}\r\n"
+        )
+        .unwrap();
+        let reply = read_reply(&mut stream, method == "HEAD");
+        assert_eq!(reply.status, 302, "{method} {host}");
+        assert_eq!(
+            reply.header("location"),
+            Some(&*format!("{ORIGIN}/account"))
+        );
+        assert_eq!(reply.text(), "");
+    }
+    let page = open(&server, "/account");
+    assert_eq!(page.status, 200);
+    assert!(body(&page).contains("so are new passwords"));
+    let page = enter(&server, "/account");
+    assert!(body(&page).contains("<summary>A new account password</summary>"));
+    // Nothing is sent there. And one that they ask for to learn whether a site says yes to
+    // everything is not there.
+    for method in ["POST", "PUT", "DELETE"] {
+        let reply = request(&server, method, PATH, "", "");
+        assert_eq!(reply.status, 405, "{method}");
+        assert_eq!(reply.header("location"), None);
+    }
+    let nonsense =
+        "/.well-known/resource-that-should-not-exist-whose-status-code-should-not-be-200";
+    assert_eq!(open(&server, nonsense).status, 404);
+}
+
 /// The address of a handle leads to its server too, and a form that is sent from there is
 /// refused.
 #[test]

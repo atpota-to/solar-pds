@@ -52,6 +52,7 @@ command gives it one. Everything else it has to say goes to standard error.
 | `com.atproto.sync.listBlobs` | the blobs the account's records refer to, in order of CID, 500 at a time unless `limit` says otherwise, up to 1,000. With `since`, those referred to by records written after that revision. Whether each blob is here is not asked |
 | `com.atproto.sync.getBlob` | a blob's bytes, sent from its file as they are read, if they are here and a record refers to them. With the reference's headers against a browser running it: `nosniff`, a download and not a page, and a policy that allows nothing |
 | `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
+| `/.well-known/change-password` | where a password manager sends whoever is to change a password: a 302 to [`/account`](oauth.md#the-places), which has the command that makes a new one. It cannot be changed in a browser |
 | `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on, but for a relay that [is expected](#asking-relays). See below |
 | `/xrpc/_health`, `/` | a version, and a 503 [if the store cannot be read](#whether-all-is-well); a line of text, or for a browser (`Accept: text/html`) the front door as a page |
 | `/oauth/…`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |

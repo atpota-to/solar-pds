@@ -87,7 +87,8 @@ once more.
 
 These pages were looked at in Chromium only, as wide as a computer and as narrow as a
 phone. Nobody has tried them on a phone, in another browser, with a screen reader or
-with a password manager.
+with a password manager. One that has a button for changing a password asks
+`/.well-known/change-password`, and is led to `/account`.
 
 ## what it answers
 

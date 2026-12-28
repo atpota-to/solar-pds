@@ -42,7 +42,7 @@ server=$!
 read -r _ _ address < "$work/out"
 
 python3 -I - "$reference" "http://$address" "$did" "$password" "$bin" "$work/store.db" <<'PY'
-import datetime, json, subprocess, sys, urllib.error, urllib.request
+import datetime, http.client, json, subprocess, sys, urllib.error, urllib.request
 
 reference, solar, solar_did, solar_password, solar_bin, solar_store = sys.argv[1:7]
 
@@ -300,6 +300,19 @@ for name in ["com.atproto.server.describeServer", "_health"]:
     print(f"{'same' if same else 'DIFFERENT':9} {name}: {got[0]}")
     if not same:
         print(f"            solar: {got[1]}")
+
+# Whoever is to change a password is led to a page, which is another one on each. With GET:
+# the reference has nothing there for HEAD.
+got = []
+for base in (reference, solar):
+    connection = http.client.HTTPConnection(base.removeprefix("http://"))
+    connection.request("GET", "/.well-known/change-password")
+    answer = connection.getresponse()
+    got.append((answer.status, "/account" in (answer.getheader("location") or "")))
+differ += got[0] != got[1]
+print(f"{'same' if got[0] == got[1] else 'DIFFERENT':9} /.well-known/change-password: {got[0]}")
+if got[0] != got[1]:
+    print(f"            solar: {got[1]}")
 
 print(f"{differ} different, {len(EXPECTED) + len(ENDS_AT_ONCE)} known to be")
 sys.exit(1 if differ else 0)
