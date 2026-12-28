@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Prints the tables of README.md from results/main, slow and small.jsonl: the median of the rounds
-for every figure. All fourteen rows have to be there; show.py takes any file.
+for every figure. All fifteen rows have to be there; show.py takes any file.
 python3 tables.py > results/tables.md"""
 import json, os
 from statistics import median
@@ -9,7 +9,8 @@ TITLES = {
     "ours": "**Solar PDS**", "ours=again": "Solar PDS, once more", "reference": "reference 0.7.3",
     "zds": "zds 0.31.12", "cocoon": "Cocoon 0.17.1", "cocoon_full": "Cocoon, full sync", "vlpds": "vlpds 1.5.1",
     "tranquil": "Tranquil 0.10.0, Postgres", "tranquil_store": "Tranquil 0.10.0, own store", "rsky": "rsky 1.16.0",
-    "crates": "atproto-crates 0.16.0-rc.2", "pegasus": "Pegasus 95bb2c2", "pdsjs": "pds.js 2.5.2", "rustproto": "rustproto 0.4.0"}
+    "crates": "atproto-crates 0.16.0-rc.2", "pegasus": "Pegasus 95bb2c2", "pdsjs": "pds.js 2.5.2", "rustproto": "rustproto 0.4.0",
+    "millipds": "millipds faf0c36"}
 
 
 def rounds(name):
@@ -93,8 +94,8 @@ table("At rest", [
     ("start, files not in memory, ms", lambda r: show(mid(r, "start_cold_ms"), 0)),
     ("start again, ms", lambda r: show(mid(r, "start_warm_ms"), 0)),
 ], note="""After the plus sign is what runs beside the server: MinIO, or PostgreSQL. The other
-columns have it included: about 420 of vlpds's 1,221 wake-ups are MinIO's, and half
-of Tranquil's 40 are PostgreSQL's. A wake-up is a context switch of any thread.""")
+columns have it included: about 490 of vlpds's 1,316 wake-ups are MinIO's, and half
+of Tranquil's 41 are PostgreSQL's. A wake-up is a context switch of any thread.""")
 
 table("One client at a time, ms at the median", [
     ("a record", op("getRecord c1", "p50_ms")),
@@ -104,9 +105,9 @@ table("One client at a time, ms at the median", [
     ("upload of 1 MB", op("uploadBlob c1", "p50_ms")),
     ("whole account after a post", op("getRepo after a post", "p50_ms")),
     ("the same once more", op("getRepo the same again", "p50_ms")),
-], note="""An upload is not the same promise everywhere. Solar PDS, Tranquil, atproto-crates
-and Cocoon with full sync have the picture on the disk before they answer. Cocoon by
-itself answers first, and zds forces the picture there when a post first names it.
+], note="""An upload is not the same promise everywhere. Solar PDS, Tranquil, atproto-crates,
+millipds and Cocoon with full sync have the picture on the disk before they answer.
+Cocoon by itself answers first, and zds forces it there when a post first names it.
 The reference, rsky, Pegasus, pds.js and rustproto never force the file. How vlpds
 and its MinIO do it was not looked at.""")
 
@@ -118,7 +119,7 @@ table("A new post", [
     ("event on the firehose, ms", op("createRecord now and then", "lag_p50_ms")),
     ("processor, ms", op("createRecord now and then", "server_cpu_ms_each")),
 ], note="""The last three columns are of posts 0.7 seconds apart, and their processor time has in
-it whatever the server does in between; at vlpds that is all of it. The disk column
+it whatever the server does in between; at vlpds that is most of it. The disk column
 is all that the disk was given for each post, the file system's own notes included.""")
 
 table("Many at once, answers a second", [
@@ -170,9 +171,12 @@ gave up at Pegasus after 21 refusals in every round.""")
 table("A timeline passed on to a stand-in AppView", [
     ("one client, ms", op("timeline c1", "p50_ms")),
     ("8 clients, ms", op("timeline c8", "p50_ms")),
+    ("p99", op("timeline c8", "p99_ms")),
     ("processor, ms", op("timeline c8", "server_cpu_ms_each")),
-    ("new connections in 240 requests", op("timeline c8", "hellos", 0)),
+    ("new connections", op("timeline c8", "hellos", 0)),
 ], rows=[n for n in TITLES if "timeline c1" in main[n][0]["ops"]], note="""A new connection costs 60 ms here and an answer 30. Both are made up, and there is no TLS.
+The last four columns are of 240 requests by eight clients. Solar PDS keeps no more than
+four connections, so when eight ask at once it opens some anew, and those are its p99.
 Cocoon and rsky pass on to https addresses only and could not be tried. Tranquil,
 atproto-crates, Pegasus and rustproto were not set up for it.""")
 
@@ -182,7 +186,9 @@ table("Eight exports at once, compression offered", [
     ("MB sent", op("getRepo c8 gzip", "bytes_each", 1, 1048576)),
     ("clients told to come back", turned_away),
 ], note="""Where it says yes the time is of the exports that were let in, at Solar PDS four at once,
-so compare the exports a second. The rest were refused and asked again at once.""")
+so compare the exports a second. The rest were refused and asked again at once. zds,
+rsky and vlpds take four at once too, but let the rest wait. Nothing is written
+meanwhile, so zds sends the export that it has kept.""")
 
 table("On a machine that says it has 1 GB, two rounds", [
     ("memory just started, MB", memory("fresh")),

@@ -1,15 +1,17 @@
-# side-by-side: Solar PDS and ten other servers, given the same work
+# side-by-side: Solar PDS and eleven other servers, given the same work
 
 How big Solar PDS is, what it costs to keep running and how fast it answers,
-next to ten other PDSs, the reference among them. Every server got the same
+next to eleven other PDSs, the reference among them. Every server got the same
 20,000 records, the same requests and the same two processors, one server at
 a time.
 
-Measured on 27 December 2026. Solar PDS is the static x86-64 build of commit
-99b0ecd; what `main` has had since is five lines of a test. Three rounds each,
-in a new random order every round, each from a fresh copy of the server's
+Measured on 28 December 2026. Solar PDS is the static x86-64 build of commit
+f9eb882; what has come since is a mend to one test, and documents. Three rounds
+each, in a new random order every round, each from a fresh copy of the server's
 folder. The tables have the median of the three. The table for a machine that
-says it has 1 GB has two rounds and the mean of them.
+says it has 1 GB has two rounds and the mean of them. It is the second
+measurement, and [what is different from the first](#what-changed-since-the-first-measurement)
+is further down.
 
 **What this cannot say.** The machine is an x86-64 virtual machine (Intel Xeon,
 2.1 GHz, 4 processors, 16 GB of memory) and not a Raspberry Pi. No power was
@@ -18,56 +20,69 @@ an SD card does not, so there is a second series in which every forced write
 takes 5 ms longer.
 
 **How far to trust a difference.** Solar PDS ran twice in every round as if it
-were two servers, and has two rows. Those two differ by up to about 10% in most
-lines, by 23% in the worst rate and by 26% in one p99. Take anything under a
-quarter as a tie, and under a third in the p99 columns.
+were two servers, and has two rows. About four fifths of their figures are within
+10% of each other and nearly all the rest within 17%. Two are further apart: the
+median of the reads beside a writer, 0.51 and 0.73 ms, and the new connections to
+the AppView, 25 and 32. Take anything under a quarter as a tie, and anything under a
+half in the p99 columns and in the table of reads beside a writer. Starts with the
+files not in memory are less steady still: at servers that had not changed they took
+16 to 86% longer than in the first measurement, so there anything under double is a
+tie.
 
 ## What came out
 
-- **Size and memory.** Solar PDS is the smallest of these, on disk (4.6 MB) and
+- **Size and memory.** Solar PDS is the smallest of these, on disk (4.7 MB) and
   in memory: 4 MB at the start and 6.4 MB after the load. The next in memory is
-  rustproto at the start (10 MB) and zds after the load (55 MB). The reference
-  has 348 and 721 MB here, and 206 and 373 MB on a machine that says it has 1 GB.
-- **At rest.** With one firehose reader connected, Solar PDS did not wake once
-  in 20 seconds. zds wakes about once in two and a half seconds, the reference
-  1.4 times a second, most others 2 to 40 times, and vlpds with its MinIO 1,200
+  rustproto at the start (10 MB), and after the load zds (54 MB) and millipds
+  (65 MB). The reference has 349 and 720 MB here, and 204 and 377 MB on a machine
+  that says it has 1 GB.
+- **At rest.** With one firehose reader connected, Solar PDS and millipds did not
+  wake once in 20 seconds. zds wakes about once in three seconds, the reference
+  1.4 times a second, most others 2 to 41 times, and vlpds with its MinIO 1,300
   times. This is what Solar PDS is held to by its own checks, so it is no
   surprise that it does well here.
 - **One client at a time.** Solar PDS, zds and Cocoon answer a record, a page of
-  100 posts, a proof and a picture in under a millisecond. The reference takes 1
-  to 3 ms. An upload of 1 MB takes Solar PDS 5.9 ms, Cocoon 4.4 with full
-  sync and 3.3 without, and zds 1.8, the last two before it is on the disk. A whole
-  account just after a post takes Solar PDS 23 ms, Cocoon 10, zds 38 and the
-  reference 314.
-- **A new post, on the disk before the answer.** 2.0 ms for Solar PDS, 1.7 for
-  zds, 1.6 for Cocoon when it is told to sync each write, 11 for the reference.
-  Cocoon by itself answers in 0.9 ms and syncs about a second later, and Pegasus
-  does not wait for the disk either, so with these two a power cut can take the
-  last posts.
+  100 posts, a proof and a picture in under a millisecond, millipds in 0.3 to 1.8
+  and the reference in 1 to 3. An upload of 1 MB takes Solar PDS 5.2 ms, Cocoon 4.3
+  with full sync and 3.1 without, and zds 1.8, the last two before it is on the
+  disk. A whole account just after a post takes Solar PDS 23 ms, Cocoon 10, zds 39
+  and the reference 304.
+- **A new post, on the disk before the answer.** 1.8 ms for Solar PDS, 1.7 for
+  zds and for Cocoon when it is told to sync each write, 4.1 for millipds, 10 for
+  the reference. The slowest posts take longer at Solar PDS than at zds: a p99 of 6 ms
+  against 3, and with slower forced writes 28 against 10, where that Cocoon has 8.
+  Cocoon by itself answers in 1.0 ms and syncs about a second later, and Pegasus does
+  not wait for the disk either, so with these two a power cut can take the last posts.
 - **Many at once is where Solar PDS falls behind.** With eight people posting it
-  takes 560 posts a second, vlpds 1,570, zds 1,650 and Cocoon with full sync
-  1,860. The reference takes 115. With slower forced writes zds is four times as
-  fast and Cocoon with full sync nearly five, because zds, vlpds and Cocoon save
-  several people's posts with one forced write and Solar PDS saves each by
-  itself. Reading falls behind too: with eight clients Solar PDS gives 2,000 to
-  2,400 pages of 100 posts a second, vlpds 4,600, zds 5,100 and Cocoon 12,100.
+  takes 560 posts a second, vlpds 1,600, Cocoon with full sync 1,730 and zds 1,870.
+  The reference takes 118. With four clients for each of the eight people vlpds goes
+  up to 5,100, and nobody else gains as much as a tenth. With slower forced writes zds
+  is nearly four times as fast as Solar PDS and Cocoon with full sync four and a half,
+  because zds, vlpds and Cocoon save several people's posts with one forced write and
+  Solar PDS saves each by itself. Reading falls behind too: with eight clients Solar
+  PDS gives 2,300 to 2,700 pages of 100 posts a second, vlpds 4,800, zds 5,300 and
+  Cocoon 11,700.
 - **Reads wait for writes in Solar PDS.** While somebody posts without a pause,
-  the slowest of a hundred reads takes 4 to 5 ms, and 20 to 21 when forced writes
-  are slow. At zds, Cocoon and vlpds it stays under 2 in both.
-- **An export from Solar PDS breaks off when its account posts meanwhile.** Taken
-  at 10 Mbit/s, the 6 MB of the test account need five seconds, and one post in
-  that time ended it at 2 MB, both times it was tried, so that a relay or a backup
-  has to ask again. The other ten servers gave it whole both times
-  (`results/slow_export.jsonl`). In a rough try with somebody posting to the
-  account without a pause, eight of them still did, but some exports from Pegasus
-  and rustproto arrived with success and were not whole.
-- **Timelines.** Solar PDS opens a new connection to the AppView for every
-  request it passes on. The other four that were tried keep theirs. With a
-  stand-in AppView where a new connection costs 60 ms and an answer 30, that is
-  92 ms against 31 to 35. The 60 and 30 are made up; the new connection each time
-  is not.
+  the slowest of a hundred reads takes 4 to 5 ms, and 18 to 20 when forced writes
+  are slow. At zds, Cocoon, vlpds, rsky and atproto-crates it stays under 2 in both.
+  With slow forced writes the usual read waits too: 4 ms at the median, where those
+  five have 1.2 or less.
+- **An export while the account posts.** Taken at 10 Mbit/s, the 6 MB of the test
+  account need five seconds. With one post in that time all twelve servers gave it
+  whole, both times it was tried (`results/slow_export.jsonl`). With fifty posts a
+  second, or as many as a server took, ten of them still did every time, in eight tries
+  or more. Pegasus and rustproto answered some with success that were not whole, 8 of
+  24 and 7 of 20 (`results/slow_export_busy.jsonl`). At Solar PDS a client that deletes or edits many
+  old records meanwhile can still
+  [end an export](../../../docs/server.md#an-export-while-the-account-writes). What
+  that does at the others was not tried.
+- **Timelines.** With a stand-in AppView where a new connection costs 60 ms and an
+  answer 30, all six that were tried pass one on in 31 to 35 ms for one client. The
+  60 and 30 are made up. With eight clients at once Solar PDS opens a new connection
+  for about one request in nine, since it keeps only four, and such a request takes
+  94 ms; the other five opened none.
 - **Lost posts.** With eight clients posting to one account at once, pds.js lost
-  seven posts in eight and Pegasus about one in eleven: answered with success and
+  seven posts in eight and Pegasus about one in ten: answered with success and
   then missing from the signed copy of the account. With one client neither lost
   any. Nobody else lost any either way.
 
@@ -78,7 +93,7 @@ What has to be on the machine to run it, on x86-64, in millions of bytes.
 
 | server | program | stripped | what it needs besides |
 | --- | ---: | ---: | --- |
-| **Solar PDS** | 4.6 | as it is | nothing |
+| **Solar PDS** | 4.7 | as it is | nothing |
 | reference 0.7.3 | - | - | Node 126.9 and its packages 124.1; the authors' image unpacks to 345 |
 | zds 0.31.12 | 14.9 | 7.4 | the C library |
 | Cocoon 0.17.1 | 56.1 | 38.3 | the C library |
@@ -89,6 +104,7 @@ What has to be on the machine to run it, on x86-64, in millions of bytes.
 | Pegasus 95bb2c2 | 84.8 | 57.9 | the C library and 8.6 of others (OpenSSL, SQLite, GMP, PCRE, libev) |
 | pds.js 2.5.2 | - | - | Node 123.6 and its packages 33 |
 | rustproto 0.4.0 | 16.0 | 12.2 | the C library and OpenSSL (6.0) |
+| millipds faf0c36 | - | - | Python 22.3, its packages 43.5 and its own code 0.1; the C library and 10.7 of others (OpenSSL, the C++ library, SQLite, xz, expat, zlib, bzip2) |
 
 Two things make Solar PDS look smaller than like for like would. It is compiled
 for size, with whole-program optimisation and parts of SQLite left out, where
@@ -117,47 +133,49 @@ size table they are a twentieth, or a fortieth, larger than they look.
 
 | server | memory just started, MB | after the load, MB | wake-ups a second | processor, % of one | start, files not in memory, ms | start again, ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Solar PDS** | 4.02 | 6.42 | 0.0 | 0.000 | 27 | 13 |
-| Solar PDS, once more | 4.02 | 6.42 | 0.0 | 0.000 | 24 | 12 |
-| reference 0.7.3 | 348 | 721 | 1.4 | 0.078 | 2,574 | 1,552 |
-| zds 0.31.12 | 18.2 | 55.3 | 0.4 | 0.008 | 31 | 14 |
-| Cocoon 0.17.1 | 39.9 | 171 | 14.7 | 0.064 | 111 | 59 |
-| Cocoon, full sync | 39.9 | 174 | 15.1 | 0.069 | 119 | 76 |
-| vlpds 1.5.1 | 75.6 + 127 | 120 + 314 | 1,221.5 | 4.661 | 1,840 | 1,541 |
-| Tranquil 0.10.0, Postgres | 26.3 + 73.8 | 58.0 + 347 | 40.2 | 0.320 | 255 | 122 |
-| Tranquil 0.10.0, own store | 59.9 | 121 | 15.4 | 0.131 | 610 | 513 |
-| rsky 1.16.0 | 42.1 | 197 | 8.0 | 0.089 | 324 | 184 |
-| atproto-crates 0.16.0-rc.2 | 25.2 | 198 | 10.8 | 0.053 | 104 | 56 |
-| Pegasus 95bb2c2 | 63.8 | 125 | 20.0 | 0.080 | 185 | 82 |
-| pds.js 2.5.2 | 69.5 | 288 | 3.1 | 0.381 | 313 | 140 |
-| rustproto 0.4.0 | 10.1 | 170 | 2.1 | 0.077 | 55 | 14 |
+| **Solar PDS** | 3.96 | 6.39 | 0.0 | 0.000 | 26 | 11 |
+| Solar PDS, once more | 3.96 | 6.39 | 0.0 | 0.000 | 23 | 11 |
+| reference 0.7.3 | 349 | 720 | 1.4 | 0.080 | 3,286 | 1,598 |
+| zds 0.31.12 | 18.2 | 54.3 | 0.3 | 0.008 | 42 | 14 |
+| Cocoon 0.17.1 | 39.7 | 173 | 14.7 | 0.071 | 206 | 53 |
+| Cocoon, full sync | 41.3 | 172 | 12.2 | 0.063 | 211 | 58 |
+| vlpds 1.5.1 | 75.7 + 125 | 119 + 301 | 1,315.7 | 5.709 | 2,188 | 1,557 |
+| Tranquil 0.10.0, Postgres | 26.5 + 83.9 | 51.0 + 354 | 41.1 | 0.320 | 303 | 106 |
+| Tranquil 0.10.0, own store | 59.9 | 124 | 15.0 | 0.131 | 864 | 512 |
+| rsky 1.16.0 | 42.1 | 181 | 7.9 | 0.084 | 393 | 181 |
+| atproto-crates 0.16.0-rc.2 | 25.1 | 203 | 10.2 | 0.050 | 192 | 50 |
+| Pegasus 95bb2c2 | 63.8 | 127 | 19.9 | 0.073 | 266 | 74 |
+| pds.js 2.5.2 | 72.5 | 275 | 3.4 | 0.355 | 361 | 143 |
+| rustproto 0.4.0 | 9.87 | 174 | 2.4 | 0.079 | 84 | 14 |
+| millipds faf0c36 | 57.5 | 65.1 | 0.0 | 0.000 | 513 | 272 |
 
 After the plus sign is what runs beside the server: MinIO, or PostgreSQL. The other
-columns have it included: about 420 of vlpds's 1,221 wake-ups are MinIO's, and half
-of Tranquil's 40 are PostgreSQL's. A wake-up is a context switch of any thread.
+columns have it included: about 490 of vlpds's 1,316 wake-ups are MinIO's, and half
+of Tranquil's 41 are PostgreSQL's. A wake-up is a context switch of any thread.
 
 ### One client at a time, ms at the median
 
 | server | a record | 100 posts | a record with its proof | 1 MB picture | upload of 1 MB | whole account after a post | the same once more |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Solar PDS** | 0.06 | 0.40 | 0.11 | 0.76 | 5.87 | 23.0 | 20.6 |
-| Solar PDS, once more | 0.06 | 0.39 | 0.10 | 0.77 | 5.86 | 24.9 | 20.5 |
-| reference 0.7.3 | 1.30 | 2.24 | 2.23 | 3.14 | 9.62 | 314 | 301 |
-| zds 0.31.12 | 0.08 | 0.53 | 0.11 | 0.49 | 1.84 | 38.1 | 1.34 |
-| Cocoon 0.17.1 | 0.10 | 0.21 | 0.17 | 0.62 | 3.28 | 9.74 | 8.47 |
-| Cocoon, full sync | 0.11 | 0.25 | 0.20 | 0.64 | 4.44 | 11.4 | 10.6 |
-| vlpds 1.5.1 | 0.25 | 0.73 | 0.34 | 2.03 | 12.3 | 18.9 | 18.2 |
-| Tranquil 0.10.0, Postgres | 2.22 | 5.96 | 1.80 | 1.13 | 10.7 | 189 | 170 |
-| Tranquil 0.10.0, own store | 0.33 | 1.67 | 0.92 | 1.00 | 8.55 | 127 | 140 |
-| rsky 1.16.0 | 0.80 | 42.0 | 1.91 | 7.29 | 9.22 | 79.2 | 72.3 |
-| atproto-crates 0.16.0-rc.2 | 0.68 | 9.24 | 4.10 | 1.66 | 5.92 | 2,311 | 2,306 |
-| Pegasus 95bb2c2 | 1.17 | 2.42 | 2.75 | 6.41 | 12.1 | 975 | 990 |
-| pds.js 2.5.2 | 0.11 | 0.70 | 118 | 1.59 | 5.34 | 312 | 339 |
-| rustproto 0.4.0 | 2.46 | 2.53 | 167 | 2.50 | 8.67 | 222 | 219 |
+| **Solar PDS** | 0.06 | 0.39 | 0.10 | 0.73 | 5.28 | 23.2 | 20.8 |
+| Solar PDS, once more | 0.06 | 0.38 | 0.10 | 0.71 | 5.13 | 22.3 | 20.9 |
+| reference 0.7.3 | 1.32 | 2.29 | 2.26 | 2.94 | 10.3 | 304 | 308 |
+| zds 0.31.12 | 0.08 | 0.53 | 0.12 | 0.50 | 1.77 | 38.5 | 1.34 |
+| Cocoon 0.17.1 | 0.11 | 0.21 | 0.19 | 0.62 | 3.05 | 9.62 | 8.89 |
+| Cocoon, full sync | 0.11 | 0.22 | 0.19 | 0.67 | 4.29 | 10.2 | 9.54 |
+| vlpds 1.5.1 | 0.19 | 0.60 | 0.35 | 1.91 | 11.0 | 18.7 | 17.6 |
+| Tranquil 0.10.0, Postgres | 2.27 | 5.85 | 1.82 | 1.14 | 10.2 | 190 | 184 |
+| Tranquil 0.10.0, own store | 0.33 | 1.79 | 1.00 | 1.06 | 9.58 | 139 | 142 |
+| rsky 1.16.0 | 0.73 | 40.3 | 1.61 | 7.42 | 7.98 | 72.6 | 69.8 |
+| atproto-crates 0.16.0-rc.2 | 0.65 | 9.09 | 4.12 | 1.58 | 5.44 | 1,982 | 2,029 |
+| Pegasus 95bb2c2 | 0.99 | 2.08 | 2.49 | 5.77 | 10.7 | 876 | 846 |
+| pds.js 2.5.2 | 0.11 | 0.74 | 113 | 1.63 | 5.31 | 342 | 332 |
+| rustproto 0.4.0 | 2.28 | 2.60 | 160 | 2.50 | 7.87 | 225 | 220 |
+| millipds faf0c36 | 0.28 | 1.20 | 1.08 | 1.75 | 9.03 | 398 | 377 |
 
-An upload is not the same promise everywhere. Solar PDS, Tranquil, atproto-crates
-and Cocoon with full sync have the picture on the disk before they answer. Cocoon by
-itself answers first, and zds forces the picture there when a post first names it.
+An upload is not the same promise everywhere. Solar PDS, Tranquil, atproto-crates,
+millipds and Cocoon with full sync have the picture on the disk before they answer.
+Cocoon by itself answers first, and zds forces it there when a post first names it.
 The reference, rsky, Pegasus, pds.js and rustproto never force the file. How vlpds
 and its MinIO do it was not looked at.
 
@@ -165,62 +183,65 @@ and its MinIO do it was not looked at.
 
 | server | one after another, ms | p99 | disk, KB | now and then, ms | event on the firehose, ms | processor, ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Solar PDS** | 2.03 | 6.80 | 201 | 3.23 | 3.39 | 2.61 |
-| Solar PDS, once more | 1.97 | 6.81 | 200 | 3.12 | 3.29 | 2.51 |
-| reference 0.7.3 | 11.2 | 35.4 | 358 | 13.0 | 248 | 30.5 |
-| zds 0.31.12 | 1.67 | 3.57 | 174 | 2.54 | 2.67 | 1.76 |
-| Cocoon 0.17.1 | 0.94 | 1.46 | 203 | 2.07 | 2.12 | 3.34 |
-| Cocoon, full sync | 1.60 | 5.13 | 281 | 2.87 | 2.90 | 3.49 |
-| vlpds 1.5.1 | 2.93 | 4.71 | 32 | 5.03 | 6.14 | 21.5 |
-| Tranquil 0.10.0, Postgres | 13.2 | 20.5 | 89 | 17.5 | 20.0 | 22.8 |
-| Tranquil 0.10.0, own store | 28.2 | 32.7 | 51 | 41.1 | 45.0 | 44.6 |
-| rsky 1.16.0 | 13.5 | 26.0 | 372 | 14.5 | 12.0 | 11.6 |
-| atproto-crates 0.16.0-rc.2 | 12.2 | 23.7 | 352 | 16.5 | 16.5 | 16.0 |
-| Pegasus 95bb2c2 | 6.67 | 19.5 | 179 | 9.43 | 9.53 | 9.17 |
-| pds.js 2.5.2 | 17.2 | 28.6 | 684 | 21.3 | 20.7 | 14.8 |
-| rustproto 0.4.0 | 181 | 281 | 403 | 182 | 644 | 173 |
+| **Solar PDS** | 1.89 | 6.41 | 200 | 3.10 | 3.36 | 2.51 |
+| Solar PDS, once more | 1.72 | 6.19 | 197 | 3.17 | 3.23 | 2.45 |
+| reference 0.7.3 | 9.88 | 32.3 | 359 | 12.3 | 249 | 30.9 |
+| zds 0.31.12 | 1.67 | 2.82 | 173 | 2.52 | 2.57 | 1.69 |
+| Cocoon 0.17.1 | 0.96 | 1.80 | 198 | 1.87 | 1.85 | 3.24 |
+| Cocoon, full sync | 1.65 | 4.93 | 282 | 3.01 | 2.99 | 3.43 |
+| vlpds 1.5.1 | 2.56 | 4.00 | 32 | 4.62 | 6.52 | 20.4 |
+| Tranquil 0.10.0, Postgres | 12.7 | 18.6 | 76 | 17.1 | 19.4 | 23.4 |
+| Tranquil 0.10.0, own store | 30.3 | 35.5 | 51 | 43.3 | 45.6 | 45.9 |
+| rsky 1.16.0 | 13.2 | 20.7 | 378 | 18.6 | 17.0 | 16.0 |
+| atproto-crates 0.16.0-rc.2 | 11.3 | 20.5 | 328 | 15.7 | 16.1 | 14.9 |
+| Pegasus 95bb2c2 | 5.76 | 28.4 | 178 | 9.13 | 9.11 | 8.86 |
+| pds.js 2.5.2 | 18.8 | 33.2 | 678 | 22.9 | 22.3 | 14.5 |
+| rustproto 0.4.0 | 180 | 224 | 397 | 188 | 627 | 179 |
+| millipds faf0c36 | 4.10 | 9.20 | 207 | 6.72 | 6.80 | 6.18 |
 
 The last three columns are of posts 0.7 seconds apart, and their processor time has in
-it whatever the server does in between; at vlpds that is all of it. The disk column
+it whatever the server does in between; at vlpds that is most of it. The disk column
 is all that the disk was given for each post, the file system's own notes included.
 
 ### Many at once, answers a second
 
 | server | a record, 8 clients | 100 posts, 8 | proof, 8 | new posts, 8 people | refused | new posts, 32 clients of 8 people | refused |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Solar PDS** | 21,495 | 1,950 | 10,316 | 558 | 0 of 2,400 | 510 | 0 of 2,400 |
-| Solar PDS, once more | 22,560 | 2,398 | 10,181 | 550 | 0 of 2,400 | 572 | 0 of 2,400 |
-| reference 0.7.3 | 854 | 454 | 401 | 115 | 0 of 2,400 | 120 | 0 of 2,400 |
-| zds 0.31.12 | 34,032 | 5,144 | 21,569 | 1,654 | 0 of 2,400 | 1,743 | 0 of 2,400 |
-| Cocoon 0.17.1 | 29,219 | 12,088 | 12,332 | 2,457 | 0 of 2,400 | 2,889 | 0 of 2,400 |
-| Cocoon, full sync | 28,714 | 11,457 | 11,255 | 1,862 | 0 of 2,400 | 2,330 | 0 of 2,400 |
-| vlpds 1.5.1 | 18,214 | 4,608 | 12,746 | 1,568 | 0 of 2,400 | 5,050 | 0 of 2,400 |
-| Tranquil 0.10.0, Postgres | 962 | 343 | 1,356 | 184 | 0 of 2,400 | 196 | 0 of 2,400 |
-| Tranquil 0.10.0, own store | 10,449 | 1,438 | 2,782 | 239 | 0 of 2,400 | 184 | 0 of 2,400 |
-| rsky 1.16.0 | 5,768 | 20 | 1,479 | 346 | 0 of 2,400 | 365 | 0 of 2,400 |
-| atproto-crates 0.16.0-rc.2 | 4,307 | 346 | 790 | 351 | 0 of 2,400 | 315 | 0 of 2,400 |
-| Pegasus 95bb2c2 | 938 | 391 | 390 | 156 | 217 of 2,400 | 162 | 87 of 2,400 |
-| pds.js 2.5.2 | 12,465 | 1,470 | 8 | - | - | - | - |
-| rustproto 0.4.0 | 316 | 307 | 12 | - | - | - | - |
+| **Solar PDS** | 21,845 | 2,334 | 10,940 | 539 | 0 of 2,400 | 562 | 0 of 2,400 |
+| Solar PDS, once more | 22,218 | 2,692 | 11,323 | 578 | 0 of 2,400 | 592 | 0 of 2,400 |
+| reference 0.7.3 | 812 | 446 | 404 | 118 | 0 of 2,400 | 127 | 0 of 2,400 |
+| zds 0.31.12 | 34,459 | 5,270 | 21,041 | 1,867 | 0 of 2,400 | 1,953 | 0 of 2,400 |
+| Cocoon 0.17.1 | 29,748 | 11,712 | 12,191 | 2,745 | 0 of 2,400 | 2,965 | 0 of 2,400 |
+| Cocoon, full sync | 28,352 | 11,783 | 11,713 | 1,727 | 0 of 2,400 | 1,868 | 0 of 2,400 |
+| vlpds 1.5.1 | 18,783 | 4,763 | 13,116 | 1,596 | 0 of 2,400 | 5,133 | 0 of 2,400 |
+| Tranquil 0.10.0, Postgres | 1,043 | 360 | 1,399 | 192 | 0 of 2,400 | 201 | 0 of 2,400 |
+| Tranquil 0.10.0, own store | 10,083 | 1,389 | 2,722 | 216 | 0 of 2,400 | 171 | 0 of 2,400 |
+| rsky 1.16.0 | 6,344 | 23 | 1,603 | 382 | 0 of 2,400 | 365 | 0 of 2,400 |
+| atproto-crates 0.16.0-rc.2 | 3,990 | 337 | 790 | 352 | 0 of 2,400 | 336 | 0 of 2,400 |
+| Pegasus 95bb2c2 | 1,096 | 434 | 444 | 173 | 73 of 2,400 | 170 | 83 of 2,400 |
+| pds.js 2.5.2 | 10,859 | 1,486 | 8 | - | - | - | - |
+| rustproto 0.4.0 | 332 | 331 | 12 | - | - | - | - |
+| millipds faf0c36 | 4,283 | 804 | 995 | 283 | 0 of 2,400 | 265 | 0 of 2,400 |
 
 ### Eight clients posting to one account
 
 | server | new posts a second | refused | taken, and missing from the signed copy, in each round |
 | --- | ---: | ---: | ---: |
-| **Solar PDS** | 453 | 0 of 1,200 | 0 / 0 / 0 |
-| Solar PDS, once more | 496 | 0 of 1,200 | 0 / 0 / 0 |
-| reference 0.7.3 | 99 | 0 of 1,200 | 0 / 0 / 0 |
-| zds 0.31.12 | 709 | 0 of 1,200 | 0 / 0 / 0 |
-| Cocoon 0.17.1 | 1,380 | 0 of 1,200 | 0 / 0 / 0 |
-| Cocoon, full sync | 793 | 0 of 1,200 | 0 / 0 / 0 |
-| vlpds 1.5.1 | 1,653 | 0 of 1,200 | 0 / 0 / 0 |
-| Tranquil 0.10.0, Postgres | 83 | 0 of 1,200 | 0 / 0 / 0 |
-| Tranquil 0.10.0, own store | 32 | 0 of 1,200 | 0 / 0 / 0 |
-| rsky 1.16.0 | 97 | 0 of 1,200 | 0 / 0 / 0 |
+| **Solar PDS** | 483 | 0 of 1,200 | 0 / 0 / 0 |
+| Solar PDS, once more | 494 | 0 of 1,200 | 0 / 0 / 0 |
+| reference 0.7.3 | 100 | 0 of 1,200 | 0 / 0 / 0 |
+| zds 0.31.12 | 699 | 0 of 1,200 | 0 / 0 / 0 |
+| Cocoon 0.17.1 | 1,407 | 0 of 1,200 | 0 / 0 / 0 |
+| Cocoon, full sync | 756 | 0 of 1,200 | 0 / 0 / 0 |
+| vlpds 1.5.1 | 1,748 | 0 of 1,200 | 0 / 0 / 0 |
+| Tranquil 0.10.0, Postgres | 82 | 0 of 1,200 | 0 / 0 / 0 |
+| Tranquil 0.10.0, own store | 28 | 0 of 1,200 | 0 / 0 / 0 |
+| rsky 1.16.0 | 79 | 0 of 1,200 | 0 / 0 / 0 |
 | atproto-crates 0.16.0-rc.2 | 84 | 0 of 1,200 | 0 / 0 / 0 |
-| Pegasus 95bb2c2 | 118 | 175 of 1,200 | 30 / 44 / 25 |
-| pds.js 2.5.2 | 63 | 0 of 1,200 | 385 / 385 / 385 |
-| rustproto 0.4.0 | 5 | 0 of 255 | 0 / 0 / 0 |
+| Pegasus 95bb2c2 | 144 | 255 of 1,200 | 23 / 41 / 39 |
+| pds.js 2.5.2 | 54 | 0 of 1,200 | 385 / 385 / 385 |
+| rustproto 0.4.0 | 5 | 0 of 263 | 0 / 0 / 0 |
+| millipds faf0c36 | 225 | 0 of 1,200 | 0 / 0 / 0 |
 
 Each round has 400 such posts, 40 more to warm up, and 230 by one client before them.
 
@@ -228,20 +249,21 @@ Each round has 400 such posts, 40 more to warm up, and 230 by one client before 
 
 | server | a record | 100 posts | proof | new post | export after a post |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Solar PDS** | 0.072 | 0.555 | 0.123 | 1.79 | 23 |
-| Solar PDS, once more | 0.068 | 0.458 | 0.125 | 1.75 | 25 |
-| reference 0.7.3 | 1.250 | 2.286 | 3.003 | 12.1 | 370 |
-| zds 0.31.12 | 0.054 | 0.375 | 0.087 | 1.17 | 37 |
-| Cocoon 0.17.1 | 0.058 | 0.153 | 0.152 | 1.06 | 12 |
-| Cocoon, full sync | 0.060 | 0.167 | 0.164 | 1.51 | 14 |
-| vlpds 1.5.1 | 0.107 | 0.433 | 0.154 | 3.01 | 26 |
-| Tranquil 0.10.0, Postgres | 1.799 | 5.329 | 1.344 | 16.2 | 203 |
-| Tranquil 0.10.0, own store | 0.178 | 1.232 | 0.666 | 27.2 | 123 |
-| rsky 1.16.0 | 0.316 | 52.337 | 1.243 | 11.7 | 112 |
-| atproto-crates 0.16.0-rc.2 | 0.435 | 5.586 | 2.481 | 11.7 | 2,831 |
-| Pegasus 95bb2c2 | 1.180 | 2.641 | 2.525 | 6.78 | 917 |
-| pds.js 2.5.2 | 0.081 | 0.712 | 131.935 | 9.47 | 349 |
-| rustproto 0.4.0 | 2.131 | 2.383 | 160.490 | 177 | 220 |
+| **Solar PDS** | 0.071 | 0.470 | 0.116 | 1.69 | 23 |
+| Solar PDS, once more | 0.070 | 0.410 | 0.111 | 1.53 | 22 |
+| reference 0.7.3 | 1.306 | 2.323 | 2.968 | 10.4 | 341 |
+| zds 0.31.12 | 0.054 | 0.366 | 0.089 | 1.11 | 37 |
+| Cocoon 0.17.1 | 0.058 | 0.160 | 0.151 | 1.12 | 12 |
+| Cocoon, full sync | 0.060 | 0.157 | 0.158 | 1.56 | 13 |
+| vlpds 1.5.1 | 0.105 | 0.419 | 0.151 | 2.64 | 25 |
+| Tranquil 0.10.0, Postgres | 1.714 | 5.026 | 1.285 | 15.5 | 202 |
+| Tranquil 0.10.0, own store | 0.184 | 1.289 | 0.681 | 29.3 | 132 |
+| rsky 1.16.0 | 0.289 | 44.875 | 1.153 | 11.5 | 94 |
+| atproto-crates 0.16.0-rc.2 | 0.469 | 5.731 | 2.474 | 10.7 | 2,460 |
+| Pegasus 95bb2c2 | 1.020 | 2.366 | 2.256 | 6.08 | 828 |
+| pds.js 2.5.2 | 0.094 | 0.718 | 130.594 | 9.29 | 372 |
+| rustproto 0.4.0 | 2.075 | 2.089 | 161.202 | 174 | 224 |
+| millipds faf0c36 | 0.232 | 1.243 | 1.004 | 3.88 | 392 |
 
 The three reads are from eight clients, the posts from one, one after another.
 
@@ -249,20 +271,21 @@ The three reads are from eight clients, the posts from one, one after another.
 
 | server | alone, median | alone, p99 | beside, median | beside, p99 | reads refused beside |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **Solar PDS** | 0.36 | 0.55 | 0.61 | 4.34 | 0 of 624 |
-| Solar PDS, once more | 0.37 | 0.53 | 0.69 | 5.46 | 0 of 624 |
-| reference 0.7.3 | 1.96 | 3.27 | 4.73 | 16.3 | 0 of 623 |
-| zds 0.31.12 | 0.48 | 0.65 | 0.32 | 1.26 | 0 of 624 |
-| Cocoon 0.17.1 | 0.47 | 0.78 | 0.38 | 1.18 | 0 of 624 |
-| Cocoon, full sync | 0.53 | 0.82 | 0.36 | 1.48 | 0 of 624 |
-| vlpds 1.5.1 | 0.77 | 1.45 | 0.53 | 1.10 | 0 of 624 |
-| Tranquil 0.10.0, Postgres | 1.55 | 2.72 | 1.27 | 2.61 | 0 of 622 |
-| Tranquil 0.10.0, own store | 0.87 | 1.26 | 3.64 | 10.1 | 0 of 621 |
-| rsky 1.16.0 | 1.29 | 1.72 | 0.88 | 1.58 | 0 of 623 |
-| atproto-crates 0.16.0-rc.2 | 1.44 | 2.08 | 1.15 | 1.83 | 0 of 623 |
-| Pegasus 95bb2c2 | 1.96 | 4.30 | 2.51 | 8.88 | 13 of 622 |
-| pds.js 2.5.2 | 0.83 | 1.33 | 2.24 | 9.50 | 0 of 624 |
-| rustproto 0.4.0 | 3.46 | 6.61 | 32.9 | 199 | 0 of 592 |
+| **Solar PDS** | 0.39 | 0.58 | 0.73 | 4.61 | 0 of 624 |
+| Solar PDS, once more | 0.36 | 0.52 | 0.51 | 4.19 | 0 of 624 |
+| reference 0.7.3 | 1.88 | 3.28 | 4.77 | 14.7 | 0 of 623 |
+| zds 0.31.12 | 0.50 | 0.75 | 0.31 | 1.19 | 0 of 624 |
+| Cocoon 0.17.1 | 0.56 | 0.79 | 0.36 | 1.19 | 0 of 624 |
+| Cocoon, full sync | 0.55 | 0.78 | 0.36 | 1.84 | 0 of 624 |
+| vlpds 1.5.1 | 0.69 | 1.25 | 0.50 | 1.02 | 0 of 624 |
+| Tranquil 0.10.0, Postgres | 1.74 | 2.88 | 1.31 | 2.82 | 0 of 624 |
+| Tranquil 0.10.0, own store | 0.99 | 1.39 | 4.06 | 11.3 | 0 of 622 |
+| rsky 1.16.0 | 1.27 | 1.75 | 0.76 | 1.45 | 0 of 624 |
+| atproto-crates 0.16.0-rc.2 | 1.42 | 2.19 | 1.06 | 1.64 | 0 of 623 |
+| Pegasus 95bb2c2 | 1.68 | 3.75 | 2.23 | 8.23 | 12 of 623 |
+| pds.js 2.5.2 | 0.87 | 1.37 | 2.65 | 10.7 | 0 of 622 |
+| rustproto 0.4.0 | 3.46 | 6.08 | 10.9 | 201 | 0 of 595 |
+| millipds faf0c36 | 0.88 | 1.29 | 2.45 | 4.92 | 0 of 622 |
 
 A hundred records a second are asked for here and not one after another, so a request
 may find the processor asleep. A writer keeps it awake, which is probably why
@@ -272,20 +295,21 @@ several servers read faster beside one.
 
 | server | a new post, ms | p99 | new posts a second, 8 people | refused | a record while somebody posts, median | p99 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **Solar PDS** | 8.79 | 29.8 | 126 | 0 of 480 | 4.40 | 21.4 |
-| Solar PDS, once more | 8.72 | 28.4 | 127 | 0 of 480 | 4.22 | 20.0 |
-| reference 0.7.3 | 38.5 | 98.3 | 29 | 0 of 480 | 17.4 | 37.4 |
-| zds 0.31.12 | 8.36 | 9.70 | 489 | 0 of 480 | 0.45 | 1.77 |
-| Cocoon 0.17.1 | 1.14 | 2.37 | 2,313 | 0 of 480 | 0.39 | 1.54 |
-| Cocoon, full sync | 7.56 | 8.82 | 582 | 0 of 480 | 0.38 | 0.83 |
-| vlpds 1.5.1 | 8.21 | 10.3 | 468 | 0 of 480 | 0.50 | 1.23 |
-| Tranquil 0.10.0, Postgres | 32.0 | 62.2 | 100 | 0 of 480 | 3.31 | 6.75 |
-| Tranquil 0.10.0, own store | 60.7 | 71.6 | 87 | 0 of 480 | 0.91 | 10.5 |
-| rsky 1.16.0 | 59.2 | 79.9 | 53 | 0 of 480 | 1.07 | 2.11 |
-| atproto-crates 0.16.0-rc.2 | 77.7 | 105 | 103 | 0 of 480 | 1.29 | 1.99 |
-| Pegasus 95bb2c2 | 8.32 | 69.6 | 135 | 170 of 480 | 1.95 | 11.8 |
-| pds.js 2.5.2 | 321 | 341 | - | - | 58.1 | 192 |
-| rustproto 0.4.0 | 416 | 510 | - | - | 2,259 | 4,063 |
+| **Solar PDS** | 8.45 | 27.6 | 131 | 0 of 480 | 4.12 | 18.4 |
+| Solar PDS, once more | 8.68 | 28.5 | 130 | 0 of 480 | 4.18 | 19.8 |
+| reference 0.7.3 | 37.8 | 91.4 | 30 | 0 of 480 | 15.9 | 35.2 |
+| zds 0.31.12 | 8.44 | 9.92 | 487 | 0 of 480 | 0.42 | 1.34 |
+| Cocoon 0.17.1 | 1.08 | 1.72 | 2,237 | 0 of 480 | 0.35 | 1.26 |
+| Cocoon, full sync | 7.35 | 7.89 | 596 | 0 of 480 | 0.38 | 0.67 |
+| vlpds 1.5.1 | 8.30 | 9.45 | 480 | 0 of 480 | 0.48 | 0.98 |
+| Tranquil 0.10.0, Postgres | 29.1 | 43.9 | 99 | 0 of 480 | 3.01 | 5.45 |
+| Tranquil 0.10.0, own store | 57.7 | 66.7 | 90 | 0 of 480 | 0.91 | 9.87 |
+| rsky 1.16.0 | 56.2 | 79.8 | 53 | 0 of 480 | 0.98 | 1.79 |
+| atproto-crates 0.16.0-rc.2 | 76.0 | 99.8 | 105 | 0 of 480 | 1.20 | 1.78 |
+| Pegasus 95bb2c2 | 7.06 | 45.6 | 138 | 210 of 480 | 1.71 | 5.65 |
+| pds.js 2.5.2 | 323 | 330 | - | - | 59.0 | 190 |
+| rustproto 0.4.0 | 388 | 427 | - | - | 2,012 | 4,127 |
+| millipds faf0c36 | 16.5 | 32.2 | 64 | 0 of 480 | 8.58 | 22.9 |
 
 Cocoon (without full sync) and Pegasus answer before a post is forced to the disk, so
 their times for one are mostly without a forced write. At vlpds many forced writes
@@ -294,16 +318,19 @@ gave up at Pegasus after 21 refusals in every round.
 
 ### A timeline passed on to a stand-in AppView
 
-| server | one client, ms | 8 clients, ms | processor, ms | new connections in 240 requests |
-| --- | ---: | ---: | ---: | ---: |
-| **Solar PDS** | 92.0 | 93.2 | 0.68 | 240 |
-| Solar PDS, once more | 92.1 | 92.7 | 0.63 | 240 |
-| reference 0.7.3 | 35.2 | 36.2 | 2.93 | 0 |
-| zds 0.31.12 | 31.8 | 31.8 | 0.48 | 0 |
-| vlpds 1.5.1 | 31.2 | 31.3 | 0.27 | 0 |
-| pds.js 2.5.2 | 33.9 | 34.5 | 2.11 | 0 |
+| server | one client, ms | 8 clients, ms | p99 | processor, ms | new connections |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Solar PDS** | 31.5 | 31.7 | 94.8 | 0.59 | 32 |
+| Solar PDS, once more | 31.4 | 31.6 | 94.2 | 0.54 | 25 |
+| reference 0.7.3 | 34.7 | 36.6 | 45.7 | 2.67 | 0 |
+| zds 0.31.12 | 31.9 | 31.9 | 36.5 | 0.45 | 0 |
+| vlpds 1.5.1 | 31.2 | 31.3 | 32.0 | 0.27 | 0 |
+| pds.js 2.5.2 | 33.7 | 40.9 | 49.2 | 1.96 | 0 |
+| millipds faf0c36 | 32.7 | 32.9 | 37.9 | 1.26 | 0 |
 
 A new connection costs 60 ms here and an answer 30. Both are made up, and there is no TLS.
+The last four columns are of 240 requests by eight clients. Solar PDS keeps no more than
+four connections, so when eight ask at once it opens some anew, and those are its p99.
 Cocoon and rsky pass on to https addresses only and could not be tried. Tranquil,
 atproto-crates, Pegasus and rustproto were not set up for it.
 
@@ -311,46 +338,66 @@ atproto-crates, Pegasus and rustproto were not set up for it.
 
 | server | each, ms | exports a second | MB sent | clients told to come back |
 | --- | ---: | ---: | ---: | ---: |
-| **Solar PDS** | 116 | 35.7 | 6.1 | yes |
-| Solar PDS, once more | 105 | 38.9 | 6.1 | yes |
-| reference 0.7.3 | 4,122 | 1.9 | 2.1 | no |
-| zds 0.31.12 | 5 | 1,148.1 | 6.1 | no |
-| Cocoon 0.17.1 | 190 | 40.2 | 2.3 | no |
-| Cocoon, full sync | 184 | 42.2 | 2.3 | no |
-| vlpds 1.5.1 | 876 | 8.5 | 1.8 | no |
-| Tranquil 0.10.0, Postgres | 499 | 8.1 | 6.1 | yes |
-| Tranquil 0.10.0, own store | 291 | 13.8 | 6.2 | yes |
-| rsky 1.16.0 | 311 | 25.4 | 6.1 | no |
-| atproto-crates 0.16.0-rc.2 | 2,944 | 1.4 | 6.1 | yes |
-| Pegasus 95bb2c2 | 9,931 | 0.8 | 6.1 | no |
-| pds.js 2.5.2 | 2,139 | 2.7 | 6.1 | no |
-| rustproto 0.4.0 | 880 | 8.7 | 6.0 | no |
+| **Solar PDS** | 121 | 33.9 | 6.1 | yes |
+| Solar PDS, once more | 103 | 39.4 | 6.1 | yes |
+| reference 0.7.3 | 3,924 | 2.0 | 2.1 | no |
+| zds 0.31.12 | 5 | 1,168.6 | 6.1 | no |
+| Cocoon 0.17.1 | 172 | 45.7 | 2.3 | no |
+| Cocoon, full sync | 173 | 45.3 | 2.3 | no |
+| vlpds 1.5.1 | 920 | 8.0 | 1.8 | no |
+| Tranquil 0.10.0, Postgres | 493 | 8.2 | 6.1 | yes |
+| Tranquil 0.10.0, own store | 301 | 13.4 | 6.1 | yes |
+| rsky 1.16.0 | 302 | 26.2 | 6.1 | no |
+| atproto-crates 0.16.0-rc.2 | 2,851 | 1.4 | 6.1 | yes |
+| Pegasus 95bb2c2 | 8,810 | 0.9 | 6.1 | no |
+| pds.js 2.5.2 | 1,940 | 2.8 | 6.1 | no |
+| rustproto 0.4.0 | 925 | 8.2 | 6.0 | no |
+| millipds faf0c36 | 3,038 | 2.5 | 6.1 | no |
 
 Where it says yes the time is of the exports that were let in, at Solar PDS four at once,
-so compare the exports a second. The rest were refused and asked again at once.
+so compare the exports a second. The rest were refused and asked again at once. zds,
+rsky and vlpds take four at once too, but let the rest wait. Nothing is written
+meanwhile, so zds sends the export that it has kept.
 
 ### On a machine that says it has 1 GB, two rounds
 
 | server | memory just started, MB | after the load, MB | a record, ms | a new post, ms |
 | --- | ---: | ---: | ---: | ---: |
-| reference 0.7.3 | 206 | 373 | 1.38 | 11.1 |
-| pds.js 2.5.2 | 68.4 | 155 | 0.11 | 17.2 |
+| reference 0.7.3 | 204 | 377 | 1.35 | 10.5 |
+| pds.js 2.5.2 | 68.6 | 162 | 0.11 | 14.8 |
 
 ## Why Solar PDS is slower where it is
 
 Found by reading its code and watching it with `strace` and `callgrind`, on 27
-December 2026. None of the remedies has been built; what they would bring is
-measured only where it says so.
+December 2026. None of these remedies has been built; what they would bring is
+measured only where it says so. The times in this table are of that day's version.
 
 | what | why | what would mend it |
 | --- | --- | --- |
-| exports break off | the store has one connection, and an export goes on from where it was only while the account has not changed | a connection that only reads for each export under way, which holds the state the export began with. It costs memory for each, and SQLite's log grows until the slowest of them is done, so it wants a limit. `docs/store.md` and `docs/server.md` have had a second connection among the things not done |
-| timelines | `crates/fetch` sends one request over each connection and closes it | keep one or two connections to the AppView and use them again, without a thread or a timer |
 | reads beside posts | one connection under one lock, which is held for the whole of each post, its forced write too | a second connection that only reads; not tried |
 | the slowest posts | SQLite folds its log back into the database inside every 32nd post or so, before the answer goes out: three forced writes and some 370 to 540 pages in place of one and about 30 | fold it after the answer, over a connection of its own, or reads and the next post wait for it all the same. With the folding left out altogether, so at best, the p99 of a post went from 6.4 to 2.6 ms, and from 23 to 12 with slower forced writes; that of the reads beside from 5.3 to 3.9, and from 18 to 13. On an SD card this may be the one to feel; that was not measured |
 | uploads | SHA-256 is compiled for size with the rest (1.9 ms for 1 MB in place of 0.6), and three writes are forced | one line in `Cargo.toml` for the `sha2` crate, 7 KB more program: 5.8 to 4.0 ms, measured on x86-64. On ARM the crate as it is used here leaves the processor's own instructions alone, and the line should take about a fifth off the hashing. The forced writes are there on purpose |
 | many people posting | checking, signing and saving are all done under one lock, and each post has a forced write of its own | save waiting posts together, as zds does. Much work and risk for something a household does not do |
 | pages of 100 posts | the JSON is written under the same lock, and dearly | write it after letting go. 2,000 pages a second are more than a household asks for |
+
+## What changed since the first measurement
+
+The first one was made on 27 December 2026 with commit 99b0ecd of Solar PDS and
+without millipds. Its figures are in this repository's history, in commit 05dfc93.
+It found two things that have been mended since:
+
+- An export from Solar PDS broke off when its account posted meanwhile. Now it
+  goes on ([how, and when it still ends](../../../docs/server.md#an-export-while-the-account-writes)).
+- Every timeline was asked for over a new connection to the AppView, which with this
+  stand-in made 92 ms for one client and 93 for eight. Now
+  [up to four are kept](../../../docs/server.md#connections-that-are-kept), and it
+  is 31 and 32. With the real AppView the gain is whatever a connection and its TLS
+  handshake cost from where the server is, which nobody has measured.
+
+[Twelve small features](../../what-the-reference-has.md#what-they-came-to) came in as
+well. With them and the two mends the program grew by 34 KB on x86-64 and by 21 on
+64-bit ARM. Its memory is where it was. Its other times moved too little to count as a
+difference here, and by less than some did at servers that had not changed.
 
 ## What to know when reading the tables
 
@@ -367,11 +414,11 @@ measured only where it says so.
   client, the reference took 93 to 107 a second in an account of 1,000 records and
   60 to 89 in this one.
 - The load comes from [`pdsload`](pdsload/main.go) on the two processors that the
-  server does not have. It was held against Cocoon's own load generator with
-  Solar PDS, zds, Cocoon and the reference, which that puts in the same order
-  wherever they differ by more than a quarter, and against 40 lines of C.
-- `results/floor.txt` is a plain server that does nothing, written in Go: 0.06 ms
-  for a small answer, 0.5 for 1 MB, 3.4 for 6 MB. With one client the fastest
+  server does not have. On 27 December it was held against Cocoon's own load
+  generator with Solar PDS, zds, Cocoon and the reference, which that puts in the same
+  order wherever they differ by more than a quarter, and against 40 lines of C.
+- `results/floor.txt` is a plain server that does nothing, written in Go: 0.05 ms
+  for a small answer, 0.5 for 1 MB, 3.2 for 6 MB. With one client the fastest
   servers are close to that, and zds is under it when it has an export ready, so
   it is a yardstick and not a limit.
 - p99 of 200 posts is the second-worst post, and of 40 in the slow series the
@@ -403,23 +450,23 @@ measured only where it says so.
   its memory by the machine's, and the same as here from 4 GB up.
 - **zds** keeps finished exports, so the second one is quick until something is
   written.
-- **Cocoon** maps its database into memory; some of its 171 MB the kernel can
+- **Cocoon** maps its database into memory; some of its 173 MB the kernel can
   take back.
 - **vlpds** keeps everything in an object store. MinIO on the same disk is what
   its authors say is for development and benchmarks; in production that would be
   S3 or R2, with a longer wait for each write and nothing of it on this machine.
   In the slow series many of its forced writes escaped the delay, and not the
-  same share each time (one round's median was 4.2 ms, the others' 8.2 and 8.8),
+  same share each time (one round's median was 3.5 ms, the others' 8.3 and 8.8),
   so its time for a post there is not to be relied on.
 - **Tranquil** ran with PostgreSQL 16, where its authors ship 18, and as the
   program of 42.4 MB, not the packed one. It looks up record types on the network
   and found none here, so it checked less than it would in production.
   PostgreSQL is its default; its authors speak of a slight risk of losing
   everything with its own store.
-- **rsky** and rustproto do not check records against their lexicons, and Pegasus
-  only when a client asks. The others do. Cocoon did not in November, when
+- **rsky**, rustproto and millipds do not check records against their lexicons, and
+  Pegasus only when a client asks. The others do. Cocoon did not in November, when
   [the report](../../pds-anatomy-and-implementations.md) was written.
-- **atproto-crates** has 198 MB by its share and 638 by what `ps` shows, because it
+- **atproto-crates** has 203 MB by its share and 642 by what `ps` shows, because it
   maps its files several times.
 - **Pegasus** refused some posts with "Internal server error" when several came at
   once, and a few reads beside them. Its rates are of what it took.
@@ -430,6 +477,17 @@ measured only where it says so.
   write. It writes a count to the disk for every request, reads too, which is why
   they are slow when forced writes are. Its list of posts, newest first, never
   gets past the newest 100.
+- **millipds** is a work in progress, as its README says, for testing and
+  experiments. Its newest commit is of 9 October 2025, and
+  [the report](../../pds-anatomy-and-implementations.md) of November lists it as
+  archived. It is one process in Python with one thread that does the work, and
+  one SQLite file, which has the pictures in it too. For each change of records it
+  opens the file anew, which makes a post two forced writes; an upload of 1 MB takes
+  18, one for each 64 KB and two more. It has no rate limits and no limit on the size
+  of an upload or on how many connections, exports and firehose readers there are at
+  once. Like the reference, Cocoon, rsky, Pegasus and rustproto it writes to its log
+  for every request. It was given Python as Ubuntu 24.04 has it, but for the `ssl`
+  module, which on this machine is another build; no TLS was used.
 - The reference, Cocoon and vlpds compress what they send when asked; the rest
   do not. On a slow uplink a third of the bytes counts for more than the
   milliseconds in these tables.
@@ -457,7 +515,7 @@ its own loopback, with a stand-in for the DID directory.
 | `seed.py` | fills a server and keeps its folder |
 | `round.py` | one round of one server, as one line of JSON |
 | `many.py` | rounds of several servers in a random order |
-| `slow_export.py` | an export at a home connection's speed, with a post half way |
+| `slow_export.py` | an export at a home connection's speed, with one post on the way or with many |
 | `pdsload/` | the load generator, and the stand-in AppView |
 | `slowsync/` | makes every fsync and fdatasync of a program take longer, and nothing else |
 | `floor/` | the server that does nothing |
@@ -468,13 +526,13 @@ its own loopback, with a stand-in for the DID directory.
 stand-in for the DID directory, which is `perf/plcstub` in Cocoon's repository.
 The adapters say what each server is called there, or where in `src/` it is
 looked for. Some want more: Tranquil PostgreSQL 16 in `/usr/lib/postgresql/16/bin`,
-pds.js Node 22 at `/opt/node22/bin/node`, rustproto the `openssl` command, Pegasus
-libev, PCRE, GMP and SQLite. These were built, with their authors' own commands
-where nothing else is said:
+pds.js Node 22 at `/opt/node22/bin/node`, rustproto the `openssl` command, millipds a
+`curl` that knows `--json`, Pegasus libev, PCRE, GMP and SQLite. These were built, with
+their authors' own commands where nothing else is said:
 
 | server | version | licence |
 | --- | --- | --- |
-| Solar PDS, and `repocheck` | commit 99b0ecd, `tools/build-static.sh x86_64` | MIT or Apache-2.0 |
+| Solar PDS, and `repocheck` | commit f9eb882, `tools/build-static.sh x86_64` | MIT or Apache-2.0 |
 | reference | `@atproto/pds` 0.7.3 from npm, on Node 24.22.1 | MIT or Apache-2.0 |
 | zds | commit c514cbcf3c24, `zig build deploy-build -Dtarget=x86_64-linux-gnu -Doptimize=ReleaseSafe` | MIT |
 | Cocoon | v0.17.1, with its Dockerfile's flags | MIT |
@@ -485,6 +543,7 @@ where nothing else is said:
 | Pegasus | commit 95bb2c2, `dune build --release` | MPL-2.0 |
 | pds.js | `@pdsjs/node` 2.5.2 from npm, on Node 22 | MIT |
 | rustproto | 0.4.0 from crates.io, `cargo build --release --locked` | MIT |
+| millipds | commit faf0c36, `pip install` from its repository into a virtual environment of CPython 3.12.3, with aiohttp 3.14.5 and apsw 3.55.0.0; GCC once, for one of its packages | MIT |
 
 Then, for two of them:
 
@@ -499,26 +558,26 @@ python3 show.py results/again.jsonl
 ```
 
 A round of one server takes about two minutes, and 20 seconds in the slow series.
-The results here came from these, the first two in two goes (two rounds with
-order 11 and 21, one with 12 and 22):
+The results here came from these:
 
 ```sh
-ALL="ours ours=again reference cocoon cocoon_full rsky rustproto vlpds pdsjs zds pegasus crates tranquil tranquil_store"
-python3 many.py results/main.jsonl 2 11 $ALL
-python3 many.py results/slow.jsonl 2 21 $ALL -- --sync-ms 5
-MEM_MB=1024 python3 many.py results/small.jsonl 2 31 reference pdsjs
-(cd floor && go build -o floor . && ../netns.sh python3 floor.py)
+ALL="ours ours=again reference cocoon cocoon_full rsky rustproto vlpds pdsjs zds pegasus crates tranquil tranquil_store millipds"
+python3 many.py results/main.jsonl 3 41 $ALL
+python3 many.py results/slow.jsonl 3 51 $ALL -- --sync-ms 5
+MEM_MB=1024 python3 many.py results/small.jsonl 2 61 reference pdsjs
+(cd floor && go build -o floor . && ../netns.sh python3 floor.py) > results/floor.txt
 for s in ours reference zds cocoon cocoon_full vlpds tranquil tranquil_store \
-    rsky crates pegasus pdsjs rustproto; do
-  ./netns.sh python3 slow_export.py $s
-done > results/slow_export.jsonl
+    rsky crates pegasus pdsjs rustproto millipds; do
+  ./netns.sh python3 slow_export.py $s >> results/slow_export.jsonl
+  ./netns.sh python3 slow_export.py $s busy >> results/slow_export_busy.jsonl
+done
 ```
 
-`many.py` adds to the file it is given. To make the tables from your own runs,
-move `main.jsonl`, `slow.jsonl` and `small.jsonl` out of `results/` first, or
-their rounds are counted with yours.
+`many.py` adds to the file it is given, and the loop above to its two. The second line
+of the loop was run several times over, most often for Pegasus and rustproto. To make
+the tables from your own runs, move `main.jsonl`, `slow.jsonl` and `small.jsonl` out of
+`results/` first, or their rounds are counted with yours.
 
-`NAME=anything` is the same server once more, with a row of its own. After the
-runs the scripts were changed so that they also work where there is only the
-second kind of cgroup, and one more round of Solar PDS and zds gave the same
-figures as before. On such a machine, and on ARM, they have not been run.
+`NAME=anything` is the same server once more, with a row of its own. The scripts
+are meant to work also where there is only the second kind of cgroup. On such a
+machine, and on ARM, they have not been run.

@@ -15,7 +15,7 @@ Three later folders have pages of their own:
 | --- | --- |
 | [`implementations/`](implementations) | our size next to the other implementations: lines, dependencies, what gets shipped (30 November 2026) |
 | [`http-layer/`](http-layer) | threads against tokio for the listener |
-| [`side-by-side/`](side-by-side) | Solar PDS and ten other servers given the same work: size, memory, wake-ups and speed (27 December 2026) |
+| [`side-by-side/`](side-by-side) | Solar PDS and eleven other servers given the same work: size, memory, wake-ups and speed (28 December 2026) |
 
 ## repo-shape
 

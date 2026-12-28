@@ -310,7 +310,7 @@ Whether old blocks are deleted when a commit replaces them also varies. The refe
 
 This is the table closest to this project's purpose, and it has the most gaps.
 
-*Since:* on 27 December 2026 Solar PDS and ten others were run [side by side](measurements/side-by-side), with the same records in each and one firehose reader connected. That fills in the memory and the wake-ups for the reference, rsky, Tranquil, atproto-crates, vlpds, rustproto, Cocoon, zds, pds.js and Pegasus. The versions run there are newer than these, so the figures do not have to agree.
+*Since:* on 28 December 2026 Solar PDS and eleven others were run [side by side](measurements/side-by-side), with the same records in each and one firehose reader connected. That fills in the memory and the wake-ups for the reference, rsky, Tranquil, atproto-crates, vlpds, rustproto, Cocoon, zds, pds.js, Pegasus and millipds. Most of the versions run there are newer than these, so the figures do not have to agree.
 
 | | what wakes it when nothing is happening (code, unless marked) | memory | binary or image |
 | --- | --- | --- | --- |

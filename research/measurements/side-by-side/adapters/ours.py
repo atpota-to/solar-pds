@@ -24,7 +24,7 @@ import common
 BINARY = os.path.join(common.BIN, "solarpds")
 NAME = "ours"
 TITLE = "Solar PDS"
-VERSION = "0.0.0, commit 99b0ecdb186f, static musl x86-64"
+VERSION = "0.0.0, commit f9eb88268183, static musl x86-64"
 MAX_ACCOUNTS = 0
 
 # What one account may write over the network, counted in the server's memory alone: it begins

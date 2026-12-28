@@ -175,7 +175,7 @@ share that I would vouch for.
 | --- | --- | --- |
 | flash, core, firehose frames included | about 153 KB (measured for 32-bit RISC-V; Xtensa has not been built) | megabytes |
 | flash, reading requests and writing responses and JSON, and WebSocket | 21 KB more (measured the same way) | megabytes |
-| flash, SQLite, the store, the server and the command line | 2.6 to 2.8 MB more, going by the two ARM programs above | megabytes |
+| flash, SQLite, the store, the server and the command line | 3.2 to 3.5 MB more, going by the two ARM programs above | megabytes |
 | RAM, core: one commit | 48 KB | 512 KB on the chip |
 | RAM, store: read or export | 205 KB | 512 KB less the radio's share: tight |
 | RAM, store: import | 492 KB | does not fit on the chip alone; fits in PSRAM |
