@@ -6,8 +6,8 @@
 //! this server for any method it does not answer itself, but for those about an
 //! account or its server (see [`own`]), naming the service in an `atproto-proxy`
 //! header as `did#service` (or not, and the AppView is meant, or Bluesky's
-//! moderation service for a report). This server checks the
-//! access token, signs a service token with the account's own key for that
+//! chat service for messages and its moderation service for a report). This
+//! server checks the access token, signs a service token with the account's own key for that
 //! service and that one method, valid for a minute, and sends the request
 //! on with it. The answer comes back as it was given.
 //!
@@ -55,6 +55,8 @@ pub(crate) const KNOWN_SERVICES: [(&str, &str); 4] = [
 
 /// Where a request goes when it names no service, as the reference has it.
 pub(super) const APPVIEW: &str = "did:web:api.bsky.app#bsky_appview";
+/// Where private messages go when a request names no service.
+const CHAT: &str = "did:web:api.bsky.chat#bsky_chat";
 /// Where a report goes when it names no service.
 const REPORTS: &str = "did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler";
 
@@ -252,6 +254,8 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
             return Err(invalid(format!("No service configured for {lxm}")));
         }
         None if lxm == "com.atproto.moderation.createReport" => REPORTS.into(),
+        // The AppView has no messages.
+        None if lxm.starts_with("chat.bsky.") => CHAT.into(),
         None => APPVIEW.into(),
     };
     let (did, _) = named_service(&target)?;

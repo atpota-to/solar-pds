@@ -203,8 +203,11 @@ if (privilegedPassword) {
   assert.deepEqual(convos.data.convos, [])
   assert.equal(convos.data.seen.aud, 'did:web:api.bsky.chat')
   assert.equal(convos.data.seen.lxm, 'chat.bsky.convo.listConvos')
+  // And as an app asks that names no service.
+  const unnamedConvos = await owner.chat.bsky.convo.listConvos({})
+  assert.equal(unnamedConvos.data.seen.aud, 'did:web:api.bsky.chat')
   await owner.logout()
-  check('direct messages: refused, then passed on with a privileged password')
+  check('direct messages: refused, then passed on with a privileged password, the service named or not')
 } else {
   throw new Error('no privileged app password was given')
 }

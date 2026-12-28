@@ -536,6 +536,14 @@ fn everything() -> Vec<Ask> {
             ],
             ..call("GET", "chat.bsky.convo.listConvos", Some(CHAT), "")
         },
+        // The same without a word of the service, which is meant all the same.
+        Ask {
+            generic: false,
+            needs: vec![rpc("chat.bsky.convo.getLog", CHAT)],
+            wider: vec!["transition:chat.bsky".into()],
+            close: vec![rpc("chat.bsky.convo.getLog", APPVIEW)],
+            ..call("GET", "chat.bsky.convo.getLog", None, "")
+        },
         {
             let query = format!(
                 "?lxm=app.bsky.video.getUploadLimits&aud={}",
@@ -905,6 +913,13 @@ fn a_service_is_sent_a_token_of_its_own_and_never_the_apps() {
             chat.as_str(),
             "did:web:api.bsky.chat",
             "chat.bsky.convo.listConvos",
+        ),
+        (
+            "GET",
+            "chat.bsky.convo.getLog",
+            "",
+            "did:web:api.bsky.chat",
+            "chat.bsky.convo.getLog",
         ),
         (
             "GET",

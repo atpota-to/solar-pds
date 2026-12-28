@@ -300,8 +300,9 @@ account. Solar PDS does this as the reference does: a request for a
 method this server does not answer itself is passed on, to the service an
 `atproto-proxy` header names, as `did#service`, or to the AppView if there is
 no such header or nothing in it. What is about an account or its server is
-[not](#what-is-never-passed-on). `com.atproto.moderation.createReport` then
-goes to Bluesky's moderation service, and `tools.ozone.*` nowhere, since no
+[not](#what-is-never-passed-on). Without a service named, `chat.bsky.*` goes to
+Bluesky's chat service, `com.atproto.moderation.createReport` to its moderation
+service, and `tools.ozone.*` nowhere, since no
 moderation service of one's own is configured. A method this server does
 answer, such as
 `com.atproto.repo.createRecord`, is answered here whatever service the
