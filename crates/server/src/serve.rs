@@ -18,10 +18,11 @@ use crate::moving::{self, Turn};
 use crate::oauth::{self, Memory, Said};
 use crate::respond::{
     App, Auth, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall,
-    Response, Takes, answer_procedure, authenticate_call, begin_upload, body_refused, failed,
-    feed_generator, find_service, finish_upload, forwarded_for, log, not_passed_back, passed_back,
-    prepare_proxy, private, procedure_call, proxy_call, refusal, respond_with, sign_proxy,
-    upload_failed, write_response_head, write_whole_response, writes_closed,
+    Response, Takes, answer_procedure, authenticate_call, begin_upload, blob_too_large,
+    body_refused, failed, feed_generator, find_service, finish_upload, forwarded_for, log,
+    not_passed_back, passed_back, prepare_proxy, private, procedure_call, proxy_call, refusal,
+    respond_with, sign_proxy, upload_failed, write_response_head, write_whole_response,
+    writes_closed,
 };
 use crate::space::{self, Notifier};
 use solarpds_fetch::Kept;
@@ -2382,7 +2383,7 @@ fn run_procedure(
             if let solarpds_http::Body::Length(length) = framing
                 && length > solarpds_store::MAX_BLOB_LEN
             {
-                return Ok((refusal(400, "BlobTooLarge", "the blob is too large"), false));
+                return Ok((blob_too_large(), false));
             }
             let Some(auth) = auth else {
                 return Ok((body_refused("an upload needs a token"), false));
@@ -2421,7 +2422,7 @@ fn run_procedure(
             match intake.take(&mut body).and_then(|()| intake.settle()) {
                 Ok(()) => {}
                 Err(solarpds_store::BlobError::TooLarge) => {
-                    return Ok((body_refused("the blob is too large"), false));
+                    return Ok((blob_too_large(), false));
                 }
                 Err(solarpds_store::BlobError::Input(e)) => return Err(e),
                 // The disk's fault, as where it is full.

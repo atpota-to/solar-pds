@@ -610,13 +610,29 @@ fn an_image_is_uploaded_and_posted() {
     assert_eq!((served.status, served.body.len()), (200, image.len()));
     assert_eq!(served.body, image);
 
-    // Without a token, refused before a byte of it is read.
+    // Without a token, refused before a byte of it is read. So is one that is said to be
+    // larger than any may be.
+    let token = format!("Authorization: Bearer {access}\r\n");
+    let too_large = solarpds_store::MAX_BLOB_LEN + 1;
+    for (token, length, want) in [
+        ("", 1_000_000, (401, "AuthMissing")),
+        (&*token, too_large, (413, "PayloadTooLarge")),
+    ] {
+        let mut stream = connect(&server);
+        write!(stream, "POST /xrpc/com.atproto.repo.uploadBlob HTTP/1.1\r\nHost: a\r\n{token}Content-Length: {length}\r\n\r\n").unwrap();
+        let (status, name) = error_of(&read_reply(&mut stream, &mut Vec::new()));
+        assert_eq!((status, &*name), want);
+    }
+    // And one that turns out to be, having come in pieces.
     let mut stream = connect(&server);
-    write!(stream, "POST /xrpc/com.atproto.repo.uploadBlob HTTP/1.1\r\nHost: a\r\nContent-Length: 1000000\r\n\r\n").unwrap();
-    assert_eq!(
-        error_of(&read_reply(&mut stream, &mut Vec::new())),
-        (401, "AuthMissing".into())
-    );
+    write!(stream, "POST /xrpc/com.atproto.repo.uploadBlob HTTP/1.1\r\nHost: a\r\n{token}Transfer-Encoding: chunked\r\n\r\n").unwrap();
+    let piece = [b"100000\r\n".as_slice(), &vec![0; 1 << 20], b"\r\n"].concat();
+    for _ in 0..solarpds_store::MAX_BLOB_LEN >> 20 {
+        stream.write_all(&piece).unwrap();
+    }
+    stream.write_all(b"1\r\n0\r\n0\r\n\r\n").unwrap();
+    let refused = error_of(&read_reply(&mut stream, &mut Vec::new()));
+    assert_eq!(refused, (413, "PayloadTooLarge".into()));
 }
 
 #[test]

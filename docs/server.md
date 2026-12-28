@@ -166,10 +166,11 @@ the store not taken, at the rate a response must be taken at, each 64 KiB
 within 30 s, fixed-length or in chunks, after `100 Continue` if asked. A
 write's JSON may be 1,000,000 bytes, as at the reference, and so may that of
 preferences, for which the reference stops at 300 KiB; anything else's 64 KiB.
-What is larger is a 400 `InvalidRequest`, where the reference answers 413, as
-spaces do here. The JSON is made sense of before the store is taken, so that
-whoever only reads need not wait for that: a megabyte of it can take a small
-board half a second and more. But the next body waits until the one before it
+What is larger is a 400 `InvalidRequest`. The reference answers 413, as this
+server does for a file over 128 MiB and in the methods for spaces and for tools
+that move an account. The JSON is made sense of before the store is taken,
+so that whoever only reads need not wait for that: a megabyte of it can take a
+small board half a second and more. But the next body waits until the one before it
 is written and gone from memory, where it can take some thirty times its size.
 The worst found was lists in lists: a million bytes of them in one write had
 the server at 35 MB for a moment, and eight clients at once at 42. As

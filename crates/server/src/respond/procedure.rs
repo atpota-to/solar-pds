@@ -1397,9 +1397,7 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
         }),
     ) {
         Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) => info,
-        Err(BlobError::TooLarge) => {
-            return super::refusal(400, "BlobTooLarge", "the blob is too large");
-        }
+        Err(BlobError::TooLarge) => return blob_too_large(),
         Err(e @ BlobError::WrongSize { .. }) => {
             return super::refusal(400, "InvalidRequest", &e.to_string());
         }
@@ -1423,6 +1421,12 @@ fn blob_json(out: &mut Vec<u8>, cid: &Cid, mime: &str, size: u64) {
     out.extend_from_slice(b"},\"mimeType\":");
     json_string(mime, out);
     out.extend_from_slice(format!(",\"size\":{size}}}").as_bytes());
+}
+
+/// The answer to a file that is larger than one may be, whether that shows before it is
+/// sent or only as it comes: the reference's.
+pub(crate) fn blob_too_large() -> Response {
+    super::refusal(413, "PayloadTooLarge", "the blob is too large")
 }
 
 /// The answer when an upload fails for a reason that is here and not in what was sent. The

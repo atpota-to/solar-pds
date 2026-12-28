@@ -10,7 +10,9 @@ mod proxy;
 pub(crate) use auth::{Auth, Credentials, Grant, Needs, Proved, auth_failure, missing};
 use budget::{Budget, Left};
 pub(crate) use own::not_here;
-pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload, upload_failed};
+pub(crate) use procedure::{
+    Call, Takes, begin_upload, blob_too_large, body_refused, finish_upload, upload_failed,
+};
 pub(crate) use proxy::{
     FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, check_address,
     feed_generator, not_passed_back, passed_back, proxy_call, service_token,
