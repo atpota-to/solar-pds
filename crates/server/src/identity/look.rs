@@ -1,5 +1,6 @@
 //! A look at an account's identity: whether the DID still says what this server goes by.
 
+use super::activating::changing;
 use super::same_address;
 use super::settling::{Halt, Present, Settling, told};
 use solarpds_drisl::Value;
@@ -167,8 +168,8 @@ pub fn finding(
         return changed;
     }
     let moved = format!(
-        "{did}{NAMES_IT_AS}{server}, and here it is {address}: solarpds plc change \
-         --hostname"
+        "{did}{NAMES_IT_AS}{server}, and here it is {address}: {}",
+        changing(did, "--hostname")
     );
     // Whoever has changed something may have changed the address too, and then to change that
     // back is not all that helps.

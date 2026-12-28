@@ -1,11 +1,12 @@
-//! `announce` for a `did:web`: its document says where the account is, and nobody but its owner
-//! changes that. The document comes from the test, and nobody is asked anything.
+//! `announce` for a `did:web`, and the look at one: its document says where the account is, and
+//! nobody but its owner changes that. The document comes from the test, and nobody is asked
+//! anything.
 
 use super::{Settling, tell_again};
 use crate::now_micros;
 use crate::store_common::TempDir;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_server::identity::Place;
+use solarpds_server::identity::{Place, finding};
 use solarpds_store::{Served, Store};
 
 const DID: &str = "did:web:ann.example.com";
@@ -18,6 +19,7 @@ fn relays_are_told_of_a_did_web_if_its_document_names_this_server() {
     let time = now_micros().unwrap();
     store.create_account(DID, &key, time).unwrap();
     let events = || store.events_after(0, 100).unwrap().len();
+    let found = std::cell::RefCell::new(None);
     // A document with these names and these services.
     let announce = |names: &str, services: &str| {
         let key = key.public().to_multikey();
@@ -39,6 +41,9 @@ fn relays_are_told_of_a_did_web_if_its_document_names_this_server() {
             until: None,
             answers: None,
         };
+        // The server's own look, by the name that it goes by here.
+        let (now, known) = (settling.seen(DID).unwrap(), store.known(DID).unwrap());
+        found.replace(finding(&now, &known, None, "https://here.test"));
         let before = events();
         let told = tell_again(&store, "s.db", DID, &settling);
         (told, events() - before)
@@ -60,6 +65,13 @@ fn relays_are_told_of_a_did_web_if_its_document_names_this_server() {
         );
         assert!(!said.contains("plc change"), "{said}");
         assert_eq!(events, 0);
+        let found = found.take().unwrap();
+        assert!(
+            found.ends_with(
+                "and here it is https://here.test: its owner publishes another document"
+            ),
+            "{found}"
+        );
     };
 
     refused("", "names no server");
@@ -73,5 +85,13 @@ fn relays_are_told_of_a_did_web_if_its_document_names_this_server() {
 
     // The first time there is a document to keep as well, and that is told by itself.
     assert_eq!(announce(name, &at("https://here.test")), (Ok(()), 4));
+    assert_eq!(found.take(), None);
     assert_eq!(announce(name, &at("https://here.test")), (Ok(()), 3));
+
+    // Another handle in it is taken over.
+    let goes_by = || store.account(DID).unwrap().unwrap().handle.unwrap();
+    assert_eq!(goes_by(), "ann.example.com");
+    let name = r#""at://new.example.com""#;
+    announce(name, &at("https://here.test")).0.unwrap();
+    assert_eq!(goes_by(), "new.example.com");
 }

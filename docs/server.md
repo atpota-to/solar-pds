@@ -1337,9 +1337,10 @@ that nobody asks anything does not wake.
   minute, then after ten, then every hour, each time beside a request. The log says
   that once. The others have their next look a day after the last all the same.
 - **What it finds is a line in the log**, with the command that sees to it, and
-  `solarpds accounts` shows it too. An account whose DID names another key takes no
-  writes from then on: 503 with `Retry-After`. That is taken back by a look which
-  finds the DID naming its key again.
+  `solarpds accounts` shows it too. If a `did:web` names this server by another address,
+  no command does, and the line says that its owner publishes another document. An
+  account whose DID names another key takes no writes from then on: 503 with
+  `Retry-After`. That is taken back by a look which finds the DID naming its key again.
 - **Other rotation keys than it is to have are told for as long as the DID has them**,
   beside its address and whatever else is changed: there are 72 hours in which that can be
   undone. It is to have those that it had when it was first read here, or that the last
