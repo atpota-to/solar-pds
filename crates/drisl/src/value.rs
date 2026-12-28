@@ -120,6 +120,12 @@ impl Map {
         self.0.get(at).map(|(_, v)| v)
     }
 
+    /// The value at `key`, to change in place.
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
+        let at = self.find(key).ok()?;
+        self.0.get_mut(at).map(|(_, v)| v)
+    }
+
     /// Sets `key` to `value`, returning what was there.
     pub fn insert(&mut self, key: Key, value: Value) -> Option<Value> {
         match self.find(&key.0) {
@@ -292,6 +298,14 @@ impl Value {
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
             Value::Map(map) => map.get(key),
+            _ => None,
+        }
+    }
+
+    /// Looks up `key` if this is a map, to change what is there.
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
+        match self {
+            Value::Map(map) => map.get_mut(key),
             _ => None,
         }
     }

@@ -1638,8 +1638,8 @@ pub(crate) fn answer_procedure<'a>(
     auth: Option<&Auth>,
     body: &[u8],
 ) -> Response {
-    let (turn, read, app) = procedure::read_then(body, app);
-    let response = procedure::answer_json(&app, call, auth, (&read, body.len()));
+    let (turn, mut read, app) = procedure::read_then(body, app);
+    let response = procedure::answer_json(&app, call, auth, (&mut read, body.len()));
     // What was read goes after the store does: to let go of all its pieces
     // takes as long as to make them. Only then may the next be read.
     drop(app);

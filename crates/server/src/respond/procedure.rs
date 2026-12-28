@@ -21,7 +21,7 @@ use crate::age::{self, DECLARED_AGE, Day, PERSONAL_DETAILS};
 use crate::moving;
 use crate::oauth::sets::host;
 use crate::oauth::{random, unix_micros, unix_secs};
-use solarpds_drisl::{Cid, Key, Map, Value, from_json, json_string, to_json};
+use solarpds_drisl::{Cid, Key, Value, from_json, json_string, to_json};
 use solarpds_fetch::clock::TOLERATED;
 use solarpds_lexicon::Checked;
 use solarpds_oauth::scope::Action;
@@ -324,21 +324,23 @@ pub(crate) fn read_then<S>(
     (turn, body, take())
 }
 
-/// A body that has been read, and how long it was.
-pub(crate) type Sent<'b> = (&'b Result<Value, Failure>, usize);
+/// A body that has been read, and how long it was. What is put right in it is put
+/// right where it is: a copy would take as much memory once more.
+pub(crate) type Sent<'b> = (&'b mut Result<Value, Failure>, usize);
 
 /// Answers a procedure whose body is JSON.
 pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, sent: Sent<'_>) -> Response {
-    let body = || sent.0.as_ref().map_err(Failure::clone);
+    let (body, bytes) = sent;
+    let body = body.as_mut().map_err(|failure| failure.clone());
     // The store was let go of while the body came in.
     let there = auth.map_or(Ok(()), |auth| auth.still_there(app));
     let answered = there.and_then(|()| match (call.nsid.as_str(), auth) {
-        ("com.atproto.server.createSession", _) => create_session(app, body()?),
+        ("com.atproto.server.createSession", _) => create_session(app, body?),
         ("com.atproto.server.refreshSession", Some(auth)) => refresh_session(app, auth),
         ("com.atproto.server.deleteSession", Some(auth)) => delete_session(app, auth),
-        (PUT_PREFERENCES, Some(auth)) => put_preferences(app, auth, body()?),
-        (REVOKE_APP_PASSWORD, Some(auth)) => revoke_app_password(app, auth, body()?),
-        (_, Some(auth)) => counted(app, call, auth, body()?, sent.1),
+        (PUT_PREFERENCES, Some(auth)) => put_preferences(app, auth, body?),
+        (REVOKE_APP_PASSWORD, Some(auth)) => revoke_app_password(app, auth, body?),
+        (_, Some(auth)) => counted(app, call, auth, body?, bytes),
         _ => Err(auth_failure(401, "AuthMissing", "Authentication Required")),
     });
     answered.unwrap_or_else(|failure| {
@@ -841,9 +843,31 @@ pub(crate) fn validate_field(body: &Value) -> Result<Option<bool>, Failure> {
     }
 }
 
-/// A record as given in JSON, prepared as the reference prepares one: its
-/// collection taken as its `$type` if it has none, and refused if it names
-/// another; checked as the data model requires; checked against its lexicon
+/// Gives each record that a write brings its collection for its `$type` if it
+/// has none, as the reference does.
+pub(crate) fn give_types(body: &mut Value) {
+    give_type(body, "record");
+    if let Some(Value::Array(writes)) = body.get_mut("writes") {
+        for write in writes {
+            give_type(write, "value");
+        }
+    }
+}
+
+fn give_type(holder: &mut Value, name: &str) {
+    let Some(collection) = text(holder, "collection").map(str::to_owned) else {
+        return;
+    };
+    if let Some(Value::Map(record)) = holder.get_mut(name)
+        && record.get("$type").is_none()
+    {
+        record.insert(Key("$type".to_owned()), Value::Text(collection));
+    }
+}
+
+/// A record as given in JSON, prepared as the reference prepares one: refused
+/// if its `$type`, which [`give_types`] has given it if it had none, is not its
+/// collection; checked as the data model requires; checked against its lexicon
 /// unless `validate` is false; and encoded. With the encoding comes what
 /// the lexicon check found, `valid` or `unknown`, or nothing if there was
 /// none. A type no lexicon here describes is `unknown`, and refused if
@@ -858,15 +882,10 @@ pub(crate) fn record_field(
     let record = match value.get(name) {
         None => return Err(invalid(format!("{name} is required"))),
         Some(record @ Value::Map(map)) => match map.get("$type") {
-            None => {
-                let mut map = map.clone();
-                map.insert(Key("$type".to_owned()), Value::Text(collection.to_owned()));
-                std::borrow::Cow::Owned(Value::Map(map))
-            }
-            Some(Value::Text(t)) if t == collection => std::borrow::Cow::Borrowed(record),
-            Some(other) => {
+            Some(Value::Text(t)) if t == collection => record,
+            other => {
                 let got = match other {
-                    Value::Text(t) => t.as_str(),
+                    Some(Value::Text(t)) => t.as_str(),
                     _ => "something other than a string",
                 };
                 return Err(invalid(format!(
@@ -876,13 +895,13 @@ pub(crate) fn record_field(
         },
         Some(_) => return Err(invalid(format!("{name} must be an object"))),
     };
-    solarpds_repo::check_data(&record).map_err(|e| invalid(format!("{name}: {e}")))?;
+    solarpds_repo::check_data(record).map_err(|e| invalid(format!("{name}: {e}")))?;
     let status = match validate {
         Some(false) => None,
         _ => match app
             .catalog
             .get_or_init(solarpds_lexicon::builtin)
-            .validate_record(collection, rkey, &record)
+            .validate_record(collection, rkey, record)
         {
             Ok(Checked::Valid) => Some("valid"),
             Ok(Checked::Unknown) if validate == Some(true) => {
@@ -911,36 +930,29 @@ pub(crate) fn old_blob(value: &Value) -> Option<&str> {
     (is_all && !mime.is_empty() && solarpds_lexicon::formats::cid(cid)).then_some(cid)
 }
 
-/// The record that `body` brings for a profile, in a map as it is in there, if
-/// its picture or its banner is named as it was in the network's first months:
-/// then with today's form in its place. Profiles from then still have it, and an
-/// app that changes the name in one sends the picture back as it found it, which
-/// the lexicon has since come to refuse. The type and the size are those of the
-/// blob here, since the next check holds the record against them.
-fn mended_pictures(app: &App, auth: &Auth, body: &Value) -> Result<Option<Value>, Failure> {
-    let Some(Value::Map(record)) = body.get("record") else {
-        return Ok(None);
+/// Puts today's form in the place of a profile's picture or banner that `body`
+/// names as they were in the network's first months. Profiles from then still have
+/// it, and an app that changes the name in one sends the picture back as it found
+/// it, which the lexicon has since come to refuse. The type and the size are those
+/// of the blob here, since the next check holds the record against them.
+fn mend_pictures(app: &App, auth: &Auth, body: &mut Value) -> Result<(), Failure> {
+    let Some(record) = body.get_mut("record") else {
+        return Ok(());
     };
-    let mut mended: Option<Map> = None;
     for name in ["avatar", "banner"] {
-        let old = record.get(name).and_then(old_blob);
-        let Some(cid) = old.and_then(|cid| Cid::parse(cid).ok()) else {
+        let Some(picture) = record.get_mut(name) else {
+            continue;
+        };
+        let Some(cid) = old_blob(picture).and_then(|cid| Cid::parse(cid).ok()) else {
             continue;
         };
         let held = app.store.blob_held(&auth.account, &cid)?;
         let (mime, size) = held.ok_or_else(|| write_failure(WriteError::BlobNotFound(0, cid)))?;
         let mut json = Vec::new();
         blob_json(&mut json, &cid, &mime, size.unsigned_abs());
-        let blob = from_json(&json).map_err(internal)?;
-        mended
-            .get_or_insert_with(|| record.clone())
-            .insert(Key(name.to_owned()), blob);
+        *picture = from_json(&json).map_err(internal)?;
     }
-    Ok(mended.map(|record| {
-        let mut body = Map::new();
-        body.insert(Key("record".to_owned()), Value::Map(record));
-        Value::Map(body)
-    }))
+    Ok(())
 }
 
 /// What one write of a batch does, by its `$type`: in this file's word for
@@ -1017,13 +1029,14 @@ pub(crate) fn deactivated() -> Failure {
 /// Writes to the account's public repo, and takes what that costs, `bytes` long
 /// as it was sent, off what the account may write in an hour. The answer says
 /// what is left, whatever else it says.
-fn counted(app: &App, call: &Call, auth: &Auth, body: &Value, bytes: usize) -> Handled {
+fn counted(app: &App, call: &Call, auth: &Auth, body: &mut Value, bytes: usize) -> Handled {
     let points = repo_points(&call.nsid, body);
     let left = app.budget.spend(&auth.account, To::Repo, points, bytes)?;
     left.on(write(app, call, auth, body))
 }
 
-fn write(app: &App, call: &Call, auth: &Auth, body: &Value) -> Handled {
+fn write(app: &App, call: &Call, auth: &Auth, body: &mut Value) -> Handled {
+    give_types(body);
     writing_to(auth, body)?;
     if app.store.account_status(&auth.account)?.is_some() {
         return Err(deactivated());
@@ -1068,12 +1081,9 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &Value) -> Handled {
             if body.get("swapRecord").is_some() {
                 expect.records.push((0, cid_field(body, "swapRecord")?));
             }
-            let mended = if exists && collection == "app.bsky.actor.profile" {
-                mended_pictures(app, auth, body)?
-            } else {
-                None
-            };
-            let body = mended.as_ref().unwrap_or(body);
+            if exists && collection == "app.bsky.actor.profile" {
+                mend_pictures(app, auth, body)?;
+            }
             let (record, status) =
                 record_field(app, body, "record", (&collection, &rkey), validate)?;
             asked.push(Asked {

@@ -160,20 +160,22 @@ Errors are the reference's: 401 `AuthMissing` for no token, 400
 `InvalidToken` for a bad one, and 400 `ExpiredToken` for one past its time,
 which tells a client to refresh.
 
-A procedure's token is checked from the head of the request, before its
-body is read, so a request without one is refused unread. The body is then
-read with the store not taken, at the rate a response must be taken at,
-each 64 KiB within 30 s, fixed-length or in chunks, after `100 Continue` if
-asked. A write's JSON may be 1,000,000 bytes, as at the reference, anything
-else's 64 KiB. What is larger is a 400 `InvalidRequest`, where the reference
-answers 413, as spaces do here. The JSON is made sense of before the store is
-taken, so that whoever only reads need not wait for that: a megabyte of it can
-take a small board half a second and more. But the next body waits until the
-one before it is written and gone from memory, where it can take some thirty
-times its size. The worst found was lists in lists: a million bytes of them had
-the server at 34 MB for a moment, and eight clients at once at 42 (the static
-build, on x86-64, on 28 December 2026). A body read to its end leaves the
-connection open for the next request.
+A procedure's token is checked from the head of the request, before its body is
+read, so a request without one is refused unread. The body is then read with
+the store not taken, at the rate a response must be taken at, each 64 KiB
+within 30 s, fixed-length or in chunks, after `100 Continue` if asked. A
+write's JSON may be 1,000,000 bytes, as at the reference, and so may that of
+preferences, for which the reference stops at 300 KiB; anything else's 64 KiB.
+What is larger is a 400 `InvalidRequest`, where the reference answers 413, as
+spaces do here. The JSON is made sense of before the store is taken, so that
+whoever only reads need not wait for that: a megabyte of it can take a small
+board half a second and more. But the next body waits until the one before it
+is written and gone from memory, where it can take some thirty times its size.
+The worst found was lists in lists: a million bytes of them in one write had
+the server at 35 MB for a moment, and eight clients at once at 42. As
+preferences, which are there beside those that were kept, they had it at 59 and
+67 (the static build, on x86-64, on 28 December 2026). A body read to its end
+leaves the connection open for the next request.
 
 Checked by [`crates/server/tests/signed_in.rs`](../crates/server/tests/signed_in.rs)
 over real connections, and by the reference's own client library,

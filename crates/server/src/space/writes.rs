@@ -19,7 +19,8 @@ use super::{Call, Caller, Given, Office};
 use crate::oauth::unix_micros;
 use crate::respond::budget::{CREATE, DELETE, To, UPDATE, batch_points};
 use crate::respond::procedure::{
-    deactivated, next_rkey, old_blob, read_then, record_field, validate_field, write_failure,
+    deactivated, give_types, next_rkey, old_blob, read_then, record_field, validate_field,
+    write_failure,
 };
 use crate::respond::{
     App, Auth, Failure, JSON, Response, failed, field, internal, invalid, named, with,
@@ -115,7 +116,8 @@ fn counted(
         return Err(internal("a write in a space came with no JSON"));
     };
     let (turn, body, writer) = read_then(sent, || begin(office, caller));
-    let (writer, body) = (writer?, body?);
+    let (writer, mut body) = (writer?, body?);
+    give_types(&mut body);
     // An app that may write in no space is told by `change` what it lacks, in
     // the words the reference has, and uses up nothing of what there is.
     let left = if writer.auth.may_write_in_spaces() {
