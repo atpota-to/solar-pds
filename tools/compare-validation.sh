@@ -290,8 +290,10 @@ for step, answer in got["reference"].items():
 # What each says of itself: what there is, and of what kind.
 def kinds(value):
     return {name: kinds(one) if isinstance(one, dict) else type(one).__name__ for name, one in value.items()}
-for name in ["com.atproto.server.describeServer"]:
+for name in ["com.atproto.server.describeServer", "_health"]:
     answers = [xrpc(base, name, None, None, "GET") for base in (reference, solar)]
+    # How far a migration of its own has come, which there is none of here.
+    answers[0][1].pop("spacesMigration", None)
     got = [(status, kinds(body)) for status, body in answers]
     same = got[0] == got[1]
     differ += not same

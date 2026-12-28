@@ -245,8 +245,9 @@ curl https://pds.example.com/xrpc/_health
 curl https://pds.example.com/.well-known/atproto-did
 ```
 
-The first prints a version, the second the DID, which is how others find out
-whose handle `pds.example.com` is.
+The first prints a version, and an error with it if the server cannot read its
+store. The second prints the DID, which is how others find out whose handle
+`pds.example.com` is.
 
 In a terminal, `sudo -u solarpds solarpds serve /var/lib/solarpds/store.db
 --hostname pds.example.com` is the same server until the terminal is closed, but

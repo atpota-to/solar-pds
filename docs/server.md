@@ -53,7 +53,7 @@ command gives it one. Everything else it has to say goes to standard error.
 | `com.atproto.sync.getBlob` | a blob's bytes, sent from its file as they are read, if they are here and a record refers to them. With the reference's headers against a browser running it: `nosniff`, a download and not a page, and a policy that allows nothing |
 | `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
 | `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on, but for a relay that [is expected](#asking-relays). See below |
-| `/xrpc/_health`, `/` | a version; a line of text, or for a browser (`Accept: text/html`) the front door as a page |
+| `/xrpc/_health`, `/` | a version, and a 503 [if the store cannot be read](#whether-all-is-well); a line of text, or for a browser (`Accept: text/html`) the front door as a page |
 | `/oauth/…`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
 | `/account`, `/account/apps`, `/account/passwords`, `/power`, `/box` | pages for whoever has an account here; see [the places](oauth.md#the-places) |
 | `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
@@ -90,6 +90,26 @@ Each answer is read from one moment. A proof is the commit, the tree nodes
 on the way to the key and the record, and all of them come from inside one
 read transaction, so a write that lands meanwhile cannot leave a proof that
 mixes two states of the repo.
+
+### whether all is well
+
+`/xrpc/_health` is for a program that watches the server and asks now and then.
+While the server can read its store the answer is a 200 with the version of the
+program, as in `{"version":"0.0.0"}`. If it cannot, it is a 503 with the version
+and `"error":"Service Unavailable"`, as at the reference, and the log has what the
+store said.
+
+What is read for that is one row, and it nearly always comes from memory. So this
+finds a store that is damaged where that row is, or cut short, once somebody has
+written to it since. It does not surely find a card that is dying, and it does not
+find a disk that is full or can only be read, a store whose file was deleted under
+the server or replaced, a picture that is gone, or a relay that has stopped
+reading. Whether writes are open is another question, for
+[`/xrpc/_status`](power.md#the-status-endpoint).
+
+Nothing here asks it by itself, and the service file does not go by it. It was tried
+on a store with a table missing and on one that was cut short, not on a card that
+fails.
 
 ## signing in and writing
 

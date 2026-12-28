@@ -140,6 +140,52 @@ fn the_server_describes_itself() {
     );
 }
 
+/// Whoever watches the server hears that its store cannot be read, and of nothing else
+/// that they did not hear before.
+#[test]
+fn health_asks_the_store() {
+    let dir = TempDir::new("health");
+    let app = app_with(&dir, &[]);
+    let version = env!("CARGO_PKG_VERSION");
+    let is_well = || {
+        let health = get(&app, "/xrpc/_health");
+        let said = std::str::from_utf8(bytes(&health)).unwrap();
+        match health.status {
+            200 => assert_eq!(said, format!("{{\"version\":\"{version}\"}}")),
+            503 => assert_eq!(
+                said,
+                format!("{{\"version\":\"{version}\",\"error\":\"Service Unavailable\"}}")
+            ),
+            other => panic!("{other}: {said}"),
+        }
+        assert_eq!(header(&health, "content-type"), Some("application/json"));
+        health.status == 200
+    };
+    assert!(is_well());
+    let other = rusqlite::Connection::open(dir.file("s.db")).unwrap();
+    other
+        .execute_batch("ALTER TABLE power RENAME TO elsewhere")
+        .unwrap();
+    assert!(!is_well());
+    refused(&get(&app, "/xrpc/_status"), 500, "InternalServerError");
+    other
+        .execute_batch("ALTER TABLE elsewhere RENAME TO power")
+        .unwrap();
+    assert!(is_well());
+
+    // A file that is cut short, as by a card that is failing. What was read of it before is
+    // still in memory, and is good until somebody writes.
+    other
+        .execute_batch("CREATE TABLE another (one); PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(dir.file("s.db"))
+        .unwrap();
+    file.set_len(5000).unwrap();
+    assert!(!is_well());
+}
+
 #[test]
 fn a_host_name_that_could_not_be_in_a_did_is_refused() {
     for hostname in [

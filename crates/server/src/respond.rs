@@ -1295,19 +1295,34 @@ pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
     Some(response)
 }
 
-fn health(_: &App, _: &Params<'_>) -> Handled {
-    Ok(with(
-        200,
-        JSON,
-        format!("{{\"version\":\"{}\"}}", env!("CARGO_PKG_VERSION")).into_bytes(),
-    ))
+/// Whether all is well, for a program that watches the server and asks now and then.
+const HEALTH: &str = "_health";
+
+/// All is well if the store can be read, by the least there is to read in it. If it cannot,
+/// [`route`] says [`unwell`].
+fn health(app: &App, _: &Params<'_>) -> Handled {
+    app.store.power()?;
+    Ok(version(200, ""))
+}
+
+/// The server is there, and its store is not. In the reference's words, which has no
+/// `message` with them.
+fn unwell() -> Response {
+    version(503, ",\"error\":\"Service Unavailable\"")
+}
+
+/// Which version of the program this is, and what there is to say after that.
+fn version(status: u16, more: &str) -> Response {
+    let version = env!("CARGO_PKG_VERSION");
+    let body = format!("{{\"version\":\"{version}\"{more}}}");
+    with(status, JSON, body.into_bytes())
 }
 
 type Handler = fn(&App, &Params<'_>) -> Handled;
 
 /// The queries that this server answers to everybody.
 pub(crate) static QUERIES: [(&str, Handler); 14] = [
-    ("_health", health),
+    (HEALTH, health),
     ("_status", power_status),
     ("com.atproto.server.describeServer", describe_server),
     ("com.atproto.sync.getRepo", get_repo),
@@ -1418,7 +1433,16 @@ fn route(
         // Some answers take several reads (a proof is the commit, the tree
         // and the record), and all of them must be of the same repo.
         let params = Params(request.query.unwrap_or_default(), reader);
-        return app.store.snapshot(|_| handler(app, &params));
+        let answer = app.store.snapshot(|_| handler(app, &params));
+        // Here and not in `health`: a store that fails can do so in letting go of the
+        // snapshot as well.
+        return answer.or_else(|why| {
+            if nsid == HEALTH {
+                Ok(unwell())
+            } else {
+                Err(why)
+            }
+        });
     }
     if !reading {
         let mut response = refusal(405, "MethodNotAllowed", "Method Not Allowed");
