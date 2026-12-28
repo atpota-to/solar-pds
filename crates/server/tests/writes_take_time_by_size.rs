@@ -12,6 +12,7 @@
 
 mod space_support;
 
+use serde_json::json;
 use space_support::{Person, World, by_members, start};
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,12 @@ const TIMES: usize = 8;
 /// How much longer than its share the larger may take. Each piece compared with
 /// every other would take eight times its share.
 const SLACK: u32 = 3;
+
+/// How often each is tried, as the machine may be busy.
+const TRIES: usize = 4;
+
+/// Stands for the account in a body.
+const WHO: &str = "did:plc:whoeverwritesthiswrites";
 
 /// A method, what is in the body, and the body of a size.
 type Shape<'a> = (&'a str, &'a str, &'a dyn Fn(usize) -> String);
@@ -43,14 +50,26 @@ fn list(size: usize, piece: impl Fn(usize) -> String) -> String {
 #[test]
 fn a_write_of_any_shape_takes_time_that_grows_with_its_size() {
     let world = World::new();
-    let ann = Person::new("ann", "one.test");
-    let server = start(&world, "one.test", &[&ann]);
-    let auth = server.app_password(&ann);
-    let (did, space) = (&ann.did, ann.space("den"));
-    server.keep_space(&ann, &space, &by_members(false, false), &[]);
-    let upload = format!("{auth}Content-Type: a/b\r\n");
-    let blob = server.ask("POST", "com.atproto.repo.uploadBlob", &upload, "hello");
-    let blob = &blob.json()["blob"];
+    // Somebody else for each try: all of them once are about half of what an account may write
+    // in an hour, nearly all of that the batches.
+    let people: Vec<Person> = (0..TRIES)
+        .map(|n| Person::new(&format!("ann{n}"), "one.test"))
+        .collect();
+    let server = start(&world, "one.test", &people.iter().collect::<Vec<_>>());
+    let mut blob = json!(null);
+    let auths: Vec<String> = people
+        .iter()
+        .map(|person| {
+            let auth = server.app_password(person);
+            server.keep_space(person, &person.space("den"), &by_members(false, false), &[]);
+            let upload = format!("{auth}Content-Type: a/b\r\n");
+            let sent = server.ask("POST", "com.atproto.repo.uploadBlob", &upload, "hello");
+            // The same for everybody.
+            blob = sent.json()["blob"].clone();
+            auth
+        })
+        .collect();
+    let did = WHO;
     let old = format!(r#"{{"cid":{},"mimeType":"a/b"}}"#, blob["ref"]["$link"]);
 
     let record = |inner: String| {
@@ -116,10 +135,10 @@ fn a_write_of_any_shape_takes_time_that_grows_with_its_size() {
             format!(r#"{{"preferences":[{}]}}"#, list(size, one))
         }),
     ];
-    let headers = format!("{auth}Content-Type: application/json\r\n");
     for (method, what, make) in writes {
-        let took = |size: usize| {
-            let body = make(size);
+        let took = |n: usize, size: usize| {
+            let headers = format!("{}Content-Type: application/json\r\n", auths[n]);
+            let body = make(size).replacen(WHO, &people[n].did, 1);
             let began = Instant::now();
             let reply = server.ask("POST", method, &headers, &body);
             let took = began.elapsed();
@@ -131,11 +150,10 @@ fn a_write_of_any_shape_takes_time_that_grows_with_its_size() {
             );
             took
         };
-        let best = |size| (0..2).map(|_| took(size)).min().unwrap();
-        // A busy machine is given a few tries.
+        let best = |n, size| (0..2).map(|_| took(n, size)).min().unwrap();
         let mut last = (Duration::ZERO, Duration::ZERO);
-        let holds = (0..4).any(|_| {
-            last = (best(SIZE), best(SIZE * TIMES));
+        let holds = (0..TRIES).any(|n| {
+            last = (best(n, SIZE), best(n, SIZE * TIMES));
             last.1 <= last.0 * TIMES as u32 * SLACK
         });
         assert!(

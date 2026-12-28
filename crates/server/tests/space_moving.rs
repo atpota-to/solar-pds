@@ -514,15 +514,19 @@ fn others_are_served_while_fifty_mebibytes_come_in() {
             let (mut reads, mut writes) = (Vec::new(), Vec::new());
             let kind = format!("{password}Content-Type: application/json\r\n");
             while !done.load(Ordering::SeqCst) {
-                let began = Instant::now();
-                let post = json!({"$type": "app.bsky.feed.post", "text": "meanwhile",
-                    "createdAt": "2026-12-01T00:00:00.000Z"});
-                let input = json!({"repo": bea.did, "collection": "app.bsky.feed.post",
-                    "record": post});
-                let method = "com.atproto.repo.createRecord";
-                let wrote = server.ask("POST", method, &kind, &input.to_string());
-                assert_eq!(wrote.status, 200, "{}", wrote.text());
-                writes.push(began.elapsed());
+                // An account has 1,666 posts for an hour, and a slow machine is at this for long:
+                // there is a pause after each, and where that is not enough it goes on reading.
+                if writes.len() < 1_500 {
+                    let began = Instant::now();
+                    let post = json!({"$type": "app.bsky.feed.post", "text": "meanwhile",
+                        "createdAt": "2026-12-01T00:00:00.000Z"});
+                    let input = json!({"repo": bea.did, "collection": "app.bsky.feed.post",
+                        "record": post});
+                    let method = "com.atproto.repo.createRecord";
+                    let wrote = server.ask("POST", method, &kind, &input.to_string());
+                    assert_eq!(wrote.status, 200, "{}", wrote.text());
+                    writes.push(began.elapsed());
+                }
                 let began = Instant::now();
                 let list = format!(
                     "com.atproto.repo.listRecords?repo={}&collection=app.bsky.feed.post&limit=5",
@@ -530,6 +534,7 @@ fn others_are_served_while_fifty_mebibytes_come_in() {
                 );
                 assert_eq!(server.ask("GET", &list, "", "").status, 200);
                 reads.push(began.elapsed());
+                std::thread::sleep(Duration::from_millis(20));
             }
             (reads, writes)
         });

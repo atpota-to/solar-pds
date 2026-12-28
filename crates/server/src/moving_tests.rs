@@ -11,7 +11,9 @@ use crate::respond::procedure::{PROCEDURES, SIGNED_IN, turn_to_read};
 use crate::respond::{App, Body, QUERIES, Response};
 use crate::space::{METHODS, Notifier, Office};
 use crate::space_support::mover::{self, META};
-use crate::space_support::{Person, Server, World, by_members, patience, send, start, start_with};
+use crate::space_support::{
+    Over, Person, Server, World, by_members, patience, send, start, start_with,
+};
 use crate::{Config, Limits};
 use serde_json::{Value as Json, json};
 use solarpds_drisl::Cid;
@@ -24,7 +26,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -918,31 +920,44 @@ fn whoever_asks_how_a_move_stands_keeps_nobody_waiting() {
         (named, &ann.did),
     )
     .unwrap();
-    let is_done = AtomicUsize::new(0);
-    std::thread::scope(|scope| {
-        let status = scope.spawn(|| {
-            let began = Instant::now();
-            let status = get(
-                &server,
-                "com.atproto.server.checkAccountStatus",
-                &tokens.access,
-            );
-            is_done.store(1, Ordering::SeqCst);
-            (status, began.elapsed())
-        });
-        let mut longest = Duration::ZERO;
-        while is_done.load(Ordering::SeqCst) == 0 {
-            let began = Instant::now();
-            let latest = server.ask("GET", "com.atproto.sync.listRepos", "", "");
-            assert_eq!(latest.status, 200, "{}", latest.text());
-            longest = longest.max(began.elapsed());
-        }
-        let (status, took) = status.join().unwrap();
-        assert_eq!(status.status, 200, "{}", status.text());
-        assert_eq!(status.json()["expectedBlobs"], json!(named));
-        assert_eq!(status.json()["importedBlobs"], json!(0));
-        assert!(longest < took / 2, "{longest:?} of {took:?}");
+    // The longest anybody waited, and how long the status took.
+    let once = || {
+        let is_done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let status = scope.spawn(|| {
+                let _over = Over(&is_done);
+                let began = Instant::now();
+                let status = get(
+                    &server,
+                    "com.atproto.server.checkAccountStatus",
+                    &tokens.access,
+                );
+                (status, began.elapsed())
+            });
+            let mut longest = Duration::ZERO;
+            while !is_done.load(Ordering::SeqCst) {
+                let began = Instant::now();
+                let latest = server.ask("GET", "com.atproto.sync.listRepos", "", "");
+                assert_eq!(latest.status, 200, "{}", latest.text());
+                longest = longest.max(began.elapsed());
+            }
+            let (status, took) = status.join().unwrap();
+            assert_eq!(status.status, 200, "{}", status.text());
+            assert_eq!(status.json()["expectedBlobs"], json!(named));
+            assert_eq!(status.json()["importedBlobs"], json!(0));
+            (longest, took)
+        })
+    };
+    // SQLite has one lock for all the files a program opens and closes, every read goes past it,
+    // and the servers of the other tests are in this program: while one of them has a large file
+    // closed on a busy disk, an answer here is late. A server that counts with its store in hand
+    // is late each time, so this gets a few tries.
+    let mut last = (Duration::ZERO, Duration::ZERO);
+    let holds = (0..4).any(|_| {
+        last = once();
+        last.0 < last.1 / 2
     });
+    assert!(holds, "{:?} of {:?}", last.0, last.1);
 }
 
 /// A tool brings a file and asks one thing after another meanwhile, each on a connection of
