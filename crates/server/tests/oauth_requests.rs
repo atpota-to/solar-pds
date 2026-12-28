@@ -858,6 +858,23 @@ fn a_service_is_looked_up_only_for_an_app_that_may_ask_it() {
         missing(&app.ask("GET", lxm, &to, ""), &rpc(lxm, service), &scope);
         assert!(world.asked().is_empty(), "{scope}");
     }
+    // Nor is one for what an app may ask of the services that are known with no scope for it.
+    let app = App::new(&server, "atproto");
+    for (lxm, query) in [
+        (
+            "com.atproto.repo.getRecord",
+            "repo=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa&collection=app.bsky.feed.post&rkey=a",
+        ),
+        (
+            "com.atproto.identity.resolveHandle",
+            "handle=someone.example.com",
+        ),
+    ] {
+        world.asked();
+        let reply = app.ask("GET", &format!("{lxm}?{query}"), &to, "");
+        missing(&reply, &rpc(lxm, service), lxm);
+        assert!(world.asked().is_empty(), "{lxm}");
+    }
     let app = App::new(&server, &format!("atproto {}", rpc(lxm, service)));
     world.asked();
     // There is nothing at that address.

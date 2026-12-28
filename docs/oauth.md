@@ -190,9 +190,12 @@ changes, and if it comes again after the minute the session ends.
 What a session may do is fixed when it is approved. Each method the server
 answers itself has a line in one table that says which permission it needs;
 one with no line is refused. A method it passes on needs leave to call that
-method at that service, whatever it is. A write is judged before any of
-it is written, each record of an `applyWrites` by itself. What is refused
-is a 403 `ScopeMissingError` that names the scope, as the reference has it.
+method at that service, whatever it is. Only `getRecord` and `resolveHandle`,
+for an account that is not here, go without that to the services this server
+[was told of](server.md#passing-requests-on), and those are not told who asks.
+A write is judged before any of it is written, each record of an `applyWrites`
+by itself. What is refused is a 403 `ScopeMissingError` that names the scope, as
+the reference has it.
 An OAuth session can never make an app password, change the account, or get
 a service token for a method it was not given.
 

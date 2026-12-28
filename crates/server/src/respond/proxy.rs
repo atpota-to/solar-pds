@@ -7,9 +7,9 @@
 //! account or its server (see [`own`]), naming the service in an `atproto-proxy`
 //! header as `did#service` (or not, and the AppView is meant, or Bluesky's
 //! chat service for messages and its moderation service for a report). This
-//! server checks the access token, signs a service token with the account's own key for that
-//! service and that one method, valid for a minute, and sends the request
-//! on with it. The answer comes back as it was given.
+//! server checks the access token, signs a service token with the account's
+//! own key for that service and that one method, valid for a minute, and sends
+//! the request on with it. The answer comes back as it was given.
 //!
 //! This server has been told the address of a few services. Any other is looked
 //! up in the document of its DID, see [`find`], and is then asked only where
@@ -276,10 +276,13 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         // by them, and tells the owner that this is not for an app password.
         return Err(Failure::new(400, "InvalidToken", "Bad token method"));
     }
+    let base = app.service(&target);
     // Another account's record or handle is anyone's to read. An OAuth app
-    // may ask without a scope for it, and then goes as nobody.
+    // may ask without a scope for it, and then goes as nobody. That holds where
+    // this server knows the address. Else an app that was given nothing could
+    // have it look up and ask whatever server it named.
     let unsigned = auth.is_oauth() && (lxm == GET_RECORD || lxm == RESOLVE_HANDLE);
-    if !unsigned {
+    if !unsigned || base.is_none() {
         may_pass_on(&auth, &target, did, lxm)?;
     }
     // All but the last part of a method's name is a domain name, which is
@@ -293,7 +296,6 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
             "a method's name is passed on only in its normal form, lowercase but for its last part",
         ));
     }
-    let base = app.service(&target);
     let mut url = format!(
         "{}/xrpc/{lxm}",
         base.unwrap_or_default().trim_end_matches('/')
