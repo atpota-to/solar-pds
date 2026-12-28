@@ -64,7 +64,10 @@ With `GOAT` set to the program, goat does it as well.
 
 `tools/compare-validation.sh` runs the same reference PDS and writes the
 same records to it and to Solar PDS, valid and invalid, and compares the
-status, the error and what each says its lexicon check found. Then it gives
+status, the error and what each says its lexicon check found. Then it uploads
+the same files to both under right and wrong names, makes likes and follows
+twice, saves a profile whose picture is named as in the network's first months,
+and writes as much at once as may be, and compares what is kept. Last it gives
 the account on each the same birth dates and compares what an app is told of
 the owner's age.
 

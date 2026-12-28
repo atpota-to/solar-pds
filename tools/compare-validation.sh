@@ -4,6 +4,12 @@
 # found. Where the reference's message is plain and fixed, such as for a
 # `$type` that is not the collection's, the message is compared too.
 #
+# Then uploads the same files to both, under right names and wrong ones, and
+# compares what each is kept as; makes likes, reposts, follows and blocks
+# twice, and compares how many are left; saves a profile whose picture is named
+# as in the network's first months; and writes a record as large as may be, and
+# one a byte larger.
+#
 # Then gives the account on each the same birth dates, some a day before and a
 # day after the birthdays that count, and compares what an app that is signed
 # in with an app password is told of its preferences.
@@ -46,10 +52,10 @@ import datetime, http.client, json, subprocess, sys, urllib.error, urllib.reques
 
 reference, solar, solar_did, solar_password, solar_bin, solar_store = sys.argv[1:7]
 
-def xrpc(base, nsid, body, token=None, method="POST"):
-    data = json.dumps(body).encode() if body is not None else None
+def xrpc(base, nsid, body, token=None, method="POST", kind="application/json"):
+    data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
     request = urllib.request.Request(f"{base}/xrpc/{nsid}", data=data, method=method)
-    request.add_header("content-type", "application/json")
+    request.add_header("content-type", kind)
     if token:
         request.add_header("authorization", f"Bearer {token}")
     try:
@@ -146,6 +152,18 @@ cases = [
 EXPECTED = {
     "a type the reference knows only compiled":
         "the reference holds this lexicon as compiled code, and no document of it is here",
+    "a QuickTime film as video/mp4":
+        "a post shows no video but video/mp4, and most of these play as one",
+    "a sound file as audio/mp4": "only the header says that there is no picture to it",
+    "a HEIC as image/heif": "it is one, so what the app said stands",
+    "a PNG that moves as image/png": "the reference's name for it is not one that a profile takes",
+    "a Matroska film with no name": "only the files that posts and profiles show are known by their bytes",
+    "a PDF with no name": "only the files that posts and profiles show are known by their bytes",
+    "a like at the place of the first":
+        "the reference deletes and makes the same place in one commit, which relays do not take",
+    "a picture of the old form under another type": "a blob has one type here, and every record gives that",
+    "a picture of the old form that is not here": "BlobNotFound says what is wrong, as it does of the new form",
+    "a write of 1,000,001 bytes": "what is too large is refused here like any other request that is no good, but in spaces",
 }
 
 def answer(got):
@@ -154,6 +172,17 @@ def answer(got):
     return (status, body.get("error"), body.get("validationStatus"))
 
 differ = 0
+def compare(name, got):
+    global differ
+    same = got["reference"] == got["solar"]
+    known = EXPECTED.get(name)
+    print(f"{'same' if same else 'expected' if known else 'DIFFERENT':9} {name}: {got['reference']}")
+    if same == bool(known):
+        differ += 1
+        print("            listed as different, and is not" if same else f"            solar: {got['solar']}")
+    elif known:
+        print(f"            solar: {got['solar']}, as {known}")
+
 for name, collection, record, extra, messages in cases:
     got = {}
     for server, (base, did, token) in servers.items():
@@ -209,6 +238,129 @@ for name, writes in [
     if not same:
         differ += 1
         print(f"            solar: {got['solar']}")
+
+# Files, each sent under a name that its app has for it and kept under one that the
+# server has. Each is the beginning of one, made by hand, and no two are the same.
+def png(*chunks):
+    out = b"\x89PNG\r\n\x1a\n"
+    for name, data in ((b"IHDR", bytes([0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0])), *chunks, (b"IDAT", b"\0" * 16)):
+        out += len(data).to_bytes(4) + name + data + bytes(4)
+    return out
+def branded(brand):
+    return b"\0\0\0\x18ftyp" + brand + b"\0\0\0\0mif1isom" + b"\0\0\0\x08mdat"
+def ebml(name):
+    fields = b"\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08\x42\x82"
+    fields += bytes([0x80 | len(name)]) + name + b"\x42\x87\x81\x04\x42\x85\x81\x02"
+    return b"\x1a\x45\xdf\xa3" + bytes([0x80 | len(fields)]) + fields
+jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0\xff\xd9"
+gif = b"GIF89a\x01\0\x01\0\0\0\0;"
+webp = b"RIFF\x1a\0\0\0WEBPVP8L\r\0\0\0"
+plain, form = "application/octet-stream", "application/x-www-form-urlencoded"
+sent = 0
+def upload(file, kind):
+    global sent
+    sent += 1
+    got = {}
+    for server, (base, did, token) in servers.items():
+        got[server] = xrpc(base, "com.atproto.repo.uploadBlob", file + b"%064d" % sent, token, kind=kind)
+    return got
+for name, file, kind in [
+    ("a JPEG as a form", jpeg, form),
+    ("a JPEG as image/png", jpeg, "image/png"),
+    ("a JPEG as image/jpg", jpeg, "image/jpg"),
+    ("a JPEG as image/jpeg", jpeg, "image/jpeg"),
+    ("a PNG as image/jpeg", png(), "image/jpeg"),
+    ("a PNG as text/html", png(), "text/html"),
+    ("a PNG that moves as image/apng", png((b"acTL", bytes(8))), "image/apng"),
+    ("a PNG that moves as image/png", png((b"acTL", bytes(8))), "image/png"),
+    ("a GIF with no name", gif, plain),
+    ("a WebP as image/jpeg", webp, "image/jpeg"),
+    ("an AVIF as image/jpeg", branded(b"avif"), "image/jpeg"),
+    ("a HEIC with no name", branded(b"heic"), plain),
+    ("a HEIC as image/heif", branded(b"heic"), "image/heif"),
+    ("an HEIF with no name", branded(b"mif1"), plain),
+    ("an MP4 as a form", branded(b"isom"), form),
+    ("an MP4 as video/mp4", branded(b"mp42"), "video/mp4"),
+    ("an MP4 as image/png", branded(b"avc1"), "image/png"),
+    ("a sound file with no name", branded(b"M4A "), plain),
+    ("a sound file as audio/mp4", branded(b"isom"), "audio/mp4"),
+    ("a QuickTime film with no name", branded(b"qt  "), plain),
+    ("a QuickTime film as video/mp4", branded(b"qt  "), "video/mp4"),
+    ("a film of a phone with no name", branded(b"3gp4"), plain),
+    ("a WebM as video/mp4", ebml(b"webm"), "video/mp4"),
+    ("a WebM with no name", ebml(b"webm"), plain),
+    ("a Matroska film with no name", ebml(b"matroska"), plain),
+    ("a PDF with no name", b"%PDF-1.7\n", plain),
+    ("a text as text/plain", b"RIFF, GIF and ftyp are words.\n", "text/plain"),
+    ("a text with no name", b"Nothing of the kind.\n", plain),
+]:
+    got = upload(file, kind)
+    compare(name, {server: (status, (body.get("blob") or {}).get("mimeType"), body.get("error"))
+                   for server, (status, body) in got.items()})
+
+# What there can be one of for each post or account, made twice.
+someone = "did:plc:ewvi7nxzyoun6zhxrhs64oiz"
+a_post = {"uri": f"at://{someone}/app.bsky.feed.post/3kbbbbbbbbbb2", "cid": CID}
+def twice(name, kind, subject, more={}, again={}):
+    got = {}
+    for server, (base, did, token) in servers.items():
+        record = {"$type": kind, "subject": subject, "createdAt": NOW}
+        make = {"repo": did, "collection": kind, "record": record}
+        statuses = [xrpc(base, "com.atproto.repo.createRecord", {**make, **it}, token)[0] for it in (more, again)]
+        listed = xrpc(base, f"com.atproto.repo.listRecords?repo={did}&collection={kind}&limit=100", None, method="GET")[1]
+        got[server] = (*statuses, sum(1 for it in listed["records"] if it["value"]["subject"] == subject))
+    compare(name, got)
+    return got
+twice("a like made twice", "app.bsky.feed.like", a_post)
+twice("a repost made twice", "app.bsky.feed.repost", a_post)
+twice("a follow made twice", "app.bsky.graph.follow", someone)
+twice("a block made twice", "app.bsky.graph.block", someone)
+other = {**a_post, "uri": a_post["uri"].replace("bbb2", "bbb3")}
+twice("a like made twice, no check", "app.bsky.feed.like", other, {"validate": False}, {"validate": False})
+twice("a like of what is liked twice", "app.bsky.feed.like", other)
+other = {**a_post, "uri": a_post["uri"].replace("bbb2", "bbb4")}
+place = {"rkey": "3kbbbbbbbbbb4"}
+twice("a like at the place of the first", "app.bsky.feed.like", other, place, place)
+
+# Pictures of profiles: named as they were in the network's first months, with a type or a
+# size that is not theirs, and not here at all. An old profile cannot be brought to the
+# reference, so one of today is there first.
+right = upload(png(), "image/png")
+def old(blob, **more):
+    return {"cid": blob["ref"]["$link"], "mimeType": blob["mimeType"], **more}
+gone = {"$link": "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy"}
+for name, avatar in [
+    ("a picture under another type", lambda blob: {**blob, "mimeType": "image/jpeg"}),
+    ("a picture of another size", lambda blob: {**blob, "size": 7}),
+    ("a picture that is not here", lambda blob: {**blob, "ref": gone}),
+    ("a picture", lambda blob: blob),
+    ("a picture of the old form", old),
+    ("a picture of the old form, with more to it", lambda blob: old(blob, alt="me")),
+    ("a picture of the old form under another type", lambda blob: old({**blob, "mimeType": "image/jpeg"})),
+    ("a picture of the old form that is not here", lambda blob: old({**blob, "ref": gone})),
+]:
+    got = {}
+    for server, (base, did, token) in servers.items():
+        blob = right[server][1]["blob"]
+        # Another name each time, so that there is something to change.
+        record = profile(displayName=name, avatar=avatar(blob))
+        status, body = xrpc(base, "com.atproto.repo.putRecord",
+                            {"repo": did, "collection": "app.bsky.actor.profile", "rkey": "self", "record": record}, token)
+        kept = xrpc(base, f"com.atproto.repo.getRecord?repo={did}&collection=app.bsky.actor.profile&rkey=self",
+                    None, method="GET")[1]["value"]
+        kept = kept["avatar"] if kept.get("displayName") == name else {}
+        got[server] = (status, body.get("error"), kept.get("mimeType"), kept.get("size"), sorted(kept) == sorted(blob))
+    compare(name, got)
+
+# A write as large as may be, and one a byte larger.
+for size in (1_000_000, 1_000_001):
+    got = {}
+    for server, (base, did, token) in servers.items():
+        body = lambda text: {"repo": did, "collection": "com.example.thing", "record": {"$type": "com.example.thing", "text": text}}
+        text = "a" * (size - len(json.dumps(body(""))))
+        status, said = xrpc(base, "com.atproto.repo.createRecord", body(text), token)
+        got[server] = (status, said.get("error"))
+    compare(f"a write of {size:,} bytes", got)
 
 # Birth dates: given to the reference by whoever has the account's password, and
 # to this server by its command. An app with an app password is told an age,
