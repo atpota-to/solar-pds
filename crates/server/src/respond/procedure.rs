@@ -1,5 +1,6 @@
 //! What a signed-in account can ask: signing in and out, writes to its
-//! repo, blob uploads and its preferences for the app.
+//! repo, blob uploads, its preferences for the app, and which app passwords
+//! there are.
 //!
 //! An account signs in with an app password, and is given two tokens, as
 //! the reference implementation gives them: an access token for two hours
@@ -11,9 +12,10 @@
 
 use super::auth::{Auth, Credentials, Grant, Needs, OAUTH_SESSION, auth_failure, blob_type};
 use super::budget::{To, repo_points};
+use super::media::kept_as;
 use super::{
-    App, Failure, Handled, JSON, Params, Response, field, internal, invalid, named, went_wrong,
-    with,
+    App, Failure, Handled, JSON, Params, Response, field, internal, invalid, log, named,
+    went_wrong, with,
 };
 use crate::age::{self, DECLARED_AGE, Day, PERSONAL_DETAILS};
 use crate::moving;
@@ -23,10 +25,10 @@ use solarpds_drisl::{Cid, Key, Value, from_json, json_string, to_json};
 use solarpds_fetch::clock::TOLERATED;
 use solarpds_lexicon::Checked;
 use solarpds_oauth::scope::Action;
-use solarpds_repo::token;
+use solarpds_repo::{datetime, token};
 use solarpds_store::{
-    Account, BlobAdded, BlobError, Expect, Intake, PasswordShape, RecordWrite, WriteError,
-    password_shape,
+    Account, AppPassword, BlobAdded, BlobDifference, BlobError, Expect, Intake, PasswordShape,
+    RecordWrite, Upload, WriteError, password_shape,
 };
 use solarpds_syntax::{AtIdentifier, Nsid, RecordKey, Tid};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -40,9 +42,10 @@ pub(crate) const REFRESH_SECS: u64 = 90 * 24 * 60 * 60;
 /// raced the first: two hours.
 const GRACE_SECS: u64 = 2 * 60 * 60;
 
-/// The largest JSON body of a write, in bytes. A record is at most a few
-/// hundred kilobytes in practice.
-pub(crate) const MAX_WRITE_BODY: usize = 2 * 1024 * 1024;
+/// The largest JSON body of a write, in bytes: the reference's bound, for the
+/// public repo and for one in a space. Preferences may be as large, where the
+/// reference stops at 300 KiB.
+pub(crate) const MAX_WRITE_BODY: usize = 1_000_000;
 /// The largest JSON body of anything else.
 pub(crate) const MAX_SMALL_BODY: usize = 64 * 1024;
 
@@ -50,6 +53,11 @@ pub(crate) const MAX_SMALL_BODY: usize = 64 * 1024;
 pub(crate) const GET_PREFERENCES: &str = "app.bsky.actor.getPreferences";
 /// Replacing them.
 pub(crate) const PUT_PREFERENCES: &str = "app.bsky.actor.putPreferences";
+
+/// The app passwords that the account has.
+pub(crate) const LIST_APP_PASSWORDS: &str = "com.atproto.server.listAppPasswords";
+/// Taking one away.
+pub(crate) const REVOKE_APP_PASSWORD: &str = "com.atproto.server.revokeAppPassword";
 
 /// What a procedure's body is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +71,7 @@ pub(crate) enum Takes {
 /// The procedures this server answers, with what each takes and needs. One
 /// that needs an access token has a line in [`Auth::may_ask`] too, to say
 /// what an app signed in with OAuth needs for it.
-pub(crate) const PROCEDURES: [(&str, Takes, Needs); 9] = [
+pub(crate) const PROCEDURES: [(&str, Takes, Needs); 10] = [
     (
         "com.atproto.server.createSession",
         Takes::Json(MAX_SMALL_BODY),
@@ -105,6 +113,11 @@ pub(crate) const PROCEDURES: [(&str, Takes, Needs); 9] = [
         Needs::AccessOrService,
     ),
     (PUT_PREFERENCES, Takes::Json(MAX_WRITE_BODY), Needs::Access),
+    (
+        REVOKE_APP_PASSWORD,
+        Takes::Json(MAX_SMALL_BODY),
+        Needs::Access,
+    ),
 ];
 
 /// What a procedure takes and needs, if this server answers it.
@@ -120,10 +133,11 @@ type SignedIn = fn(&App, &Auth, &Params<'_>) -> Handled;
 
 /// The queries that need an access token. Each has a line in
 /// [`Auth::may_ask`], as above.
-pub(crate) const SIGNED_IN: [(&str, SignedIn); 3] = [
+pub(crate) const SIGNED_IN: [(&str, SignedIn); 4] = [
     ("com.atproto.server.getSession", get_session),
     (GET_PREFERENCES, get_preferences),
     ("com.atproto.server.getServiceAuth", get_service_auth),
+    (LIST_APP_PASSWORDS, list_app_passwords),
 ];
 
 /// What answers a query that needs an access token, if this server does.
@@ -296,9 +310,9 @@ pub(crate) fn turn_to_read() -> MutexGuard<'static, ()> {
 /// Reads a body that has to be a JSON object, and then takes the store by
 /// `take`.
 ///
-/// With the store free, since two megabytes of JSON take a small board a second
+/// With the store free, since a megabyte of JSON takes a small board half a second
 /// or more, and whoever only reads has no need to wait for that. But one body at
-/// a time: in lists in lists it takes some fifty times its size in memory until
+/// a time: in lists in lists it takes some thirty times its size in memory until
 /// it is written. So whoever gets a turn here keeps it until they have let go of
 /// the body, and of the store before that.
 pub(crate) fn read_then<S>(
@@ -310,20 +324,23 @@ pub(crate) fn read_then<S>(
     (turn, body, take())
 }
 
-/// A body that has been read, and how long it was.
-pub(crate) type Sent<'b> = (&'b Result<Value, Failure>, usize);
+/// A body that has been read, and how long it was. What is put right in it is put
+/// right where it is: a copy would take as much memory once more.
+pub(crate) type Sent<'b> = (&'b mut Result<Value, Failure>, usize);
 
 /// Answers a procedure whose body is JSON.
 pub(crate) fn answer_json(app: &App, call: &Call, auth: Option<&Auth>, sent: Sent<'_>) -> Response {
-    let body = || sent.0.as_ref().map_err(Failure::clone);
+    let (body, bytes) = sent;
+    let body = body.as_mut().map_err(|failure| failure.clone());
     // The store was let go of while the body came in.
     let there = auth.map_or(Ok(()), |auth| auth.still_there(app));
     let answered = there.and_then(|()| match (call.nsid.as_str(), auth) {
-        ("com.atproto.server.createSession", _) => create_session(app, body()?),
+        ("com.atproto.server.createSession", _) => create_session(app, body?),
         ("com.atproto.server.refreshSession", Some(auth)) => refresh_session(app, auth),
         ("com.atproto.server.deleteSession", Some(auth)) => delete_session(app, auth),
-        (PUT_PREFERENCES, Some(auth)) => put_preferences(app, auth, body()?),
-        (_, Some(auth)) => counted(app, call, auth, body()?, sent.1),
+        (PUT_PREFERENCES, Some(auth)) => put_preferences(app, auth, body?),
+        (REVOKE_APP_PASSWORD, Some(auth)) => revoke_app_password(app, auth, body?),
+        (_, Some(auth)) => counted(app, call, auth, body?, bytes),
         _ => Err(auth_failure(401, "AuthMissing", "Authentication Required")),
     });
     answered.unwrap_or_else(|failure| {
@@ -437,6 +454,44 @@ fn delete_session(app: &App, auth: &Auth) -> Handled {
 
 fn get_session(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
     session_answer(app, &auth.account, None)
+}
+
+/// The account's app passwords, newest first. The passwords themselves are not here to be
+/// told.
+fn list_app_passwords(app: &App, auth: &Auth, _: &Params<'_>) -> Handled {
+    let mut body = b"{\"passwords\":[".to_vec();
+    for one in app.store.app_passwords(&auth.account)?.iter().rev() {
+        body.extend_from_slice(if body.ends_with(b"[") { b"{" } else { b",{" });
+        field(&mut body, "name", &one.name);
+        body.push(b',');
+        field(&mut body, "createdAt", &datetime(one.created));
+        body.extend_from_slice(format!(",\"privileged\":{}}}", one.privileged).as_bytes());
+    }
+    body.extend_from_slice(b"]}");
+    Ok(with(200, JSON, body))
+}
+
+/// Takes an app password away, and with it every session that it opened, that of whoever
+/// asks among them if it is theirs. The answer is the same if there is none by that name.
+fn revoke_app_password(app: &App, auth: &Auth, body: &Value) -> Handled {
+    let name = text(body, "name").ok_or_else(|| invalid("name is required"))?;
+    let all = app.store.app_passwords(&auth.account)?;
+    if app.store.revoke_app_password(&auth.account, name)? {
+        log(format_args!("{}", noted(name, auth, &all)));
+    }
+    Ok(nothing())
+}
+
+/// What the log is told of an app password that another one revoked. Any of them can do that
+/// to any other, so whoever runs the server can see here which did: it may be in the wrong
+/// hands.
+fn noted(name: &str, auth: &Auth, all: &[AppPassword]) -> String {
+    let is_theirs =
+        |key: &str| matches!(&auth.grant, Grant::AppPassword { key: own, .. } if own == key);
+    let by = all.iter().find(|one| is_theirs(&one.token_key));
+    let by = by.map_or("", |one| &one.name);
+    let did = &auth.account.did;
+    format!("the app password called {name:?} of {did} was revoked by an app that has {by:?}")
 }
 
 /// Whether a preference's kind is the app's, as the reference has it:
@@ -788,9 +843,31 @@ pub(crate) fn validate_field(body: &Value) -> Result<Option<bool>, Failure> {
     }
 }
 
-/// A record as given in JSON, prepared as the reference prepares one: its
-/// collection taken as its `$type` if it has none, and refused if it names
-/// another; checked as the data model requires; checked against its lexicon
+/// Gives each record that a write brings its collection for its `$type` if it
+/// has none, as the reference does.
+pub(crate) fn give_types(body: &mut Value) {
+    give_type(body, "record");
+    if let Some(Value::Array(writes)) = body.get_mut("writes") {
+        for write in writes {
+            give_type(write, "value");
+        }
+    }
+}
+
+fn give_type(holder: &mut Value, name: &str) {
+    let Some(collection) = text(holder, "collection").map(str::to_owned) else {
+        return;
+    };
+    if let Some(Value::Map(record)) = holder.get_mut(name)
+        && record.get("$type").is_none()
+    {
+        record.insert(Key("$type".to_owned()), Value::Text(collection));
+    }
+}
+
+/// A record as given in JSON, prepared as the reference prepares one: refused
+/// if its `$type`, which [`give_types`] has given it if it had none, is not its
+/// collection; checked as the data model requires; checked against its lexicon
 /// unless `validate` is false; and encoded. With the encoding comes what
 /// the lexicon check found, `valid` or `unknown`, or nothing if there was
 /// none. A type no lexicon here describes is `unknown`, and refused if
@@ -805,15 +882,10 @@ pub(crate) fn record_field(
     let record = match value.get(name) {
         None => return Err(invalid(format!("{name} is required"))),
         Some(record @ Value::Map(map)) => match map.get("$type") {
-            None => {
-                let mut map = map.clone();
-                map.insert(Key("$type".to_owned()), Value::Text(collection.to_owned()));
-                std::borrow::Cow::Owned(Value::Map(map))
-            }
-            Some(Value::Text(t)) if t == collection => std::borrow::Cow::Borrowed(record),
-            Some(other) => {
+            Some(Value::Text(t)) if t == collection => record,
+            other => {
                 let got = match other {
-                    Value::Text(t) => t.as_str(),
+                    Some(Value::Text(t)) => t.as_str(),
                     _ => "something other than a string",
                 };
                 return Err(invalid(format!(
@@ -823,13 +895,13 @@ pub(crate) fn record_field(
         },
         Some(_) => return Err(invalid(format!("{name} must be an object"))),
     };
-    solarpds_repo::check_data(&record).map_err(|e| invalid(format!("{name}: {e}")))?;
+    solarpds_repo::check_data(record).map_err(|e| invalid(format!("{name}: {e}")))?;
     let status = match validate {
         Some(false) => None,
         _ => match app
             .catalog
             .get_or_init(solarpds_lexicon::builtin)
-            .validate_record(collection, rkey, &record)
+            .validate_record(collection, rkey, record)
         {
             Ok(Checked::Valid) => Some("valid"),
             Ok(Checked::Unknown) if validate == Some(true) => {
@@ -844,6 +916,43 @@ pub(crate) fn record_field(
         return Err(invalid(format!("{name} holds a link that is not a CID")));
     }
     Ok((bytes, status))
+}
+
+/// The CID in a reference to a blob of the old kind, which is a map of `cid` and
+/// `mimeType` and nothing else.
+pub(crate) fn old_blob(value: &Value) -> Option<&str> {
+    let (Some(Value::Text(cid)), Some(Value::Text(mime))) =
+        (value.get("cid"), value.get("mimeType"))
+    else {
+        return None;
+    };
+    let is_all = matches!(value, Value::Map(map) if map.len() == 2);
+    (is_all && !mime.is_empty() && solarpds_lexicon::formats::cid(cid)).then_some(cid)
+}
+
+/// Puts today's form in the place of a profile's picture or banner that `body`
+/// names as they were in the network's first months. Profiles from then still have
+/// it, and an app that changes the name in one sends the picture back as it found
+/// it, which the lexicon has since come to refuse. The type and the size are those
+/// of the blob here, since the next check holds the record against them.
+fn mend_pictures(app: &App, auth: &Auth, body: &mut Value) -> Result<(), Failure> {
+    let Some(record) = body.get_mut("record") else {
+        return Ok(());
+    };
+    for name in ["avatar", "banner"] {
+        let Some(picture) = record.get_mut(name) else {
+            continue;
+        };
+        let Some(cid) = old_blob(picture).and_then(|cid| Cid::parse(cid).ok()) else {
+            continue;
+        };
+        let held = app.store.blob_held(&auth.account, &cid)?;
+        let (mime, size) = held.ok_or_else(|| write_failure(WriteError::BlobNotFound(0, cid)))?;
+        let mut json = Vec::new();
+        blob_json(&mut json, &cid, &mime, size.unsigned_abs());
+        *picture = from_json(&json).map_err(internal)?;
+    }
+    Ok(())
 }
 
 /// What one write of a batch does, by its `$type`: in this file's word for
@@ -920,20 +1029,21 @@ pub(crate) fn deactivated() -> Failure {
 /// Writes to the account's public repo, and takes what that costs, `bytes` long
 /// as it was sent, off what the account may write in an hour. The answer says
 /// what is left, whatever else it says.
-fn counted(app: &App, call: &Call, auth: &Auth, body: &Value, bytes: usize) -> Handled {
+fn counted(app: &App, call: &Call, auth: &Auth, body: &mut Value, bytes: usize) -> Handled {
     let points = repo_points(&call.nsid, body);
     let left = app.budget.spend(&auth.account, To::Repo, points, bytes)?;
     left.on(write(app, call, auth, body))
 }
 
-fn write(app: &App, call: &Call, auth: &Auth, body: &Value) -> Handled {
+fn write(app: &App, call: &Call, auth: &Auth, body: &mut Value) -> Handled {
+    give_types(body);
     writing_to(auth, body)?;
     if app.store.account_status(&auth.account)?.is_some() {
         return Err(deactivated());
     }
     let mut expect = Expect {
         commit: cid_field(body, "swapCommit")?,
-        records: Vec::new(),
+        ..Expect::default()
     };
     let validate = validate_field(body)?;
     let mut asked = Vec::new();
@@ -945,6 +1055,10 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &Value) -> Handled {
             let rkey = rkey_field(body, false)?.unwrap_or_else(next_rkey);
             let (record, status) =
                 record_field(app, body, "record", (&collection, &rkey), validate)?;
+            // As the reference has it: of one like, repost, follow or block sent twice, or
+            // by two devices, one is left, so that taking it back takes it back. Being let
+            // make one is enough for that. An app that wants nothing checked gets both.
+            expect.is_only_one = validate != Some(false);
             asked.push(Asked {
                 action: "create",
                 collection,
@@ -966,6 +1080,9 @@ fn write(app: &App, call: &Call, auth: &Auth, body: &Value) -> Handled {
                 .is_some();
             if body.get("swapRecord").is_some() {
                 expect.records.push((0, cid_field(body, "swapRecord")?));
+            }
+            if exists && collection == "app.bsky.actor.profile" {
+                mend_pictures(app, auth, body)?;
             }
             let (record, status) =
                 record_field(app, body, "record", (&collection, &rkey), validate)?;
@@ -1186,15 +1303,20 @@ fn answer_commit(
     Ok(with(200, JSON, out))
 }
 
-fn write_failure(e: WriteError) -> Failure {
+/// The refusal of a write by the store, to the public repo or to one in a space.
+pub(crate) fn write_failure(e: WriteError) -> Failure {
     match e {
         WriteError::Store(e) => Failure::from(e),
         WriteError::NoSuchAccount => named("RepoNotFound", e.to_string()),
         WriteError::NoSigningKey | WriteError::KeyNotInDocument | WriteError::Clock => internal(e),
         WriteError::Swap(_) => named("InvalidSwap", e.to_string()),
         WriteError::Deactivated => deactivated(),
-        WriteError::BlobNotFound(..) | WriteError::BlobDiffers(..) => {
-            named("BlobNotFound", e.to_string())
+        WriteError::BlobNotFound(..) => named("BlobNotFound", e.to_string()),
+        WriteError::BlobDiffers(_, _, BlobDifference::Type { .. }) => {
+            named("InvalidMimeType", e.to_string())
+        }
+        WriteError::BlobDiffers(_, _, BlobDifference::Size { .. }) => {
+            named("InvalidSize", e.to_string())
         }
         _ => invalid(e.to_string()),
     }
@@ -1253,7 +1375,14 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
     if let Err(refused) = taken {
         return super::failed(&refused);
     }
-    let mime = blob_type(call.content_type.as_deref());
+    let said = blob_type(call.content_type.as_deref());
+    // What the app was let upload went by the header, before a byte came. What a
+    // move brings stays what the server before this one called it: the account's
+    // records call it that too, and could not be saved again if it changed.
+    let mime = match auth.moving() {
+        None => kept_as(&said, intake.start()),
+        Some(_) => &said,
+    };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))
@@ -1261,12 +1390,14 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
     let info = match app.store.finish_blob(
         &auth.account,
         intake,
-        Some((&mime, i64::try_from(now).unwrap_or(i64::MAX))),
+        Some(Upload {
+            said: &said,
+            mime,
+            now: i64::try_from(now).unwrap_or(i64::MAX),
+        }),
     ) {
         Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) => info,
-        Err(BlobError::TooLarge) => {
-            return super::refusal(400, "BlobTooLarge", "the blob is too large");
-        }
+        Err(BlobError::TooLarge) => return blob_too_large(),
         Err(e @ BlobError::WrongSize { .. }) => {
             return super::refusal(400, "InvalidRequest", &e.to_string());
         }
@@ -1277,12 +1408,25 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
         }
         Err(e) => return upload_failed("finishing an upload", &e),
     };
-    let mut out = b"{\"blob\":{\"$type\":\"blob\",\"ref\":{\"$link\":".to_vec();
-    json_string(&info.cid.to_string(), &mut out);
-    out.extend_from_slice(b"},\"mimeType\":");
-    json_string(&info.mime, &mut out);
-    out.extend_from_slice(format!(",\"size\":{}}}}}", info.size).as_bytes());
+    let mut out = b"{\"blob\":".to_vec();
+    blob_json(&mut out, &info.cid, &info.mime, info.size);
+    out.push(b'}');
     with(200, JSON, out)
+}
+
+/// A blob as a record names it, in JSON.
+fn blob_json(out: &mut Vec<u8>, cid: &Cid, mime: &str, size: u64) {
+    out.extend_from_slice(b"{\"$type\":\"blob\",\"ref\":{\"$link\":");
+    json_string(&cid.to_string(), out);
+    out.extend_from_slice(b"},\"mimeType\":");
+    json_string(mime, out);
+    out.extend_from_slice(format!(",\"size\":{size}}}").as_bytes());
+}
+
+/// The answer to a file that is larger than one may be, whether that shows before it is
+/// sent or only as it comes: the reference's.
+pub(crate) fn blob_too_large() -> Response {
+    super::refusal(413, "PayloadTooLarge", "the blob is too large")
 }
 
 /// The answer when an upload fails for a reason that is here and not in what was sent. The
@@ -1327,6 +1471,36 @@ mod tests {
         assert_eq!(made(Some(NOW + 4 * MINUTE)), NOW + 4 * MINUTE + 1);
         assert_eq!(made(Some(NOW + 6 * MINUTE)), NOW);
         assert_eq!(made(Some(NOW + 2_000_000 * MINUTE)), NOW);
+    }
+
+    #[test]
+    fn the_log_says_which_app_password_revoked_another_and_no_name_ends_its_line() {
+        let cid = Cid::of_drisl(b"");
+        let auth = Auth {
+            account: Account {
+                id: 1,
+                did: "did:web:ada.test".into(),
+                commit: cid,
+                rev: Tid::from_parts(1, 1).unwrap(),
+                data: cid,
+                handle: None,
+            },
+            grant: Grant::AppPassword {
+                privileged: false,
+                key: "two".into(),
+            },
+        };
+        let all = [("tablet", "one"), ("old\nphone", "two")].map(|(name, key)| AppPassword {
+            name: name.into(),
+            privileged: true,
+            created: 1,
+            token_key: key.into(),
+        });
+        assert_eq!(
+            noted("tab\"let", &auth, &all),
+            "the app password called \"tab\\\"let\" of did:web:ada.test was revoked by an app that \
+             has \"old\\nphone\""
+        );
     }
 
     /// An account that leaves has everybody signed out. An app that was let in before that,

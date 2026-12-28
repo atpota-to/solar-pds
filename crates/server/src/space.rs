@@ -48,7 +48,8 @@ mod whole;
 mod writes;
 
 pub(crate) use caller::ServiceToken;
-pub(crate) use memory::SpaceMemory;
+pub(crate) use identities::{Unknown, identity};
+pub(crate) use memory::{SpaceMemory, short};
 pub(crate) use moving::{receive, rewind};
 pub(crate) use notifier::{Lines, Notifier, Room};
 
@@ -581,9 +582,10 @@ pub(crate) fn no_place() -> Failure {
 ///
 /// One of [`METHODS`] is answered here whatever service an `atproto-proxy`
 /// header names. For any other name that begins as theirs do, that header is
-/// looked at: `known` says whether it names a service this server passes
-/// requests on to, and then this is one of those. If not, it is refused
-/// here, and not asked of the AppView as an unknown name otherwise is.
+/// looked at: `known` says whether it names a service this server was given
+/// the address of, and then the request is passed on there. If not, it is
+/// refused here. It is not asked of the AppView, as an unknown name otherwise
+/// is, and no service is looked up for it.
 pub(crate) fn call(
     request: &Request<'_>,
     credentials: &Credentials,

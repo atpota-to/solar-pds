@@ -297,7 +297,7 @@ fn a_refusal_and_what_is_passed_on_share_a_connection() {
         // One after the other: `read_reply` keeps nothing of what comes after the
         // answer it reads, and two answers can come in one piece.
         for (method, status) in [
-            ("com.atproto.server.listAppPasswords", 501),
+            ("com.atproto.server.getAccountInviteCodes", 501),
             ("app.bsky.feed.getTimeline", 200),
         ] {
             write!(

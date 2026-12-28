@@ -499,11 +499,12 @@ fn the_appview_by_default_and_its_errors_as_given() {
         "",
     );
     assert_eq!(reply.error(), (400, "InvalidRequest".into()));
+    // It is asked whatever service the app names.
     let reply = call(
         &server,
         "GET",
         "com.atproto.identity.resolveHandle?handle=someone.else.test",
-        &auth,
+        &format!("{auth}atproto-proxy: did:web:elsewhere.test#bsky_appview\r\n"),
         "",
     );
     assert_eq!(
@@ -583,6 +584,36 @@ fn direct_messages_need_a_privileged_password() {
     );
     assert_eq!(reply.error(), (400, "InvalidRequest".into()));
     assert_eq!(chat.seen().len(), 1);
+}
+
+#[test]
+fn direct_messages_that_name_no_service_go_to_the_chat_service() {
+    let (appview, chat) = (Stand::start(answer), Stand::start(answer));
+    let services = [(APPVIEW, appview.url()), (CHAT, chat.url())];
+    let server = start("proxy-chat-unnamed", Limits::default(), &services);
+    let list = |access: &str, named: &str| {
+        let headers = format!("Authorization: Bearer {access}\r\n{named}");
+        call(&server, "GET", "chat.bsky.convo.listConvos", &headers, "")
+    };
+    // An ordinary app password is refused as if the service had been named.
+    let reply = list(&sign_in(&server, &server.password), "");
+    assert_eq!(reply.error(), (400, "InvalidToken".into()));
+    assert!(chat.seen().is_empty());
+
+    let owner = sign_in(&server, &server.privileged);
+    // A header with nothing in it names none.
+    for named in ["", "atproto-proxy: \r\n"] {
+        let reply = list(&owner, named);
+        let said = String::from_utf8_lossy(&reply.body);
+        assert_eq!(reply.status, 200, "{named:?}: {said}");
+        let seen = chat.seen();
+        let last = seen.last().unwrap();
+        assert_eq!(last.target, "/xrpc/chat.bsky.convo.listConvos");
+        check_service_token(last, "did:web:api.bsky.chat", "chat.bsky.convo.listConvos");
+    }
+    // One that is named is asked, whoever it is.
+    list(&owner, &format!("atproto-proxy: {APPVIEW}\r\n"));
+    assert_eq!((chat.seen().len(), appview.seen().len()), (2, 1));
 }
 
 /// A stand-in AppView with feed generators' records: one whose generator
@@ -715,11 +746,12 @@ fn what_is_refused_before_anything_is_sent() {
             format!("{auth}atproto-proxy: did:web:a#b#c\r\n"),
             (400, "InvalidRequest"),
         ),
-        // A service whose address this server was not given.
+        // A service whose address this server was not given, and whose DID
+        // names a place that is never asked: `proxy_found.rs` has the rest.
         (
             "app.bsky.feed.getTimeline",
             format!("{auth}atproto-proxy: did:web:elsewhere.test#bsky_appview\r\n"),
-            (400, "InvalidRequest"),
+            (503, "ServiceUnavailable"),
         ),
         // Moderation tools with no moderation service named.
         (

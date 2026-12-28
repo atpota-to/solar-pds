@@ -24,7 +24,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const CREATE: &str = "com.atproto.server.createAccount";
 pub const SIGN_IN: &str = "com.atproto.server.createSession";
@@ -132,6 +132,17 @@ impl Serving {
     /// What it has written to its log.
     pub fn log(&self) -> String {
         self.log.lock().unwrap().clone()
+    }
+
+    /// Waits until its log has this. What it said before an answer can be read here only
+    /// after that answer, since another thread takes the lines in.
+    #[track_caller]
+    pub fn says(&self, words: &str) {
+        let end = Instant::now() + Duration::from_secs(60);
+        while !self.log().contains(words) {
+            assert!(Instant::now() < end, "no {words:?} in:\n{}", self.log());
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// Whether it is still there.

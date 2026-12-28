@@ -5,8 +5,8 @@
 //! account has 5,000 of them for an hour and 35,000 for a day. That is 1,666
 //! posts in an hour.
 //!
-//! The reference does not count bytes. A record may be two megabytes, so its
-//! 1,666 records an hour are three gigabytes, and here the disk is a card in a
+//! The reference does not count bytes. A record may be a million of them, so its
+//! 1,666 records an hour are 1.7 gigabytes, and here the disk is a card in a
 //! small board. An account may send 64 megabytes of writes in an hour and 256
 //! in a day. Somebody whose records are 15 KB or smaller has used up their
 //! points before that, whether they make them or change them, and in one hour

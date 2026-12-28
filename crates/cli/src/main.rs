@@ -30,6 +30,7 @@
 //! solarpds sessions <store> <did> revoke-all
 //! solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
 //! solarpds activate <store> <did> [--without-asking] [--plc <url>]
+//! solarpds announce <store> <did> [--plc <url>]
 //! solarpds deactivate <store> <did>
 //! solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
 //! solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
@@ -153,6 +154,12 @@
 //! the key the store signs with, which it asks for; relays are told it is
 //! active, who it is and where its repo stands. `--without-asking` goes by the
 //! DID document that the store has.
+//!
+//! `announce` tells relays the same three things again of an account that is active, for
+//! when they have an old handle for it or have missed what it wrote. It asks the
+//! directory as `activate` does, and takes over the handle that the DID has now. It refuses
+//! an account that is not active here, or whose DID names another key, no server, or
+//! another than the one that ran on this store last.
 //!
 //! `delete-account` takes an account that is not active, and all that is kept of it, out of
 //! the store for good. It refuses while a door is open for the account or an operation of
@@ -368,13 +375,14 @@
 //! moderation service are passed on to them, as the account. `--service`
 //! gives another service's address, or another address for one of those,
 //! by the name clients give it: `did:web:api.bsky.app#bsky_appview=https://
-//! api.bsky.app` is what is used when nothing is said.
+//! api.bsky.app` is what is used when nothing is said. Any other service is
+//! looked up in the document of its DID.
 //!
-//! Who somebody elsewhere is, the server reads in the PLC directory: for spaces, and
-//! for the lists of permissions that apps name. `--plc` gives another than
-//! `https://plc.directory`, as for trying things out: an `https://` address, or
-//! `http://` on this machine only. What strangers name is asked for at public
-//! addresses alone, whatever is said here.
+//! Who somebody elsewhere is, the server reads in the PLC directory: for spaces, for
+//! the services that apps name, and for the lists of permissions they name. `--plc`
+//! gives another than `https://plc.directory`, as for trying things out: an `https://`
+//! address, or `http://` on this machine only. What strangers name is asked for at
+//! public addresses alone, whatever is said here.
 //!
 //! What nobody could take back is shown first, and asked about: by `delete-account`, by
 //! `move-out` where no key of the owner's ranks above the store's, and by `recover` and `plc
@@ -450,6 +458,7 @@ const USAGE: &str = "usage:
   solarpds sessions <store> <did> revoke-all
   solarpds birth-date <store> <did> [<yyyy-mm-dd>|remove]
   solarpds activate <store> <did> [--without-asking] [--plc <url>]
+  solarpds announce <store> <did> [--plc <url>]
   solarpds deactivate <store> <did>
   solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
   solarpds power <store> [awake|thrifty] [--battery <percent>] [--sun <watts>] [--draw <watts>]
@@ -1559,6 +1568,7 @@ fn run() -> ExitCode {
                 "let-in" => letting::let_in,
                 "let-out" => letting::let_out,
                 "activate" => activating::activate,
+                "announce" => activating::announce,
                 "deactivate" => deactivate,
                 "delete-account" => deleting::delete_account,
                 "power" => power::power,

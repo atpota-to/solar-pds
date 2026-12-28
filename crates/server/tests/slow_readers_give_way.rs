@@ -44,9 +44,12 @@ fn with_much_to_read() -> (Server, String) {
         "collection": "com.example.big",
         "value": {"text": "x".repeat(14_000)},
     });
-    let body = json!({"repo": ann.did, "writes": vec![write; 90]}).to_string();
-    let reply = server.ask("POST", "com.atproto.repo.applyWrites", &headers, &body);
-    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = json!({"repo": ann.did, "writes": vec![write; 45]}).to_string();
+    // More than one write may bring.
+    for _ in 0..2 {
+        let reply = server.ask("POST", "com.atproto.repo.applyWrites", &headers, &body);
+        assert_eq!(reply.status, 200, "{}", reply.text());
+    }
     let all = format!(
         "/xrpc/com.atproto.repo.listRecords?repo={}&collection=com.example.big&limit=100",
         ann.did

@@ -16,7 +16,7 @@ mod common;
 pub use common::TempDir;
 use serde_json::{Value, json};
 use solarpds_repo::{Curve, SigningKey, token};
-use solarpds_server::{App, Config, Limits, serve};
+use solarpds_server::{App, Config, Limits, Outside, serve};
 use solarpds_store::Store;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -101,14 +101,22 @@ impl Stand {
 }
 
 fn read_request(stream: &mut TcpStream) -> Seen {
+    next_request(stream).expect("a request")
+}
+
+/// The next request on a connection, or none where it has ended instead.
+pub fn next_request(stream: &mut TcpStream) -> Option<Seen> {
     let mut got = Vec::new();
     let mut piece = [0u8; 4096];
     let end = loop {
         if let Some(at) = got.windows(4).position(|w| w == b"\r\n\r\n") {
             break at;
         }
-        let n = stream.read(&mut piece).unwrap();
-        assert!(n > 0, "the request ended early");
+        let n = stream.read(&mut piece).unwrap_or(0);
+        if n == 0 {
+            assert!(got.is_empty(), "the request ended early");
+            return None;
+        }
         got.extend_from_slice(&piece[..n]);
     };
     let head = String::from_utf8(got[..end].to_vec()).unwrap();
@@ -132,12 +140,12 @@ fn read_request(stream: &mut TcpStream) -> Seen {
         assert!(n > 0, "the body was cut short");
         body.extend_from_slice(&piece[..n]);
     }
-    Seen {
+    Some(Seen {
         method,
         target,
         headers,
         body,
-    }
+    })
 }
 
 /// An HTTP/1.1 answer with a JSON body and a length.
@@ -170,6 +178,27 @@ pub struct Server {
 }
 
 pub fn start(name: &str, limits: Limits, services: &[(&str, String)]) -> Server {
+    start_with(name, limits, services, |_| {})
+}
+
+/// The same, on a store in which something else has been done first.
+pub fn start_with(
+    name: &str,
+    limits: Limits,
+    services: &[(&str, String)],
+    first: impl FnOnce(&Store),
+) -> Server {
+    start_within(name, limits, services, None, first)
+}
+
+/// The same, with a stand-in for all that this server looks up elsewhere.
+pub fn start_within(
+    name: &str,
+    limits: Limits,
+    services: &[(&str, String)],
+    outside: Option<Box<dyn Outside>>,
+    first: impl FnOnce(&Store),
+) -> Server {
     let dir = TempDir::new(name);
     let store = Store::open(&dir.file("s.db")).unwrap();
     let now = 1_800_000_000_000_000;
@@ -194,6 +223,7 @@ pub fn start(name: &str, limits: Limits, services: &[(&str, String)]) -> Server 
     let privileged = store
         .create_app_password(&account, "owner", true, now)
         .unwrap();
+    first(&store);
     let mut app = App::new(
         store,
         Config {
@@ -203,6 +233,9 @@ pub fn start(name: &str, limits: Limits, services: &[(&str, String)]) -> Server 
     .unwrap();
     for (target, url) in services {
         app.set_service(target, url).unwrap();
+    }
+    if let Some(outside) = outside {
+        assert!(app.set_outside(outside));
     }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
@@ -301,7 +334,11 @@ pub fn call(server: &Server, method: &str, target: &str, extra: &str, body: &str
 }
 
 pub fn sign_in(server: &Server, password: &str) -> String {
-    let body = json!({"identifier": "proxied.test", "password": password}).to_string();
+    sign_in_as(server, "proxied.test", password)
+}
+
+pub fn sign_in_as(server: &Server, who: &str, password: &str) -> String {
+    let body = json!({"identifier": who, "password": password}).to_string();
     let reply = call(
         server,
         "POST",

@@ -24,15 +24,19 @@ A store that has never been told is awake, so a server with no supervisor
 behaves as it did before. The state is kept in the store (schema version
 10), so the server and the command line, two processes, agree on it; the
 server reads it as each write or long answer comes in, and nothing in it
-wakes on a timer. With it goes the kernel's name for the boot of the
-machine it was set in (`/proc/sys/kernel/random/boot_id`), so that a state
-left from before the machine last started is told from one set since.
+wakes on a timer. So exports and videos that began while awake go on to their
+end when the box becomes thrifty, up to four of them. Until the last is done a
+new one is told 503, unless the reader of one has stopped. With the state goes
+the kernel's name for the boot of the machine it was set in
+(`/proc/sys/kernel/random/boot_id`), so that a state left from before the
+machine last started is told from one set since.
 
 A write refused for want of power is turned away before anything of it is
 read: no token checked, no body taken in. Writes are `createRecord`,
 `putRecord`, `deleteRecord`, `applyWrites`, `uploadBlob`, `putPreferences` and
 those of [spaces](#spaces-while-a-box-sleeps). Signing in, refreshing and
-signing out are not refused, so that the app stays signed in through a night;
+signing out are not refused, so that the app stays signed in through a night, and
+nor is [revoking an app password](server.md#what-one-app-password-can-do-to-another);
 reading and the firehose go on as long as the server runs. The refusal is
 `ServiceUnavailable` with `Retry-After` set to what the supervisor gave, or
 when it gave nothing an hour while winding down or asleep and a minute while
@@ -657,8 +661,9 @@ them.
   told anything here yet: see [reading a battery](battery.md).
 - [`crates/server/tests/power.rs`](../crates/server/tests/power.rs):
   writes, uploads and preferences refused with 503 and `Retry-After` while
-  winding down and waking, signing in and reading still answered, and
-  `_status` in each state, which has nothing of the battery in it.
+  winding down and waking, signing in, revoking an app password and reading
+  still answered, and `_status` in each state, which has nothing of the battery
+  in it.
 - `one_export_at_a_time_while_thrifty` in
   [`crates/server/tests/serve.rs`](../crates/server/tests/serve.rs): a
   second export refused while thrifty, taken when awake again.

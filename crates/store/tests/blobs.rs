@@ -466,3 +466,26 @@ fn a_blob_can_come_before_its_record() {
         Err(BlobError::NotReferenced(_))
     ));
 }
+
+/// What a file is can be asked of its first bytes, also when they came one at a time.
+#[test]
+fn an_upload_knows_how_it_begins() {
+    let dir = TempDir::new("blob-begins");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    let key = SigningKey::from_bytes(Curve::P256, &[7; 32]).unwrap();
+    let did = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    store
+        .create_account(did, &key, 1_800_000_000_000_000)
+        .unwrap();
+    let account = store.account(did).unwrap().unwrap();
+    let file: Vec<u8> = (0..100).collect();
+    let mut intake = store.begin_blob(&account).unwrap();
+    assert_eq!(intake.start(), b"");
+    for piece in file.chunks(1) {
+        intake.take(&mut &piece[..]).unwrap();
+    }
+    assert_eq!(intake.start(), &file[..64]);
+    let mut at_once = store.begin_blob(&account).unwrap();
+    at_once.take(&mut &file[..]).unwrap();
+    assert_eq!(at_once.start(), &file[..64]);
+}

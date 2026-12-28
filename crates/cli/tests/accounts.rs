@@ -1,5 +1,5 @@
 //! `solarpds accounts`, and what a server says as it starts: how each account stands between
-//! this server and another.
+//! this server and another. And what its log has of an app password that an app revoked.
 
 #![allow(
     clippy::unwrap_used,
@@ -13,7 +13,7 @@ mod common;
 mod upkeep;
 
 use solarpds_repo::datetime;
-use upkeep::{Scene, hand_out, now, open, says, says_not, until};
+use upkeep::{Scene, app_password, hand_out, now, open, says, says_not, until};
 
 const HOUR: u64 = 3_600_000_000;
 const THERE: &str = "https://there.test";
@@ -110,4 +110,27 @@ fn a_door_that_is_over_is_closed_as_the_server_starts() {
     until("the row is gone", || {
         !of(&scene, &did).contains("a door out")
     });
+}
+
+/// One that is gone is on no list any more. Whoever runs the server can still see that it was
+/// an app that took it away, and which app password that one has.
+#[test]
+fn the_log_says_which_app_password_revoked_another() {
+    let scene = Scene::new("accounts-revoked");
+    let did = scene.account("ann.example.org");
+    let phone = app_password(&scene.store(), &did);
+    let create = ["app-password", "s.db", &did, "create", "tablet"];
+    scene.bare(&create).done();
+    let server = scene.serve();
+    let (token, _) = server.sign_in(&did, &phone);
+    // Of one that was not there nothing is said.
+    for name in ["laptop", "tablet"] {
+        let body = serde_json::json!({ "name": name }).to_string();
+        let path = "/xrpc/com.atproto.server.revokeAppPassword";
+        assert_eq!(server.ask("POST", path, &token, &body).0, 200);
+    }
+    server.says(&format!(
+        "the app password called \"tablet\" of {did} was revoked by an app that has \"phone\""
+    ));
+    says_not(&server.log(), "laptop");
 }

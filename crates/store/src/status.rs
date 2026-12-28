@@ -156,13 +156,24 @@ pub(crate) fn activate_in(
     did: &str,
     now_micros: u64,
 ) -> Result<(), Error> {
-    crate::write::sign_head(tx, id, now_micros)?;
     tx.execute("UPDATE account SET status = NULL WHERE id = ?1", [id])?;
     crate::space::judge_from_now(tx, id)?;
     crate::space::none_to_follow(tx, id)?;
     if crate::door::open(tx, did, now_micros)?.is_some_and(|door| !door.is_out()) {
         crate::door::is_active(tx, did, now_micros)?;
     }
+    tell_in(tx, id, did, now_micros)
+}
+
+/// Tells relays of an account that it is active, who it is and where its repo stands. That is
+/// signed anew before if it is not signed with the account's key here, or none would believe it.
+pub(crate) fn tell_in(
+    tx: &Transaction<'_>,
+    id: i64,
+    did: &str,
+    now_micros: u64,
+) -> Result<(), Error> {
+    crate::write::sign_head(tx, id, now_micros)?;
     let handle: Option<String> =
         tx.query_row("SELECT handle FROM account WHERE id = ?1", [id], |row| {
             row.get(0)

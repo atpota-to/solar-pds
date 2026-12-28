@@ -71,6 +71,7 @@ solarpds create-account <store> --handle <handle> --hostname <name> [--plc <url>
 solarpds create-account <store> --forget <did>
 solarpds create-account <store> <did> [--key <key-file>] [--spaces-key <key-file>]
 solarpds activate <store> <did> [--without-asking] [--plc <url>]
+solarpds announce <store> <did> [--plc <url>]
 solarpds deactivate <store> <did>
 solarpds delete-account <store> <did> [--still-named-here] [--forget] [--yes] [--plc <url>]
 solarpds spaces on <store> <did> [--plc <url>]
@@ -128,7 +129,7 @@ one that moves an account, or changes what its DID says, is kept in the
 [store](store.md#an-identity-on-its-way) before it is sent, and stays there until
 the directory's own operations show what became of it. `Settling` does this, for
 the commands and for the server: `move-in` and `move-out`, `let-in` and `let-out`,
-`plc change`, `recover`, `activate` and `spaces on` go by it.
+`plc change`, `recover`, `activate`, `announce` and `spaces on` go by it.
 
 - **What is here is read first, then the directory is asked, and then the store
   does what follows if nothing has changed since.** If something has, it is all
@@ -392,6 +393,40 @@ is signed anew then with the account's key here, over the same tree and at the
 next revision: only that key is in the DID document by now, for relays and for
 the next server to check it by. Activation is refused while the DID names another key
 than the one the store signs with, since relays would refuse the repo.
+
+`solarpds announce <store> <did>` has relays told the same three things again of an
+account that is active, for when they have an old handle for it, think that it is not
+active, or miss what it wrote last. It asks the directory first, as `activate` does, and
+takes over the handle and the document that the DID has now: if they are new here, that
+is one more `#identity` event before the three. A server that runs on the store sends the
+events at once. A relay that has never read here is [as a rule](server.md#asking-relays)
+only sent what is written after it has come, so that one is asked first. Nothing in the
+repo changes, and only a commit that is not signed with the account's key here is signed
+anew. It is refused, and nothing is told,
+
+- if the account is not active here: `solarpds activate` tells relays as well;
+- if its DID names another key than the store signs with, no server, or another server
+  than the one that ran on this store last, since relays take nothing of it from here
+  then. Before any has run on it, nothing here knows by what name one will, and any
+  server that the DID names will do;
+- while an operation of its DID is on its way, `move-out` is copying the account, or
+  writes are closed, and where the directory cannot be asked.
+
+If the DID names no handle, or something that cannot be one, relays are told all the
+same. The account keeps the handle that it has here, but whoever hears of it looks the
+DID up and finds none, and the command says so and what to do. The command is for when
+something is wrong, and not for a timer: each run has every relay that reads here, and
+whoever reads from those, look the DID up again.
+
+What a relay does with it was tried with Bluesky's relay code in a closed network, on 28
+December 2026. It forgets what it knew of the DID, looks it up again, and passes on that
+there is something new to look up, and that the account is active. It never says what the
+handle is: that is for each app to look up. Where the repo stands, it passes on only if
+that is newer than what it has. So one that had missed the newest revision, or knew
+nothing of the account, had it afterwards, and passed that on. One that has everything
+passes on no more than the first two, and so an app that has lost a post on the way from
+there does not get it by this. One that had never read here got nothing of a run before it
+was asked, and all of it from the next. No relay on the internet was told, and no AppView.
 
 A deactivated account, as in the reference: `getRepoStatus` and `listRepos`
 say `active: false` and `status: deactivated`; the sync calls and
@@ -1223,9 +1258,10 @@ the refusal to sign has the document that its owner has to publish. The look at
   whoever then asks `getRepo` for what is new since the newer one is not given
   them, and has to read the whole repo once.
 - **Keeping the documents of the accounts here up to date** by itself.
-  `create-account`, `spaces on`, `plc change`, `recover`, `activate` and the moves keep
-  what the directory gives them, and any other change is given to the store with `solarpds identity`. The
-  server looks at the operations of its accounts once a day, but only for what
-  somebody has to see to.
+  `create-account`, `spaces on`, `plc change`, `recover`, `activate`, `announce` and the
+  moves keep what the directory gives them, and any other change is given to the store
+  with `solarpds identity`. The server looks at the operations of its accounts once a day,
+  but only for what somebody has to see to.
   The documents of other people are looked up where spaces and
-  [OAuth](oauth.md) need them, `did:web` among them.
+  [OAuth](oauth.md) need them and for [services that apps
+  name](server.md#services-that-are-looked-up), `did:web` among them.

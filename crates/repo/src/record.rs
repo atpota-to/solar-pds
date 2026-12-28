@@ -67,6 +67,43 @@ pub fn record_type(bytes: &[u8]) -> Result<Option<&str>, RecordError> {
     Ok(found)
 }
 
+/// What a like, a repost, a follow or a block is of: the record's type, and
+/// the address of the post or the DID of the account. There can be one of each
+/// for the same post or account, and two of them are of the same if all of this
+/// is.
+///
+/// `None` for a record of any other type, and for one that does not have its
+/// subject where its type has it. Whoever asks may delete a record for the
+/// answer, so nothing is made of what is only like one. Nothing is allocated.
+pub fn subject_of(record: &[u8]) -> Option<(&str, &str)> {
+    let kind = text(field(record, "$type")?)?;
+    let subject = field(record, "subject")?;
+    let subject = match kind {
+        "app.bsky.feed.like" | "app.bsky.feed.repost" => field(subject, "uri")?,
+        "app.bsky.graph.follow" | "app.bsky.graph.block" => subject,
+        _ => return None,
+    };
+    Some((kind, text(subject)?))
+}
+
+/// The encoding of a field of a map, if these bytes are one that has it.
+fn field<'a>(map: &'a [u8], name: &str) -> Option<&'a [u8]> {
+    let mut d = Decoder::new(map);
+    for _ in 0..d.map_len().ok()? {
+        let key = d.text().ok()?;
+        let value = d.skip().ok()?;
+        if key == name {
+            return Some(value);
+        }
+    }
+    None
+}
+
+/// The text that these bytes encode.
+fn text(item: &[u8]) -> Option<&str> {
+    Decoder::new(item).text().ok()
+}
+
 /// A reference from a record to a blob.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobRef {

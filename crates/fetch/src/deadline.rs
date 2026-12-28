@@ -83,6 +83,8 @@ pub(crate) struct Timed {
     pub(crate) deadline: Option<Instant>,
     /// The pace the answer has to come at, once it is due, if there is one.
     pub(crate) pace: Option<Pace>,
+    /// Whether anything of the answer has come.
+    pub(crate) begun: bool,
 }
 
 impl Timed {
@@ -140,7 +142,10 @@ impl Write for Timed {
 /// than there are ever waits at once: three times as many. One that glibc
 /// takes 28 seconds over, begun as a wait of twenty ends, is still there when
 /// the wait after the next begins. With musl it is never more than two.
-pub const MAX_LOOKUPS: usize = 27;
+///
+/// This is for signing in, and for the services that the apps of the people here
+/// name: for finding out where one is, and for what is then asked of it.
+pub const MAX_LOOKUPS: usize = 57;
 
 /// The same for what is asked about spaces, which has a count of its own: a
 /// crowd at one of the two then leaves the other its lookups.
@@ -258,7 +263,7 @@ mod tests {
         static RUNNING: Lookups = Lookups::up_to(MAX_LOOKUPS);
         let began = Instant::now();
         for _ in 0..MAX_LOOKUPS {
-            let deadline = Instant::now() + Duration::from_millis(20);
+            let deadline = Instant::now() + Duration::from_millis(10);
             let got = lookup_by(deadline, slow, &RUNNING, "a.example.com", 443);
             assert_eq!(got.unwrap_err().kind(), io::ErrorKind::TimedOut);
         }

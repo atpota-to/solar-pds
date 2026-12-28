@@ -98,15 +98,16 @@ The file of a blob is on disk before the store says the blob is there: a power
 cut can leave a stray file, never a row without one. A blob comes in one of two
 ways. One that a record already refers to, as after an import, takes its MIME
 type from the record. One for a record about to be written, as the image of a
-new post, comes first with the MIME type the caller gives, and is not served
+new post, comes first with the MIME type the caller gives, which for an upload is
+[what it begins as](server.md#what-is-put-right), and is not served
 until a record refers to it; that record must give it the same type and size. A
 blob no record refers to is removed, file and all, the next time the store is
 opened an hour or more after it came. So is one whose last record has gone. A
 record in a space keeps a blob as a public one does, through `blob_hold`, and
 such a blob is not served to everybody. What that record says of the blob is not
 gone by, since nobody but the app that wrote it may have seen it: its size
-refuses no upload, and its type counts only where the upload names none. One
-that is here already stays the type it is.
+refuses no upload, and its type counts only where the upload's header gives the
+same or none. One that is here already stays the type it is.
 
 The store file is made readable and writable by its owner alone, and SQLite
 gives its `-wal` and `-shm` files the same mode. A signing key is refused in a
@@ -852,8 +853,11 @@ there. And a record without a `$type` is accepted, for the reason given above.
   store never uses are [left out](targets.md#arm-linux). The ones that need
   its grammar made again are not.
 - **One connection.** The plan calls for a second, read-only connection so a
-  long export never holds up a write. Now that there are writes, a long
-  export is stopped by the first one to the same account.
+  long export never holds up a write. It does not with one either, since it is
+  read a piece at a time, and [it goes on past the
+  writes](server.md#an-export-while-the-account-writes) in between: what they take
+  out is set aside for it, up to 128 KiB. A snapshot held for hours by a slow reader
+  would keep the write-ahead log from starting again all that time.
 - **Cleaning up after a crash leans on Unix.** Opening a store removes scratch
   files left by imports that were cut short, which are those called
   `<store>.import-<process>-<n>`, `<store>.import-<16 hexadecimal digits>` and,

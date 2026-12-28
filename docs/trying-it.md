@@ -245,8 +245,9 @@ curl https://pds.example.com/xrpc/_health
 curl https://pds.example.com/.well-known/atproto-did
 ```
 
-The first prints a version, the second the DID, which is how others find out
-whose handle `pds.example.com` is.
+The first prints a version, and an error with it if the server cannot read its
+store. The second prints the DID, which is how others find out whose handle
+`pds.example.com` is.
 
 In a terminal, `sudo -u solarpds solarpds serve /var/lib/solarpds/store.db
 --hostname pds.example.com` is the same server until the terminal is closed, but
@@ -294,6 +295,11 @@ This says `"active":true` and a `rev`, which is the `revision` that
 the first post. If it says `RepoNotFound`, `account not found`, the relay has begun
 to read without having been told of the account, as when it was asked by hand. It
 hears of it with the first post, or, if `seq` is -1, once the server is started again.
+If `seq` is something else, or the `rev` stays an older one, this has it told at once:
+
+```sh
+sudo -u solarpds solarpds announce /var/lib/solarpds/store.db "$did"
+```
 
 These are the answers of Bluesky's relay code. Whether `bsky.network` itself
 gives them has not been checked.
@@ -320,7 +326,8 @@ minutes, ask the relay the two questions above:
 - `getHostStatus` does not say `active`: the relay is not reading. Ask it to.
 - `getRepoStatus` says `RepoNotFound`, or has no `rev`, or an older one than
   `solarpds accounts`: the relay reads the server but has not taken the post. Look
-  at the clock, and at the server's log. If `seq` is -1, start the server again.
+  at the clock, and at the server's log. If `seq` is -1, start the server again. If
+  not, `solarpds announce`, as above.
 - Both are as they should be: the post is out, and what is missing is on the way
   from the relay to the AppView, where nothing here can help.
 
@@ -481,6 +488,11 @@ Look at each of them: a proxy may do none of this unless it is told to.
 - **The relay.** It has to reach this server over the internet, and drops one
   that it cannot reach for about five minutes. Nothing here has been read by a
   relay on the internet.
+- **An old handle, or none.** Relays and apps keep for a while what they once looked
+  up. If the DID and the domain say what they should, `sudo -u solarpds solarpds
+  announce /var/lib/solarpds/store.db "$did"` tells them to look again. It also brings
+  a relay that [has missed something](#the-relay) to where the account stands. An app
+  that has lost a post which the relay has does not get it by that.
 - **The clock.** Tokens, revisions and record keys come from it. See
   [above](#the-program-its-user-and-the-clock).
 - **The AppView, the chat service and feed generators.** Each checks the
@@ -499,8 +511,10 @@ Look at each of them: a proxy may do none of this unless it is told to.
   the internet, and that has been done only on one machine.
 - **What the app offers and this server does not do.** Changing the handle or the
   password, and deleting the account, are done at the machine: `solarpds plc change
-  … --handle`, `solarpds password` and `solarpds delete-account`. The app is told so
-  when it asks. There is no email address here.
+  … --handle`, `solarpds password` and `solarpds delete-account`. A new app password is
+  made on the page [`/account/passwords`](oauth.md#the-places) or with `solarpds
+  app-password`: an app can only list and revoke them. The app is told so when it asks.
+  There is no email address here.
 
 Anything that goes wrong is worth writing down with the commands that led
 to it, and with what the log had to say.

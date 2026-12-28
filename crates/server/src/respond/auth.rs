@@ -16,7 +16,10 @@
 //! closed to both. What a session of a move may ask is in a table of its own,
 //! [`crate::moving::TABLE`], which [`authenticate`] looks at.
 
-use super::procedure::{GET_PREFERENCES, PUT_PREFERENCES, number, privileged_method, text};
+use super::procedure::{
+    GET_PREFERENCES, LIST_APP_PASSWORDS, PUT_PREFERENCES, REVOKE_APP_PASSWORD, number,
+    privileged_method, text,
+};
 use super::proxy::APPVIEW;
 use super::{App, Call, Failure, own};
 use crate::moving::{self, Line, Turn, Way};
@@ -167,7 +170,7 @@ fn bad_scope() -> Failure {
 /// What an app password may ask of all that takes an access token: every one that is
 /// answered here for an account's own session, by name, so that one that is added is
 /// closed to it until somebody has thought about it.
-const BY_APP_PASSWORD: [&str; 9] = [
+const BY_APP_PASSWORD: [&str; 11] = [
     "com.atproto.server.getSession",
     "com.atproto.server.getServiceAuth",
     "com.atproto.repo.createRecord",
@@ -177,6 +180,8 @@ const BY_APP_PASSWORD: [&str; 9] = [
     "com.atproto.repo.uploadBlob",
     GET_PREFERENCES,
     PUT_PREFERENCES,
+    LIST_APP_PASSWORDS,
+    REVOKE_APP_PASSWORD,
 ];
 
 /// The same for a refresh token.
@@ -261,6 +266,11 @@ impl Auth {
             // they were before servers kept them. An app that names another
             // service is sent there instead: `proxy::preferences_elsewhere`.
             GET_PREFERENCES | PUT_PREFERENCES => self.may_call(APPVIEW, nsid),
+            // The status and the name are the reference's. The words are for whoever pressed
+            // the button, and say where it is done.
+            LIST_APP_PASSWORDS | REVOKE_APP_PASSWORD => {
+                Err(auth_failure(403, "Forbidden", own::APP_PASSWORDS))
+            }
             _ => Err(not_for_oauth()),
         }
     }
@@ -350,8 +360,8 @@ impl Auth {
     }
 }
 
-/// A file's type as its scopes and the store know it, from a
-/// `Content-Type` header: in lower case, without its parameters.
+/// What an upload is called in its `Content-Type` header: in lower case, without
+/// parameters. Scopes go by it, and the store where nothing else says what it is.
 pub(crate) fn blob_type(content_type: Option<&str>) -> String {
     content_type
         .map(|m| {
@@ -638,7 +648,7 @@ pub(super) const OAUTH_SESSION: &str = "oauthSession";
 mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
 
-    use super::super::procedure::{PROCEDURES, SIGNED_IN};
+    use super::super::procedure::{LIST_APP_PASSWORDS, PROCEDURES, REVOKE_APP_PASSWORD, SIGNED_IN};
     use super::{Auth, Grant, Needs, Permissions, SessionId};
     use solarpds_drisl::Cid;
     use solarpds_store::Account;
@@ -705,9 +715,13 @@ mod tests {
         ("com.atproto.server.getServiceAuth", None),
     ];
 
+    /// Those that no app may ask, whatever it was let do.
+    const FOR_NO_APP: [&str; 2] = [LIST_APP_PASSWORDS, REVOKE_APP_PASSWORD];
+
     #[test]
     fn every_method_that_takes_a_token_says_what_an_app_needs_for_it() {
         let mut listed: Vec<&str> = NEEDS.iter().map(|(name, _)| *name).collect();
+        listed.extend(FOR_NO_APP);
         let mut there = methods();
         listed.sort_unstable();
         there.sort_unstable();
@@ -751,6 +765,8 @@ mod tests {
             "com.atproto.server.refreshSession",
             "com.atproto.server.deleteSession",
             "com.atproto.repo.importRepo",
+            LIST_APP_PASSWORDS,
+            REVOKE_APP_PASSWORD,
         ] {
             let refused = app(all).may_ask(nsid, None).unwrap_err();
             assert_eq!(

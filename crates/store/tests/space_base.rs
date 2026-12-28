@@ -17,7 +17,7 @@ use rusqlite::Connection;
 use solarpds_drisl::Cid;
 use solarpds_repo::{Curve, SigningKey};
 use solarpds_store::{
-    BlobAdded, BlobError, Error, KEEP_UNUSED_MICROS, PowerState, RecordWrite, Store,
+    BlobAdded, BlobError, Error, KEEP_UNUSED_MICROS, PowerState, RecordWrite, Store, Upload,
 };
 use space_support::{ALICE, BOB, START, account};
 use std::path::Path;
@@ -199,6 +199,43 @@ fn an_upload_is_what_it_says_and_not_what_a_hold_says() {
             record: &post,
         };
         store.write(ALICE, &[write], START).unwrap();
+    }
+}
+
+/// Whoever takes an upload in may find that it is something else than it was called. That
+/// counts for more than a hold as well, but not where the app that sends the file calls it
+/// what the hold does, or nothing: the record could not be saved again.
+#[test]
+fn a_file_that_is_called_what_the_hold_calls_it_stays_that() {
+    // What the hold says, what the upload says, and what comes of a GIF.
+    for (n, held, said, kept) in [
+        (1, "image/jpeg", "image/jpeg", "image/jpeg"),
+        (2, "image/jpeg", "application/octet-stream", "image/jpeg"),
+        (3, "image/jpeg", "*/*", "image/jpeg"),
+        (4, "image/jpeg", "image/png", "image/gif"),
+        (5, "text/html", "image/png", "image/gif"),
+        (
+            6,
+            "text/html",
+            "application/x-www-form-urlencoded",
+            "image/gif",
+        ),
+    ] {
+        let dir = TempDir::new(&format!("space-hold-called-{n}"));
+        let db = dir.file("s.db");
+        let store = Store::open(&db).unwrap();
+        let alice = account(&store, ALICE, false);
+        let cid = Cid::of_raw(IMAGE);
+        hold(&db, alice.id, &cid, "space", held, None);
+        let mut intake = store.begin_blob(&alice).unwrap();
+        intake.take(&mut &IMAGE[..]).unwrap();
+        let upload = Upload {
+            said,
+            mime: "image/gif",
+            now: i64::try_from(START).unwrap(),
+        };
+        store.finish_blob(&alice, intake, Some(upload)).unwrap();
+        assert_eq!(row(&db, &cid), (kept.into(), SIZE, None), "{n}");
     }
 }
 

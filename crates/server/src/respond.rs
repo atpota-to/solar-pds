@@ -2,6 +2,7 @@
 
 pub(crate) mod auth;
 pub(crate) mod budget;
+mod media;
 mod own;
 pub(crate) mod procedure;
 mod proxy;
@@ -9,7 +10,9 @@ mod proxy;
 pub(crate) use auth::{Auth, Credentials, Grant, Needs, Proved, auth_failure, missing};
 use budget::{Budget, Left};
 pub(crate) use own::not_here;
-pub(crate) use procedure::{Call, Takes, begin_upload, body_refused, finish_upload, upload_failed};
+pub(crate) use procedure::{
+    Call, Takes, begin_upload, blob_too_large, body_refused, finish_upload, upload_failed,
+};
 pub(crate) use proxy::{
     FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Prepared, ProxyCall, check_address,
     feed_generator, not_passed_back, passed_back, proxy_call, service_token,
@@ -23,7 +26,7 @@ use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
 use solarpds_mst::BlockStore;
 use solarpds_repo::{write_block, write_header};
-use solarpds_store::{Account, Export, PowerState, Store};
+use solarpds_store::{Account, Export, MAX_BLOB_LEN, PowerState, Store};
 use solarpds_syntax::{AtIdentifier, Did, Handle, Nsid, RecordKey, Tid};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -239,7 +242,7 @@ impl App {
             .map(|(_, url)| url.as_str())
     }
 
-    /// Whether requests can be passed on to a service of this name.
+    /// Whether this server was given the address of a service of this name.
     pub(crate) fn knows_service(&self, target: &str) -> bool {
         self.service(target).is_some()
     }
@@ -793,7 +796,11 @@ fn describe_server(app: &App, _: &Params<'_>) -> Handled {
     let mut body = b"{".to_vec();
     field(&mut body, "did", &app.did);
     body.extend_from_slice(
-        b",\"availableUserDomains\":[],\"inviteCodeRequired\":true,\"links\":{},\"contact\":{}}",
+        format!(
+            ",\"availableUserDomains\":[],\"inviteCodeRequired\":true,\"blobUploadLimit\":\
+             {MAX_BLOB_LEN},\"links\":{{}},\"contact\":{{}}}}"
+        )
+        .as_bytes(),
     );
     Ok(with(200, JSON, body))
 }
@@ -1249,13 +1256,15 @@ fn power_status(app: &App, _: &Params<'_>) -> Handled {
 /// The refusal of a write while the power state closes writes, or the clock is
 /// known to be ahead, before anything of the request is read: 503, and when to
 /// come back. Signing in, refreshing and signing out are not writes to the
-/// repo, and are taken.
+/// repo, and are taken. Nor is revoking an app password, which the page does
+/// then too.
 pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
     if matches!(
         nsid,
         "com.atproto.server.createSession"
             | "com.atproto.server.refreshSession"
             | "com.atproto.server.deleteSession"
+            | procedure::REVOKE_APP_PASSWORD
     ) {
         return None;
     }
@@ -1289,19 +1298,34 @@ pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
     Some(response)
 }
 
-fn health(_: &App, _: &Params<'_>) -> Handled {
-    Ok(with(
-        200,
-        JSON,
-        format!("{{\"version\":\"{}\"}}", env!("CARGO_PKG_VERSION")).into_bytes(),
-    ))
+/// Whether all is well, for a program that watches the server and asks now and then.
+const HEALTH: &str = "_health";
+
+/// All is well if the store can be read, by the least there is to read in it. If it cannot,
+/// [`route`] says [`unwell`].
+fn health(app: &App, _: &Params<'_>) -> Handled {
+    app.store.power()?;
+    Ok(version(200, ""))
+}
+
+/// The server is there, and its store is not. In the reference's words, which has no
+/// `message` with them.
+fn unwell() -> Response {
+    version(503, ",\"error\":\"Service Unavailable\"")
+}
+
+/// Which version of the program this is, and what there is to say after that.
+fn version(status: u16, more: &str) -> Response {
+    let version = env!("CARGO_PKG_VERSION");
+    let body = format!("{{\"version\":\"{version}\"{more}}}");
+    with(status, JSON, body.into_bytes())
 }
 
 type Handler = fn(&App, &Params<'_>) -> Handled;
 
 /// The queries that this server answers to everybody.
 pub(crate) static QUERIES: [(&str, Handler); 14] = [
-    ("_health", health),
+    (HEALTH, health),
     ("_status", power_status),
     ("com.atproto.server.describeServer", describe_server),
     ("com.atproto.sync.getRepo", get_repo),
@@ -1412,7 +1436,16 @@ fn route(
         // Some answers take several reads (a proof is the commit, the tree
         // and the record), and all of them must be of the same repo.
         let params = Params(request.query.unwrap_or_default(), reader);
-        return app.store.snapshot(|_| handler(app, &params));
+        let answer = app.store.snapshot(|_| handler(app, &params));
+        // Here and not in `health`: a store that fails can do so in letting go of the
+        // snapshot as well.
+        return answer.or_else(|why| {
+            if nsid == HEALTH {
+                Ok(unwell())
+            } else {
+                Err(why)
+            }
+        });
     }
     if !reading {
         let mut response = refusal(405, "MethodNotAllowed", "Method Not Allowed");
@@ -1423,6 +1456,15 @@ fn route(
     }
     match request.path {
         "/.well-known/atproto-did" => atproto_did(app, request),
+        // Where a password manager sends whoever is to change a password. The page says how a
+        // new one is made. By the server's own name, as the address of a handle leads here
+        // too, and nobody has a password there.
+        "/.well-known/change-password" => {
+            let mut leads = with(302, TEXT, Vec::new());
+            let to = format!("{}/account", app.oauth.origin);
+            leads.headers.push(("location", to.into()));
+            Ok(leads)
+        }
         "/" => {
             let mut door = if takes_a_page(request) {
                 oauth::front_door(app)
@@ -1576,6 +1618,16 @@ pub(crate) fn prepare_proxy(app: &App, call: &ProxyCall) -> Result<Prepared, Box
     proxy::prepare(app, call).map_err(|failure| Box::new(failed(&failure)))
 }
 
+/// Finds the service `named`, which this server does not know the address of, for the
+/// account `who`: what its URLs begin with. The store has to be free.
+pub(crate) fn find_service(
+    office: crate::space::Office<'_>,
+    who: &str,
+    named: &str,
+) -> Result<String, Box<Response>> {
+    proxy::find(office, who, named).map_err(|failure| Box::new(failed(&failure)))
+}
+
 /// Adds the service token to a request for another service.
 pub(crate) fn sign_proxy(app: &App, prepared: &mut Prepared) -> Result<(), Box<Response>> {
     proxy::sign(app, prepared).map_err(|failure| Box::new(failed(&failure)))
@@ -1588,8 +1640,8 @@ pub(crate) fn answer_procedure<'a>(
     auth: Option<&Auth>,
     body: &[u8],
 ) -> Response {
-    let (turn, read, app) = procedure::read_then(body, app);
-    let response = procedure::answer_json(&app, call, auth, (&read, body.len()));
+    let (turn, mut read, app) = procedure::read_then(body, app);
+    let response = procedure::answer_json(&app, call, auth, (&mut read, body.len()));
     // What was read goes after the store does: to let go of all its pieces
     // takes as long as to make them. Only then may the next be read.
     drop(app);

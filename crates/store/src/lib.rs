@@ -9,6 +9,7 @@
 //! a time, so its memory use does not depend on the size of the repo.
 
 mod ahead;
+mod aside;
 mod begun;
 mod blob;
 mod chain;
@@ -36,7 +37,7 @@ mod still;
 mod write;
 
 pub use begun::Begun;
-pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_BLOB_LEN};
+pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_BLOB_LEN, Upload};
 pub use chain::{Chain, Known, Link, Order, Seen, Signed};
 pub use door::{
     DOOR_BYTES, DOOR_HOURS, Destination, Door, DoorId, MAX_DOOR_HOURS, SPACES_AFTER_MICROS, Terms,
@@ -110,6 +111,8 @@ pub struct Store {
     revoked: space::Revoked,
     /// Whether what ends something may use the room that is kept for a full disk.
     spare: std::cell::Cell<spare::Spare>,
+    /// The exports that have begun and are not done.
+    going: aside::All,
 }
 
 /// How a store is to be opened.
@@ -282,10 +285,18 @@ impl Store {
     /// one of [`Error::is_busy`] while another program, or another connection of this one,
     /// is writing.
     pub fn ready_to_write(&self) -> Result<(), Error> {
+        Ok(self.at_once(|| self.conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK"))??)
+    }
+
+    /// Has `act` do something with the store, and no write in there waits for another program
+    /// that is writing: it fails with one of [`Error::is_busy`] and has done nothing. For
+    /// whoever keeps others from the store meanwhile, and can let them have it before the next
+    /// try. It is for one transaction: if that empties the log behind it, the next one waits.
+    pub fn at_once<T>(&self, act: impl FnOnce() -> T) -> Result<T, Error> {
         self.conn.busy_timeout(std::time::Duration::ZERO)?;
-        let begun = self.conn.execute_batch("BEGIN IMMEDIATE; ROLLBACK");
+        let done = act();
         self.conn.busy_timeout(schema::WAIT)?;
-        Ok(begun?)
+        Ok(done)
     }
 
     /// Gives back the memory of statements and pages that SQLite keeps for the next time, for
@@ -333,6 +344,7 @@ impl Store {
             listening: space::Listening::default(),
             revoked: space::Revoked::default(),
             spare: std::cell::Cell::default(),
+            going: aside::All::default(),
         };
         if how == Opening::Untidied {
             return Ok(store);

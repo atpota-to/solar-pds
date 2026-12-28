@@ -25,7 +25,7 @@ use super::desk::{End, Task, name};
 use super::hosts::{HOUR_MS, MINUTE_MS, growing};
 use super::updates::{Listener, Update};
 use super::{News, asking};
-use crate::busy::{self, to_write};
+use crate::busy;
 use crate::oauth::{Ask, Errand, Missing, Told, Trouble};
 use crate::respond::service_token;
 use crate::space::identities::{forget_failure, identity, origin};
@@ -187,11 +187,10 @@ fn write(office: Office<'_>, owed: &Owed, outcome: Outcome) -> bool {
         Outcome::Again if is_new => Outcome::TooSoon,
         other => other,
     };
-    let written = {
-        let app = to_write(office.mutex(), busy::OWN);
+    let written = busy::write(office.mutex(), busy::OWN, &mut |store| {
         let now = office.memory.spaces.now_micros();
-        app.and_then(|app| app.store().space_outcome(owed, outcome, now))
-    };
+        store.space_outcome(owed, outcome, now)
+    });
     if let Err(why) = written {
         ours(office, "writing down what another server was told", why);
         return false;

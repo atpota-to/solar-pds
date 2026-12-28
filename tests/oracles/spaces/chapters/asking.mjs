@@ -1,6 +1,6 @@
 // Who may ask for what, and what is said to a request that is not one: all
 // 29 methods, by the account's own session of each kind and by nobody.
-import { clock } from '../scene.mjs'
+import { clock, world } from '../scene.mjs'
 import { headers } from '../book.mjs'
 import { NOTE, ROOM, arrive, credentialFor, keyPair, member, note, signed, spaceOf } from '../people.mjs'
 import { archiveOf, metaOf } from '../archives.mjs'
@@ -117,6 +117,22 @@ export const wrongWords = (server) => async (page) => {
   await page.step('an archive said to be JSON', () => app.ask('POST', 'com.atproto.space.importRepo', { body: '{}', type: 'application/json' }))
   await page.step('a method with another service named, which is answered here all the same', () =>
     app.get('com.atproto.space.getSpace', { space }, { 'atproto-proxy': 'did:web:other.test#other' }))
+
+  // A method for another service, none of which is there to be found, so that
+  // nothing has to be sent on.
+  const phone = await server.signIn(me, await server.appPassword(me, 'phone'), 'app password')
+  const strangers = {
+    'whose DID nobody has': 'did:plc:nobodyhasthisone22222222#other',
+    'whose server says it has no such DID': 'did:web:none.test#other',
+    'whose DID does not name it': `${me.did}#other`,
+    'whose DID names it in capitals': `${me.did}#ATPROTO_PDS`,
+    'of a DID of a kind nobody knows': 'did:example:other#other',
+    'whose server does not answer': 'did:web:nowhere.test#other',
+  }
+  world.names.set('none.test', () => new Response('', { status: 404 }))
+  for (const [which, named] of Object.entries(strangers)) {
+    await page.step(`a method for a service ${which}`, () => phone.get('test.solar.getThing', {}, { 'atproto-proxy': named }))
+  }
 
   // An access token lasts two hours, and is then of no use by itself.
   const session = await server.signIn(me, await server.appPassword(me, 'old'), 'app password')

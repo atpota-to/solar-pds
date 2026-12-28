@@ -19,6 +19,7 @@ use did::{
 };
 use solarpds_repo::plc::{self, State};
 use solarpds_store::{By, Copied, Done, Error, Here, Keys, Order, Settled, Signed, WriteError};
+use std::os::unix::net::UnixDatagram;
 
 const OTHER: &str = "other.example.org";
 
@@ -690,6 +691,43 @@ fn an_account_whose_did_gives_no_handle_goes_on_by_the_one_that_it_has() {
     world.send();
     assert_eq!(world.settle(), Settled::Landed(Done::default()));
     assert_eq!(world.account().handle.as_deref(), Some(HANDLE));
+}
+
+/// Relays are told once more of an account that is active. Nothing else about it changes, and
+/// none is told of one that is not active or is just being copied to another server.
+#[test]
+fn relays_are_told_again_of_an_account_that_is_active() {
+    let world = World::new("settle-tell-again");
+    world.post().unwrap();
+    let (account, before) = (world.account(), world.before());
+    let events = world.events();
+    // A server that runs on the store listens here, and looks for events when it hears.
+    let server = UnixDatagram::bind(world.store.poke_path()).unwrap();
+    server.set_nonblocking(true).unwrap();
+    let tell = || world.store.tell_again(&world.before(), &world.seen(), NOW);
+    assert_eq!(tell().unwrap(), Done::default());
+    let all = ["#account", "#identity", "#sync"];
+    assert_eq!(told(&world, events), all);
+    // That there is something new, and not that the account is active only now.
+    let mut heard = [0; 2];
+    assert_eq!(server.recv(&mut heard).unwrap(), 1);
+    assert_eq!(heard[0], 1);
+    assert_eq!((world.account(), world.before()), (account, before));
+
+    let run = [1; 16];
+    world
+        .store
+        .hold_writes(&world.did, &run, false, NOW)
+        .unwrap();
+    assert!(matches!(tell(), Err(Error::NoWrites(_))));
+    world.store.let_writes(&world.did, &run).unwrap();
+    assert_eq!(told(&world, events), all);
+
+    world.store.deactivate(&world.did, NOW).unwrap();
+    let events = world.events();
+    assert!(matches!(tell(), Err(Error::NoSuchAccount)));
+    assert_eq!(world.events(), events);
+    assert!(matches!(world.before().account, Here::Inactive(_)));
 }
 
 /// With new keys the head is signed anew and relays are told of it: they would believe no

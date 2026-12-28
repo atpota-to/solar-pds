@@ -2,8 +2,9 @@
 # Has the reference's own client library, which the Bluesky app is built
 # on, sign in to a new server and do what the app does with it: post,
 # upload and post an image, edit the profile, like, keep preferences, ask
-# how old the owner is, read the timeline and direct messages through the
-# server from a stand-in AppView and chat service, refresh and sign out.
+# how old the owner is, list and revoke app passwords, read the timeline and
+# direct messages through the server from a stand-in AppView and chat service,
+# refresh and sign out.
 # Everything that the reference PDS answers itself about accounts is asked for
 # too, and none of it may reach the AppView.
 #
@@ -38,6 +39,7 @@ EOF
 "$bin" birth-date "$work/store.db" "$did" 1990-05-17 > /dev/null
 password="$("$bin" app-password "$work/store.db" "$did" create oracle | awk -F': ' '/^app password/{print $2}')"
 owner="$("$bin" app-password "$work/store.db" "$did" create owner --privileged | awk -F': ' '/^privileged app password/{print $2}')"
+spare="$("$bin" app-password "$work/store.db" "$did" create spare --privileged | awk -F': ' '/^privileged app password/{print $2}')"
 
 # The stand-in AppView and chat service, which check the server's service
 # tokens with the reference's verifier.
@@ -52,7 +54,7 @@ mkfifo "$work/out"
   --service "did:web:api.bsky.chat#bsky_chat=http://$standin_address" > "$work/out" &
 server=$!
 read -r _ _ address < "$work/out"
-node "$oracle/client-oracle.mjs" "http://$address" "$handle" "$password" "$did" "$key" "$owner"
+node "$oracle/client-oracle.mjs" "http://$address" "$handle" "$password" "$did" "$key" "$owner" "$spare"
 # Every event those writes made, read back from the start by Bluesky's
 # relay code, which checks each commit as a relay does before taking it.
 events="$(python3 -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select count(*) from event').fetchone()[0])" "$work/store.db")"

@@ -5,9 +5,17 @@ The scripts and raw results behind the numbers marked "measured" in
 [the build plan](../../docs/build-plan.md). They are here so the same runs can
 be repeated on a Raspberry Pi in phase 0.
 
-Everything was run on 28 and 29 November 2026 on an x86-64 Linux container
-(4 virtual CPUs, 16 GB of memory), once per variant. None of it ran on ARM, and
-none of it measures power.
+What is described on this page was run on 28 and 29 November 2026 on an x86-64
+Linux container (4 virtual CPUs, 16 GB of memory), once per variant. None of it
+ran on ARM, and none of it measures power.
+
+Three later folders have pages of their own:
+
+| folder | what it is |
+| --- | --- |
+| [`implementations/`](implementations) | our size next to the other implementations: lines, dependencies, what gets shipped (30 November 2026) |
+| [`http-layer/`](http-layer) | threads against tokio for the listener |
+| [`side-by-side/`](side-by-side) | Solar PDS and eleven other servers given the same work: size, memory, wake-ups and speed (28 December 2026) |
 
 ## repo-shape
 

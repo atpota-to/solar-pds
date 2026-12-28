@@ -18,7 +18,10 @@ use super::notifier::News;
 use super::{Call, Caller, Given, Office};
 use crate::oauth::unix_micros;
 use crate::respond::budget::{CREATE, DELETE, To, UPDATE, batch_points};
-use crate::respond::procedure::{deactivated, next_rkey, read_then, record_field, validate_field};
+use crate::respond::procedure::{
+    deactivated, give_types, next_rkey, old_blob, read_then, record_field, validate_field,
+    write_failure,
+};
 use crate::respond::{
     App, Auth, Failure, JSON, Response, failed, field, internal, invalid, named, with,
     writes_closed,
@@ -26,10 +29,8 @@ use crate::respond::{
 use solarpds_drisl::{Cid, Value};
 use solarpds_oauth::scope::{Action, SpaceNeed};
 use solarpds_space::reserved;
-use solarpds_store::space::{
-    MAX_SPACE_RECORD, MAX_SPACE_WRITES, SpaceCommitted, SpaceError, SpaceWrite,
-};
-use solarpds_store::{BlobDifference, WriteError};
+use solarpds_store::WriteError;
+use solarpds_store::space::{MAX_SPACE_WRITES, SpaceCommitted, SpaceError, SpaceWrite};
 use solarpds_syntax::{Did, Nsid, RecordKey, RepoPath, SpaceRef};
 use std::sync::MutexGuard;
 use std::time::Duration;
@@ -115,7 +116,8 @@ fn counted(
         return Err(internal("a write in a space came with no JSON"));
     };
     let (turn, body, writer) = read_then(sent, || begin(office, caller));
-    let (writer, body) = (writer?, body?);
+    let (writer, mut body) = (writer?, body?);
+    give_types(&mut body);
     // An app that may write in no space is told by `change` what it lacks, in
     // the words the reference has, and uses up nothing of what there is.
     let left = if writer.auth.may_write_in_spaces() {
@@ -244,16 +246,11 @@ impl Writer<'_, '_> {
             // many writes by number. The others are bounds of the store's own.
             SpaceError::Reserved(_) | SpaceError::TooMany(_) => invalid(why.to_string()),
             SpaceError::Write(why) => match why {
-                WriteError::Deactivated => deactivated(),
-                WriteError::BlobNotFound(..) => named("BlobNotFound", why.to_string()),
-                WriteError::BlobDiffers(_, _, BlobDifference::Type { .. }) => {
-                    named("InvalidMimeType", why.to_string())
-                }
-                WriteError::BlobDiffers(_, _, BlobDifference::Size { .. }) => {
-                    named("InvalidSize", why.to_string())
-                }
-                WriteError::InvalidRecord(..) => invalid(why.to_string()),
-                WriteError::Store(why) => why.into(),
+                WriteError::Deactivated
+                | WriteError::BlobNotFound(..)
+                | WriteError::BlobDiffers(..)
+                | WriteError::InvalidRecord(..)
+                | WriteError::Store(_) => write_failure(why),
                 why => internal(why),
             },
             SpaceError::Store(why) => why.into(),
@@ -300,9 +297,10 @@ struct Record {
 
 impl Record {
     /// The record `holder` has by this name, for this place in a repo. It is
-    /// checked as one for a public repo is, and by two rules more: one of the
+    /// checked as one for a public repo is, and by one rule more: one of the
     /// old kind of reference to a blob is refused, since nobody could tell
-    /// whose blob it is, and so is one too large for a reader to take.
+    /// whose blob it is. None can be too large for a reader to take, which the
+    /// store would refuse as well: the body of a write holds less.
     fn of(
         app: &App,
         holder: &Value,
@@ -312,36 +310,19 @@ impl Record {
     ) -> Result<Record, Failure> {
         let at = (collection.as_str(), rkey);
         let (bytes, status) = record_field(app, holder, name, at, validate)?;
-        if bytes.len() > MAX_SPACE_RECORD {
-            return Err(invalid(format!(
-                "Record too large: {} bytes, max {MAX_SPACE_RECORD}",
-                bytes.len()
-            )));
-        }
-        if let Some(cid) = holder.get(name).and_then(old_blob) {
+        if let Some(cid) = holder.get(name).and_then(first_old_blob) {
             return Err(invalid(format!("Legacy blobs are not allowed ({cid})")));
         }
         Ok(Record { bytes, status })
     }
 }
 
-/// The CID of the first reference to a blob of the old kind in a value, which
-/// is a map of `cid` and `mimeType` and nothing else.
-fn old_blob(value: &Value) -> Option<&str> {
+/// The CID of the first reference to a blob of the old kind in a value.
+fn first_old_blob(value: &Value) -> Option<&str> {
     // As deep as JSON is let be, which was seen to when it was read.
     match value {
-        Value::Array(items) => items.iter().find_map(old_blob),
-        Value::Map(map) => {
-            if map.len() == 2
-                && let Some(Value::Text(cid)) = map.get("cid")
-                && let Some(Value::Text(mime)) = map.get("mimeType")
-                && !mime.is_empty()
-                && solarpds_lexicon::formats::cid(cid)
-            {
-                return Some(cid);
-            }
-            map.values().find_map(old_blob)
-        }
+        Value::Array(items) => items.iter().find_map(first_old_blob),
+        Value::Map(map) => old_blob(value).or_else(|| map.values().find_map(first_old_blob)),
         _ => None,
     }
 }

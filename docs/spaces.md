@@ -87,6 +87,10 @@ What others learn without being let in:
   and since when. It names no space. The directory also sees which DIDs this
   server looks up there, and those of the people it deals with in spaces are
   among them.
+- An app that somebody here signed in to, and that may ask [services of its own
+  choice](server.md#services-that-are-looked-up), can find out whether a DID has been
+  looked up here in the last ten minutes, since what was read is kept for all. It is
+  not told whether that was for a space, nor for whom.
 - The host of a space that you write in is told your DID, that your repo in
   it has changed, at what time, and a digest of what is in it. It is not told
   what you wrote.
@@ -486,10 +490,10 @@ says otherwise. The times in which things are told are
 
 | what | how much | where |
 | --- | --- | --- |
-| a record | 1 MiB | `MAX_SPACE_RECORD`, [`store/src/space/repo.rs`](../crates/store/src/space/repo.rs) |
+| a record | 1 MiB, though a request can bring no more than its body holds | `MAX_SPACE_RECORD`, [`store/src/space/repo.rs`](../crates/store/src/space/repo.rs) |
 | writes in one commit | 200 | `MAX_SPACE_WRITES`, the same |
 | spaces an account has written in whose hosts have never taken word of it | 256 | `MAX_UNHEARD`, the same |
-| the body of a write; of anything else | 2 MiB; 64 KiB | `MAX_WRITE_BODY`, `MAX_SMALL_BODY`, [`server/src/respond/procedure.rs`](../crates/server/src/respond/procedure.rs) |
+| the body of a write; of anything else | 1,000,000 bytes; 64 KiB | `MAX_WRITE_BODY`, `MAX_SMALL_BODY`, [`server/src/respond/procedure.rs`](../crates/server/src/respond/procedure.rs) |
 | spaces an account keeps, deleted ones not counted | 256 | `MAX_SPACES`, [`store/src/space/host.rs`](../crates/store/src/space/host.rs) |
 | members of a space | 10,000 | `MAX_MEMBERS`, [`store/src/space/members.rs`](../crates/store/src/space/members.rs) |
 | members put or removed in one request | 100 | `MOST_AT_ONCE`, [`server/src/space/host.rs`](../crates/server/src/space/host.rs) |
@@ -637,8 +641,8 @@ On purpose, these are the ones an app or a person may notice:
    refused.
 6. A name for spaces that is not served is [never handed to the
    AppView](#what-it-answers).
-7. A body that is no JSON, or too large, is `InvalidRequest`. A packed
-   (`Content-Encoding`) body is a 415.
+7. A body that is no JSON is `InvalidRequest`, and one that is too large a 413
+   `PayloadTooLarge`. A packed (`Content-Encoding`) body is a 415.
 8. A scope is given back in the words it was asked for.
 9. After a sleep this server asks the writers what they have. The reference
    waits to be told.

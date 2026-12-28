@@ -11,18 +11,19 @@ cuts out.
 > need no signing in, blobs and handles included, and serves the firehose. The
 > owner makes accounts from the command line, and an account signs in with an
 > app password to post, upload and keep its preferences, and what the Bluesky
-> app asks of the AppView, the chat service and feed generators is passed on
-> as the account. Apps that use OAuth sign in on a page of the server's own.
-> They can also keep things in spaces, atproto's permissioned data: what is
-> written there is for the members of the space and not for everybody. All of
-> that has been tested with the reference's client libraries against stand-in
-> services, not yet with a real app. Accounts can be made with a new
-> `did:plc`, moved in from another PDS, on to another Solar PDS and back out,
-> and had back with a key of the owner's after a machine has died; that has been
-> done with the reference PDS and PLC directory on one machine, not over the
-> internet. [`docs/moving.md`](docs/moving.md) has what to type. Writes can be
-> closed before the power goes and opened once it is back. It builds for 64-bit
-> and 32-bit ARM and is tested there under emulation. Nothing has run on a board.
+> app asks of the AppView, the chat service, feed generators and any other
+> service it names is passed on as the account. Apps that use OAuth sign in on a
+> page of the server's own. They can also keep things in spaces, atproto's
+> permissioned data: what is written there is for the members of the space and
+> not for everybody. All of that has been tested with the reference's client
+> libraries against stand-in services, not yet with a real app. Accounts can be
+> made with a new `did:plc`, moved in from another PDS, on to another Solar PDS
+> and back out, and had back with a key of the owner's after a machine has died;
+> that has been done with the reference PDS and PLC directory on one machine,
+> not over the internet. [`docs/moving.md`](docs/moving.md) has what to type.
+> Writes can be closed before the power goes and opened once it is back. It
+> builds for 64-bit and 32-bit ARM and is tested there under emulation. Nothing
+> has run on a board.
 > [`docs/core.md`](docs/core.md),
 > [`docs/store.md`](docs/store.md), [`docs/server.md`](docs/server.md),
 > [`docs/spaces.md`](docs/spaces.md) and
@@ -64,7 +65,7 @@ the only thing that changes between them is how it learns about its power.
 | [`tests/oracles`](tests/oracles) | Other implementations, the reference PDS among them, run beside this one so that the answers can be compared |
 | [`docs/anatomy.html`](docs/anatomy.html) | The report and the plan as a page. Click through every part of a PDS to see what it does and where it lands in our build, and filter the comparison of 18 implementations. Download it and open it in a browser |
 | [`docs/woke-gay-data-center.md`](docs/woke-gay-data-center.md) | A brainstorm for a bigger sibling: a home or community server with a small app store. It shares this PDS's power states and front door, and runs the PDS as its first app |
-| [`research/`](research/) | Research reports to refer back to. [What a PDS does, and what ours can leave out](research/pds-anatomy-and-implementations.md) (November 2026) explains how a PDS works, sorts its parts into needed and optional, and compares 18 implementations; the scripts behind its measurements are in [`research/measurements`](research/measurements), along with two later ones: [our size beside the other implementations](research/measurements/implementations), and [threads against tokio for the listener](research/measurements/http-layer). [Low-power small language models](research/low-power-small-language-models.md) (November 2026) covers what it takes to run a small model on a few watts or off solar, and who has tried |
+| [`research/`](research/) | Research reports to refer back to. [What a PDS does, and what ours can leave out](research/pds-anatomy-and-implementations.md) (November 2026) explains how a PDS works, sorts its parts into needed and optional, and compares 18 implementations; the scripts behind its measurements are in [`research/measurements`](research/measurements), along with three later ones: [our size beside the other implementations](research/measurements/implementations), [threads against tokio for the listener](research/measurements/http-layer), and [Solar PDS and eleven other servers given the same work](research/measurements/side-by-side), with their size, memory and speed (December 2026). [What the reference has and Solar PDS does not](research/what-the-reference-has.md) (December 2026) lists the missing features, what each would cost and which are worth adding. [Low-power small language models](research/low-power-small-language-models.md) (November 2026) covers what it takes to run a small model on a few watts or off solar, and who has tried |
 
 These started in [atpota.to](https://github.com/atpota-to/atpota.to)
 ([#181](https://github.com/atpota-to/atpota.to/pull/181),

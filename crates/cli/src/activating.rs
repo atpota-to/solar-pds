@@ -1,4 +1,5 @@
-//! The `activate` command: an account that is here and inactive takes writes again.
+//! The `activate` command: an account that is here and inactive takes writes again. And
+//! `announce`: relays are told once more of one that is active.
 //!
 //! Whoever writes to an account whose DID names another server writes what nobody reads, and
 //! what is in the way when the two are brought together. So the directory is asked first, and
@@ -9,14 +10,20 @@
 //! may have it active here again without what it wrote there. The log of its DID shows that it
 //! was away ([`was_at`]).
 
-use crate::moving::{typed, without_their_space};
-use crate::plc::{our_keys, see_to};
+use crate::moving::{typed, without_their_space, writes_open};
+use crate::plc::{our_keys, see_to, without_its_handle};
 use crate::settling::{halted, settling};
 use crate::{USAGE, account_of, now_micros, open};
 use solarpds_drisl::Value;
 use solarpds_repo::{atproto_key, empty_tree, plc};
-use solarpds_server::identity::{self, End, Halt, Present, Settling, told, unended};
+use solarpds_server::identity::{
+    self, End, Halt, Present, Settling, same_address, to_change, told, unended,
+};
 use solarpds_store::{Account, Here, Store, Then};
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests;
 
 /// How many of the files that are missing are named, so that what stands above them stays to
 /// be seen.
@@ -85,6 +92,90 @@ pub fn activate(args: &[String]) -> Result<(), String> {
     left_to_do(&store, path, &now, &[])
 }
 
+/// The `announce` command: for relays that have an old handle for an account, or have missed
+/// what it wrote.
+pub fn announce(args: &[String]) -> Result<(), String> {
+    let (mut plain, mut directory) = (Vec::new(), None);
+    let mut rest = args.iter().map(String::as_str);
+    while let Some(arg) = rest.next() {
+        match arg {
+            "--plc" => directory = Some(rest.next().ok_or("--plc needs a URL")?),
+            _ => plain.push(arg),
+        }
+    }
+    let [path, did] = plain.as_slice() else {
+        return Err(USAGE.into());
+    };
+    let store = open(path, false)?;
+    tell_again(&store, path, did, &settling(&store, directory))
+}
+
+/// The same, with the DID read in this way.
+fn tell_again(store: &Store, path: &str, did: &str, settling: &Settling<'_>) -> Result<(), String> {
+    account_of(store, did)?;
+    writes_open(store, path)?;
+    let mut tell = |now: &Present| {
+        may_tell(store, path, now).map_err(Halt::Unfit)?;
+        store.tell_again(&now.before, &now.seen, (settling.now)())?;
+        Ok(())
+    };
+    let now = settling
+        .ready(did)
+        .and_then(|_| settling.acting(did, &mut tell))
+        .map_err(|why| format!("relays were told nothing: {}", halted(did, why)))?;
+    // Whoever hears of it goes by the handle that the DID has, whatever it is called here.
+    let named = now.seen.handle.as_deref();
+    println!(
+        "Relays are told again that {did} is active, that its repo stands at {}, and to look up its \
+         handle, which is {} by its DID. The server on this store sends it to those that read from \
+         it, at once if it runs. If no relay has come yet, ask one first, with `solarpds \
+         request-crawl <relay> --hostname {}`, and then run this once more.",
+        account_of(store, did)?.rev,
+        named.unwrap_or("none"),
+        identity::address(&server_of(&now)).trim_start_matches("https://"),
+    );
+    if named.is_none() {
+        see_to(&format!(
+            "{did} names no handle that can be used, so apps have none to show for it. To give it \
+             one: {}",
+            to_change(&typed(path), did, "--handle <handle>")
+        ));
+    }
+    without_its_handle(store, path, did, named)
+}
+
+/// Refuses an account of which relays would believe nothing that they hear from here. That it
+/// has none of this server's rotation keys is nothing to them. By which name the server goes is
+/// only known once one has run on this store: until then any that the DID has will do.
+fn may_tell(store: &Store, path: &str, now: &Present) -> Result<(), String> {
+    let did = &now.before.did;
+    if now.before.account != Here::Active {
+        return Err(format!(
+            "{did} is not active here. If it is to be, this has it so, and tells relays: solarpds \
+             activate {} {did}",
+            typed(path)
+        ));
+    }
+    is_named(path, now)?;
+    let change = to_change(&typed(path), did, "--hostname <name>");
+    let Some(server) = now.seen.chain.server() else {
+        return Err(format!(
+            "{did} names no server, so relays take nothing of the account from any. To have it name \
+             this one: {change}"
+        ));
+    };
+    match store.served().map_err(|e| e.to_string())? {
+        Some(served) if !same_address(server, &served.address) => Err(format!(
+            "{did} names {} as its server, and the one on this store goes by {}. Relays take \
+             nothing of the account from there. Whichever is wrong has to change: the --hostname \
+             that `solarpds serve` is given, or the DID: {change}",
+            server_of(now),
+            served.address,
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Has an account active whose DID says that it is here, with the handle and the document
 /// that the DID has. For one that is active those are taken over.
 pub(crate) fn take_up(
@@ -143,11 +234,16 @@ pub(crate) fn server_of(now: &Present) -> String {
     solarpds_fetch::printable(server.as_bytes(), 200)
 }
 
+/// What brings an account here whose DID says otherwise.
+fn recover(path: &str, did: &str) -> String {
+    format!("solarpds recover {} {did} --hostname <name>", typed(path))
+}
+
 /// Refuses an account that its DID does not name here. That is decided by the key and not by
-/// the address, which this command is not told: whoever has the key is who can write.
-fn may_be(store: &Store, path: &str, now: &Present) -> Result<(), String> {
+/// the address, which `activate` is not told: whoever has the key is who can write.
+fn is_named(path: &str, now: &Present) -> Result<(), String> {
     let did = &now.before.did;
-    let recover = format!("solarpds recover {} {did} --hostname <name>", typed(path));
+    let recover = recover(path, did);
     if now.is_ended() {
         return Err(format!(
             "{did} has been ended. If that was not you: {recover}"
@@ -160,6 +256,14 @@ fn may_be(store: &Store, path: &str, now: &Present) -> Result<(), String> {
             server_of(now)
         ));
     }
+    Ok(())
+}
+
+/// Refuses an account that is not to be active here.
+fn may_be(store: &Store, path: &str, now: &Present) -> Result<(), String> {
+    is_named(path, now)?;
+    let did = &now.before.did;
+    let recover = recover(path, did);
     if let Some(state) = &now.state
         && !our_keys(store)?
             .iter()

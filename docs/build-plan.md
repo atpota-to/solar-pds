@@ -28,7 +28,7 @@ stays out, how it is put together, and in what order.
 | license | MIT and Apache-2.0 together, the reader's choice of either. It is what the reference PDS and most Rust projects use. The copyright holder is atpotato, LLC |
 | name | Solar PDS, as a placeholder. Crates are named `solarpds-*` and are not published |
 | PLC rotation key | chosen per account. By default the box holds only the signing key and the owner keeps the rotation key elsewhere, so a stolen box cannot take the identity. An account that wants handle changes and migration to work through the standard endpoints can give the box a low-priority rotation key. *Since:* `create-account` and `move-in` keep a rotation key in the store for every `did:plc` account, and an owner who wants a say of their own [gives a recovery key](trying-it.md#the-account) that comes before it |
-| other people's code | read permissively licensed implementations to learn how they work; read only the docs of the three under AGPL (Tranquil, MetalBear, ezpds); copy from none |
+| other people's code | read permissively licensed implementations to learn how they work; read only the docs of the three under AGPL (Tranquil, MetalBear, ezpds); copy from none. *Since:* Tranquil has been built and run, unread, to [measure it beside this one](../research/measurements/side-by-side) |
 | originality | write the atproto-specific parts ourselves. Use other implementations as test oracles, not as dependencies |
 
 ## what efficient means here
@@ -233,7 +233,12 @@ bug that deleted 64 records at ezpds without any read path noticing.
 Settings to confirm by measurement on an SD card: write-ahead logging;
 `synchronous=FULL` on the connection that commits, so an acknowledged write and
 its sequence number survive a power cut; a second read-only connection for
-exports, so a long export never blocks a write.
+exports, so a long export never blocks a write. *Since, 27 December 2026:* there
+is no second connection. An export is read a piece at a time, so it holds up no
+write, and [goes on past the writes in
+between](server.md#an-export-while-the-account-writes): what they take out is set
+aside for it. A snapshot would keep the write-ahead log from starting again for as
+long as the slowest reader takes.
 
 The sequence number must never go backwards, including after a restore from
 backup. The store keeps a floor, the restore command raises it by a wide margin,
@@ -496,5 +501,6 @@ first makes the box usable with more apps sooner.
   may leave them out. What each added is in [`budgets.toml`](../budgets.toml).
 
 Decided since: a method the server does not implement is
-[passed on](server.md#passing-requests-on) to the AppView, as Cirrus does, or to
-the service the request names.
+[passed on](server.md#passing-requests-on) to the service the request names or, if it
+names none, to the AppView, as Cirrus does. Messages go to Bluesky's chat service then,
+and reports to its moderation service.

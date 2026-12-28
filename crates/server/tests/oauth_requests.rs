@@ -536,6 +536,14 @@ fn everything() -> Vec<Ask> {
             ],
             ..call("GET", "chat.bsky.convo.listConvos", Some(CHAT), "")
         },
+        // The same without a word of the service, which is meant all the same.
+        Ask {
+            generic: false,
+            needs: vec![rpc("chat.bsky.convo.getLog", CHAT)],
+            wider: vec!["transition:chat.bsky".into()],
+            close: vec![rpc("chat.bsky.convo.getLog", APPVIEW)],
+            ..call("GET", "chat.bsky.convo.getLog", None, "")
+        },
         {
             let query = format!(
                 "?lxm=app.bsky.video.getUploadLimits&aud={}",
@@ -829,6 +837,50 @@ fn a_method_by_another_name_is_not_answered_here() {
     assert_eq!(records(&server, POST), 0);
 }
 
+/// A service that this server has no address of has to be looked up. That is done only for
+/// an app that may ask it, by the name the scope has for it.
+#[test]
+fn a_service_is_looked_up_only_for_an_app_that_may_ask_it() {
+    let (server, stand) = start_with_stand("oauth-looked-up");
+    let service = "did:web:feeds.example.com#bsky_fg";
+    let lxm = "com.example.getThing";
+    let to = format!("atproto-proxy: {service}\r\n");
+    let document = "https://feeds.example.com/.well-known/did.json";
+    let world = &server.world;
+    for scope in [
+        "atproto".to_owned(),
+        format!("atproto {}", rpc(lxm, APPVIEW)),
+        format!("atproto {}", rpc(lxm, "did:web:feeds.example.com#other")),
+        format!("atproto {}", rpc("com.example.getOther", service)),
+    ] {
+        let app = App::new(&server, &scope);
+        world.asked();
+        missing(&app.ask("GET", lxm, &to, ""), &rpc(lxm, service), &scope);
+        assert!(world.asked().is_empty(), "{scope}");
+    }
+    // Nor is one for a record, which an app may ask of the services that are known with no
+    // scope for it.
+    let app = App::new(&server, "atproto");
+    world.asked();
+    let record = "com.atproto.repo.getRecord";
+    let query = "repo=did:plc:aaaaaaaaaaaaaaaaaaaaaaaa&collection=app.bsky.feed.post&rkey=a";
+    let reply = app.ask("GET", &format!("{record}?{query}"), &to, "");
+    missing(&reply, &rpc(record, service), record);
+    assert!(world.asked().is_empty());
+    // A handle is asked of the AppView, whatever service is named.
+    let handle = "com.atproto.identity.resolveHandle?handle=someone.example.com";
+    assert_eq!(app.ask("GET", handle, &to, "").status, 200);
+    assert_eq!(stand.only().header("authorization"), None);
+    assert!(world.asked().is_empty());
+    let app = App::new(&server, &format!("atproto {}", rpc(lxm, service)));
+    world.asked();
+    // There is nothing at that address.
+    let reply = app.ask("GET", lxm, &to, "");
+    assert_eq!(reply.error(), (503, "ServiceUnavailable".into()));
+    assert_eq!(world.asked(), [document]);
+    assert_eq!(stand.seen().len(), 0);
+}
+
 #[test]
 fn naming_a_service_does_not_change_who_answers_a_method_kept_here() {
     let (server, stand) = start_with_stand("oauth-proxy-header");
@@ -905,6 +957,13 @@ fn a_service_is_sent_a_token_of_its_own_and_never_the_apps() {
             chat.as_str(),
             "did:web:api.bsky.chat",
             "chat.bsky.convo.listConvos",
+        ),
+        (
+            "GET",
+            "chat.bsky.convo.getLog",
+            "",
+            "did:web:api.bsky.chat",
+            "chat.bsky.convo.getLog",
         ),
         (
             "GET",
@@ -1136,8 +1195,9 @@ fn leave_to_ask_its_own_service_anything_does_not_reach_the_preferences_kept_her
         assert_eq!(sent.body, body.as_bytes());
         assert_eq!(sent.service_token()["aud"], "did:web:service.example.com");
         assert_eq!(sent.service_token()["lxm"], *nsid);
+        // Nor are they shown where that service cannot be found.
         let reply = ask(unknown);
-        assert_eq!(reply.error(), (400, "InvalidRequest".into()), "{name}");
+        assert_eq!(reply.error(), (503, "ServiceUnavailable".into()), "{name}");
         // Those kept here are the default AppView's in name.
         missing(&ask(APPVIEW), &rpc(&nsid, APPVIEW), name);
         missing(
@@ -1333,7 +1393,6 @@ fn an_app_cannot_reach_what_an_app_passwords_session_is_made_with() {
     }
     for nsid in [
         "com.atproto.server.createAppPassword",
-        "com.atproto.server.revokeAppPassword",
         "com.atproto.server.deactivateAccount",
         "com.atproto.identity.updateHandle",
         "com.atproto.identity.signPlcOperation",
@@ -1347,8 +1406,23 @@ fn an_app_cannot_reach_what_an_app_passwords_session_is_made_with() {
         );
         marked(&reply, nsid);
     }
-    let reply = app.get("com.atproto.server.listAppPasswords");
-    assert_eq!(reply.error(), (501, "MethodNotImplemented".into()));
+    // These are answered here for an app password, and no app that uses OAuth may ask them,
+    // whatever it was let do. It is told where a person does it.
+    for reply in [
+        app.get("com.atproto.server.listAppPasswords"),
+        app.post(
+            "com.atproto.server.revokeAppPassword",
+            &json!({"name": "phone"}),
+        ),
+    ] {
+        assert_eq!(reply.error(), (403, "Forbidden".into()));
+        assert!(
+            reply.text().contains("/account/passwords"),
+            "{}",
+            reply.text()
+        );
+        marked(&reply, "app passwords");
+    }
     assert_eq!(stand.seen().len(), 0);
     // Signing in needs no token, and is not helped by one.
     let sign_in = |password: &str| {

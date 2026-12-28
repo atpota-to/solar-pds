@@ -14,8 +14,8 @@
 # them through something that loses an answer and shows the DID late, so that it
 # takes `create-account` two runs.
 #
-# Then `plc change`, `recover` and `activate` are run against it while others change the
-# same DIDs with keys of every rank, up to 72 hours before and after that. What they do
+# Then `plc change`, `recover`, `activate` and `announce` are run against it while others change
+# the same DIDs with keys of every rank, up to 72 hours before and after that. What they do
 # it has to take, and what they say of who can undo what has to be so.
 #
 # Last, the directory that the tests have in the place of that one

@@ -130,6 +130,20 @@ export const KEPT = [
     why: 'a name under those of spaces is never handed on to the AppView, which has no part in them',
   },
 
+  // ── Services that cannot be found ──
+  {
+    chapter: 'requests that are not',
+    step: 'a method for a service of a DID of a kind nobody knows',
+    answer: { ...refusal(400, 'InvalidRequest'), message: 'could not resolve proxy did' },
+    why: 'whoever names it is at fault, as with one that nobody has. The reference fails at it',
+  },
+  {
+    chapter: 'requests that are not',
+    step: 'a method for a service whose server does not answer',
+    answer: refusal(503, 'ServiceUnavailable'),
+    why: 'nothing is known of it, and the same request may be good later. The reference fails at it, which an app may take for a fault of its own server',
+  },
+
   // ── Requests that are not ──
   {
     chapter: 'requests that are not',
@@ -140,8 +154,8 @@ export const KEPT = [
   {
     chapter: 'writing',
     step: 'a record past what a request may hold',
-    answer: refusal(400, 'InvalidRequest'),
-    why: 'Solar PDS says so of a body or a record that is too large in its other methods too, and the name the reference has here is again that of a fault inside it',
+    answer: refusal(413, 'PayloadTooLarge'),
+    why: 'the name the reference has here is again that of a fault inside it. This one is what the answer is called in HTTP, and what Solar PDS says of an archive that is too large',
   },
 
   // ── Notices ──

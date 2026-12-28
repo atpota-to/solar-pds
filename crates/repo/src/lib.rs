@@ -28,7 +28,7 @@ pub use car::{CarError, CarItem, CarReader, CarStream, CarStreamError, write_blo
 pub use commit::{Commit, CommitError, SIGNATURE_LEN, VERSION};
 pub use frame::{CommitEvent, Event, datetime, encode_error, encode_event, encode_info};
 pub use keys::{BadSignature, Curve, KeyError, PublicKey, SigningKey, atproto_key, document_key};
-pub use record::{BlobRef, DataError, RecordError, blob_refs, check_data, record_type};
+pub use record::{BlobRef, DataError, RecordError, blob_refs, check_data, record_type, subject_of};
 pub use write::{
     MAX_EVENT_BLOCK_BYTES, MAX_OPS, RepoOp, TreeChange, Write, WriteError, apply_writes,
     empty_tree, invert,

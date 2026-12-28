@@ -17,7 +17,7 @@ use solarpds_http::{Head, Length, parse, write_head};
 use solarpds_mst::MemoryStore;
 use solarpds_repo::{CarReader, Commit};
 use solarpds_server::{App, Body, Config, Response, respond};
-use solarpds_store::{ImportOptions, Store};
+use solarpds_store::{ImportOptions, MAX_BLOB_LEN, Store};
 use solarpds_syntax::Tid;
 use solarpds_testkit::json_to_value;
 use std::collections::BTreeMap;
@@ -121,6 +121,7 @@ fn the_server_describes_itself() {
     assert_eq!(body["did"], "did:web:pds.test");
     assert_eq!(body["availableUserDomains"], Json::Array(vec![]));
     assert_eq!(body["inviteCodeRequired"], true);
+    assert_eq!(body["blobUploadLimit"], MAX_BLOB_LEN);
 
     let health = get(&app, "/xrpc/_health");
     assert_eq!(json(&health)["version"], env!("CARGO_PKG_VERSION"));
@@ -137,6 +138,52 @@ fn the_server_describes_itself() {
             .unwrap()
             .contains("atproto")
     );
+}
+
+/// Whoever watches the server hears that its store cannot be read, and of nothing else
+/// that they did not hear before.
+#[test]
+fn health_asks_the_store() {
+    let dir = TempDir::new("health");
+    let app = app_with(&dir, &[]);
+    let version = env!("CARGO_PKG_VERSION");
+    let is_well = || {
+        let health = get(&app, "/xrpc/_health");
+        let said = std::str::from_utf8(bytes(&health)).unwrap();
+        match health.status {
+            200 => assert_eq!(said, format!("{{\"version\":\"{version}\"}}")),
+            503 => assert_eq!(
+                said,
+                format!("{{\"version\":\"{version}\",\"error\":\"Service Unavailable\"}}")
+            ),
+            other => panic!("{other}: {said}"),
+        }
+        assert_eq!(header(&health, "content-type"), Some("application/json"));
+        health.status == 200
+    };
+    assert!(is_well());
+    let other = rusqlite::Connection::open(dir.file("s.db")).unwrap();
+    other
+        .execute_batch("ALTER TABLE power RENAME TO elsewhere")
+        .unwrap();
+    assert!(!is_well());
+    refused(&get(&app, "/xrpc/_status"), 500, "InternalServerError");
+    other
+        .execute_batch("ALTER TABLE elsewhere RENAME TO power")
+        .unwrap();
+    assert!(is_well());
+
+    // A file that is cut short, as by a card that is failing. What was read of it before is
+    // still in memory, and is good until somebody writes.
+    other
+        .execute_batch("CREATE TABLE another (one); PRAGMA wal_checkpoint(TRUNCATE)")
+        .unwrap();
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(dir.file("s.db"))
+        .unwrap();
+    file.set_len(5000).unwrap();
+    assert!(!is_well());
 }
 
 #[test]

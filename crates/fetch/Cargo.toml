@@ -1,6 +1,6 @@
 [package]
 name = "solarpds-fetch"
-description = "Outbound requests: one HTTP/1.1 request a connection, over TLS with rustls and ring"
+description = "Outbound requests: HTTP/1.1 over TLS with rustls and ring, on a new connection or one that was kept"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,12 +11,12 @@ publish.workspace = true
 httparse.workspace = true
 getrandom.workspace = true
 rustls.workspace = true
+socket2.workspace = true
 solarpds-syntax.workspace = true
 webpki-roots.workspace = true
 
 [dev-dependencies]
 solarpds-http.workspace = true
-socket2.workspace = true
 
 [lints]
 workspace = true

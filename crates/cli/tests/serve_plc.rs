@@ -105,7 +105,11 @@ fn program(dir: &TempDir, plc: &str) -> Command {
 }
 
 fn serve(dir: &TempDir, plc: &str) -> Serving {
-    let mut child = program(dir, plc).stderr(Stdio::null()).spawn().unwrap();
+    serve_and_log(dir, plc, Stdio::null())
+}
+
+fn serve_and_log(dir: &TempDir, plc: &str, log: Stdio) -> Serving {
+    let mut child = program(dir, plc).stderr(log).spawn().unwrap();
     let mut line = String::new();
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)
@@ -215,6 +219,49 @@ fn strangers_are_looked_up_at_the_directory_that_was_given_and_lead_nobody_there
     assert_eq!(reply.status, 400, "{}", reply.text());
 
     assert!(directory.came(&ann).is_empty());
+}
+
+/// An app's service is found there too. The address in its document is asked only if anyone
+/// could go there, and what stood in the way is for the log.
+#[test]
+fn a_service_is_looked_up_at_the_directory_that_was_given_and_asked_only_at_a_public_name() {
+    let directory = Directory::new();
+    let dir = TempDir::new("serve-plc-service");
+    let ann = Person::new("ann", "home.test");
+    let password = {
+        let store = Store::open(&dir.file("s.db")).unwrap();
+        add(&store, &ann);
+        let account = store.account(&ann.did).unwrap().unwrap();
+        store.create_app_password(&account, "phone", false, 1)
+    };
+    let log = std::fs::File::create(dir.file("log")).unwrap();
+    let server = serve_and_log(&dir, &directory.url, log.into());
+    let ben = Person::new("ben", "two.test");
+    let at = format!("/{}", ben.did);
+    let document = ben.document().to_string();
+    directory.documents.lock().unwrap().insert(at, document);
+
+    let ask = |method: &str, path: &str, headers: &str, body: &str| {
+        send(server.address, "home.test", method, path, headers, body)
+    };
+    let session = ask(
+        "POST",
+        "/xrpc/com.atproto.server.createSession",
+        "Content-Type: application/json\r\n",
+        &json!({"identifier": ann.did, "password": password.unwrap()}).to_string(),
+    );
+    let token = session.json()["accessJwt"].as_str().unwrap().to_owned();
+    let to = format!(
+        "Authorization: Bearer {token}\r\natproto-proxy: {}#atproto_pds\r\n",
+        ben.did
+    );
+    let reply = ask("GET", "/xrpc/com.example.getThing", &to, "");
+    assert_eq!(reply.error(), (502, "UpstreamFailure".into()));
+    assert_eq!(directory.came(&ann), [format!("GET /{} HTTP/1.1", ben.did)]);
+    let log = std::fs::read_to_string(dir.file("log")).unwrap();
+    let line = "passing on com.example.getThing to https://two.test: not a public address: its \
+                host is not a public name\n";
+    assert!(log.contains(line), "{log}");
 }
 
 #[test]

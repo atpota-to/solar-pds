@@ -1072,6 +1072,7 @@ fn a_handle_in_the_place_of_a_did_is_answered_with_where_the_did_is() {
         &["delete-account", "s.db", "ann.test"],
         &["plc", "change", "s.db", "ann.test", "--handle", "b.test"],
         &["renew", "s.db", "ann.test"],
+        &["announce", "s.db", "ann.test"],
         &[
             "move-out",
             "s.db",

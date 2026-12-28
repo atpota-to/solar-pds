@@ -96,16 +96,20 @@ pub(crate) fn not_here(nsid: &str, credentials: &Credentials) -> Failure {
     Failure::new(501, "MethodNotImplemented", message)
 }
 
+/// Where app passwords are dealt with, for whoever may not do it from where they are. An app
+/// password may list and revoke them, and make none: a stolen one could make itself a
+/// successor.
+pub(super) const APP_PASSWORDS: &str = "App passwords are made, listed and revoked at \
+     /account/passwords on this server, in a browser, or with `solarpds app-password` on the \
+     machine it runs on";
+
 /// What to say of a method whose work is done another way here, or not at all.
 /// Its name is in lowercase.
 fn instead(nsid: &str) -> Option<&'static str> {
     Some(match nsid {
         "com.atproto.server.createapppassword"
         | "com.atproto.server.listapppasswords"
-        | "com.atproto.server.revokeapppassword" => {
-            "App passwords are made, listed and revoked at /account/passwords on this server, \
-             in a browser, or with `solarpds app-password` on the machine it runs on"
-        }
+        | "com.atproto.server.revokeapppassword" => APP_PASSWORDS,
         "com.atproto.server.requestpasswordreset"
         | "com.atproto.server.resetpassword"
         | "com.atproto.admin.updateaccountpassword" => {

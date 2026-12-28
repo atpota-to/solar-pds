@@ -265,7 +265,9 @@ A++F++++TT com.atproto.server.deleteSession
 ++++++++++ com.atproto.server.describeServer
 A+++FFF+TT com.atproto.server.getServiceAuth
 A+++++++TT com.atproto.server.getSession
+A++FFFFFTT com.atproto.server.listAppPasswords
 A++F++++TT com.atproto.server.refreshSession
+A++FFFFFTT com.atproto.server.revokeAppPassword
 ATT+FFFFTT com.atproto.space.applyWrites
 ++++++++++ com.atproto.space.authorizeSpaceSync
 ATT+FFFFTT com.atproto.space.clearRecords
@@ -1279,12 +1281,18 @@ fn while_an_account_is_on_its_way_out_nobody_gets_a_token_in_its_name() {
     ));
     let phone = bearer(&phone.access);
     let token = "com.atproto.server.getServiceAuth?aud=did:web:video.test";
-    let both = || [token, "app.bsky.feed.getTimeline"].map(|it| ask("GET", it, &phone, ""));
-    assert_eq!(both().map(|reply| reply.status), [200, 502]);
+    let timeline = "app.bsky.feed.getTimeline";
+    // One that has to be looked up first, which is not done for a name like this one.
+    let elsewhere = format!("{phone}atproto-proxy: did:web:feeds.test#bsky_fg\r\n");
+    let all = || {
+        [(token, &phone), (timeline, &phone), (timeline, &elsewhere)]
+            .map(|(it, headers)| ask("GET", it, headers, ""))
+    };
+    assert_eq!(all().map(|reply| reply.status), [200, 502, 503]);
 
     let away = world.signed(&world.ours, known::away);
     world.keep(&away, By::LetOut(&code)).unwrap();
-    for refused in both() {
+    for refused in all() {
         is_error(&refused, 401, "AccountDeactivated");
     }
     // It can still be looked at by whoever lives here.

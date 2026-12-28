@@ -116,8 +116,13 @@ fn an_oauth_app_is_told_what_to_do_instead_as_any_other_is() {
         ("server.deleteAccount", "`solarpds deactivate`"),
         ("server.resetPassword", "`solarpds password`"),
     ] {
+        let method = if name.contains(".list") {
+            "GET"
+        } else {
+            "POST"
+        };
         let name = format!("com.atproto.{name}");
-        let reply = client.call(&server, &access, "POST", &name, JSON, "{}");
+        let reply = client.call(&server, &access, method, &name, JSON, "{}");
         if !reply.text().contains(words) {
             without.push(format!("{name}: {} {}", reply.status, reply.text()));
         }

@@ -33,7 +33,7 @@ at which step.
 | chapter | what is in it |
 | --- | --- |
 | who may ask | all 29 methods, by nobody, by an app password, by a privileged one, by an app without a word of spaces, and by one that may |
-| requests that are not, tokens for others, what a browser sees | malformed requests and sessions; service tokens for the methods of spaces; the headers a script in a page depends on |
+| requests that are not, tokens for others, what a browser sees | malformed requests and sessions; services that cannot be found; service tokens for the methods of spaces; the headers a script in a page depends on |
 | writing, reading, writes at once, archives taken in | records and blobs, paging, the log, MACs, archives good and bad |
 | spaces, members, what is published, what a host keeps | the methods of an authority, and its archive |
 | what an app is given, an account asleep | scopes, each asked for and then tried; a deactivated account |
@@ -82,7 +82,7 @@ held to as well: if the two say the same after all, or Solar PDS says
 something else again, that is a fault, and so is an entry no step fits. Put a
 difference there only when it is meant, with a reason a reader can judge.
 
-Every entry was seen to be true on 23 December 2026, with Solar PDS in the one
+Every entry was seen to be true on 28 December 2026, with Solar PDS in the one
 place, in the other and in both.
 
 Two things are left out of an answer rather than listed. The order in which a

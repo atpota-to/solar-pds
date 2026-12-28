@@ -12,6 +12,7 @@ mod wish;
 
 use super::asking::{halted, settling};
 use super::{Call, door, json, missing_blobs, name, not_for_a_move};
+use crate::busy;
 use crate::identity::{
     Halt, Present, SPACES_METHOD, Settling, key_of_ours, our_keys, same_address,
 };
@@ -399,15 +400,16 @@ fn left(office: Office<'_>, s: &Settling<'_>, account: &Account) -> Result<Settl
     }
     let mut done = None;
     let act = &mut |now: &Present| {
-        let app = office.app_to_write()?;
-        let here = our_address(&app);
+        let here = our_address(&office.app());
         let is_here = |server| same_address(server, &here);
         if now.before.is_named_by(&now.seen) || now.seen.chain.server().is_none_or(is_here) {
             return Err(Halt::Unfit(format!(
                 "{did} still names this server, so the account stays active here"
             )));
         }
-        done = Some(app.store().left(&now.before, &now.seen, unix_micros())?);
+        done = Some(busy::write(office.mutex(), busy::REQUEST, &mut |store| {
+            store.left(&now.before, &now.seen, unix_micros())
+        })?);
         Ok(())
     };
     s.acting(did, act).map_err(halted)?;

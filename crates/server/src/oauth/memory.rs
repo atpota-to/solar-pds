@@ -11,7 +11,7 @@
 use super::clients::{self, Documents};
 use super::desk;
 use super::directory::Directory;
-use super::outside::{Network, Outside, Said, SpaceTurns, Turns};
+use super::outside::{FOR_SERVICES, Network, Outside, Said, SpaceTurns, Turns};
 use super::sets::{self, Sets};
 use super::types::Types;
 use super::{hold, unix_micros};
@@ -68,6 +68,8 @@ pub(crate) struct Memory {
     pub(super) turns: Turns,
     /// The same for what spaces need.
     pub(super) space_turns: SpaceTurns,
+    /// The same for finding the services that apps name.
+    pub(super) service_turns: Turns,
     /// What is remembered about spaces.
     pub(crate) spaces: SpaceMemory,
     /// What the log has been told of servers that could not be reached.
@@ -111,6 +113,7 @@ impl Memory {
             types: Mutex::new(sets::none()),
             turns: Turns::new(),
             space_turns: SpaceTurns::new(),
+            service_turns: Turns::within(FOR_SERVICES),
             spaces: SpaceMemory::new(),
             said: Mutex::new(Said::new()),
             parsing: Mutex::new(()),

@@ -1,0 +1,13 @@
+nothing, 100 B, c1    /s  16889.8  p50 0.055  p99 0.106  cpu ms each 0.056
+nothing, 100 B, c1    /s  17161.5  p50 0.054  p99 0.104  cpu ms each 0.055
+nothing, 100 B, c1    /s  17971.6  p50 0.051  p99 0.097  cpu ms each 0.050
+nothing, 356 B, c8    /s  46344.8  p50 0.149  p99 0.482  cpu ms each 0.033
+nothing, 356 B, c8    /s  47022.9  p50 0.148  p99 0.475  cpu ms each 0.033
+nothing, 35 KB, c1    /s  13862.6  p50 0.064  p99 0.188  cpu ms each 0.066
+nothing, 35 KB, c1    /s  14432.9  p50 0.061  p99 0.178  cpu ms each 0.063
+nothing, 1 MB, c1     /s   1529.6  p50 0.471  p99 3.861  cpu ms each 0.917
+nothing, 1 MB, c1     /s   1458.0  p50 0.476  p99 3.739  cpu ms each 0.978
+nothing, 1 MB, c1     /s   1286.8  p50 0.520  p99 4.631  cpu ms each 1.138
+nothing, 6.2 MB, c1   /s    254.5  p50 3.174  p99 15.697  cpu ms each 5.775
+nothing, 6.2 MB, c1   /s    270.8  p50 3.216  p99 15.057  cpu ms each 5.283
+nothing, 6.2 MB, c1   /s    238.6  p50 3.315  p99 17.529  cpu ms each 6.165

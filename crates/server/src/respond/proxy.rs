@@ -6,28 +6,30 @@
 //! this server for any method it does not answer itself, but for those about an
 //! account or its server (see [`own`]), naming the service in an `atproto-proxy`
 //! header as `did#service` (or not, and the AppView is meant, or Bluesky's
-//! moderation service for a report). This server checks the
-//! access token, signs a service token with the account's own key for that
-//! service and that one method, valid for a minute, and sends the request
-//! on with it. The answer comes back as it was given.
+//! chat service for messages and its moderation service for a report). This
+//! server checks the access token, signs a service token with the account's
+//! own key for that service and that one method, valid for a minute, and sends
+//! the request on with it. The answer comes back as it was given.
 //!
-//! Only services this server has been told the address of are reached. The
-//! reference also resolves any other DID to find its service; that is not
-//! done here yet, and such a request is refused with a reason.
+//! This server has been told the address of a few services. Any other is looked
+//! up in the document of its DID, see [`find`], and is then asked only where
+//! anyone could go, since whoever has the DID says where that is.
 
 use super::auth::{self, Auth, Credentials, Needs};
 use super::own::{self, GET_RECORD, RESOLVE_HANDLE};
 use super::procedure::{self, GET_PREFERENCES, PUT_PREFERENCES};
 use super::{App, Failure, Response, field, internal, invalid};
 use crate::moving;
-use crate::oauth::unix_secs;
+use crate::oauth::{Errand, HOW_ASKED, unix_secs};
+use crate::space::{Office, Unknown, identity, short};
 use solarpds_http::{Request, single};
 use solarpds_store::Account;
 use solarpds_syntax::{AtIdentifier, Did, Nsid, RecordKey};
 use std::borrow::Cow;
 
 /// The largest body a request to another service may have, in bytes: what
-/// the reference allows a JSON body.
+/// the reference allows a JSON body that it reads itself. It has no bound on
+/// one that it passes on.
 pub(crate) const MAX_PROXY_BODY: usize = 150 * 1024;
 
 /// The largest answer taken from another service, in bytes, head and body
@@ -55,6 +57,8 @@ pub(crate) const KNOWN_SERVICES: [(&str, &str); 4] = [
 
 /// Where a request goes when it names no service, as the reference has it.
 pub(super) const APPVIEW: &str = "did:web:api.bsky.app#bsky_appview";
+/// Where private messages go when a request names no service.
+const CHAT: &str = "did:web:api.bsky.chat#bsky_chat";
 /// Where a report goes when it names no service.
 const REPORTS: &str = "did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler";
 
@@ -88,7 +92,8 @@ pub(crate) struct ProxyCall {
     pub method: String,
     /// What follows the `?`, as sent.
     pub query: Option<String>,
-    /// The `atproto-proxy` header.
+    /// The `atproto-proxy` header, but for a method that goes to the AppView
+    /// whatever that says.
     pub proxy_to: Option<String>,
     /// Who it says it is from.
     pub credentials: Credentials,
@@ -103,8 +108,12 @@ pub(crate) struct Prepared {
     /// The method to send it with: `HEAD` goes as `GET`, so that the length
     /// sent back is the body's.
     pub method: &'static str,
-    /// Where to send it.
+    /// Where to send it. If the service has yet to be found, this is what comes
+    /// after its address.
     pub url: String,
+    /// The service, as `did#service`, if this server does not know its address
+    /// and it is to be [found](find).
+    pub to_find: Option<String>,
     /// The headers to send, short of the service token.
     pub headers: Vec<(String, String)>,
     /// Who it is from.
@@ -162,7 +171,8 @@ fn proxy_named<'r>(request: &Request<'r>) -> Option<&'r str> {
 /// account or its server, which are nobody else's to hear: see [`own`].
 /// `hosted` says whether an account, by DID or handle, is hosted here:
 /// `resolveHandle` and `getRecord` are answered here for those, and for a
-/// client with no token.
+/// client with no token. A handle that is not here is asked of the AppView,
+/// whatever the header names.
 pub(crate) fn proxy_call(
     request: &Request<'_>,
     credentials: &Credentials,
@@ -207,7 +217,10 @@ pub(crate) fn proxy_call(
         nsid: nsid.to_owned(),
         method: request.method.to_owned(),
         query: request.query.map(str::to_owned),
-        proxy_to: proxy_named(request).map(str::to_owned),
+        // The reference has its own AppView resolve a handle, whatever service is named.
+        proxy_to: proxy_named(request)
+            .filter(|_| nsid != RESOLVE_HANDLE)
+            .map(str::to_owned),
         credentials: credentials.clone(),
         headers,
     })
@@ -252,6 +265,8 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
             return Err(invalid(format!("No service configured for {lxm}")));
         }
         None if lxm == "com.atproto.moderation.createReport" => REPORTS.into(),
+        // The AppView has no messages.
+        None if lxm.starts_with("chat.bsky.") => CHAT.into(),
         None => APPVIEW.into(),
     };
     let (did, _) = named_service(&target)?;
@@ -267,10 +282,13 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         // by them, and tells the owner that this is not for an app password.
         return Err(Failure::new(400, "InvalidToken", "Bad token method"));
     }
+    let base = app.service(&target);
     // Another account's record or handle is anyone's to read. An OAuth app
-    // may ask without a scope for it, and then goes as nobody.
+    // may ask without a scope for it, and then goes as nobody. That holds where
+    // this server knows the address. Else an app that was given nothing could
+    // have it look up and ask whatever server it named.
     let unsigned = auth.is_oauth() && (lxm == GET_RECORD || lxm == RESOLVE_HANDLE);
-    if !unsigned {
+    if !unsigned || base.is_none() {
         may_pass_on(&auth, &target, did, lxm)?;
     }
     // All but the last part of a method's name is a domain name, which is
@@ -284,13 +302,10 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
             "a method's name is passed on only in its normal form, lowercase but for its last part",
         ));
     }
-    let base = app.service(&target).ok_or_else(|| {
-        invalid(format!(
-            "{target} is not a service this server knows the address of: it reaches only \
-             those it is configured with"
-        ))
-    })?;
-    let mut url = format!("{}/xrpc/{lxm}", base.trim_end_matches('/'));
+    let mut url = format!(
+        "{}/xrpc/{lxm}",
+        base.unwrap_or_default().trim_end_matches('/')
+    );
     if let Some(query) = &call.query {
         url.push('?');
         url.push_str(query);
@@ -313,6 +328,7 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
     Ok(Prepared {
         method,
         url,
+        to_find: base.is_none().then(|| target.to_string()),
         headers,
         auth,
         aud: did.to_owned(),
@@ -320,6 +336,37 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         feed,
         unsigned,
     })
+}
+
+/// Where the service `named`, a `did#service`, is, by the document of its DID,
+/// for an app of the account `who`: what its URLs begin with. Whatever this
+/// server can refuse a request for by itself it has refused before.
+///
+/// The names in the document are gone by letter for letter, as in the
+/// reference. An address there may be this server's own, as it is for the
+/// accounts here. That is refused: the request would go out to the router to
+/// come back as a stranger's.
+pub(super) fn find(office: Office<'_>, who: &str, named: &str) -> Result<String, Failure> {
+    let no_did = || invalid("could not resolve proxy did");
+    let (did, _) = named_service(named)?;
+    let id = named.get(did.len()..).unwrap_or_default();
+    let mut errand = Errand::for_a_service(office.memory, short(&[who]), short(&[did]));
+    let did = Did::new(did).map_err(|_| no_did())?;
+    let found = identity(office, &mut errand, did, false).map_err(|why| match why {
+        Unknown::Nobody => no_did(),
+        Unknown::NotNow(failure) => failure,
+    })?;
+    let no_url = "could not resolve proxy did service url";
+    match found.origin(id) {
+        Some(origin) if origin == office.memory.origin => {
+            Err(invalid(format!("{no_url}: it is at this server")))
+        }
+        Some(origin) => Ok(origin),
+        None if found.services.iter().any(|service| service.id == id) => {
+            Err(invalid(format!("{no_url}: {HOW_ASKED}")))
+        }
+        None => Err(invalid(no_url)),
+    }
 }
 
 /// Checks that whoever `auth` is may have `lxm` passed on to `target`, the

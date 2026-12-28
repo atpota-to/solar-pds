@@ -9,7 +9,7 @@
 )]
 
 use solarpds_drisl::{Cid, Value, from_json};
-use solarpds_repo::{BlobRef, DataError, blob_refs, check_data};
+use solarpds_repo::{BlobRef, DataError, blob_refs, check_data, subject_of};
 use solarpds_testkit::read_json_vector;
 
 /// Reads JSON and applies the data model's rules, as the server does with
@@ -121,4 +121,52 @@ fn blobs_a_record_refers_to() {
     );
     assert_eq!(blob_refs(&drisl(&extra)).unwrap(), vec![]);
     assert!(blob_refs(&[0xff]).is_err());
+}
+
+/// What a like is of has to be read out of it without a doubt, since a record may
+/// be deleted for being of the same.
+#[test]
+fn what_a_like_or_a_follow_is_of() {
+    let of = |json: &str| {
+        let record = drisl(json);
+        subject_of(&record).map(|(kind, subject)| (kind.to_owned(), subject.to_owned()))
+    };
+    for kind in ["app.bsky.feed.like", "app.bsky.feed.repost"] {
+        let json = |subject: &str| format!(r#"{{"$type":"{kind}","subject":{subject}}}"#);
+        assert_eq!(
+            of(&json(
+                r#"{"uri":"at://a/b/c","cid":"x","more":[{"uri":"d"}]}"#
+            )),
+            Some((kind.into(), "at://a/b/c".into()))
+        );
+        for other in [
+            r#""at://a/b/c""#,
+            r#"{"cid":"x"}"#,
+            r#"{"uri":7}"#,
+            r#"[{"uri":"at://a/b/c"}]"#,
+            "null",
+        ] {
+            assert_eq!(of(&json(other)), None, "{kind} {other}");
+        }
+    }
+    for kind in ["app.bsky.graph.follow", "app.bsky.graph.block"] {
+        let json = |subject: &str| format!(r#"{{"$type":"{kind}","subject":{subject}}}"#);
+        assert_eq!(
+            of(&json(r#""did:plc:a""#)),
+            Some((kind.into(), "did:plc:a".into()))
+        );
+        assert_eq!(of(&json(r#"{"uri":"did:plc:a"}"#)), None, "{kind}");
+    }
+    for other in [
+        // There can be any number of these for the same subject.
+        r#"{"$type":"app.bsky.graph.listitem","subject":"did:plc:a"}"#,
+        r#"{"$type":"com.example.like","subject":{"uri":"at://a/b/c"}}"#,
+        r#"{"subject":"did:plc:a"}"#,
+        r#"{"$type":"app.bsky.graph.follow","of":{"subject":"did:plc:a"}}"#,
+        r#"[{"$type":"app.bsky.graph.follow","subject":"did:plc:a"}]"#,
+    ] {
+        assert_eq!(of(other), None, "{other}");
+    }
+    assert_eq!(subject_of(b"\xff"), None);
+    assert_eq!(subject_of(b""), None);
 }

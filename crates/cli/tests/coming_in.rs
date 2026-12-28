@@ -117,10 +117,10 @@ fn an_account_comes_in_as_goat_brings_it() {
     let shown = server.get(PREFERENCES, &session);
     shown.refused(403, "Forbidden", "not any more");
 
+    server.says("somebody signed in with its pass, for the first time");
+    server.says("2 records");
+    server.says("is active here");
     let log = server.log();
-    says(&log, "somebody signed in with its pass, for the first time");
-    says(&log, "2 records");
-    says(&log, "is active here");
     assert!(!log.contains(&pass) && !log.contains(&session), "{log}");
 }
 
@@ -334,6 +334,20 @@ fn an_operation_that_the_directory_refuses_changes_nothing() {
     scene.is_here(&server);
 }
 
+/// A PNG that an app once sent as a JPEG is one in the records that name it, and one of those
+/// may be in a space, where only its owner finds out that it cannot be saved any more.
+#[test]
+fn what_a_move_brings_is_what_the_server_before_called_it() {
+    let scene = Scene::new("called");
+    let pass = scene.pass(&[]);
+    let server = scene.serve();
+    let session = access(&scene.create(&server, &pass).done());
+    let file = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01";
+    let sent = Some(("image/jpeg", &file[..]));
+    let kept = server.ask(("POST", UPLOAD), Some(&session), sent).done();
+    assert_eq!(kept.json()["blob"]["mimeType"], "image/jpeg");
+}
+
 /// Every call twice, one right after the other, as a tool does that lost an answer.
 #[test]
 fn the_same_call_twice_is_the_same_as_once() {
@@ -368,10 +382,10 @@ fn the_same_call_twice_is_the_same_as_once() {
     server.post_nothing(ACTIVATE, &session).done();
     scene.is_here(&server);
     // Whoever has the pass can ask that as often as they like.
+    server.says("goat account deactivate");
     let log = server.log();
     let times = log.matches("the account is active here").count();
     assert!(times < 3, "{log}");
-    says(&log, "goat account deactivate");
 }
 
 /// The old server asks the directory itself, and signs on what that says by then: this one may

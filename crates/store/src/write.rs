@@ -15,7 +15,7 @@ use solarpds_mst::BlockStore;
 use solarpds_repo::{
     Commit, CommitEvent, Curve, Event, MAX_EVENT_BLOCK_BYTES, PublicKey, RepoOp, SigningKey, Write,
     WriteError as TreeWriteError, apply_writes, atproto_key, blob_refs, empty_tree, encode_event,
-    record_type, write_block, write_header,
+    record_type, subject_of, write_block, write_header,
 };
 use solarpds_syntax::{Did, Tid};
 use std::collections::HashSet;
@@ -72,6 +72,18 @@ pub const NUMBERS_PAST: std::ops::RangeInclusive<i64> = 1..=1 << 52;
 
 /// The clock identifier in the revisions this server makes.
 pub(crate) const CLOCK_ID: u16 = 0;
+
+/// How many of the newest likes, or reposts, follows or blocks, are looked at
+/// for one of the same thing as a new one: see [`Expect::is_only_one`]. A second
+/// one is made minutes after the first, by an app that did not hear of it or
+/// with another device, and not years. To find any would take an index, and so
+/// another page written to the card for every like.
+const LOOK_BACK: usize = 100;
+
+/// The most bytes of them that are looked at, or one record more. A hundred
+/// likes are 30 KB, but an app can make each as large as a write may be, and
+/// everybody waits for the store while this reads.
+const LOOK_BACK_BYTES: usize = 256 * 1024;
 
 /// One change to a record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,7 +151,8 @@ pub struct Committed {
     /// already there has none.
     pub ops: Vec<RepoOp>,
     /// The CID of each record written, in the order of the writes; `None`
-    /// for a delete.
+    /// for a delete. Those that a new one took the place of, for
+    /// [`Expect::is_only_one`], are in `ops` alone.
     pub records: Vec<Option<Cid>>,
 }
 
@@ -155,7 +168,8 @@ pub struct NextEvents {
 }
 
 /// What a commit is made on condition of, checked inside its transaction:
-/// that nothing has changed since the client last looked.
+/// that nothing has changed since the client last looked. And what is to be so
+/// after it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Expect {
     /// The account's current commit must be this one.
@@ -163,6 +177,13 @@ pub struct Expect {
     /// For a write, by its position, the record that must be at its place
     /// now: `Some(None)` for none. Positions not given are not checked.
     pub records: Vec<(usize, Option<Cid>)>,
+    /// Whether a like, repost, follow or block that is the one new record of
+    /// this commit takes the place of those of the same post or account among
+    /// the newest hundred of its collection, which the commit then deletes
+    /// before it makes this one. One that has the very record key of the new one
+    /// is left, so that the commit is refused as any other for a place that is
+    /// taken.
+    pub is_only_one: bool,
 }
 
 /// What a record says of a blob that is not as the blob was taken in. The two
@@ -981,6 +1002,29 @@ impl Store {
             }
         }
 
+        // Looked for only now, in the transaction: another process can neither
+        // delete one of them meanwhile, nor put another record in its place.
+        let older = if expect.is_only_one {
+            self.older_of_the_same(&account, writes)?
+        } else {
+            Vec::new()
+        };
+        let all: Vec<RecordWrite<'_>>;
+        let writes = if older.is_empty() {
+            writes
+        } else {
+            // First, so that whoever counts by the firehose never has two.
+            all = older
+                .iter()
+                .map(|(collection, rkey)| RecordWrite::Delete { collection, rkey })
+                .chain(writes.iter().copied())
+                .collect();
+            &all
+        };
+        // The position that whoever asked knows a write by: they know nothing of those
+        // put before it.
+        let asked = |i: usize| i.saturating_sub(older.len());
+
         // The records, each checked, and the paths and CIDs the tree needs.
         let paths: Vec<String> = writes
             .iter()
@@ -996,7 +1040,7 @@ impl Store {
                 continue;
             };
             let (collection, _) = write.place();
-            self.check_record(&account, i, collection, record)?;
+            self.check_record(&account, asked(i), collection, record)?;
             records.push(Some(Cid::of_drisl(record)));
         }
 
@@ -1038,7 +1082,13 @@ impl Store {
             .collect();
 
         let change = apply_writes(&mut self.nodes(&account), Some(&account.data), &tree_writes)
-            .map_err(WriteError::Tree)?;
+            .map_err(|e| {
+                WriteError::Tree(match e {
+                    TreeWriteError::InvalidPath(i) => TreeWriteError::InvalidPath(asked(i)),
+                    TreeWriteError::AlreadyExists(i) => TreeWriteError::AlreadyExists(asked(i)),
+                    e => e,
+                })
+            })?;
         let rev = Tid::next(Some(account.rev), now_micros, CLOCK_ID).ok_or(WriteError::Clock)?;
         let rev_number = rev_value(rev).ok_or(WriteError::Clock)?;
         let (commit_cid, commit_bytes) = signed(did, rev, change.root, &key);
@@ -1073,6 +1123,11 @@ impl Store {
             return Err(WriteError::TooLarge);
         }
 
+        // What goes, for the exports that have still to send it. A node that is added is never
+        // here already: what the change takes out and puts back is in neither list.
+        let places = writes.iter().enumerate().filter(|(i, _)| kept(i));
+        let places = places.map(|(_, write)| write.place());
+        let aside = self.set_aside(&tx, account.id, &change.removed, places)?;
         // The tree.
         for cid in &change.removed {
             tx.prepare_cached("DELETE FROM node WHERE account = ?1 AND cid = ?2")?
@@ -1151,14 +1206,54 @@ impl Store {
         )?;
         trim_events(&tx, now_micros)?;
         tx.commit()?;
+        self.hand_over(aside, commit_cid, seq);
         self.announce();
         Ok(Committed {
             seq: Some(seq),
             commit: commit_cid,
             rev,
             ops: change.ops,
-            records,
+            records: records.split_off(older.len()),
         })
+    }
+
+    /// The places of the records that are of the same as the one new record of
+    /// a commit: see [`Expect::is_only_one`].
+    fn older_of_the_same<'w>(
+        &self,
+        account: &Account,
+        writes: &[RecordWrite<'w>],
+    ) -> Result<Vec<(&'w str, String)>, Error> {
+        let mut older = Vec::new();
+        let [
+            RecordWrite::Create {
+                collection,
+                rkey,
+                record,
+            },
+        ] = *writes
+        else {
+            return Ok(older);
+        };
+        let Some(subject) = subject_of(record) else {
+            return Ok(older);
+        };
+        let mut seen = 0;
+        self.list_records(
+            account,
+            collection,
+            None,
+            true,
+            LOOK_BACK,
+            |key, _, bytes| {
+                if key != rkey && subject_of(bytes) == Some(subject) {
+                    older.push((collection, key.to_owned()));
+                }
+                seen += bytes.len();
+                seen < LOOK_BACK_BYTES
+            },
+        )?;
+        Ok(older)
     }
 
     /// Refuses a record that no repo here takes, public or in a space: one

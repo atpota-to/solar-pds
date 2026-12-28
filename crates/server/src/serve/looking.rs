@@ -145,17 +145,23 @@ impl Shared {
         let served = self.served();
         let app = to_write(&self.app, most).ok()?;
         let store = app.store();
-        let power = store.power().ok()?;
-        if matches!(power.state, PowerState::Asleep | PowerState::WindingDown) {
-            return None;
-        }
-        // For `wake`, which goes by the same.
-        store.serve_as(&served).ok()?;
-        close_doors(store);
-        let everybody = match is_asked(&served) {
-            true => everybody(store).ok()?,
-            false => Vec::new(),
+        let in_order = || {
+            let power = store.power().ok()?;
+            if matches!(power.state, PowerState::Asleep | PowerState::WindingDown) {
+                return None;
+            }
+            // For `wake`, which goes by the same.
+            store.serve_as(&served).ok()?;
+            close_doors(store);
+            match is_asked(&served) {
+                true => everybody(store).ok(),
+                false => Some(Vec::new()),
+            }
         };
+        // Another program may have begun to write by now, and nothing here waits for it. The
+        // look is put off if what this server goes by is still to be noted. Doors that are over
+        // stay for the next time.
+        let everybody = store.at_once(in_order).ok()??;
         Some(hold(&self.looking).whom(everybody, Instant::now()))
     }
 
@@ -182,7 +188,7 @@ impl Shared {
         {
             log(format_args!(
                 "the identities of {number} of {all} accounts could not be looked at: {why}. That \
-                 is done beside a request once the directory answers"
+                 is done again beside a request"
             ));
         }
     }

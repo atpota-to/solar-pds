@@ -511,16 +511,11 @@ fn what_was_sent_past_this_server_makes_the_account_active_and_is_told() {
     scene.directory.take(&scene.did, coming::as_value(&op));
     server.post_nothing(ACTIVATE, &session).done();
     assert_eq!(scene.is_active(), Some(true));
-    let log = server.log();
-    says(
-        &log,
-        &format!("SEE TO THIS: whoever has {left} can take this account"),
-    );
-    says(&log, &format!("--drop-key {left}"));
-    says(
-        &log,
-        "its DID says bob.new.test, and another account here has it",
-    );
+    server.says(&format!(
+        "SEE TO THIS: whoever has {left} can take this account"
+    ));
+    server.says(&format!("--drop-key {left}"));
+    server.says("its DID says bob.new.test, and another account here has it");
     let store = scene.new_store();
     assert_eq!(scene.at(&store).handle, None);
     let bob = store.account(&bob).unwrap().unwrap();

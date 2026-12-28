@@ -1109,6 +1109,30 @@ fn an_answer_that_is_older_than_one_before_is_not_acted_on() {
     assert!(!home.is_out());
 }
 
+/// Once it is settled the store has nothing of it any more, so no later look could say it.
+#[test]
+fn a_look_says_what_it_has_settled_even_if_it_then_comes_to_nothing() {
+    let home = Home::new("settling-said-once");
+    let log = home.log();
+    home.plc.twist(move |_, asked| match asked.is_post() {
+        true => is_lost(),
+        false => as_before(&log),
+    });
+    stays(change(&home, NAME));
+    let times = AtomicUsize::new(0);
+    home.plc
+        .twist(move |_, _| match times.fetch_add(1, Ordering::Relaxed) {
+            0 => How::Usual,
+            _ => is_lost(),
+        });
+    let looked = home.with(|s| s.look(&home.did, HERE));
+    assert!(matches!(looked, Err(Halt::Unread(_))), "{looked:?}");
+    assert!(!home.is_out());
+    let said = home.said.borrow();
+    let landed = said.iter().filter(|line| line.contains("has landed"));
+    assert_eq!(landed.count(), 1, "{said:?}");
+}
+
 #[test]
 fn a_server_does_not_hold_the_store_while_the_directory_is_asked() {
     let home = Home::new("settling-server");

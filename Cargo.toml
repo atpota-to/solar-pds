@@ -47,8 +47,10 @@ rusqlite = { version = "0.43", default-features = false, features = ["bundled", 
 # else: which requests are acceptable is decided in crates/http.
 httparse = { version = "1.10", default-features = false }
 
-# Sets a connection's send buffer, which the standard library cannot. Tests
-# use it too, to shrink a client's buffer and stand in for a slow reader.
+# Sets what the standard library cannot: a connection's send buffer, the
+# keepalive of a subscriber's, and how long another server may leave
+# unacknowledged what is sent over a connection that was kept. Tests use it
+# too, to shrink a client's buffer and stand in for a slow reader.
 socket2 = { version = "0.6", features = ["all"] }
 
 # Outbound HTTPS: crawl requests to relays, and to come the AppView and the

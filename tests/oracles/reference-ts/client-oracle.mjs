@@ -1,11 +1,13 @@
 // Signs in to a running Solar PDS with the reference's own client library,
 // `@atproto/api`, which the Bluesky app is built on, and does what the app
 // does with the server itself: posts, uploads an image and posts it, edits
-// the profile, likes and unlikes, keeps preferences, refreshes the session
-// and signs out. Each answer is read back and checked. The account has a
-// birth date, 1990-05-17, which `solarpds birth-date` gave it.
+// the profile, likes and unlikes, keeps preferences, lists the app passwords
+// and revokes one, refreshes the session and signs out. Each answer is read
+// back and checked. The account has a birth date, 1990-05-17, which `solarpds
+// birth-date` gave it.
 //
 //   node client-oracle.mjs <http:// base URL> <handle> <app password> <did> <did:key> <privileged app password>
+//     <one that is called spare, to be revoked>
 //
 // What the client asks the AppView and the chat service goes through the
 // server to `appview-standin.mjs`, which the server must have been pointed
@@ -18,7 +20,7 @@ import fs from 'node:fs'
 import { AtpAgent } from '@atproto/api'
 import { verifyJwt } from '@atproto/xrpc-server'
 
-const [, , service, handle, password, did, didKey, privilegedPassword] = process.argv
+const [, , service, handle, password, did, didKey, privilegedPassword, sparePassword] = process.argv
 if (!service || !handle || !password || !did || !didKey) {
   console.error('usage: node client-oracle.mjs <http:// base> <handle> <app password> <did> <did:key>')
   process.exit(2)
@@ -88,6 +90,19 @@ await assert.rejects(
   agent.com.atproto.repo.getRecord({ repo: did, collection: 'app.bsky.feed.like', rkey: like.uri.split('/').pop() }),
 )
 check('like and unlike')
+
+// A like that is made once more, as by an app that lost the answer to the first:
+// one is left, and taking that back leaves none.
+await agent.like(withImage.uri, withImage.cid)
+const second = await agent.like(withImage.uri, withImage.cid)
+const likes = async () => {
+  const listed = await agent.com.atproto.repo.listRecords({ repo: did, collection: 'app.bsky.feed.like' })
+  return listed.data.records.map((record) => record.uri)
+}
+assert.deepEqual(await likes(), [second.uri])
+await agent.deleteLike(second.uri)
+assert.deepEqual(await likes(), [])
+check('like twice, and unlike once')
 
 // Deleting the first post.
 await agent.deletePost(posted.uri)
@@ -159,6 +174,22 @@ await assert.rejects(agent.com.atproto.server.createAppPassword({ name: 'another
 assert.equal(agent.session?.did, did)
 check('an account call refused with the command that does it')
 
+// The app passwords, newest first, and one taken away, twice. What had signed in
+// with it is signed out at once.
+const spare = new AtpAgent({ service })
+await spare.login({ identifier: handle, password: sparePassword })
+const names = async () => {
+  const { data } = await agent.com.atproto.server.listAppPasswords()
+  for (const one of data.passwords) assert.ok(!Number.isNaN(Date.parse(one.createdAt)))
+  return data.passwords.map((one) => [one.name, one.privileged])
+}
+assert.deepEqual(await names(), [['spare', true], ['owner', true], ['oracle', false]])
+await agent.com.atproto.server.revokeAppPassword({ name: 'spare' })
+await agent.com.atproto.server.revokeAppPassword({ name: 'spare' })
+assert.deepEqual(await names(), [['owner', true], ['oracle', false]])
+await assert.rejects(spare.com.atproto.server.getSession())
+check('app passwords listed, and one revoked')
+
 // Everything that the reference answers itself about accounts and servers, by
 // its own source, is asked for here with a good token, and none of it reaches
 // the AppView. Two of them look up what may be anybody's, and are left out.
@@ -203,8 +234,11 @@ if (privilegedPassword) {
   assert.deepEqual(convos.data.convos, [])
   assert.equal(convos.data.seen.aud, 'did:web:api.bsky.chat')
   assert.equal(convos.data.seen.lxm, 'chat.bsky.convo.listConvos')
+  // And as an app asks that names no service.
+  const unnamedConvos = await owner.chat.bsky.convo.listConvos({})
+  assert.equal(unnamedConvos.data.seen.aud, 'did:web:api.bsky.chat')
   await owner.logout()
-  check('direct messages: refused, then passed on with a privileged password')
+  check('direct messages: refused, then passed on with a privileged password, the service named or not')
 } else {
   throw new Error('no privileged app password was given')
 }
@@ -213,6 +247,7 @@ if (privilegedPassword) {
 // this server and for uploads, and the upload made with it, with no session,
 // as the video service makes it.
 const { data: described } = await agent.com.atproto.server.describeServer()
+assert.equal(described.blobUploadLimit, 128 * 1024 * 1024)
 const uploadAuth = await agent.com.atproto.server.getServiceAuth({
   aud: described.did,
   lxm: 'com.atproto.repo.uploadBlob',

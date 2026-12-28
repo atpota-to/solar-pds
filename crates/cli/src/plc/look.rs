@@ -96,6 +96,18 @@ pub(super) fn look(args: &[String]) -> Result<(), String> {
     }
 }
 
+/// That an account goes by another handle here than its DID names, and what gives both the same.
+fn another_handle(path: &str, did: &str, here: Option<&str>, named: Option<&str>) -> String {
+    let how = if !did.starts_with("did:web:") {
+        format!("`solarpds plc change {path} {did} --handle <handle>` gives both the same")
+    } else if named.is_some() {
+        format!("`solarpds announce {path} {did}` takes over the one in its document")
+    } else {
+        "its document names none, and its owner can publish another".into()
+    };
+    format!("here its handle is {}: {how}", here.unwrap_or("none"))
+}
+
 /// Looks at one DID.
 fn at_one(store: &Store, path: &str, did: &str, directory: Option<&str>) -> Result<(), String> {
     let known = store.known(did).map_err(|e| e.to_string())?;
@@ -142,11 +154,8 @@ fn at_one(store: &Store, path: &str, did: &str, directory: Option<&str>) -> Resu
         None => to_see_to.push(format!("{did} has no account in this store")),
         Some(account) if now.before.is_named_by(&now.seen) => {
             if account.handle != now.seen.handle {
-                to_see_to.push(format!(
-                    "here its handle is {}: `solarpds plc change {typed} {did} --handle <handle>` \
-                     gives both the same",
-                    account.handle.as_deref().unwrap_or("none")
-                ));
+                let (here, named) = (account.handle.as_deref(), now.seen.handle.as_deref());
+                to_see_to.push(another_handle(&typed, did, here, named));
             }
             match place {
                 _ if now.state.is_none() => {}
@@ -284,3 +293,7 @@ pub(crate) fn show_change(did: &str, was: &State, wanted: &State, ours: &[String
     }
     show_else(wanted);
 }
+
+#[cfg(test)]
+#[path = "look/tests.rs"]
+mod tests;

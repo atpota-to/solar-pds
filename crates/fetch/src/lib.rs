@@ -1,27 +1,34 @@
-//! Requests the server makes of others: a relay asked to read its firehose,
-//! and, to come, the AppView and the PLC directory.
+//! Requests the server makes of others: of relays, of the PLC directory, of the
+//! servers and apps of other people, and of the AppView and its like for what is
+//! passed on to them.
 //!
-//! One request a connection, HTTP/1.1, with `Connection: close`. TLS is
+//! HTTP/1.1, over a connection of its own for each request, with `Connection:
+//! close`. Only what is passed on goes through [`Kept`], which keeps a few
+//! connections for the next `GET` to the same place. TLS is
 //! rustls with ring, and the roots it trusts are Mozilla's, compiled in, so
 //! that nothing on the box has to be kept up to date for it to work: they
 //! change when the program is rebuilt. Everything has a limit: the time to
 //! connect, the time any read or write may wait, the size of the answer
 //! and, for who sets one, the moment the whole of it must be over.
 //!
-//! [`request`] and [`open`] go wherever they are told, for addresses the
-//! owner gave. [`request_public`] and [`request_for_spaces`] are for one a
-//! stranger gave, and go only where anyone could. No redirect is ever
-//! followed: one comes back as the answer. [`txt`] reads TXT records, which
-//! the standard library cannot. What answers say of this machine's clock is in
-//! [`clock`].
+//! [`request`], [`open`] and [`Kept::request`] go wherever they are told, for
+//! addresses the owner gave. [`request_public`], [`request_for_spaces`] and
+//! [`Kept::request_public`] are for one a stranger gave, and go only where
+//! anyone could. No redirect is ever followed: one comes back as the answer.
+//! [`txt`] reads TXT records, which the standard library cannot. What answers
+//! say of this machine's clock is in [`clock`].
 
 pub mod clock;
 mod deadline;
 mod dns;
+mod kept;
 mod public;
+#[cfg(test)]
+mod stand_in;
 
 pub use deadline::{MAX_LOOKUPS, MAX_SPACE_LOOKUPS};
 pub use dns::txt;
+pub use kept::Kept;
 pub use public::{request_for_spaces, request_public};
 
 use deadline::{Lookup, Lookups, Pace, Timed, left, lookup_by};
@@ -258,6 +265,13 @@ static ANYWHERE: Reach = Reach {
     tls: tls_config,
 };
 
+impl Reach {
+    /// Whether it leads only where anyone could go.
+    fn is_guarded(&self) -> bool {
+        self.allowed.is_some()
+    }
+}
+
 /// The addresses the system gives for a name.
 fn system_lookup(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     let found = (host, port).to_socket_addrs();
@@ -350,6 +364,7 @@ fn connect(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Timed,
                     io: limits.io,
                     deadline: limits.deadline,
                     pace: None,
+                    begun: false,
                 });
             }
             // Refused is what is said only if all of them refuse: see `is_nobody`.
@@ -414,20 +429,7 @@ fn request_to(
         limits,
         reach,
     )?;
-    let Opened {
-        status,
-        headers,
-        mut body,
-    } = opened;
-    let mut whole = Vec::new();
-    if let Err(e) = body.read_to_end(&mut whole) {
-        return Err(body.failure.take().unwrap_or(Error::Io(e)));
-    }
-    Ok(Answer {
-        status,
-        headers,
-        body: whole,
-    })
+    Ok(opened.whole()?.0)
 }
 
 /// An answer whose body is read as it arrives.
@@ -447,6 +449,20 @@ impl Opened {
             .iter()
             .find(|(n, _)| n == name)
             .map(|(_, v)| v.as_str())
+    }
+
+    /// The answer with its body read to the end, and the reader that is done with it.
+    fn whole(mut self) -> Result<(Answer, BodyReader), Error> {
+        let mut body = Vec::new();
+        if let Err(e) = self.body.read_to_end(&mut body) {
+            return Err(self.body.failure.take().unwrap_or(Error::Io(e)));
+        }
+        let answer = Answer {
+            status: self.status,
+            headers: self.headers,
+            body,
+        };
+        Ok((answer, self.body))
     }
 }
 
@@ -482,6 +498,22 @@ fn open_to(
     limits: &Limits,
     reach: &Reach,
 ) -> Result<Opened, Error> {
+    let length = body.as_ref().map(|(_, length)| *length);
+    let request = request_head(method, target, headers, length, "connection: close\r\n")?;
+    let mut input = dial(target, limits, reach)?;
+    let head = ask(&mut *input, &request, body, target, limits, reach)?;
+    head.opened(input, method == "HEAD", limits.max_answer)
+}
+
+/// The first lines of a request. `connection` is the line that says what is to become of
+/// the connection, or nothing if it is to be kept, which HTTP/1.1 takes for granted.
+fn request_head(
+    method: &str,
+    target: &Target<'_>,
+    headers: &[(&str, &str)],
+    length: Option<u64>,
+    connection: &str,
+) -> Result<Vec<u8>, Error> {
     let token = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic() && b != b':');
     let value = |s: &str| s.bytes().all(|b| b == b'\t' || (b' '..=b'~').contains(&b));
     if !token(method) || !headers.iter().all(|(n, v)| token(n) && value(v)) {
@@ -495,22 +527,25 @@ fn open_to(
     };
     head.extend_from_slice(
         format!(
-            "{method} {} HTTP/1.1\r\nhost: {host}\r\nconnection: close\r\nuser-agent: solarpds\r\n",
+            "{method} {} HTTP/1.1\r\nhost: {host}\r\n{connection}user-agent: solarpds\r\n",
             target.path
         )
         .as_bytes(),
     );
-    if let Some((_, length)) = &body {
+    if let Some(length) = length {
         head.extend_from_slice(format!("content-length: {length}\r\n").as_bytes());
     }
     for (name, value) in headers {
         head.extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
     }
     head.extend_from_slice(b"\r\n");
+    Ok(head)
+}
 
+/// A new connection to the target, its handshake done.
+fn dial(target: &Target<'_>, limits: &Limits, reach: &Reach) -> Result<Box<dyn ReadWrite>, Error> {
     let mut stream = connect(target, limits, reach)?;
-    let head_only = method == "HEAD";
-    let mut input: Box<dyn ReadWrite> = if target.tls {
+    Ok(if target.tls {
         let name = ServerName::try_from(target.host.to_owned()).map_err(|_| Error::Url)?;
         let mut connection = ClientConnection::new((reach.tls)()?, name)
             .map_err(|e| Error::Io(io::Error::other(e)))?;
@@ -526,13 +561,24 @@ fn open_to(
         Box::new(StreamOwned::new(connection, stream))
     } else {
         Box::new(stream)
-    };
-    input.write_all(&head)?;
+    })
+}
+
+/// Sends a request over a connection and reads the head of its answer.
+fn ask(
+    input: &mut dyn ReadWrite,
+    request: &[u8],
+    body: Option<(&mut dyn Read, u64)>,
+    target: &Target<'_>,
+    limits: &Limits,
+    reach: &Reach,
+) -> Result<Head, Error> {
+    input.write_all(request)?;
     let mut cut = None;
     if let Some((reader, length)) = body {
         use io::ErrorKind::{BrokenPipe, ConnectionReset, UnexpectedEof};
         // Exactly the length said, no more and no less.
-        match io::copy(&mut reader.take(length), &mut input) {
+        match io::copy(&mut reader.take(length), input) {
             Ok(sent) if sent == length => {}
             Ok(_) => {
                 let short = "the body to send was shorter than its length";
@@ -550,10 +596,9 @@ fn open_to(
     if limits.paced {
         input.is_due();
     }
-    let max = limits.max_answer;
-    let (status, headers, rest) = match (read_head(&mut *input, max), cut) {
+    let head = match (read_head(input, limits.max_answer), cut) {
         (answer, None) => answer?,
-        (Ok(answer), Some(_)) if answer.0 >= 400 => answer,
+        (Ok(answer), Some(_)) if answer.status >= 400 => answer,
         // Nor can anybody have said yes to what was not sent.
         (_, Some(cut)) => return Err(Error::Io(cut)),
     };
@@ -561,23 +606,12 @@ fn open_to(
     // named could say any time it liked, and so could whoever sits in between without
     // TLS. An answer out of a cache is as old as its `Age`.
     if target.tls && reach.allowed.is_none() {
-        let header = |name| headers.iter().find(|(n, _)| n == name);
+        let header = |name| head.headers.iter().find(|(n, _)| n == name);
         if let (Some((_, date)), None) = (header("date"), header("age")) {
             clock::hear(target.host, date);
         }
     }
-    let framing = framing(status, &headers, head_only, max)?;
-    Ok(Opened {
-        status,
-        headers,
-        body: BodyReader {
-            input,
-            buf: rest,
-            framing,
-            left: max as u64,
-            failure: None,
-        },
-    })
+    Ok(head)
 }
 
 /// How an answer's body is delimited: not at all for `HEAD` and the
@@ -613,41 +647,47 @@ fn framing(
 
 /// A connection, plain or over TLS, read from and written to.
 trait ReadWrite: Read + Write + Send {
+    /// The connection beneath. Only what stands in for one in a test has none.
+    fn timed(&mut self) -> Option<&mut Timed>;
+
     /// The request has gone out: from now on the answer has a pace to keep.
-    fn is_due(&mut self);
+    fn is_due(&mut self) {
+        if let Some(timed) = self.timed() {
+            timed.pace = Some(Pace::from_now(timed.io));
+        }
+    }
+
     /// That many bytes of the answer have come. They are counted here, where it
     /// is known what they are: what frames them, TLS or the chunks, can be a
     /// thousand times as long.
-    fn came(&mut self, bytes: usize);
-}
-
-impl ReadWrite for Timed {
-    fn is_due(&mut self) {
-        self.pace = Some(Pace::from_now(self.io));
-    }
-
     fn came(&mut self, bytes: usize) {
-        if let Some(pace) = &mut self.pace {
-            pace.came(bytes, self.io);
+        if let Some(timed) = self.timed() {
+            timed.begun = true;
+            if let Some(pace) = &mut timed.pace {
+                pace.came(bytes, timed.io);
+            }
         }
     }
 }
 
-impl ReadWrite for StreamOwned<ClientConnection, Timed> {
-    fn is_due(&mut self) {
-        self.sock.is_due();
+impl ReadWrite for Timed {
+    fn timed(&mut self) -> Option<&mut Timed> {
+        Some(self)
     }
+}
 
-    fn came(&mut self, bytes: usize) {
-        self.sock.came(bytes);
+impl ReadWrite for StreamOwned<ClientConnection, Timed> {
+    fn timed(&mut self) -> Option<&mut Timed> {
+        Some(&mut self.sock)
     }
 }
 
 /// Stands in for a connection that has all of an answer at once.
 #[cfg(test)]
 impl ReadWrite for io::Cursor<Vec<u8>> {
-    fn is_due(&mut self) {}
-    fn came(&mut self, _: usize) {}
+    fn timed(&mut self) -> Option<&mut Timed> {
+        None
+    }
 }
 
 /// Where a body reader is in the body.
@@ -809,17 +849,48 @@ impl Read for BodyReader {
     }
 }
 
-/// An answer's status, its headers, and what of its body came with them.
-type Head = (u16, Vec<(String, String)>, Vec<u8>);
+/// An answer's head.
+struct Head {
+    /// Whether it says HTTP/1.1, after which a connection stays open if nothing else is
+    /// said of it.
+    current: bool,
+    status: u16,
+    /// Names in lowercase.
+    headers: Vec<(String, String)>,
+    /// What of the body came with it.
+    rest: Vec<u8>,
+}
 
-/// Reads an answer's head, past any interim answers, such as `100
-/// Continue` or `103 Early Hints`, which RFC 9110 has a client read past.
-/// Together they count towards the limit on the answer. Returns the status,
-/// the headers and whatever of the body came with the head.
+impl Head {
+    /// The answer, with the rest of its body to be read from `input`.
+    fn opened(
+        self,
+        input: Box<dyn ReadWrite>,
+        head_only: bool,
+        max: usize,
+    ) -> Result<Opened, Error> {
+        let framing = framing(self.status, &self.headers, head_only, max)?;
+        Ok(Opened {
+            status: self.status,
+            headers: self.headers,
+            body: BodyReader {
+                input,
+                buf: self.rest,
+                framing,
+                left: max as u64,
+                failure: None,
+            },
+        })
+    }
+}
+
 /// The most an answer's heads may take, interim ones with it, whatever its
 /// body may: a server that never ends its head is not read for long.
 const MAX_HEAD: usize = 64 * 1024;
 
+/// Reads an answer's head, past any interim answers, such as `100
+/// Continue` or `103 Early Hints`, which RFC 9110 has a client read past.
+/// Together they count towards the limit on the answer.
 fn read_head(input: &mut dyn ReadWrite, max: usize) -> Result<Head, Error> {
     let max = max.min(MAX_HEAD);
     let mut buf = Vec::new();
@@ -856,6 +927,7 @@ fn read_head(input: &mut dyn ReadWrite, max: usize) -> Result<Head, Error> {
             Ok(httparse::Status::Complete(_)) => {}
             _ => return Err(Error::Answer("a malformed head")),
         }
+        let current = parsed.version == Some(1);
         let status = parsed.code.ok_or(Error::Answer("no status"))?;
         if (100..200).contains(&status) && status != 101 {
             interim += head_end;
@@ -869,7 +941,12 @@ fn read_head(input: &mut dyn ReadWrite, max: usize) -> Result<Head, Error> {
             headers.push((header.name.to_ascii_lowercase(), value.trim().to_owned()));
         }
         let rest = buf.split_off(head_end);
-        return Ok((status, headers, rest));
+        return Ok(Head {
+            current,
+            status,
+            headers,
+            rest,
+        });
     }
 }
 
@@ -887,24 +964,8 @@ fn read_some(input: &mut dyn Read, piece: &mut [u8]) -> Result<usize, Error> {
 #[cfg(test)]
 fn read_answer(raw: &[u8], head_only: bool, max: usize) -> Result<Answer, Error> {
     let mut input: Box<dyn ReadWrite> = Box::new(io::Cursor::new(raw.to_vec()));
-    let (status, headers, rest) = read_head(&mut *input, max)?;
-    let framing = framing(status, &headers, head_only, max)?;
-    let mut body = BodyReader {
-        input,
-        buf: rest,
-        framing,
-        left: max as u64,
-        failure: None,
-    };
-    let mut whole = Vec::new();
-    if let Err(e) = body.read_to_end(&mut whole) {
-        return Err(body.failure().unwrap_or(Error::Io(e)));
-    }
-    Ok(Answer {
-        status,
-        headers,
-        body: whole,
-    })
+    let head = read_head(&mut *input, max)?;
+    Ok(head.opened(input, head_only, max)?.whole()?.0)
 }
 
 #[cfg(test)]

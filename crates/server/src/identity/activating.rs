@@ -76,9 +76,10 @@ impl Settling<'_> {
         let mut done = Done::default();
         let now = self.acting(did, &mut |now| {
             let time = (self.now)();
-            let store = self.place.store();
-            may(&store, now)?;
-            done = store.take_up(&now.before, &now.seen, time)?;
+            done = self.place.write(&mut |store| {
+                may(store, now)?;
+                Ok(store.take_up(&now.before, &now.seen, time)?)
+            })?;
             Ok(())
         })?;
         Ok((now, done))
@@ -92,6 +93,21 @@ impl Settling<'_> {
         self.ready(did)?;
         let may = |store: &Store, now: &Present| is_at(store, now, address)?.map_err(Halt::Unfit);
         Ok(self.take_up(did, &may)?.0)
+    }
+}
+
+/// How somebody changes `what` of a DID, as options of `solarpds plc change`. A `did:web` has no
+/// operations, and what its owner publishes is all that it says.
+pub fn to_change(path: &str, did: &str, what: &str) -> String {
+    changing(did, &format!("{path} {did} {what}"))
+}
+
+/// The same for whoever knows the path, and what else that command takes.
+pub(super) fn changing(did: &str, with: &str) -> String {
+    if did.starts_with("did:web:") {
+        "its owner publishes another document".into()
+    } else {
+        format!("solarpds plc change {with}")
     }
 }
 
@@ -116,9 +132,10 @@ pub fn without_handle(
     };
     Ok(Some(format!(
         "{did} has {} here: its DID says {}, and {why}. Nobody finds it by that at this server. To \
-         give it another: solarpds plc change {path} {did} --handle <handle>",
+         give it another: {}",
         here.unwrap_or("no handle"),
-        solarpds_fetch::printable(named.as_bytes(), 253)
+        solarpds_fetch::printable(named.as_bytes(), 253),
+        to_change(path, did, "--handle <handle>")
     )))
 }
 
