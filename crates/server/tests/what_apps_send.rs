@@ -1,6 +1,7 @@
 //! What apps send that is not quite as it should be, and what comes of it: a like
-//! that is made twice, and a picture that is sent as something else. As the
-//! reference answers each of them, but where a test says otherwise.
+//! that is made twice, a picture that is sent as something else, and a record that
+//! says of its picture what it is not. As the reference answers each of them, but
+//! where a test says otherwise.
 
 #![allow(
     clippy::unwrap_used,
@@ -354,4 +355,27 @@ fn a_picture_that_came_under_a_wrong_name_keeps_it() {
     let reply = app.save(&profile, json!({}));
     assert_eq!(reply.status, 200, "{}", reply.text());
     assert_eq!(app.profile(), profile);
+}
+
+#[test]
+fn a_record_is_told_what_it_has_wrong_about_a_picture() {
+    let server = start("wrong-about-a-picture");
+    let app = App::new(&server);
+    let right = app.upload("Content-Type: image/png\r\n", PNG);
+    let mut type_is_not = right.clone();
+    type_is_not["mimeType"] = json!("image/jpeg");
+    let mut size_is_not = right.clone();
+    size_is_not["size"] = json!(PNG.len() + 1);
+    let mut is_not_here = right.clone();
+    is_not_here["ref"]["$link"] = json!(Cid::of_raw(b"gone").to_string());
+    for (avatar, error) in [
+        (type_is_not, "InvalidMimeType"),
+        (size_is_not, "InvalidSize"),
+        (is_not_here, "BlobNotFound"),
+    ] {
+        let refused = app.save(&json!({"$type": PROFILE, "avatar": avatar}), json!({}));
+        assert_eq!(refused.error(), (400, error.into()), "{}", refused.text());
+    }
+    let reply = app.save(&json!({"$type": PROFILE, "avatar": right}), json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
 }

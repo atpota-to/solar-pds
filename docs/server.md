@@ -63,7 +63,9 @@ command gives it one. Everything else it has to say goes to standard error.
 | any other `/xrpc/` name | [passed on](#passing-requests-on) to another service, for somebody who is signed in, unless it is [about an account or its server](#what-is-never-passed-on). That, and what is no method's name at all, is a 501 `MethodNotImplemented` |
 
 Errors are JSON in the shape XRPC uses, with the names the lexicons give:
-`RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`. The
+`RepoNotFound`, `RecordNotFound`, `BlobNotFound`, `InvalidRequest`, and
+`InvalidMimeType` or `InvalidSize` for a record that gives a file another type or
+size than it has here. The
 wording of the messages is ours. A browser that asks for an address where there is
 nothing is given a page that says so instead, but never under `/xrpc/`, `/.well-known/`
 or `/oauth/`.

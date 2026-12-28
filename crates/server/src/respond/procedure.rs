@@ -27,8 +27,8 @@ use solarpds_lexicon::Checked;
 use solarpds_oauth::scope::Action;
 use solarpds_repo::{datetime, token};
 use solarpds_store::{
-    Account, AppPassword, BlobAdded, BlobError, Expect, Intake, PasswordShape, RecordWrite,
-    WriteError, password_shape,
+    Account, AppPassword, BlobAdded, BlobDifference, BlobError, Expect, Intake, PasswordShape,
+    RecordWrite, WriteError, password_shape,
 };
 use solarpds_syntax::{AtIdentifier, Nsid, RecordKey, Tid};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -1242,15 +1242,20 @@ fn answer_commit(
     Ok(with(200, JSON, out))
 }
 
-fn write_failure(e: WriteError) -> Failure {
+/// The refusal of a write by the store, to the public repo or to one in a space.
+pub(crate) fn write_failure(e: WriteError) -> Failure {
     match e {
         WriteError::Store(e) => Failure::from(e),
         WriteError::NoSuchAccount => named("RepoNotFound", e.to_string()),
         WriteError::NoSigningKey | WriteError::KeyNotInDocument | WriteError::Clock => internal(e),
         WriteError::Swap(_) => named("InvalidSwap", e.to_string()),
         WriteError::Deactivated => deactivated(),
-        WriteError::BlobNotFound(..) | WriteError::BlobDiffers(..) => {
-            named("BlobNotFound", e.to_string())
+        WriteError::BlobNotFound(..) => named("BlobNotFound", e.to_string()),
+        WriteError::BlobDiffers(_, _, BlobDifference::Type { .. }) => {
+            named("InvalidMimeType", e.to_string())
+        }
+        WriteError::BlobDiffers(_, _, BlobDifference::Size { .. }) => {
+            named("InvalidSize", e.to_string())
         }
         _ => invalid(e.to_string()),
     }

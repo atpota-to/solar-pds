@@ -18,7 +18,9 @@ use super::notifier::News;
 use super::{Call, Caller, Given, Office};
 use crate::oauth::unix_micros;
 use crate::respond::budget::{CREATE, DELETE, To, UPDATE, batch_points};
-use crate::respond::procedure::{deactivated, next_rkey, read_then, record_field, validate_field};
+use crate::respond::procedure::{
+    deactivated, next_rkey, read_then, record_field, validate_field, write_failure,
+};
 use crate::respond::{
     App, Auth, Failure, JSON, Response, failed, field, internal, invalid, named, with,
     writes_closed,
@@ -26,10 +28,10 @@ use crate::respond::{
 use solarpds_drisl::{Cid, Value};
 use solarpds_oauth::scope::{Action, SpaceNeed};
 use solarpds_space::reserved;
+use solarpds_store::WriteError;
 use solarpds_store::space::{
     MAX_SPACE_RECORD, MAX_SPACE_WRITES, SpaceCommitted, SpaceError, SpaceWrite,
 };
-use solarpds_store::{BlobDifference, WriteError};
 use solarpds_syntax::{Did, Nsid, RecordKey, RepoPath, SpaceRef};
 use std::sync::MutexGuard;
 use std::time::Duration;
@@ -244,16 +246,11 @@ impl Writer<'_, '_> {
             // many writes by number. The others are bounds of the store's own.
             SpaceError::Reserved(_) | SpaceError::TooMany(_) => invalid(why.to_string()),
             SpaceError::Write(why) => match why {
-                WriteError::Deactivated => deactivated(),
-                WriteError::BlobNotFound(..) => named("BlobNotFound", why.to_string()),
-                WriteError::BlobDiffers(_, _, BlobDifference::Type { .. }) => {
-                    named("InvalidMimeType", why.to_string())
-                }
-                WriteError::BlobDiffers(_, _, BlobDifference::Size { .. }) => {
-                    named("InvalidSize", why.to_string())
-                }
-                WriteError::InvalidRecord(..) => invalid(why.to_string()),
-                WriteError::Store(why) => why.into(),
+                WriteError::Deactivated
+                | WriteError::BlobNotFound(..)
+                | WriteError::BlobDiffers(..)
+                | WriteError::InvalidRecord(..)
+                | WriteError::Store(_) => write_failure(why),
                 why => internal(why),
             },
             SpaceError::Store(why) => why.into(),
