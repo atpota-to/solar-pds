@@ -101,16 +101,17 @@ and `"error":"Service Unavailable"`, as at the reference, and the log has what t
 store said.
 
 What is read for that is one row, and it nearly always comes from memory. So this
-finds a store that is damaged where that row is, or cut short, once somebody has
+finds a store that is damaged or cut short where that row is, once somebody has
 written to it since. It does not surely find a card that is dying, and it does not
-find a disk that is full or can only be read, a store whose file was deleted under
-the server or replaced, a picture that is gone, or a relay that has stopped
-reading. Whether writes are open is another question, for
-[`/xrpc/_status`](power.md#the-status-endpoint).
+find a store that is damaged or cut short anywhere else, a disk that is full or can
+only be read, a store whose file was deleted under the server or replaced, a picture
+that is gone, or a relay that has stopped reading. Whether writes are open is another
+question, for [`/xrpc/_status`](power.md#the-status-endpoint).
 
 Nothing here asks it by itself, and the service file does not go by it. It was tried
-on a store with a table missing and on one that was cut short, not on a card that
-fails.
+on a store with a table missing, on one that was cut to its first page, which it finds,
+and on one that was cut to a half, behind that row, which it does not find. It was not
+tried on a card that fails.
 
 ## signing in and writing
 
@@ -181,11 +182,10 @@ date, asked for a service token, which the reference's own
 verifier accepted, read its timeline and its direct messages through the
 server (see [passing requests on](#passing-requests-on)), was refused what
 is about the account with the command that does it, listed the app passwords
-and revoked one, uploaded a video
-with a service token and no session, as the video service does, and
-posted it, refreshed and signed out, nineteen checks in all; then Bluesky's
-relay code read every commit it made, with no failures. The video service
-itself has not been asked: it would look up the account's DID.
+and revoked one, uploaded a video with a service token and no session, as the
+video service does, and posted it, refreshed and signed out, nineteen checks in
+all; then Bluesky's relay code read every commit it made, with no failures. The
+video service itself has not been asked: it would look up the account's DID.
 
 ### what one app password can do to another
 

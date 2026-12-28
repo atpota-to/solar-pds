@@ -2,8 +2,9 @@
 // `@atproto/api`, which the Bluesky app is built on, and does what the app
 // does with the server itself: posts, uploads an image and posts it, edits
 // the profile, likes and unlikes, keeps preferences, lists the app passwords
-// and revokes one, refreshes the session and signs out. Each answer is read back and checked. The account has a
-// birth date, 1990-05-17, which `solarpds birth-date` gave it.
+// and revokes one, refreshes the session and signs out. Each answer is read
+// back and checked. The account has a birth date, 1990-05-17, which `solarpds
+// birth-date` gave it.
 //
 //   node client-oracle.mjs <http:// base URL> <handle> <app password> <did> <did:key> <privileged app password>
 //     <one that is called spare, to be revoked>

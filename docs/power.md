@@ -35,7 +35,8 @@ A write refused for want of power is turned away before anything of it is
 read: no token checked, no body taken in. Writes are `createRecord`,
 `putRecord`, `deleteRecord`, `applyWrites`, `uploadBlob`, `putPreferences` and
 those of [spaces](#spaces-while-a-box-sleeps). Signing in, refreshing and
-signing out are not refused, so that the app stays signed in through a night;
+signing out are not refused, so that the app stays signed in through a night, and
+nor is [revoking an app password](server.md#what-one-app-password-can-do-to-another);
 reading and the firehose go on as long as the server runs. The refusal is
 `ServiceUnavailable` with `Retry-After` set to what the supervisor gave, or
 when it gave nothing an hour while winding down or asleep and a minute while
@@ -660,8 +661,9 @@ them.
   told anything here yet: see [reading a battery](battery.md).
 - [`crates/server/tests/power.rs`](../crates/server/tests/power.rs):
   writes, uploads and preferences refused with 503 and `Retry-After` while
-  winding down and waking, signing in and reading still answered, and
-  `_status` in each state, which has nothing of the battery in it.
+  winding down and waking, signing in, revoking an app password and reading
+  still answered, and `_status` in each state, which has nothing of the battery
+  in it.
 - `one_export_at_a_time_while_thrifty` in
   [`crates/server/tests/serve.rs`](../crates/server/tests/serve.rs): a
   second export refused while thrifty, taken when awake again.

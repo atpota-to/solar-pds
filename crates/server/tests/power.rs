@@ -2,8 +2,8 @@
 //! store as `solarpds wind-down`, `wake` and `power` set it: writes refused
 //! with 503 and when to come back while winding down or waking, before
 //! anything of them is read; signing in, revoking an app password and reading
-//! as ever; and the state told at /xrpc/_status. An account of which a copy is being taken somewhere
-//! else is told the same while the rest goes on.
+//! as ever; and the state told at /xrpc/_status. An account of which a copy is
+//! being taken somewhere else is told the same while the rest goes on.
 
 #![allow(
     clippy::unwrap_used,
