@@ -18,7 +18,9 @@ use oauth_support::{Client, DID, HANDLE, Reply, Server, now, request, start};
 use serde_json::{Value, json};
 use solarpds_server::age::{self, Day};
 use solarpds_testkit::Rng;
-use std::sync::atomic::{AtomicBool, Ordering};
+use solarpds_testkit::run::patience;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Instant;
 
 const JSON: &str = "Content-Type: application/json\r\n";
 const GET: &str = "app.bsky.actor.getPreferences";
@@ -299,6 +301,15 @@ fn whatever_is_saved_beside_a_birth_date_is_read_as_it_was_saved() {
     }
 }
 
+/// Says that it is over also when the test fails half way, or the apps would go on for ever.
+struct Over<'a>(&'a AtomicBool);
+
+impl Drop for Over<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 /// The two apps each save something of their own kind over and over while the
 /// date is set and taken out. An app may undo what the other app did between its
 /// reading and its saving, as at the reference, but never the date, and what one
@@ -306,13 +317,15 @@ fn whatever_is_saved_beside_a_birth_date_is_read_as_it_was_saved() {
 #[test]
 fn a_birth_date_set_while_apps_save_is_there_and_nothing_is_doubled() {
     let server = start("review40-at-once");
-    let done = AtomicBool::new(false);
+    let (done, begun) = (AtomicBool::new(false), AtomicUsize::new(0));
+    // How often each app has saved.
+    let saved = [AtomicUsize::new(0), AtomicUsize::new(0)];
     let mut rng = Rng::new(seed());
     let today = Day::at(now() * 1_000_000).unwrap();
     bring(&server, &[json!({"$type": "com.example.kept"})]);
     std::thread::scope(|scope| {
         for (name, app) in [("one", 0), ("two", 1)] {
-            let (server, done) = (&server, &done);
+            let (server, done, begun, saved) = (&server, &done, &begun, &saved[app]);
             scope.spawn(move || {
                 let app = if app == 0 {
                     by_password(server)
@@ -322,6 +335,12 @@ fn a_birth_date_set_while_apps_save_is_there_and_nothing_is_doubled() {
                 let kind = format!("app.bsky.actor.defs#{name}");
                 let mut n = 0;
                 while !done.load(Ordering::SeqCst) {
+                    // Five for each of the 150 dates at the most, whichever is the faster: the
+                    // server remembers 2,048 proofs of a session, and each of these takes two.
+                    if n >= 5 * begun.load(Ordering::SeqCst).min(150) {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        continue;
+                    }
                     n += 1;
                     let mut list = read(&app);
                     assert!(list.iter().filter(|p| p["$type"] == AGE).count() <= 1);
@@ -330,11 +349,21 @@ fn a_birth_date_set_while_apps_save_is_there_and_nothing_is_doubled() {
                     list.push(json!({"$type": kind, "n": n}));
                     let reply = save(&app, &list);
                     assert_eq!(reply.status, 200, "{}", reply.text());
+                    saved.store(n, Ordering::SeqCst);
                 }
-                assert!(n > 20, "{n}");
             });
         }
-        for _ in 0..150 {
+        let _over = Over(&done);
+        let mut began = Instant::now();
+        // And then until both have saved more than twenty times beside them.
+        for n in 0.. {
+            if n < 150 {
+                began = Instant::now();
+            } else if saved.iter().all(|n| n.load(Ordering::SeqCst) > 20) {
+                break;
+            }
+            assert!(began.elapsed() < patience(), "{saved:?}");
+            begun.fetch_add(1, Ordering::SeqCst);
             let (on, _) = some_day(&mut rng, today);
             birth_date(&server, Some(&on));
             for _ in 0..3 {
@@ -350,6 +379,5 @@ fn a_birth_date_set_while_apps_save_is_there_and_nothing_is_doubled() {
             birth_date(&server, None);
             assert!(!kept(&server).iter().any(|p| p["$type"] == DETAILS));
         }
-        done.store(true, Ordering::SeqCst);
     });
 }

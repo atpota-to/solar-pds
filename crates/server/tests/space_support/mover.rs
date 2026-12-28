@@ -12,7 +12,6 @@ use solarpds_syntax::{Did, SpaceRef, Tid};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::TcpStream;
-use std::time::Duration;
 
 /// Leave for everything in every space of the rooms here.
 pub const ALL: &str = "atproto space:com.example.room?authority=*&collection=*\
@@ -128,9 +127,7 @@ pub fn bring(session: &Session<'_>, method: &str, body: &[u8]) -> Reply {
         let mut stream = begin(session, method, Some(body.len() as u64));
         // All of it is there before any of it is taken in, and a large one takes
         // ten seconds of that, where nothing else runs.
-        stream
-            .set_read_timeout(Some(Duration::from_secs(180)))
-            .unwrap();
+        stream.set_read_timeout(Some(patience() * 9)).unwrap();
         // A refusal can come before all of it has gone.
         let _ = stream.write_all(body);
         session.app.heed(read_reply(&mut stream, false))

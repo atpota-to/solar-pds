@@ -19,6 +19,7 @@ use solarpds_space::star::{self, Item, LIMITS, Reader};
 use solarpds_space::{Commit, CommitError, SetHash};
 use solarpds_store::space::{ArchiveError, SpaceError, SpaceHead, SpaceWrite, archive_head};
 use solarpds_store::{Error, Store};
+use solarpds_testkit::run::patience;
 use solarpds_testkit::{Rng, hex, read_json_vector};
 use space_support::{
     ALICE, BOB, FAR, START, account, check_whole, on_disk, path, put, record, space, uri,
@@ -26,6 +27,7 @@ use space_support::{
 use std::collections::BTreeMap;
 use std::io::{self, Read, Seek, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Instant;
 
 /// Whose archives the reference's are, and of which space.
 const THEIRS: &str = "did:plc:aaaabbbbccccddddeeeeffff";
@@ -475,7 +477,13 @@ fn an_archive_is_of_one_moment_however_the_repo_is_written_to_meanwhile() {
             }
         });
         let alice = other.account(ALICE).unwrap().unwrap();
-        for _ in 0..25 {
+        let mut began = Instant::now();
+        // And then until as many were written, however slow the disk is.
+        while revs.len() < 25 || commits.load(Ordering::Relaxed) <= 25 {
+            if revs.len() < 25 {
+                began = Instant::now();
+            }
+            assert!(began.elapsed() < patience(), "hardly anything is written");
             let mut out = Vec::new();
             let head = other
                 .snapshot(|store| {
@@ -495,6 +503,5 @@ fn an_archive_is_of_one_moment_however_the_repo_is_written_to_meanwhile() {
     });
     let first = revs[0];
     assert!(revs.iter().any(|rev| *rev != first), "nothing was written");
-    assert!(commits.load(Ordering::Relaxed) > 25);
     check_whole(&Connection::open(&db).unwrap());
 }

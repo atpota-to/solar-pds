@@ -20,7 +20,7 @@ use solarpds_space::Commit;
 use solarpds_syntax::SpaceRef;
 use space_support::oauth::{Client, Reply, now};
 use space_support::syncer::{Mac, Syncer};
-use space_support::{Person, Server, World, start};
+use space_support::{Over, Person, Server, World, start};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Ann, who has a repo in a space of Kay's, whose host is somewhere else.
@@ -625,18 +625,20 @@ fn an_answer_and_its_mac_are_of_one_moment_however_much_is_written() {
             let app = Client::public(1);
             let own = Own::of(&scene.server, &scene.ann, &app, &scene.space);
             own.put("one", "at the start");
-            for n in 0.. {
+            // Not as fast as it could be, and no more than this: the server remembers 2,048
+            // proofs of a session, and each write takes one. A reader that is slower than
+            // that goes on with what is there.
+            for n in 0..900 {
                 if done.load(Ordering::SeqCst) {
                     return n;
                 }
-                // Not as fast as it could be, or the server has had enough of
-                // it before the reader is done.
                 std::thread::sleep(std::time::Duration::from_millis(4));
                 own.put("one", &format!("{n}"));
                 own.put(&format!("n{}", n % 7), &format!("{n}"));
             }
-            0
+            900
         });
+        let ends = Over(&done);
         let visit = scene.visit(3);
         space_support::until("nothing is written", || {
             visit.get("getLatestCommit", &[], Some(Mac::Commit)).status == 200
@@ -689,7 +691,7 @@ fn an_answer_and_its_mac_are_of_one_moment_however_much_is_written() {
             assert_eq!(record["cid"], cid);
             assert!(over.contains(&cid), "{over}");
         }
-        done.store(true, Ordering::SeqCst);
+        drop(ends);
         assert!(writer.join().unwrap() > 0);
         assert!(
             seen.len() > 5,
