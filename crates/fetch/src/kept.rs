@@ -18,6 +18,7 @@
 //! No thread belongs to this and no timer. What nobody has used for too long is closed when
 //! the next request comes by, or by whoever calls [`Kept::tidy`].
 
+use crate::public::{PUBLIC, held, public_target};
 use crate::{
     ANYWHERE, Answer, Error, Head, Limits, Reach, ReadWrite, Target, ask, dial, request_head,
     request_to, target,
@@ -47,6 +48,9 @@ struct Idle {
     tls: bool,
     host: String,
     port: u16,
+    /// Whether it could only go where anyone could. Who asks within those bounds is given
+    /// no other, or it would lead past them, and who asks without has settings of their own.
+    guarded: bool,
     /// When it was put away.
     since: Instant,
     input: Box<dyn ReadWrite>,
@@ -84,6 +88,21 @@ impl Kept {
         self.request_to(method, &target, headers, body, limits, &ANYWHERE)
     }
 
+    /// [`Kept::request`] for an address that a stranger may have chosen, within the bounds of
+    /// [`request_public`](crate::request_public) but for the length of the URL, which is the
+    /// caller's to see to.
+    pub fn request_public(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+        limits: &Limits,
+    ) -> Result<Answer, Error> {
+        let target = public_target(url)?;
+        self.request_to(method, &target, headers, body, &held(limits), &PUBLIC)
+    }
+
     /// [`Kept::request`], of a URL already taken apart, within `reach`.
     pub(crate) fn request_to(
         &self,
@@ -101,7 +120,7 @@ impl Kept {
         let request = request_head(method, target, headers, None, "")?;
         let ask = |input: &mut dyn ReadWrite| ask(input, &request, None, target, limits, reach);
         let mut begun = None;
-        if let Some(mut input) = self.take(target, limits) {
+        if let Some(mut input) = self.take(target, limits, reach) {
             match ask(&mut *input) {
                 Ok(head) if head.status != 408 => begun = Some((head, input)),
                 // An end, an error, or the 408 that nobody in particular was told.
@@ -128,7 +147,7 @@ impl Kept {
         let (answer, mut body) = head.opened(input, false, limits.max_answer)?.whole()?;
         // The look also has rustls give back the room that it took for the answer.
         if left_over == Some(&*body.buf) && is_ready(&mut *body.input, limits) {
-            self.put(target, body.input);
+            self.put(target, reach, body.input);
         }
         Ok(answer)
     }
@@ -144,14 +163,19 @@ impl Kept {
     }
 
     /// Of the connections there, the one used last that is still good.
-    fn take(&self, target: &Target<'_>, limits: &Limits) -> Option<Box<dyn ReadWrite>> {
-        let there = (target.tls, target.host, target.port);
+    fn take(
+        &self,
+        target: &Target<'_>,
+        limits: &Limits,
+        reach: &Reach,
+    ) -> Option<Box<dyn ReadWrite>> {
+        let there = (target.tls, target.host, target.port, reach.is_guarded());
         loop {
             let mut input = {
                 let mut all = self.all();
                 let at = all
                     .iter()
-                    .rposition(|idle| (idle.tls, &*idle.host, idle.port) == there)?;
+                    .rposition(|idle| (idle.tls, &*idle.host, idle.port, idle.guarded) == there)?;
                 all.remove(at).input
             };
             if is_ready(&mut *input, limits) {
@@ -161,7 +185,7 @@ impl Kept {
     }
 
     /// Keeps a connection, in place of the one that has waited longest if there are too many.
-    fn put(&self, target: &Target<'_>, input: Box<dyn ReadWrite>) {
+    fn put(&self, target: &Target<'_>, reach: &Reach, input: Box<dyn ReadWrite>) {
         let mut all = self.all();
         if all.len() >= MOST {
             all.remove(0);
@@ -170,6 +194,7 @@ impl Kept {
             tls: target.tls,
             host: target.host.to_owned(),
             port: target.port,
+            guarded: reach.is_guarded(),
             since: Instant::now(),
             input,
         });

@@ -19,9 +19,9 @@ use crate::oauth::{self, Memory, Said};
 use crate::respond::{
     App, Auth, Body, Call, FEED_SKELETON, MAX_PROXY_ANSWER, MAX_PROXY_BODY, Needs, ProxyCall,
     Response, Takes, answer_procedure, authenticate_call, begin_upload, body_refused, failed,
-    feed_generator, finish_upload, forwarded_for, log, not_passed_back, passed_back, prepare_proxy,
-    private, procedure_call, proxy_call, refusal, respond_with, sign_proxy, upload_failed,
-    write_response_head, write_whole_response, writes_closed,
+    feed_generator, find_service, finish_upload, forwarded_for, log, not_passed_back, passed_back,
+    prepare_proxy, private, procedure_call, proxy_call, refusal, respond_with, sign_proxy,
+    upload_failed, write_response_head, write_whole_response, writes_closed,
 };
 use crate::space::{self, Notifier};
 use solarpds_fetch::Kept;
@@ -67,7 +67,8 @@ pub struct Limits {
     /// is fetched, since its size is not known, and as its own size from
     /// then until the client has all of it. A request that would go over
     /// waits up to [`Limits::proxy_wait`] for room, and is then told the
-    /// server is busy.
+    /// server is busy. Services whose address was looked up may have half of
+    /// it at most, so that one which never answers leaves the others theirs.
     pub max_proxied: usize,
     /// How long a request for another service waits for room.
     pub proxy_wait: Duration,
@@ -139,12 +140,26 @@ pub struct Limits {
     pub send_buffer: usize,
 }
 
+/// [`Limits::max_proxied`] as it is if nobody says otherwise.
+const MAX_PROXIED: usize = 8;
+
+/// How many of the largest answers those of services whose address was looked
+/// up may take as much memory as, of `max_proxied` for all. An app can name any
+/// service there is, one that is slow or never answers too, and the services
+/// that this server was told of are to go on beside it.
+const fn looked_up(max_proxied: usize) -> usize {
+    if max_proxied > 1 { max_proxied / 2 } else { 1 }
+}
+
+/// The same with the usual limits: how many such services are asked at once.
+pub(crate) const MAX_LOOKED_UP: usize = looked_up(MAX_PROXIED);
+
 impl Default for Limits {
     fn default() -> Self {
         Limits {
             max_connections: 64,
             max_streams: 4,
-            max_proxied: 8,
+            max_proxied: MAX_PROXIED,
             proxy_wait: Duration::from_secs(10),
             kept: Duration::from_secs(90),
             stall: Duration::from_secs(2),
@@ -283,9 +298,9 @@ struct Shared {
     turned_away: Mutex<TurnedAway>,
     /// The store's `data_version` when it was last looked at for news.
     version: Mutex<Option<i64>>,
-    /// Requests being passed on to another service, and where those waiting
-    /// for a turn wait.
-    proxying: Mutex<usize>,
+    /// The memory for answers from other services that is taken, and where
+    /// those waiting for some wait.
+    proxying: Mutex<Proxying>,
     proxy_turn: Condvar,
     /// Connections to the services that requests are passed on to, each kept
     /// for the next request.
@@ -296,12 +311,23 @@ struct Shared {
     looking: Mutex<Looking>,
 }
 
+/// How much memory answers from other services take, in bytes.
+#[derive(Default)]
+struct Proxying {
+    /// All of them.
+    all: usize,
+    /// Those of services whose address was looked up.
+    looked_up: usize,
+}
+
 /// A share of the memory for answers from other services: 2 MiB while the
 /// answer is fetched, then the answer's own size until it has been sent.
 /// Given back when dropped.
 struct ProxyTurn<'a> {
     shared: &'a Shared,
     held: usize,
+    /// Whether the service's address was looked up.
+    looked_up: bool,
 }
 
 impl ProxyTurn<'_> {
@@ -314,7 +340,11 @@ impl ProxyTurn<'_> {
                 .proxying
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            *reserved = reserved.saturating_sub(self.held - size);
+            let back = self.held - size;
+            reserved.all = reserved.all.saturating_sub(back);
+            if self.looked_up {
+                reserved.looked_up = reserved.looked_up.saturating_sub(back);
+            }
             self.held = size;
             self.shared.proxy_turn.notify_all();
         }
@@ -323,13 +353,7 @@ impl ProxyTurn<'_> {
 
 impl Drop for ProxyTurn<'_> {
     fn drop(&mut self) {
-        let mut reserved = self
-            .shared
-            .proxying
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *reserved = reserved.saturating_sub(self.held);
-        self.shared.proxy_turn.notify_all();
+        self.shrink(0);
     }
 }
 
@@ -377,10 +401,16 @@ impl Shared {
         }
     }
 
-    /// Waits for a turn to pass a request on, up to [`Limits::proxy_wait`].
-    fn proxy_turn(&self) -> Option<ProxyTurn<'_>> {
-        let budget = self.limits.max_proxied.saturating_mul(MAX_PROXY_ANSWER);
-        let fits = |reserved: &usize| reserved.saturating_add(MAX_PROXY_ANSWER) <= budget;
+    /// Waits for a turn to pass a request on, up to [`Limits::proxy_wait`],
+    /// to a service whose address was `looked_up` or to another.
+    fn proxy_turn(&self, looked_up: bool) -> Option<ProxyTurn<'_>> {
+        let most = self.limits.max_proxied;
+        let room = |held: usize, answers: usize| {
+            held.saturating_add(MAX_PROXY_ANSWER) <= answers.saturating_mul(MAX_PROXY_ANSWER)
+        };
+        let fits = |held: &Proxying| {
+            room(held.all, most) && (!looked_up || room(held.looked_up, self::looked_up(most)))
+        };
         let reserved = self.proxying.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut reserved, _) = self
             .proxy_turn
@@ -389,10 +419,14 @@ impl Shared {
         if !fits(&reserved) {
             return None;
         }
-        *reserved += MAX_PROXY_ANSWER;
+        reserved.all += MAX_PROXY_ANSWER;
+        if looked_up {
+            reserved.looked_up += MAX_PROXY_ANSWER;
+        }
         Some(ProxyTurn {
             shared: self,
             held: MAX_PROXY_ANSWER,
+            looked_up,
         })
     }
 
@@ -915,7 +949,7 @@ fn serve_with(
         subscribers: Mutex::new(Subscribers::default()),
         turned_away: Mutex::new(TurnedAway::default()),
         version: Mutex::new(None),
-        proxying: Mutex::new(0),
+        proxying: Mutex::default(),
         proxy_turn: Condvar::new(),
         kept: Kept::up_to(limits.kept),
         not_passed_on: Mutex::new(Said::new()),
@@ -2784,6 +2818,19 @@ fn run_proxy<'a>(
         Ok(prepared) => prepared,
         Err(refused) => return Ok((*refused, no_body, None)),
     };
+    // Then where it goes, if that is not known: without the store, and with no
+    // turn that another request may be waiting for.
+    let mut found = None;
+    if let Some(named) = &prepared.to_find {
+        let office = space::Office::new(&shared.app, &shared.oauth, &shared.notifier);
+        match find_service(office, &prepared.auth.account.did, named) {
+            Ok(origin) => {
+                prepared.url.insert_str(0, &origin);
+                found = Some(origin);
+            }
+            Err(refused) => return Ok((*refused, no_body, None)),
+        }
+    }
     // Only a procedure's body is passed on. Any other request's body is
     // left unread, and the connection ends with the answer.
     let (body, whole_body) = if prepared.method == "POST" {
@@ -2809,7 +2856,7 @@ fn run_proxy<'a>(
     } else {
         (Vec::new(), no_body)
     };
-    let Some(mut turn) = shared.proxy_turn() else {
+    let Some(mut turn) = shared.proxy_turn(found.is_some()) else {
         return Ok((
             refusal(
                 503,
@@ -2855,20 +2902,28 @@ fn run_proxy<'a>(
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    let response = match shared.kept.request(
-        prepared.method,
-        &prepared.url,
-        &headers,
-        &body,
-        &fetch_limits,
-    ) {
+    let (method, url) = (prepared.method, &*prepared.url);
+    let sent = if found.is_some() {
+        // Nobody here chose it, so all of the answer has to be there by then.
+        let limits = solarpds_fetch::Limits {
+            deadline: Some(Instant::now() + limits.write),
+            ..fetch_limits
+        };
+        let outside = &shared.oauth.outside;
+        outside.pass_on(&shared.kept, method, url, &headers, &body, &limits)
+    } else {
+        let kept = &shared.kept;
+        kept.request(method, url, &headers, &body, &fetch_limits)
+    };
+    let response = match sent {
         Ok(answer) => {
             // From now on the answer is held at its own size.
             turn.shrink(answer.body.len().saturating_add(1024));
             passed_back(answer)
         }
         Err(e) => {
-            shared.could_not_pass_on(&format!("passing on {}", call.nsid), &e);
+            let to = found.map_or(String::new(), |origin| format!(" to {origin}"));
+            shared.could_not_pass_on(&format!("passing on {}{to}", call.nsid), &e);
             turn.shrink(0);
             not_passed_back(&e)
         }

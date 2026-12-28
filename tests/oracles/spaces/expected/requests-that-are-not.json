@@ -199,6 +199,36 @@
   },
   "status": 200
  },
+ "a method for a service whose DID nobody has": {
+  "error": "InvalidRequest",
+  "message": "could not resolve proxy did",
+  "status": 400
+ },
+ "a method for a service whose server says it has no such DID": {
+  "error": "InvalidRequest",
+  "message": "could not resolve proxy did",
+  "status": 400
+ },
+ "a method for a service whose DID does not name it": {
+  "error": "InvalidRequest",
+  "message": "could not resolve proxy did service url",
+  "status": 400
+ },
+ "a method for a service whose DID names it in capitals": {
+  "error": "InvalidRequest",
+  "message": "could not resolve proxy did service url",
+  "status": 400
+ },
+ "a method for a service of a DID of a kind nobody knows": {
+  "error": "InternalServerError",
+  "message": "Internal Server Error",
+  "status": 500
+ },
+ "a method for a service whose server does not answer": {
+  "error": "InternalServerError",
+  "message": "Internal Server Error",
+  "status": 500
+ },
  "a session that has ended": {
   "error": "ExpiredToken",
   "message": "Token has expired",

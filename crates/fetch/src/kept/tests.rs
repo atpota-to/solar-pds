@@ -411,11 +411,11 @@ fn is_good_after(act: impl FnOnce(Accepted) -> Option<Accepted> + Send + 'static
         timed.pace = Some(Pace::from_now(Duration::ZERO));
     }
     let target = target(&url).unwrap();
-    let taken = kept.take(&target, &limits());
+    let taken = kept.take(&target, &limits(), &reach());
     assert_eq!(how_many(&kept), 0);
     let good = taken.is_some();
     if let Some(input) = taken {
-        kept.put(&target, input);
+        kept.put(&target, &reach(), input);
         assert_eq!(get(&kept, &url, &limits()).unwrap(), "hi");
         assert_eq!(how_many(&kept), 1);
     }
@@ -899,6 +899,70 @@ fn another_place_never_gets_a_connection_that_leads_elsewhere() {
         }
         assert_eq!((stand.connections(), another.connections()), (3, 1));
     }
+}
+
+/// Nor does whoever may only go where anyone could get one that was opened without that
+/// bound, or the other way about, though both lead to one name and port.
+#[test]
+fn a_connection_opened_under_one_rule_is_never_used_under_the_other() {
+    let stand = Stand::start(true, |_, _| stays(HI));
+    let kept = none_kept();
+    let url = stand.url("/");
+    let guarded = Reach {
+        allowed: Some(|_| true),
+        ..reach()
+    };
+    let get = |reach: &Reach| {
+        let target = target(&url).unwrap();
+        let got = kept.request_to("GET", &target, &[], &[], &limits(), reach);
+        assert_eq!(got.unwrap().status, 200);
+        (stand.connections(), how_many(&kept))
+    };
+    assert_eq!(get(&reach()), (1, 1));
+    assert_eq!(get(&guarded), (2, 2));
+    // Each is still there for its own, whichever was used last.
+    for rule in [&guarded, &reach(), &reach(), &guarded] {
+        assert_eq!(get(rule), (2, 2));
+    }
+    // With only the other kind there, a new one is opened, whichever is there.
+    for (there, asks) in [(guarded.allowed, None), (None, guarded.allowed)] {
+        kept.all().clear();
+        let before = stand.connections();
+        for allowed in [there, asks] {
+            get(&Reach { allowed, ..reach() });
+        }
+        assert_eq!(stand.connections(), before + 2);
+    }
+}
+
+/// What whoever has a DID wrote in its document is asked only where anyone could go, over
+/// kept connections too, and a long question is no reason to refuse it.
+#[test]
+fn an_address_a_stranger_gave_is_held_to_the_bounds_for_those() {
+    let kept = none_kept();
+    let ask = |url: &str, limits: &Limits| {
+        let got = kept.request_public("GET", url, &[], &[], limits);
+        got.unwrap_err()
+    };
+    for url in [
+        "http://a.example.com/",
+        "https://a.example.com:8443/",
+        "https://127.0.0.1/",
+        "https://localhost/",
+        "https://printer.local/",
+    ] {
+        let why = ask(url, &limits());
+        assert!(matches!(why, Error::NotPublic(_)), "{url}: {why:?}");
+    }
+    // Were the length a reason to refuse it, that would be `Url`. The time is over before a
+    // name is looked up, so nobody is asked.
+    let long = format!("https://a.example.com/?uris={}", "a".repeat(8000));
+    let over = Limits {
+        deadline: Some(Instant::now()),
+        ..limits()
+    };
+    let why = ask(&long, &over);
+    assert!(matches!(why, Error::Connect(_)), "{why:?}");
 }
 
 /// Nobody uses one that has waited for too long, and whoever comes by has it closed.

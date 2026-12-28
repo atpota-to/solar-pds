@@ -745,11 +745,12 @@ fn what_is_refused_before_anything_is_sent() {
             format!("{auth}atproto-proxy: did:web:a#b#c\r\n"),
             (400, "InvalidRequest"),
         ),
-        // A service whose address this server was not given.
+        // A service whose address this server was not given, and whose DID
+        // names a place that is never asked: `proxy_found.rs` has the rest.
         (
             "app.bsky.feed.getTimeline",
             format!("{auth}atproto-proxy: did:web:elsewhere.test#bsky_appview\r\n"),
-            (400, "InvalidRequest"),
+            (503, "ServiceUnavailable"),
         ),
         // Moderation tools with no moderation service named.
         (

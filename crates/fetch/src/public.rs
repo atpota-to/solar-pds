@@ -34,7 +34,7 @@ const WHOLE: Duration = Duration::from_secs(30);
 const MAX_URL: usize = 2048;
 
 /// Only where anyone could go.
-static PUBLIC: Reach = Reach {
+pub(crate) static PUBLIC: Reach = Reach {
     lookup: system_lookup,
     lookups: {
         static LOOKUPS: Lookups = Lookups::up_to(MAX_LOOKUPS);
@@ -131,12 +131,15 @@ fn request_within(
     limits: &Limits,
     reach: &Reach,
 ) -> Result<Answer, Error> {
+    if url.len() > MAX_URL {
+        return Err(Error::Url);
+    }
     let target = public_target(url)?;
     request_to(method, &target, headers, body, &held(limits), reach)
 }
 
 /// These limits, with a deadline if they had none.
-fn held(limits: &Limits) -> Limits {
+pub(crate) fn held(limits: &Limits) -> Limits {
     Limits {
         deadline: limits.deadline.or_else(|| Some(Instant::now() + WHOLE)),
         ..*limits
@@ -144,10 +147,7 @@ fn held(limits: &Limits) -> Limits {
 }
 
 /// A URL taken apart, if it is one a stranger may name.
-fn public_target(url: &str) -> Result<Target<'_>, Error> {
-    if url.len() > MAX_URL {
-        return Err(Error::Url);
-    }
+pub(crate) fn public_target(url: &str) -> Result<Target<'_>, Error> {
     let target = target(url).ok_or(Error::Url)?;
     // Anything else in a path would be written with `%`, and a fragment is
     // not for the server. A port is digits, though what reads numbers takes

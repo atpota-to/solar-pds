@@ -130,6 +130,20 @@ export const KEPT = [
     why: 'a name under those of spaces is never handed on to the AppView, which has no part in them',
   },
 
+  // ── Services that cannot be found ──
+  {
+    chapter: 'requests that are not',
+    step: 'a method for a service of a DID of a kind nobody knows',
+    answer: { ...refusal(400, 'InvalidRequest'), message: 'could not resolve proxy did' },
+    why: 'whoever names it is at fault, as with one that nobody has. The reference fails at it',
+  },
+  {
+    chapter: 'requests that are not',
+    step: 'a method for a service whose server does not answer',
+    answer: refusal(503, 'ServiceUnavailable'),
+    why: 'nothing is known of it, and the same request may be good later. The reference fails at it, which an app may take for a fault of its own server',
+  },
+
   // ── Requests that are not ──
   {
     chapter: 'requests that are not',

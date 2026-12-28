@@ -11,16 +11,17 @@
 //! service and that one method, valid for a minute, and sends the request
 //! on with it. The answer comes back as it was given.
 //!
-//! Only services this server has been told the address of are reached. The
-//! reference also resolves any other DID to find its service; that is not
-//! done here yet, and such a request is refused with a reason.
+//! This server has been told the address of a few services. Any other is looked
+//! up in the document of its DID, see [`find`], and is then asked only where
+//! anyone could go, since whoever has the DID says where that is.
 
 use super::auth::{self, Auth, Credentials, Needs};
 use super::own::{self, GET_RECORD, RESOLVE_HANDLE};
 use super::procedure::{self, GET_PREFERENCES, PUT_PREFERENCES};
 use super::{App, Failure, Response, field, internal, invalid};
 use crate::moving;
-use crate::oauth::unix_secs;
+use crate::oauth::{Errand, HOW_ASKED, unix_secs};
+use crate::space::{Office, Unknown, identity, short};
 use solarpds_http::{Request, single};
 use solarpds_store::Account;
 use solarpds_syntax::{AtIdentifier, Did, Nsid, RecordKey};
@@ -105,8 +106,12 @@ pub(crate) struct Prepared {
     /// The method to send it with: `HEAD` goes as `GET`, so that the length
     /// sent back is the body's.
     pub method: &'static str,
-    /// Where to send it.
+    /// Where to send it. If the service has yet to be found, this is what comes
+    /// after its address.
     pub url: String,
+    /// The service, as `did#service`, if this server does not know its address
+    /// and it is to be [found](find).
+    pub to_find: Option<String>,
     /// The headers to send, short of the service token.
     pub headers: Vec<(String, String)>,
     /// Who it is from.
@@ -288,13 +293,11 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
             "a method's name is passed on only in its normal form, lowercase but for its last part",
         ));
     }
-    let base = app.service(&target).ok_or_else(|| {
-        invalid(format!(
-            "{target} is not a service this server knows the address of: it reaches only \
-             those it is configured with"
-        ))
-    })?;
-    let mut url = format!("{}/xrpc/{lxm}", base.trim_end_matches('/'));
+    let base = app.service(&target);
+    let mut url = format!(
+        "{}/xrpc/{lxm}",
+        base.unwrap_or_default().trim_end_matches('/')
+    );
     if let Some(query) = &call.query {
         url.push('?');
         url.push_str(query);
@@ -317,6 +320,7 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
     Ok(Prepared {
         method,
         url,
+        to_find: base.is_none().then(|| target.to_string()),
         headers,
         auth,
         aud: did.to_owned(),
@@ -324,6 +328,37 @@ pub(crate) fn prepare(app: &App, call: &ProxyCall) -> Result<Prepared, Failure> 
         feed,
         unsigned,
     })
+}
+
+/// Where the service `named`, a `did#service`, is, by the document of its DID,
+/// for an app of the account `who`: what its URLs begin with. Whatever this
+/// server can refuse a request for by itself it has refused before.
+///
+/// The names in the document are gone by letter for letter, as in the
+/// reference. An address there may be this server's own, as it is for the
+/// accounts here. That is refused: the request would go out to the router to
+/// come back as a stranger's.
+pub(super) fn find(office: Office<'_>, who: &str, named: &str) -> Result<String, Failure> {
+    let no_did = || invalid("could not resolve proxy did");
+    let (did, _) = named_service(named)?;
+    let id = named.get(did.len()..).unwrap_or_default();
+    let mut errand = Errand::for_a_service(office.memory, short(&[who]), short(&[did]));
+    let did = Did::new(did).map_err(|_| no_did())?;
+    let found = identity(office, &mut errand, did, false).map_err(|why| match why {
+        Unknown::Nobody => no_did(),
+        Unknown::NotNow(failure) => failure,
+    })?;
+    let no_url = "could not resolve proxy did service url";
+    match found.origin(id) {
+        Some(origin) if origin == office.memory.origin => {
+            Err(invalid(format!("{no_url}: it is at this server")))
+        }
+        Some(origin) => Ok(origin),
+        None if found.services.iter().any(|service| service.id == id) => {
+            Err(invalid(format!("{no_url}: {HOW_ASKED}")))
+        }
+        None => Err(invalid(no_url)),
+    }
 }
 
 /// Checks that whoever `auth` is may have `lxm` passed on to `target`, the

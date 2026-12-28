@@ -48,7 +48,8 @@ mod whole;
 mod writes;
 
 pub(crate) use caller::ServiceToken;
-pub(crate) use memory::SpaceMemory;
+pub(crate) use identities::{Unknown, identity};
+pub(crate) use memory::{SpaceMemory, short};
 pub(crate) use moving::{receive, rewind};
 pub(crate) use notifier::{Lines, Notifier, Room};
 

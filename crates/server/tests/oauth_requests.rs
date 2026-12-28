@@ -837,6 +837,36 @@ fn a_method_by_another_name_is_not_answered_here() {
     assert_eq!(records(&server, POST), 0);
 }
 
+/// A service that this server has no address of has to be looked up. That is done only for
+/// an app that may ask it, by the name the scope has for it.
+#[test]
+fn a_service_is_looked_up_only_for_an_app_that_may_ask_it() {
+    let (server, stand) = start_with_stand("oauth-looked-up");
+    let service = "did:web:feeds.example.com#bsky_fg";
+    let lxm = "com.example.getThing";
+    let to = format!("atproto-proxy: {service}\r\n");
+    let document = "https://feeds.example.com/.well-known/did.json";
+    let world = &server.world;
+    for scope in [
+        "atproto".to_owned(),
+        format!("atproto {}", rpc(lxm, APPVIEW)),
+        format!("atproto {}", rpc(lxm, "did:web:feeds.example.com#other")),
+        format!("atproto {}", rpc("com.example.getOther", service)),
+    ] {
+        let app = App::new(&server, &scope);
+        world.asked();
+        missing(&app.ask("GET", lxm, &to, ""), &rpc(lxm, service), &scope);
+        assert!(world.asked().is_empty(), "{scope}");
+    }
+    let app = App::new(&server, &format!("atproto {}", rpc(lxm, service)));
+    world.asked();
+    // There is nothing at that address.
+    let reply = app.ask("GET", lxm, &to, "");
+    assert_eq!(reply.error(), (503, "ServiceUnavailable".into()));
+    assert_eq!(world.asked(), [document]);
+    assert_eq!(stand.seen().len(), 0);
+}
+
 #[test]
 fn naming_a_service_does_not_change_who_answers_a_method_kept_here() {
     let (server, stand) = start_with_stand("oauth-proxy-header");
@@ -1151,8 +1181,9 @@ fn leave_to_ask_its_own_service_anything_does_not_reach_the_preferences_kept_her
         assert_eq!(sent.body, body.as_bytes());
         assert_eq!(sent.service_token()["aud"], "did:web:service.example.com");
         assert_eq!(sent.service_token()["lxm"], *nsid);
+        // Nor are they shown where that service cannot be found.
         let reply = ask(unknown);
-        assert_eq!(reply.error(), (400, "InvalidRequest".into()), "{name}");
+        assert_eq!(reply.error(), (503, "ServiceUnavailable".into()), "{name}");
         // Those kept here are the default AppView's in name.
         missing(&ask(APPVIEW), &rpc(&nsid, APPVIEW), name);
         missing(

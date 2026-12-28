@@ -205,7 +205,7 @@ const MOST_OFF: usize = 1024;
 
 /// A name as the tables here keep it: the first eight bytes of the hash of
 /// its parts, each with its length before it.
-pub(super) fn short(parts: &[&str]) -> u64 {
+pub(crate) fn short(parts: &[&str]) -> u64 {
     let [a, b, c, d, e, f, g, h, ..] = joined(parts);
     u64::from_be_bytes([a, b, c, d, e, f, g, h])
 }

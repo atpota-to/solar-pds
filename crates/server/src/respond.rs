@@ -1576,6 +1576,16 @@ pub(crate) fn prepare_proxy(app: &App, call: &ProxyCall) -> Result<Prepared, Box
     proxy::prepare(app, call).map_err(|failure| Box::new(failed(&failure)))
 }
 
+/// Finds the service `named`, which this server does not know the address of, for the
+/// account `who`: what its URLs begin with. The store has to be free.
+pub(crate) fn find_service(
+    office: crate::space::Office<'_>,
+    who: &str,
+    named: &str,
+) -> Result<String, Box<Response>> {
+    proxy::find(office, who, named).map_err(|failure| Box::new(failed(&failure)))
+}
+
 /// Adds the service token to a request for another service.
 pub(crate) fn sign_proxy(app: &App, prepared: &mut Prepared) -> Result<(), Box<Response>> {
     proxy::sign(app, prepared).map_err(|failure| Box::new(failed(&failure)))

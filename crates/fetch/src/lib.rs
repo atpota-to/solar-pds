@@ -11,12 +11,12 @@
 //! connect, the time any read or write may wait, the size of the answer
 //! and, for who sets one, the moment the whole of it must be over.
 //!
-//! [`request`], [`open`] and [`Kept`] go wherever they are told, for addresses
-//! the owner gave. [`request_public`] and [`request_for_spaces`] are for one a
-//! stranger gave, and go only where anyone could. No redirect is ever
-//! followed: one comes back as the answer. [`txt`] reads TXT records, which
-//! the standard library cannot. What answers say of this machine's clock is in
-//! [`clock`].
+//! [`request`], [`open`] and [`Kept::request`] go wherever they are told, for
+//! addresses the owner gave. [`request_public`], [`request_for_spaces`] and
+//! [`Kept::request_public`] are for one a stranger gave, and go only where
+//! anyone could. No redirect is ever followed: one comes back as the answer.
+//! [`txt`] reads TXT records, which the standard library cannot. What answers
+//! say of this machine's clock is in [`clock`].
 
 pub mod clock;
 mod deadline;
@@ -264,6 +264,13 @@ static ANYWHERE: Reach = Reach {
     own: |_| None,
     tls: tls_config,
 };
+
+impl Reach {
+    /// Whether it leads only where anyone could go.
+    fn is_guarded(&self) -> bool {
+        self.allowed.is_some()
+    }
+}
 
 /// The addresses the system gives for a name.
 fn system_lookup(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {

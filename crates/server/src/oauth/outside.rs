@@ -9,6 +9,7 @@
 
 use super::directory::Document;
 use super::{Memory, hold};
+use crate::serve::MAX_LOOKED_UP;
 use std::cmp::Ordering;
 use std::net::IpAddr;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -104,6 +105,26 @@ pub trait Outside: Send + Sync {
         Err(Trouble::Unreachable(
             "there is no way to ask that here".into(),
         ))
+    }
+
+    /// Passes a request on to a service whose address was looked up. `url` is there, so
+    /// whoever has its DID chose it, and it may go over one of the connections in `kept`.
+    /// Whatever is answered is given back.
+    ///
+    /// Whoever stands in for the network and has no such services need not write it: then
+    /// none can be reached.
+    fn pass_on(
+        &self,
+        kept: &solarpds_fetch::Kept,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+        limits: &solarpds_fetch::Limits,
+    ) -> Result<solarpds_fetch::Answer, solarpds_fetch::Error> {
+        let _ = (kept, method, url, headers, body, limits);
+        let why = std::io::Error::other("there is no way to ask that here");
+        Err(solarpds_fetch::Error::Connect(why))
     }
 }
 
@@ -278,6 +299,18 @@ impl Outside for Network {
             .map_err(|e| trouble(&e))
             .and_then(told)
     }
+
+    fn pass_on(
+        &self,
+        kept: &solarpds_fetch::Kept,
+        method: &str,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &[u8],
+        limits: &solarpds_fetch::Limits,
+    ) -> Result<solarpds_fetch::Answer, solarpds_fetch::Error> {
+        kept.request_public(method, url, headers, body, limits)
+    }
 }
 
 /// The turns anyone may have at once. A turn is mostly waiting and takes
@@ -290,8 +323,11 @@ const TURNS: usize = 8;
 const ALL_TURNS: usize = TURNS + 1;
 // Nor must names that never answer leave that one turn without a lookup. One
 // can hang for longer than the turn it was asked in, through the next and
-// into the one after.
-const _: () = assert!(solarpds_fetch::MAX_LOOKUPS >= 3 * ALL_TURNS);
+// into the one after. The same count has what is asked to find the services
+// that apps name, and what is then passed on to them.
+const _: () = assert!(
+    solarpds_fetch::MAX_LOOKUPS >= 3 * (ALL_TURNS + FOR_SERVICES.running.all + MAX_LOOKED_UP)
+);
 // The same for spaces and for the notices this server sends of them, which
 // have lookups of their own.
 const _: () = assert!(
@@ -336,7 +372,8 @@ pub(crate) struct Asker {
     /// Who it is for, by a short name of theirs, if it is about a space and
     /// they have shown who they are and are known there.
     pub known: Option<u64>,
-    /// The app that is asked, where it is one that manages a space.
+    /// The app that is asked, where it is one that manages a space, or the
+    /// service that is looked up.
     pub app: Option<u64>,
 }
 
@@ -490,6 +527,29 @@ pub(crate) const FOR_APPS: Bounds = Bounds {
     share_ms: u64::MAX,
 };
 
+/// For finding the services that the apps of the people here name to have
+/// requests passed on to. Nobody else can ask for that, so everyone who does is
+/// known, and none of it is for strangers.
+///
+/// An app may name one that never answers. Of what a person may have, one
+/// service has one fewer, as with the apps above: so it holds up nothing but
+/// itself. An app that is opened asks for many things at once of one service:
+/// the first finds it, and up to sixteen more wait for that.
+pub(crate) const FOR_SERVICES: Bounds = Bounds {
+    running: Places {
+        all: 6,
+        strangers: 0,
+        each: 2,
+    },
+    waiting: Places {
+        all: 64,
+        strangers: 0,
+        each: 17,
+    },
+    share: 300,
+    share_ms: u64::MAX,
+};
+
 // Whatever strangers do, and any one person who is known, the next who is
 // known can be asked about, or wait for it.
 const _: () = assert!(
@@ -497,6 +557,8 @@ const _: () = assert!(
         && FOR_SPACES.waiting.leave_one()
         && FOR_APPS.running.leave_one()
         && FOR_APPS.waiting.leave_one()
+        && FOR_SERVICES.running.leave_one()
+        && FOR_SERVICES.waiting.leave_one()
 );
 
 /// How many of this server's own notices are on their way at once.
@@ -777,7 +839,8 @@ pub(crate) struct Errand<'a> {
     way: Way<'a>,
     /// Who asks.
     asker: Asker,
-    /// The app that is asked just now, if it is one that manages a space.
+    /// The app that is asked just now, if it is one that manages a space, or
+    /// the service that this is to find.
     at_app: Option<u64>,
     /// When it began, by the memory's clock. What it reads is dated by this
     /// and not by when it came, so that nothing is ever thought newer than
@@ -826,6 +889,18 @@ impl<'a> Errand<'a> {
             way: Way::Spaces(&memory.space_turns),
             ..Errand::new(memory, from)
         }
+    }
+
+    /// One to find the service of `service`, a DID, for an app of the account
+    /// `who`. Both are short names.
+    pub(crate) fn for_a_service(memory: &'a Memory, who: u64, service: u64) -> Errand<'a> {
+        let mut errand = Errand {
+            way: Way::Held(&memory.service_turns),
+            at_app: Some(service),
+            ..Errand::new(memory, None)
+        };
+        errand.is_known(who);
+        errand
     }
 
     /// One of the server's own, which nobody asked for: a notice. It takes
@@ -900,6 +975,11 @@ impl<'a> Errand<'a> {
     fn until(&self) -> Option<Instant> {
         let turn = self.turn.as_ref().map(|turn| turn.until);
         turn.into_iter().chain(self.over).min()
+    }
+
+    /// Whether whatever it asks is asked in one turn, the PLC directory too.
+    pub(crate) fn has_one_turn(&self) -> bool {
+        matches!(self.way, Way::Held(_))
     }
 
     /// Waits for a turn, if it has none yet, and says when it must be over.

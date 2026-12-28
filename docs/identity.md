@@ -1228,4 +1228,5 @@ the refusal to sign has the document that its owner has to publish. The look at
   server looks at the operations of its accounts once a day, but only for what
   somebody has to see to.
   The documents of other people are looked up where spaces and
-  [OAuth](oauth.md) need them, `did:web` among them.
+  [OAuth](oauth.md) need them and for [services that apps
+  name](server.md#services-that-are-looked-up), `did:web` among them.

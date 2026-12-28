@@ -16,7 +16,7 @@ mod common;
 pub use common::TempDir;
 use serde_json::{Value, json};
 use solarpds_repo::{Curve, SigningKey, token};
-use solarpds_server::{App, Config, Limits, serve};
+use solarpds_server::{App, Config, Limits, Outside, serve};
 use solarpds_store::Store;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -188,6 +188,17 @@ pub fn start_with(
     services: &[(&str, String)],
     first: impl FnOnce(&Store),
 ) -> Server {
+    start_within(name, limits, services, None, first)
+}
+
+/// The same, with a stand-in for all that this server looks up elsewhere.
+pub fn start_within(
+    name: &str,
+    limits: Limits,
+    services: &[(&str, String)],
+    outside: Option<Box<dyn Outside>>,
+    first: impl FnOnce(&Store),
+) -> Server {
     let dir = TempDir::new(name);
     let store = Store::open(&dir.file("s.db")).unwrap();
     let now = 1_800_000_000_000_000;
@@ -222,6 +233,9 @@ pub fn start_with(
     .unwrap();
     for (target, url) in services {
         app.set_service(target, url).unwrap();
+    }
+    if let Some(outside) = outside {
+        assert!(app.set_outside(outside));
     }
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();

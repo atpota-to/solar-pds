@@ -368,13 +368,14 @@
 //! moderation service are passed on to them, as the account. `--service`
 //! gives another service's address, or another address for one of those,
 //! by the name clients give it: `did:web:api.bsky.app#bsky_appview=https://
-//! api.bsky.app` is what is used when nothing is said.
+//! api.bsky.app` is what is used when nothing is said. Any other service is
+//! looked up in the document of its DID.
 //!
-//! Who somebody elsewhere is, the server reads in the PLC directory: for spaces, and
-//! for the lists of permissions that apps name. `--plc` gives another than
-//! `https://plc.directory`, as for trying things out: an `https://` address, or
-//! `http://` on this machine only. What strangers name is asked for at public
-//! addresses alone, whatever is said here.
+//! Who somebody elsewhere is, the server reads in the PLC directory: for spaces, for
+//! the services that apps name, and for the lists of permissions they name. `--plc`
+//! gives another than `https://plc.directory`, as for trying things out: an `https://`
+//! address, or `http://` on this machine only. What strangers name is asked for at
+//! public addresses alone, whatever is said here.
 //!
 //! What nobody could take back is shown first, and asked about: by `delete-account`, by
 //! `move-out` where no key of the owner's ranks above the store's, and by `recover` and `plc

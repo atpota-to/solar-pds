@@ -431,7 +431,8 @@ fn look_up(errand: &mut Errand<'_>, did: Did<'_>, since_ms: u64) -> Result<Known
             "it is no DID that this server can look up",
         )));
     };
-    if did.starts_with("did:web:") {
+    // Else the turn to ask the PLC directory is taken with the question.
+    if errand.has_one_turn() || did.starts_with("did:web:") {
         // Someone else may have read it while this waited for its turn.
         errand.begin()?;
         if let Some(found) = look() {

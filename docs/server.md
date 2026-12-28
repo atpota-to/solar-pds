@@ -334,7 +334,7 @@ and the token is for the DID it names and for
 `app.bsky.feed.getFeedSkeleton`, which the AppView hands on to the
 generator so that it knows who is asking.
 
-Only services whose address this server has been given are reached:
+The address of these services is known:
 
 | service, as clients name it | address |
 | --- | --- |
@@ -345,10 +345,8 @@ Only services whose address this server has been given are reached:
 
 These are what the services' DID documents gave on 1 December 2026.
 `solarpds serve --service <did#service>=<url>` adds one or changes one: an
-`https://` address, or `http://` on this machine only. The
-reference also looks up any other DID to find its service; that is not
-done here yet, and such a request is refused with a reason (see
-[not done](#not-done)).
+`https://` address, or `http://` on this machine only. Any other service is
+[looked up](#services-that-are-looked-up).
 
 What goes on: the method, `GET` or `POST` (`HEAD` goes as `GET`, so the
 length sent back is the body's), the query as given, the headers
@@ -366,6 +364,9 @@ answer, or then for any 64 KiB of it, is 504 `UpstreamTimeout`: that is the pace
 a client has to take answers at here, and without one a service that sent a byte
 now and then would keep its turn for as long as it liked. The log is told of
 the first nine of these in five minutes.
+
+A [service that was looked up](#services-that-are-looked-up) has 30 s for
+the whole of its answer.
 
 The answer is held whole until it has been sent back, up to 2 MiB; a
 larger one is 502. Answers in transit share 16 MiB: each counts as 2 MiB
@@ -385,12 +386,87 @@ with a stand-in AppView that checks the tokens with the reference's own
 verifier. The real AppView has not been asked: it would look up the
 account's DID, and the test accounts here are not in the PLC directory.
 
+### services that are looked up
+
+An app can name a service that this server was told nothing of, such as another
+AppView or a labeler: `did:web:feeds.example.com#feeds`, say. Its address is then
+looked up in the document of its DID, as the reference does, with what [looks people
+up for spaces](spaces.md), and is good for ten minutes. A service given with
+`--service` is never looked up, whatever its document says, and neither are the
+four above. A `did:plc` is asked of the [PLC directory](#asking-relays), a `did:web`
+of the host it names. An account that is active here is read from the store.
+
+That is done after everything this server can refuse by itself, such as a token
+that is no good, an app that has no scope for the service, or a method that is [never
+passed on](#what-is-never-passed-on). It is done before the body is read, with the
+store free, and without a turn that another request may be waiting for.
+
+The name has to be the document's, letter for letter. Of a document the first sixteen
+services are read, with names of up to 128 bytes and addresses of up to 512. Whoever
+has the DID chose the address, so it is asked [in the stricter
+way](#asking-relays), as an address in OAuth is: over TLS 1.3 only, on port 443, at
+public addresses only, never on this machine or in the network at home, and no
+redirect is followed. Only the name in it is gone by, so a path is left out. For a
+service at home there is `--service`, which takes `http://` on this machine or any
+`https://` address.
+
+| what is wrong | the answer |
+| --- | --- |
+| there is no such DID, its document is no good, or it is of another kind than those two | 400 `InvalidRequest`, `could not resolve proxy did` |
+| the document has no such service | 400 `InvalidRequest`, `could not resolve proxy did service url` |
+| it has, at an address that is not asked | the same, and how this server asks |
+| the address is this server's own, as for the accounts here | the same, and that it is here |
+| the document cannot be had just now, or too many are being looked up | 503 `ServiceUnavailable` |
+| one person's apps have had 300 looked up in five minutes | 429 `RateLimitExceeded` |
+| the service cannot be reached, or its name leads to an address that is not public | 502 `UpstreamFailure`; the log says which |
+
+If a document cannot be had again, the last there was serves for up to a day, or for an
+hour if it is only that everybody's turns are taken.
+
+What a service says goes back as it is, a 401 about the token too, but without a
+`WWW-Authenticate`, which would be read as this server's.
+
+The token is for the DID, as for any service, and an app that signed in with OAuth
+needs a scope that names the service. Within that an app chooses which servers this
+one asks, and they learn the address of the home it is in, unless what it sends goes
+out some other way. A custom feed asked for through an AppView that was looked up still has its
+generator found through the AppView that this server knows.
+
+Six documents at once are looked up, two of them for one person's apps and one of
+those for one service. Of many requests that name a service at once, as when an app
+is opened, the first looks it up and up to sixteen more wait for that, five seconds at
+the most. So a server that never answers holds up only the requests of whoever named
+it, and of those only the ones for that service. An app that names several such servers
+holds up all that have to be looked up for the same person.
+
+The services themselves have half of the eight turns, four at once, and the known ones
+always have the rest. One person whose app names slow services can fill that half for up to
+30 s, and then somebody else's request for a service that was looked up is told 503
+after ten.
+
+When such a request fails the log says where it was going: `passing on
+com.example.getThing to https://feeds.example.com`. It counts towards the nine that the
+log is told of in five minutes.
+
+Checked by [`crates/server/tests/proxy_found.rs`](../crates/server/tests/proxy_found.rs),
+with a stand-in for the internet that has the documents and leads each address to a
+service on this machine, and by
+[`tools/compare-spaces.sh`](../tools/compare-spaces.sh), which asks the reference and
+this server for services that cannot be found. That the real way asks only public addresses is
+checked in [`crates/fetch`](../crates/fetch), without a name that leads to another.
+No service on the internet has been asked, no app has been used with an AppView
+that was looked up, and it is not known how many of them speak TLS 1.3.
+
 ### connections that are kept
 
 The connection that a `GET` was answered over is kept for the next `GET` to the
 same service, which then waits for no new connection and no TLS handshake. At most
 four are kept, for all services together, each until nobody has used it for 90
-seconds. The next request may be another account's: each has a service token of
+seconds. [Services that were looked up](#services-that-are-looked-up) are among them, and
+each of those takes one of the four places from another, the AppView's too, if all are
+taken. One opened for a service that was looked up is never used for one that this
+server was told of, nor the other way about, though both have the same name: the
+first may lead only to public addresses. The next request may be another account's: each has a service token of
 its own. A `POST` always has a connection to itself, since it must not arrive
 twice.
 
@@ -665,7 +741,9 @@ all 16 places come to well under a megabyte.
 | a new connection with no request on it | 10 s | a proxy opens a connection when it has something to send |
 | a connection with no request on it, after its first | 120 s | closed without a word |
 | the rate a client must take a response at | each 64 KiB within 30 s | one that reads more slowly is let go |
-| the rate another service must answer at | 30 s to begin, then each 64 KiB within 30 s | one that sends more slowly is [given up on](#passing-requests-on) |
+| the rate another service must answer at | 30 s to begin, then each 64 KiB within 30 s; 30 s for all of it from a service that was looked up | one that sends more slowly is [given up on](#passing-requests-on) |
+| services looked up at once | 6; 2 for one person, 1 of those for one service | servers that never answer hold up [only whoever named them](#services-that-are-looked-up) |
+| requests to services that were looked up | 4 of the 8 at once | the AppView and the others this server was told of always have the rest |
 | connections kept to other services | 4 in all, 90 s without use | the next request waits for [no new one](#connections-that-are-kept). The 90 s are less than the 120 above, since it is a client's connection ending that has them closed |
 | the kernel's send buffer for a connection | 64 KiB, which Linux doubles | see below |
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
@@ -1046,7 +1124,7 @@ only over HTTPS, only at public addresses, looked up once and connected to
 as found, with one deadline for the whole of it.
 
 The server asks the PLC directory for the documents of people who live elsewhere,
-for [spaces](spaces.md) and for the lists of permissions that apps name, and for the
+for [spaces](spaces.md), for [services that apps name](#services-that-are-looked-up) and for the lists of permissions that apps name, and for the
 [operations of its own accounts](#looking-at-the-identities). That is
 `https://plc.directory`, asked in the stricter way too, unless `solarpds serve --plc
 <url>` gives another: an `https://` address, or `http://` on this machine only, as for
@@ -1240,12 +1318,7 @@ minutes ahead, and one with it five years ahead, which is the first case above.
 - **Preferences and their lexicons.** They are kept as given. No app can set
   the birth date, not even the Bluesky app: that takes a sign-in with the
   account's main password, which there is not.
-- **Passing requests on, more fully.** Services are reached only at
-  addresses this server was given; the reference looks up any DID a client
-  names. The check that needs, that the address found is not on this
-  machine or its network, came with OAuth ([docs/oauth.md](oauth.md)) and is
-  not used for this yet.
-  Answers are held whole rather than passed along as they arrive. The reference
+- **Passing requests on, more fully.** Answers are held whole rather than passed along as they arrive. The reference
   also patches a few AppView answers with the account's own writes that
   the AppView has not seen yet; here a post may take a moment to show up
   in one's own timeline.
