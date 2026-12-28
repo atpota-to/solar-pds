@@ -580,6 +580,109 @@ fn services_that_were_looked_up_have_half_of_the_turns_at_most() {
     }
 }
 
+/// Whoever waits for such a turn keeps the place of a connection meanwhile. So only so many
+/// may, of one person's requests and of everybody's: the next is refused at once.
+#[test]
+fn only_so_many_wait_for_a_service_that_was_looked_up() {
+    // How many connections there may be and how many requests are passed on at once, the
+    // usual ones first; how many turns one person has of that, and how many may wait then:
+    // of theirs, and in all.
+    for (places, at_once, turns, waiting) in [(64, 8, 3, 16), (3, 2, 1, 1)] {
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let shut = gate.clone();
+        let service = stand(move |seen| {
+            let open = shut.0.lock().unwrap();
+            drop(shut.1.wait_timeout_while(open, patience(), |open| !*open));
+            echo(seen)
+        });
+        let limits = Limits {
+            max_connections: places,
+            max_proxied: at_once,
+            proxy_wait: 4 * patience(),
+            ..Limits::default()
+        };
+        let (server, world, [one, other]) = start_for_two("found-waiting", limits, &[]);
+        let there = ("#bsky_fg", "https://feeds.example.com");
+        world.document(FEEDS_DOCUMENT, FEEDS, &[there]);
+        world.lead("https://feeds.example.com", &service);
+        let [one, other] = [one, other].map(|token| to(&token, &format!("{FEEDS}#bsky_fg")));
+        let (told, answers) = std::sync::mpsc::channel();
+        let (first, health) = std::thread::scope(|scope| {
+            let ask = |auth: &str, how_many: usize| {
+                for _ in 0..how_many {
+                    let (auth, told, server) = (auth.to_owned(), told.clone(), &server);
+                    scope.spawn(move || {
+                        let reply = call(server, "GET", THING, &auth, "");
+                        told.send(reply.status).unwrap();
+                    });
+                }
+            };
+            ask(&one, turns);
+            wait_until(|| service.seen().len() == turns);
+            // One more than may wait: another of theirs, or where that is all, another's.
+            let of_all = places == 3;
+            ask(&one, waiting + usize::from(!of_all));
+            if of_all {
+                std::thread::sleep(Duration::from_millis(500));
+                ask(&other, 1);
+            }
+            let first = answers.recv_timeout(patience() / 2);
+            let health = (!of_all).then(|| call(&server, "GET", "_health", "", "").status);
+            *gate.0.lock().unwrap() = true;
+            gate.1.notify_all();
+            (first, health)
+        });
+        assert_eq!((first, health.unwrap_or(200)), (Ok(503), 200), "{places}");
+        // Those that waited have their turn, and nothing is left behind.
+        drop(told);
+        assert_eq!(
+            answers.iter().collect::<Vec<_>>(),
+            vec![200; turns + waiting]
+        );
+        for auth in [&one, &other] {
+            assert_eq!(call(&server, "GET", THING, auth, "").status, 200);
+        }
+    }
+}
+
+/// Whoever has waited in vain no longer counts as waiting. If one did, the next would be refused
+/// at once here, where one may wait, and after a while nobody could wait at all.
+#[test]
+fn whoever_gives_up_waiting_leaves_room_for_the_next() {
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    let shut = gate.clone();
+    let service = stand(move |seen| {
+        let open = shut.0.lock().unwrap();
+        drop(shut.1.wait_timeout_while(open, patience(), |open| !*open));
+        echo(seen)
+    });
+    let limits = Limits {
+        max_connections: 4,
+        max_proxied: 2,
+        proxy_wait: Duration::from_millis(300),
+        ..Limits::default()
+    };
+    let wait = limits.proxy_wait;
+    let (server, world, [one, other]) = start_for_two("found-gives-up", limits, &[]);
+    let there = ("#bsky_fg", "https://feeds.example.com");
+    world.document(FEEDS_DOCUMENT, FEEDS, &[there]);
+    world.lead("https://feeds.example.com", &service);
+    let [one, other] = [one, other].map(|token| to(&token, &format!("{FEEDS}#bsky_fg")));
+    std::thread::scope(|scope| {
+        let holds = scope.spawn(|| call(&server, "GET", THING, &one, "").status);
+        wait_until(|| service.seen().len() == 1);
+        let waited = [&one, &other, &one, &other, &one].map(|auth| {
+            let since = std::time::Instant::now();
+            let reply = call(&server, "GET", THING, auth, "");
+            (reply.status, since.elapsed() >= wait)
+        });
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+        assert_eq!(waited, [(503, true); 5]);
+        assert_eq!(holds.join().unwrap(), 200);
+    });
+}
+
 /// A known service may take as long as it likes over a long answer, so long as it goes on
 /// at a pace. One that anybody may have put up has the time for one wait, for all of it.
 #[test]

@@ -502,8 +502,10 @@ The answer is held whole until it has been sent back, up to 2 MiB; a
 larger one is 502. Answers in transit share 16 MiB: each counts as 2 MiB
 while it is fetched, since its size is not known, and as its own size from
 then until the client has all of it. A request that would go over waits up
-to ten seconds for room and is then told 503. So eight fetches at once at
-most, and many more small answers on their way to slow clients. The cost
+to ten seconds for room and is then told 503, or is told so at once if too
+many wait already for [services that were looked up](#services-that-are-looked-up).
+So eight fetches at once at most, and many more small answers on their way to
+slow clients. The cost
 falls on the account's own apps: one with a token that asks for large
 answers on many connections and reads them slowly holds the 16 MiB, and
 the others are told 503 until it has them.
@@ -559,11 +561,15 @@ apps have used up their 300.
 What a service says goes back as it is, a 401 about the token too, but without a
 `WWW-Authenticate`, which would be read as this server's.
 
-The token is for the DID, as for any service, and an app that signed in with OAuth
-needs a scope that names the service. Within that an app chooses which servers this
-one asks, and they learn the address of the home it is in, unless what it sends goes
-out some other way. A custom feed asked for through an AppView that was looked up still
-has its generator found through the AppView that this server knows.
+The token is for the DID, as for any service. Within its scopes, if it signed in with
+OAuth, an app chooses which servers this one asks, and they learn the address of the home
+it is in, unless what it sends goes out some other way.
+
+A custom feed asked for through an AppView that was looked up still has its generator
+found through the AppView that this server knows. The token is then for that generator,
+which no scope names, and it goes to the AppView that the app named. So an app that may
+ask a service of its own for feeds can read this person's feeds from their generators, as
+at the reference.
 
 Six documents at once are looked up, two of them for one person's apps and one of
 those for one service. Of many requests that name a service at once, as when an app
@@ -577,7 +583,11 @@ The services themselves have half of the eight turns, four at once, and the know
 always have the rest. One person's apps have three of those four, so that a slow service
 leaves somebody else a turn at theirs. Two people whose apps go on asking slow ones can
 have all four, for as long as they go on. Whoever else asks for a service that was looked
-up is then told 503 after ten seconds.
+up is then told 503 after ten seconds. At most sixteen requests of one person wait for
+such a turn, and 32 of everybody's. What is more is told 503 at once, since a request that
+waits keeps the place of a connection, and there are 64 of those. So the apps of one
+person cannot take all the places by asking slow services and naming ones that never
+answer. Those of two people can, for some seconds at a time.
 
 When such a request fails the log says where it was going: `passing on
 com.example.getThing to https://feeds.example.com`. It counts towards the nine that the
@@ -880,7 +890,7 @@ all 16 places come to well under a megabyte.
 
 | | default | why |
 | --- | --- | --- |
-| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one, or to go after an answer that ends it. If none has waited for two seconds, it takes the place of one whose client has let its answer wait for longest, past two seconds: that answer is cut off, which its client can tell. If every one is in the middle of an answer that is being taken, the new one is told 503 and closed. A connection closing on a client still sending, as one sending a body it was refused, keeps its place for up to 2 s, so that the client can read the refusal, while fewer than a quarter of the places are kept so. What an app signed in to with OAuth is sending gives up its place last, while such bodies have no more than a quarter of the places |
+| connections at once | 64 | each has a thread. When all are taken, a new one takes the place of the connection that has waited longest on its client, for a request or for the rest of one, or to go after an answer that ends it. If none has waited for two seconds, it takes the place of one whose client has let its answer wait for longest, past two seconds: that answer is cut off, which its client can tell. If every one is in the middle of an answer that is being taken, or has a request that is being dealt with, the new one is told 503 and closed. A connection closing on a client still sending, as one sending a body it was refused, keeps its place for up to 2 s, so that the client can read the refusal, while fewer than a quarter of the places are kept so. What an app signed in to with OAuth is sending gives up its place last, while such bodies have no more than a quarter of the places |
 | exports and videos at once, those out of spaces with them | 4 | either can take hours to a slow reader. When all four are taken, a new one takes the place of the one whose reader has stopped for longest, past two seconds; if all four are keeping up, it is told 503 and its connection carries on. A blob of up to 2 MiB, which covers the app's images, and an export that is the commit alone, need no such place |
 | repos taken in at once | 1 | [a tool that brings an account](identity.md#an-account-that-a-tool-brings) sends it. It goes to a file as it comes, and from there into the store over a connection of its own, so everybody else is answered and can read. A write waits while the repo is [put in its place](store.md#how-an-import-works). Any number may be on their way here, two through one door at the most, and whichever has come waits in its file for its turn. The caches take 2 MiB, which is given back, and what is known of each record afterwards 16 bytes: the process went from 6.0 MB to 7.4 at the most with 1,000 records, to 11 with 100,000 and to 18 with 400,000, on x86-64 on 26 December 2026. A record can name any number of files besides, and a repo of 400 MB can name millions: how many of them are not here yet is counted over a connection of its own as well, without any being held |
 | what the PLC directory is asked about one account for a tool that moves it | 30 times a minute, what is sent to it among them | the directory is somebody else's, and turns away who asks too much. An answer is good for a minute, but a tool may just have sent something, and some of its calls have the directory asked again each time. What is more is told 503 and to come back. A move as goat does it took four |
@@ -892,7 +902,7 @@ all 16 places come to well under a megabyte.
 | the rate a client must take a response at | each 64 KiB within 30 s | one that reads more slowly is let go |
 | the rate another service must answer at | 30 s to begin, then each 64 KiB within 30 s; 30 s for all of it from a service that was looked up | one that sends more slowly is [given up on](#passing-requests-on) |
 | services looked up at once | 6; 2 for one person, 1 of those for one service | servers that never answer hold up [only whoever named them](#services-that-are-looked-up), unless three people did |
-| requests to services that were looked up | 4 of the 8 at once, 3 for one person | the AppView and the others this server was told of always have the rest |
+| requests to services that were looked up | 4 of the 8 at once, 3 for one person; 32 wait, 16 for one person | the AppView and the others this server was told of always have the rest |
 | connections kept to other services | 4 in all, 90 s without use | the next request waits for [no new one](#connections-that-are-kept). The 90 s are less than the 120 above, since it is a client's connection ending that has them closed |
 | the kernel's send buffer for a connection | 64 KiB, which Linux doubles | see below |
 | a listing's body | about 1 MiB | a page of a hundred large records would otherwise be a hundred megabytes; the page stops early and its cursor carries on |
@@ -921,7 +931,12 @@ needs it. So a crowd that asks for large listings and reads none of them keeps
 nobody out either, but for the first two seconds. One that asks anew before
 those are over still can. A client that takes less than some 80 KiB in a second
 can have an answer cut off, and only while every place is taken and no
-connection has been idle for two seconds. The rate limit decides how slow a
+connection has been idle for two seconds. A request that is [passed
+on](#passing-requests-on) holds its place as well, while it waits for its turn and
+then for the other service. How many may wait is bounded for services that were looked
+up and not for the AppView and the others this server was told of. So if the AppView is
+slow, an app that asks 64 things of it at once keeps everybody else out until the first
+of those are answered or have waited their ten seconds. The rate limit decides how slow a
 taker may be, and it can only measure a rate if the kernel wakes the writer
 often: Linux wakes a writer waiting on a full buffer once a third of it has
 drained, and lets a buffer grow to 4 MiB, so with its default a write waited for

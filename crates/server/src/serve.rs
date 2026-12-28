@@ -69,7 +69,9 @@ pub struct Limits {
     /// waits up to [`Limits::proxy_wait`] for room, and is then told the
     /// server is busy. Services whose address was looked up may have half of
     /// it at most, and those that one person's apps name one place fewer: so
-    /// one which never answers leaves the others theirs.
+    /// one which never answers leaves the others theirs. Of the requests for
+    /// those as many may wait as are half of [`Limits::max_connections`], and
+    /// a quarter for one person.
     pub max_proxied: usize,
     /// How long a request for another service waits for room.
     pub proxy_wait: Duration,
@@ -124,6 +126,7 @@ pub struct Limits {
     /// bytes now and then is never quite stalled and would otherwise hold
     /// its connection for ever. Another service has as long to begin its
     /// answer to a request that is passed on, and then for each 64 KiB of it.
+    /// One whose address was looked up has as long for all of its answer.
     pub write: Duration,
     /// About how many bytes of a repo export to read from the store and
     /// send at a time.
@@ -414,11 +417,32 @@ impl Shared {
                     || room(taken, half, &|who| who.is_some())
                         && room(taken, (half - 1).max(1), &|who| who == found_for))
         };
-        let taken = self.proxying.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut taken = self.proxying.lock().unwrap_or_else(PoisonError::into_inner);
+        // Whoever waits keeps the place of a connection, which no newcomer can have. So those
+        // who wait for a service that was looked up never have more than half of the places.
+        // Each has a share too, of no bytes.
+        let waits = (found_for, 0);
+        if found_for.is_some() {
+            let waiting = |whose: &dyn Fn(Option<u64>) -> bool| {
+                let all = taken.iter().filter(|(_, bytes)| *bytes == 0);
+                all.filter(|(who, _)| whose(*who)).count()
+            };
+            let places = self.limits.max_connections;
+            if !fits(&taken)
+                && (waiting(&|who| who == found_for) >= (places / 4).max(1)
+                    || waiting(&|_| true) >= (places / 2).max(1))
+            {
+                return None;
+            }
+            taken.push(waits);
+        }
         let (mut taken, _) = self
             .proxy_turn
             .wait_timeout_while(taken, self.limits.proxy_wait, |taken| !fits(taken))
             .unwrap_or_else(PoisonError::into_inner);
+        if let Some(at) = taken.iter().position(|share| *share == waits) {
+            taken.swap_remove(at);
+        }
         if !fits(&taken) {
             return None;
         }
