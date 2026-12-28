@@ -68,7 +68,8 @@ pub struct Limits {
     /// then until the client has all of it. A request that would go over
     /// waits up to [`Limits::proxy_wait`] for room, and is then told the
     /// server is busy. Services whose address was looked up may have half of
-    /// it at most, so that one which never answers leaves the others theirs.
+    /// it at most, and those that one person's apps name one place fewer: so
+    /// one which never answers leaves the others theirs.
     pub max_proxied: usize,
     /// How long a request for another service waits for room.
     pub proxy_wait: Duration,
@@ -146,7 +147,8 @@ const MAX_PROXIED: usize = 8;
 /// How many of the largest answers those of services whose address was looked
 /// up may take as much memory as, of `max_proxied` for all. An app can name any
 /// service there is, one that is slow or never answers too, and the services
-/// that this server was told of are to go on beside it.
+/// that this server was told of are to go on beside it. One person's apps have
+/// one fewer, so that somebody else's do as well.
 const fn looked_up(max_proxied: usize) -> usize {
     if max_proxied > 1 { max_proxied / 2 } else { 1 }
 }
@@ -300,7 +302,7 @@ struct Shared {
     version: Mutex<Option<i64>>,
     /// The memory for answers from other services that is taken, and where
     /// those waiting for some wait.
-    proxying: Mutex<Proxying>,
+    proxying: Mutex<Vec<Share>>,
     proxy_turn: Condvar,
     /// Connections to the services that requests are passed on to, each kept
     /// for the next request.
@@ -311,41 +313,34 @@ struct Shared {
     looking: Mutex<Looking>,
 }
 
-/// How much memory answers from other services take, in bytes.
-#[derive(Default)]
-struct Proxying {
-    /// All of them.
-    all: usize,
-    /// Those of services whose address was looked up.
-    looked_up: usize,
-}
+/// What one answer from another service has of the memory for those: whose app
+/// it is for, by a short name, if the service's address was looked up, and how
+/// many bytes.
+type Share = (Option<u64>, usize);
 
 /// A share of the memory for answers from other services: 2 MiB while the
 /// answer is fetched, then the answer's own size until it has been sent.
 /// Given back when dropped.
 struct ProxyTurn<'a> {
     shared: &'a Shared,
-    held: usize,
-    /// Whether the service's address was looked up.
-    looked_up: bool,
+    share: Share,
 }
 
 impl ProxyTurn<'_> {
     /// Gives back all but `size` bytes, once the answer is known to be that
     /// large.
     fn shrink(&mut self, size: usize) {
-        if size < self.held {
-            let mut reserved = self
-                .shared
-                .proxying
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let back = self.held - size;
-            reserved.all = reserved.all.saturating_sub(back);
-            if self.looked_up {
-                reserved.looked_up = reserved.looked_up.saturating_sub(back);
+        if size < self.share.1 {
+            let taken = self.shared.proxying.lock();
+            let mut taken = taken.unwrap_or_else(PoisonError::into_inner);
+            // Of several that are alike any one will do.
+            if let Some(at) = taken.iter().position(|share| *share == self.share) {
+                taken.swap_remove(at);
             }
-            self.held = size;
+            self.share.1 = size;
+            if size > 0 {
+                taken.push(self.share);
+            }
             self.shared.proxy_turn.notify_all();
         }
     }
@@ -401,32 +396,37 @@ impl Shared {
         }
     }
 
-    /// Waits for a turn to pass a request on, up to [`Limits::proxy_wait`],
-    /// to a service whose address was `looked_up` or to another.
-    fn proxy_turn(&self, looked_up: bool) -> Option<ProxyTurn<'_>> {
+    /// Waits for a turn to pass a request on, up to [`Limits::proxy_wait`]. If
+    /// the service's address was looked up, `found_for` says for whose app, by a
+    /// short name.
+    fn proxy_turn(&self, found_for: Option<u64>) -> Option<ProxyTurn<'_>> {
         let most = self.limits.max_proxied;
-        let room = |held: usize, answers: usize| {
+        let half = looked_up(most);
+        // Whether one more fits beside those that count, which may be `answers` in all.
+        let room = |taken: &[Share], answers: usize, counts: &dyn Fn(Option<u64>) -> bool| {
+            let counted = taken.iter().filter(|(who, _)| counts(*who));
+            let held: usize = counted.map(|(_, bytes)| bytes).sum();
             held.saturating_add(MAX_PROXY_ANSWER) <= answers.saturating_mul(MAX_PROXY_ANSWER)
         };
-        let fits = |held: &Proxying| {
-            room(held.all, most) && (!looked_up || room(held.looked_up, self::looked_up(most)))
+        let fits = |taken: &[Share]| {
+            room(taken, most, &|_| true)
+                && (found_for.is_none()
+                    || room(taken, half, &|who| who.is_some())
+                        && room(taken, (half - 1).max(1), &|who| who == found_for))
         };
-        let reserved = self.proxying.lock().unwrap_or_else(PoisonError::into_inner);
-        let (mut reserved, _) = self
+        let taken = self.proxying.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut taken, _) = self
             .proxy_turn
-            .wait_timeout_while(reserved, self.limits.proxy_wait, |r| !fits(r))
+            .wait_timeout_while(taken, self.limits.proxy_wait, |taken| !fits(taken))
             .unwrap_or_else(PoisonError::into_inner);
-        if !fits(&reserved) {
+        if !fits(&taken) {
             return None;
         }
-        reserved.all += MAX_PROXY_ANSWER;
-        if looked_up {
-            reserved.looked_up += MAX_PROXY_ANSWER;
-        }
+        let share = (found_for, MAX_PROXY_ANSWER);
+        taken.push(share);
         Some(ProxyTurn {
             shared: self,
-            held: MAX_PROXY_ANSWER,
-            looked_up,
+            share,
         })
     }
 
@@ -2856,7 +2856,9 @@ fn run_proxy<'a>(
     } else {
         (Vec::new(), no_body)
     };
-    let Some(mut turn) = shared.proxy_turn(found.is_some()) else {
+    let who = &prepared.auth.account.did;
+    let found_for = found.is_some().then(|| space::short(&[who]));
+    let Some(mut turn) = shared.proxy_turn(found_for) else {
         return Ok((
             refusal(
                 503,

@@ -155,6 +155,33 @@ fn start_with(
     (server, world)
 }
 
+/// The same with a second account, and a token of each.
+fn start_for_two(
+    name: &str,
+    limits: Limits,
+    services: &[(&str, String)],
+) -> (Server, Arc<World>, [String; 2]) {
+    let mut password = String::new();
+    let (server, world) = start_with(name, limits, services, |store| {
+        store.create_account(OTHER, &key(), 1).unwrap();
+        let account = store.account(OTHER).unwrap().unwrap();
+        let made = store.create_app_password(&account, "phone", false, 1);
+        password = made.unwrap();
+    });
+    let one = sign_in(&server, &server.password);
+    let other = sign_in_as(&server, OTHER, &password);
+    (server, world, [one, other])
+}
+
+/// Waits until `there` is so, for as long as anything here may take.
+fn wait_until(there: impl Fn() -> bool) {
+    let until = Instant::now() + patience();
+    while !there() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(there());
+}
+
 /// The headers of a request with this token for this service.
 fn to(token: &str, service: &str) -> String {
     format!("Authorization: Bearer {token}\r\natproto-proxy: {service}\r\n")
@@ -470,21 +497,13 @@ fn many_requests_at_once_have_a_service_looked_up_once() {
 #[test]
 fn servers_that_never_answer_hold_up_only_whoever_named_them() {
     let feeds = stand(echo);
-    let password = Mutex::new(String::new());
-    let (server, world) = start_with("found-hangs", Limits::default(), &[], |store| {
-        store.create_account(OTHER, &key(), 1).unwrap();
-        let account = store.account(OTHER).unwrap().unwrap();
-        let made = store.create_app_password(&account, "phone", false, 1);
-        *password.lock().unwrap() = made.unwrap();
-    });
+    let (server, world, [one, next]) = start_for_two("found-hangs", Limits::default(), &[]);
     world.document(
         FEEDS_DOCUMENT,
         FEEDS,
         &[("#bsky_fg", "https://feeds.example.com")],
     );
     world.lead("https://feeds.example.com", &feeds);
-    let one = sign_in(&server, &server.password);
-    let next = sign_in_as(&server, OTHER, &password.into_inner().unwrap());
     let (server, world, one) = (&server, &world, &one);
     std::thread::scope(|scope| {
         for n in 0..10 {
@@ -494,10 +513,7 @@ fn servers_that_never_answer_hold_up_only_whoever_named_them() {
                 assert_ne!(call(server, "GET", THING, &auth, "").status, 200);
             });
         }
-        let until = Instant::now() + patience();
-        while world.asked.lock().unwrap().len() < 2 && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait_until(|| world.asked.lock().unwrap().len() >= 2);
         std::thread::sleep(Duration::from_millis(300));
         // One person has two such questions on their way, and no more.
         assert_eq!(world.asked().len(), 2);
@@ -508,50 +524,59 @@ fn servers_that_never_answer_hold_up_only_whoever_named_them() {
 }
 
 /// Nor do services that were looked up and then say nothing keep anybody from the others:
-/// half of the turns are never theirs.
+/// half of the turns are never theirs, and of their half one person's have all but one.
 #[test]
 fn services_that_were_looked_up_have_half_of_the_turns_at_most() {
-    let (open, opened) = (Mutex::new(false), Condvar::new());
-    let gate = Arc::new((open, opened));
+    const SLOW: &str = "com.example.getSlowThing";
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
     let shut = gate.clone();
-    let slow = stand(move |seen| {
-        let open = shut.0.lock().unwrap();
-        drop(shut.1.wait_timeout_while(open, patience(), |open| !*open));
+    let service = stand(move |seen| {
+        if seen.target.ends_with(SLOW) {
+            let open = shut.0.lock().unwrap();
+            drop(shut.1.wait_timeout_while(open, patience(), |open| !*open));
+        }
         echo(seen)
     });
-    let appview = stand(echo);
     let limits = Limits {
-        max_proxied: 4,
-        proxy_wait: Duration::from_millis(200),
+        max_proxied: 8,
+        proxy_wait: Duration::from_millis(300),
         ..Limits::default()
     };
-    let (server, world) = start("found-half", limits, &[(APPVIEW, appview.url())]);
+    let known = [(APPVIEW, service.url())];
+    let (server, world, [one, other]) = start_for_two("found-half", limits, &known);
     world.document(
         FEEDS_DOCUMENT,
         FEEDS,
         &[("#bsky_fg", "https://feeds.example.com")],
     );
-    world.lead("https://feeds.example.com", &slow);
-    let token = sign_in(&server, &server.password);
-    let found = to(&token, &format!("{FEEDS}#bsky_fg"));
+    world.lead("https://feeds.example.com", &service);
+    let found = format!("{FEEDS}#bsky_fg");
+    let ask = |method: &str, auth: &str| call(&server, "GET", method, auth, "").status;
     std::thread::scope(|scope| {
-        for _ in 0..2 {
-            scope.spawn(|| assert_eq!(call(&server, "GET", THING, &found, "").status, 200));
-        }
-        let until = Instant::now() + patience();
-        while slow.seen().len() < 2 && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let third = call(&server, "GET", THING, &found, "").error();
-        let known = call(&server, "GET", THING, &to(&token, APPVIEW), "").status;
+        let hold = |auth: &str, how_many: usize| {
+            let before = service.seen().len();
+            for _ in 0..how_many {
+                let auth = auth.to_owned();
+                scope.spawn(move || assert_eq!(ask(SLOW, &auth), 200));
+            }
+            wait_until(|| service.seen().len() == before + how_many);
+        };
+        let (one, other) = (|named| to(&one, named), |named| to(&other, named));
+        // What the services that are known have does not count against the others.
+        hold(&one(APPVIEW), 3);
+        hold(&one(&found), 3);
+        let fourth = ask(THING, &one(&found));
+        hold(&other(&found), 1);
+        // Nor does it make room for those when it is given back.
+        let known = [0; 3].map(|_| ask(THING, &one(APPVIEW)));
+        let ninth = ask(THING, &other(&found));
         *gate.0.lock().unwrap() = true;
         gate.1.notify_all();
-        assert_eq!(third, (503, "ServiceUnavailable".into()));
-        assert_eq!(known, 200);
+        assert_eq!((fourth, known, ninth), (503, [200; 3], 503));
     });
     // They are given back.
-    for _ in 0..3 {
-        assert_eq!(call(&server, "GET", THING, &found, "").status, 200);
+    for _ in 0..5 {
+        assert_eq!(ask(THING, &to(&one, &found)), 200);
     }
 }
 
