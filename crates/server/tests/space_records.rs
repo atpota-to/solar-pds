@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use solarpds_drisl::Cid;
 use solarpds_store::PowerState;
 use solarpds_store::space::Owed;
+use space_support::mover::{ALL, META, REPO, archive, bring, bytes, earlier, kept};
 use space_support::oauth::{Client, Reply, now, read_reply, thumbprint};
 use space_support::{Person, Server, World, by_members, patience, start};
 use std::io::Write;
@@ -816,6 +817,40 @@ fn a_blob_that_a_record_in_a_space_names_has_to_be_here_and_as_it_says() {
     assert_eq!(put(&picture).status, 200);
     let cids = own.get("listBlobs", &[]).json();
     assert_eq!(cids, json!({"cids": [picture["ref"]["$link"]]}));
+}
+
+/// An app that copies a space here brings its records first and their files after. A record
+/// that calls a GIF a JPEG came so from the server before this one, and can be saved again.
+#[test]
+fn a_file_that_comes_after_its_record_is_what_both_call_it() {
+    for says in ["Content-Type: image/jpeg\r\n", ""] {
+        let (server, ann, _) = ann();
+        let app = Client::public(1);
+        let space = ann.space("own");
+        let file = "GIF89a, and then a picture";
+        let record = json!({"$type": NOTE, "picture": {
+            "$type": "blob",
+            "ref": {"$link": Cid::of_raw(file.as_bytes()).to_string()},
+            "mimeType": "image/jpeg",
+            "size": file.len(),
+        }});
+        let own = Own::with(&server, &ann, &app, &space, &format!("{ALL} blob:*/*"));
+        let policy = json!({"$type": "com.atproto.personalspace.policy"});
+        let made = bring(&own.session, META, &kept(&space, &policy, &[], &[]));
+        assert_eq!(made.status, 200, "{}", made.text());
+        let records = [(format!("{NOTE}/one"), bytes(&record))].into();
+        let brought = archive(&ann.did, &space, earlier(), &records);
+        let brought = bring(&own.session, REPO, &brought);
+        assert_eq!(brought.status, 200, "{}", brought.text());
+
+        let upload = "/xrpc/com.atproto.repo.uploadBlob";
+        let sent = own.session.call("POST", upload, says, file);
+        assert_eq!(sent.status, 200, "{}", sent.text());
+        assert_eq!(sent.json()["blob"], record["picture"], "{says:?}");
+        let more = json!({"collection": NOTE, "rkey": "one", "record": record});
+        let saved = own.post("putRecord", more);
+        assert_eq!(saved.status, 200, "{}", saved.text());
+    }
 }
 
 #[test]

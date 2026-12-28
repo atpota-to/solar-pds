@@ -342,9 +342,12 @@ Some of what apps send is put right, as the reference does it:
   is asked before the first byte comes. So one that may only send pictures can send a
   film under the name of one, which is then kept as a film.
 
-  A file that a record here names already keeps the type it has there. So does all
-  that [a tool brings](identity.md#an-account-that-a-tool-brings) in a move: a
-  profile that has called a PNG `image/jpeg` for years can be saved again.
+  A file that a public record here names already is what that record calls it,
+  whatever its bytes are. One that only a record in a space names is that if the
+  header says the same or nothing: nobody but the app that wrote that record may
+  have seen it. Nor do the bytes count for what [a tool
+  brings](identity.md#an-account-that-a-tool-brings) in a move. So a record that
+  has called a PNG `image/jpeg` for years can be saved again.
 - **A profile picture from the network's first months.** Records then named a file
   by `cid` and `mimeType` alone, and an app that changes the name in such a profile
   sends the picture back as it found it, which the lexicon refuses. With

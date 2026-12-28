@@ -28,7 +28,7 @@ use solarpds_oauth::scope::Action;
 use solarpds_repo::{datetime, token};
 use solarpds_store::{
     Account, AppPassword, BlobAdded, BlobDifference, BlobError, Expect, Intake, PasswordShape,
-    RecordWrite, WriteError, password_shape,
+    RecordWrite, Upload, WriteError, password_shape,
 };
 use solarpds_syntax::{AtIdentifier, Nsid, RecordKey, Tid};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -1380,7 +1380,11 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
     let info = match app.store.finish_blob(
         &auth.account,
         intake,
-        Some((mime, i64::try_from(now).unwrap_or(i64::MAX))),
+        Some(Upload {
+            said: &said,
+            mime,
+            now: i64::try_from(now).unwrap_or(i64::MAX),
+        }),
     ) {
         Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) => info,
         Err(BlobError::TooLarge) => {

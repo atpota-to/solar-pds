@@ -10,7 +10,7 @@
 //! a hold on it, in a table of its own: the blob is then kept, and taken in,
 //! as one a record refers to is, and is not served to everybody. What a hold
 //! says of the blob is what somebody wrote in a space, which nobody has
-//! checked, so it never decides what an upload is.
+//! checked, so it decides nothing against what an upload says of itself.
 //!
 //! A blob can also be here before any record refers to it, as for a new
 //! post: the image goes first and the record after. One that no record has
@@ -55,6 +55,17 @@ pub struct BlobInfo {
     pub size: u64,
     /// Where its bytes are.
     pub path: PathBuf,
+}
+
+/// What is known of a blob that comes before any record shows it.
+#[derive(Debug, Clone, Copy)]
+pub struct Upload<'a> {
+    /// The MIME type that whoever sent it gave.
+    pub said: &'a str,
+    /// The one it is kept as, if no record decides.
+    pub mime: &'a str,
+    /// When it came, in microseconds.
+    pub now: i64,
 }
 
 /// What came of adding a blob.
@@ -629,14 +640,15 @@ impl Store {
         now_micros: u64,
     ) -> Result<BlobAdded, BlobError> {
         let now = i64::try_from(now_micros).map_err(|_| Error::Corrupt("a time out of range"))?;
-        self.take_in(account, input, Some((mime, now)))
+        let said = mime;
+        self.take_in(account, input, Some(Upload { said, mime, now }))
     }
 
     fn take_in(
         &self,
         account: &Account,
         input: &mut dyn Read,
-        unreferenced: Option<(&str, i64)>,
+        unreferenced: Option<Upload<'_>>,
     ) -> Result<BlobAdded, BlobError> {
         let mut intake = self.begin_blob(account)?;
         intake.take(input)?;
@@ -702,12 +714,12 @@ impl Store {
 
     /// Ends taking in a blob begun with [`Store::begin_blob`]: as
     /// [`Store::add_blob`] with no `unreferenced`, as
-    /// [`Store::upload_blob`] with the MIME type and the time.
+    /// [`Store::upload_blob`] with it.
     pub fn finish_blob(
         &self,
         account: &Account,
         intake: Intake,
-        unreferenced: Option<(&str, i64)>,
+        unreferenced: Option<Upload<'_>>,
     ) -> Result<BlobAdded, BlobError> {
         let mut intake = intake;
         intake.settle()?;
@@ -742,12 +754,16 @@ impl Store {
         let (mime, added) = match (refs.first(), unreferenced) {
             // Any app that may write in one space can say there what it likes
             // of a file, one that is not here included, and what another app
-            // uploads is not to depend on that.
-            (Some((_, _, true)), Some((mime, _))) if says_what_it_is(mime) => {
+            // uploads is not to depend on that. Where the two say the same it
+            // stays that, whatever the bytes are: the record could not be saved
+            // again if the file it shows became something else.
+            (Some((held, _, true)), Some(Upload { said, mime, .. }))
+                if says_what_it_is(said) && said != held =>
+            {
                 (mime.to_owned(), None)
             }
             (Some((mime, _, _)), _) => (mime.clone(), None),
-            (None, Some((mime, now))) => (mime.to_owned(), Some(now)),
+            (None, Some(Upload { mime, now, .. })) => (mime.to_owned(), Some(now)),
             (None, None) => return Err(BlobError::NotReferenced(cid)),
         };
         // Each public reference with a size must agree with the bytes. That a
