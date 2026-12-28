@@ -19,6 +19,7 @@ use did::{
 };
 use solarpds_repo::plc::{self, State};
 use solarpds_store::{By, Copied, Done, Error, Here, Keys, Order, Settled, Signed, WriteError};
+use std::os::unix::net::UnixDatagram;
 
 const OTHER: &str = "other.example.org";
 
@@ -700,10 +701,17 @@ fn relays_are_told_again_of_an_account_that_is_active() {
     world.post().unwrap();
     let (account, before) = (world.account(), world.before());
     let events = world.events();
+    // A server that runs on the store listens here, and looks for events when it hears.
+    let server = UnixDatagram::bind(world.store.poke_path()).unwrap();
+    server.set_nonblocking(true).unwrap();
     let tell = || world.store.tell_again(&world.before(), &world.seen(), NOW);
     assert_eq!(tell().unwrap(), Done::default());
     let all = ["#account", "#identity", "#sync"];
     assert_eq!(told(&world, events), all);
+    // That there is something new, and not that the account is active only now.
+    let mut heard = [0; 2];
+    assert_eq!(server.recv(&mut heard).unwrap(), 1);
+    assert_eq!(heard[0], 1);
     assert_eq!((world.account(), world.before()), (account, before));
 
     let run = [1; 16];
