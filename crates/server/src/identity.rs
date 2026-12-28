@@ -25,7 +25,9 @@ mod settling;
 mod standing;
 mod wanted;
 
-pub use activating::{KEYS_BEFORE, is_at, keys_before, left_to_do, our_keys, without_handle};
+pub use activating::{
+    KEYS_BEFORE, is_at, keys_before, left_to_do, our_keys, to_change, without_handle,
+};
 pub use answers::Answers;
 pub use follow::{Follow, to_follow};
 pub use look::{Look, changed_by_others, finding, has_other_keys};

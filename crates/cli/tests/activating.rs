@@ -84,8 +84,9 @@ fn relays_are_told_again_of_an_account_with_the_handle_that_its_did_has_now() {
     for more in [4, 3] {
         let events = told(&scene).len();
         let said = scene.run(&announce).done();
-        says(&said, "its handle is new.example.com");
+        says(&said, "its handle, which is new.example.com by its DID");
         says(&said, "request-crawl <relay> --hostname here.test`");
+        assert!(!said.contains("SEE TO THIS"), "{said}");
         let (account, is_active) = scene.has("here.db", &did);
         assert!(is_active);
         assert_eq!(account.handle.as_deref(), Some("new.example.com"));
@@ -118,9 +119,33 @@ fn relays_are_told_again_of_an_account_with_the_handle_that_its_did_has_now() {
     };
     scene.change(&did, &key(1), None, as_bob).unwrap();
     let said = scene.run(&announce).done();
-    says(&said, "its handle is none");
     says(&said, "SEE TO THIS");
     says(&said, &bob);
+}
+
+/// The store goes on by the handle that it has where the DID gives none. Nobody else does,
+/// and the owner must not take it that all is well.
+#[test]
+fn a_did_without_a_handle_is_told_of_and_its_owner_hears_that_nobody_sees_one() {
+    let scene = Scene::new("announce-no-handle");
+    let did = scene.account("here.db", "ann.example.com", HOST, &[1]);
+    for names in [vec![], vec!["at://not_a_handle".to_owned()]] {
+        let without = |state: &mut State| state.also_known_as = names;
+        scene.change(&did, &key(1), None, without).unwrap();
+        let said = scene.run(&["announce", "here.db", &did]).done();
+        says(&said, "its handle, which is none by its DID");
+        says(&said, "SEE TO THIS");
+        says(&said, "names no handle that can be used");
+        let (account, _) = scene.has("here.db", &did);
+        assert_eq!(account.handle.as_deref(), Some("ann.example.com"));
+    }
+    // What it says to do gives it one.
+    let command = format!("solarpds plc change here.db {did} --handle ann.example.com");
+    let words: Vec<&str> = command.split(' ').skip(1).collect();
+    scene.run_saying(&words, "yes\n").done();
+    let said = scene.run(&["announce", "here.db", &did]).done();
+    says(&said, "its handle, which is ann.example.com by its DID");
+    assert!(!said.contains("SEE TO THIS"), "{said}");
 }
 
 /// An account that was brought as a file and given a key of its own is active, and its newest
@@ -179,6 +204,15 @@ fn nothing_is_told_of_an_account_that_relays_would_not_look_for_here() {
     refused(&[]);
     scene.straight();
 
+    // A DID that names no server at all, also where none has run on the store yet.
+    let had = scene.directory.state(&did).services;
+    let nowhere = |state: &mut State| state.services.clear();
+    scene.change(&did, &key(1), None, nowhere).unwrap();
+    let change = format!("solarpds plc change here.db {did} --hostname <name>");
+    refused(&["names no server", &change]);
+    let there = |state: &mut State| state.services = had.clone();
+    scene.change(&did, &key(1), None, there).unwrap();
+
     // The server here goes by another name than the DID has.
     let serve_as = |address: &str| {
         let served = Served {
@@ -191,10 +225,39 @@ fn nothing_is_told_of_an_account_that_relays_would_not_look_for_here() {
     refused(&[
         "names https://here.test as its server",
         "goes by https://other.test",
-        &format!("solarpds plc change here.db {did} --hostname <name>"),
+        &change,
     ]);
     serve_as("https://here.test");
     scene.run(&announce).done();
+    scene.change(&did, &key(1), None, nowhere).unwrap();
+    refused(&["names no server", &change]);
+    // The same address may be written in another way.
+    let otherwise = |state: &mut State| {
+        state.services = had.clone();
+        state.services[0].1.endpoint = "https://HERE.test/".to_owned();
+    };
+    scene.change(&did, &key(1), None, otherwise).unwrap();
+    let said = scene.run(&announce).done();
+    says(&said, "request-crawl <relay> --hostname here.test`");
+
+    // What is on its way may say something else in a moment.
+    scene.twist(|_, asked: &Asked| match asked.is_post() {
+        true => How::HangsUp,
+        false => How::Usual,
+    });
+    let change = [
+        "plc", "change", "here.db", &did, "--handle", "b.test", "--yes",
+    ];
+    scene.run(&change).stopped(&["The same command goes on"]);
+    scene.straight();
+    refused(&["on its way", "solarpds plc change"]);
+    // Once it is there after all, there is nothing more to run than this.
+    let before = scene.store("here.db").before(&did).unwrap();
+    let op = Value::decode(before.operation.unwrap().signed.bytes()).unwrap();
+    scene.directory.take(&did, &op);
+    let said = scene.run(&announce).done();
+    says(&said, "has landed");
+    says(&said, "its handle, which is b.test by its DID");
 
     // Asleep it tells nobody anything.
     let sleeps = ["wind-down", "here.db"];

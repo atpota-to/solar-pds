@@ -95,6 +95,16 @@ impl Settling<'_> {
     }
 }
 
+/// How somebody changes `what` of a DID, as options of `solarpds plc change`. A `did:web` has no
+/// operations, and what its owner publishes is all that it says.
+pub fn to_change(path: &str, did: &str, what: &str) -> String {
+    if did.starts_with("did:web:") {
+        "its owner publishes another document".into()
+    } else {
+        format!("solarpds plc change {path} {did} {what}")
+    }
+}
+
 /// That an account has not the handle here that its DID `names`, if so, in the words that
 /// [`left_to_do`] has for it.
 pub fn without_handle(
@@ -116,9 +126,10 @@ pub fn without_handle(
     };
     Ok(Some(format!(
         "{did} has {} here: its DID says {}, and {why}. Nobody finds it by that at this server. To \
-         give it another: solarpds plc change {path} {did} --handle <handle>",
+         give it another: {}",
         here.unwrap_or("no handle"),
-        solarpds_fetch::printable(named.as_bytes(), 253)
+        solarpds_fetch::printable(named.as_bytes(), 253),
+        to_change(path, did, "--handle <handle>")
     )))
 }
 

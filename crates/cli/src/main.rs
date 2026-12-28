@@ -156,10 +156,10 @@
 //! DID document that the store has.
 //!
 //! `announce` tells relays the same three things again of an account that is active, for
-//! when they or an app have an old handle for it, or its posts do not show. It asks the
+//! when they have an old handle for it or have missed what it wrote. It asks the
 //! directory as `activate` does, and takes over the handle that the DID has now. It refuses
-//! an account that is not active here, or whose DID names another key, or another server
-//! than the one that runs on this store.
+//! an account that is not active here, or whose DID names another key, no server, or
+//! another than the one that ran on this store last.
 //!
 //! `delete-account` takes an account that is not active, and all that is kept of it, out of
 //! the store for good. It refuses while a door is open for the account or an operation of
