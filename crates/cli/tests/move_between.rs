@@ -27,6 +27,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::time::{Duration, Instant};
 
 const POSTS: &str = "app.bsky.feed.post";
 const PICTURE: &[u8] = b"\x89PNG what everybody sees";
@@ -589,8 +590,16 @@ fn what_an_active_copy_lacks_is_said_and_can_be_fetched() {
     let (did, url) = (scene.did.as_str(), scene.directory.url.as_str());
     let look = ["plc", "look", "one.db", "--plc", url];
     Ran::of(&solarpds(&scene.dir, &look).output().unwrap());
-    let listed = scene.run(0, "accounts", &[]).done();
-    says(&listed, "the same move as then brings what is missing");
+    // This goes by what the server has seen, which has only just begun to look by itself.
+    let end = Instant::now() + Duration::from_secs(60);
+    loop {
+        let listed = scene.run(0, "accounts", &[]).done();
+        if listed.contains("the same move as then brings what is missing") {
+            break;
+        }
+        assert!(Instant::now() < end, "{listed}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let said = scene.run(0, "activate", &[did, "--plc", url]).done();
     says(&said, "It was at https://two.localhost in the meantime");
     says(&said, "`solarpds bring-posts one.db");
