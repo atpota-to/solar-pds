@@ -327,18 +327,24 @@ Some of what apps send is put right, as the reference does it:
 - **What a file is.** `curl --data-binary` calls a picture a form, and an app may
   call every picture a JPEG. A post or a profile that then shows it is refused, or
   shows it under a wrong name. So an upload is kept as what its first bytes say it
-  is, and the answer gives that type. JPEG, PNG, GIF and WebP are that whatever
-  the header says. AVIF, HEIC, MP4 with its kin, and WebM begin more like each
-  other, so there the header stands if it can be true. The reference goes by the
-  bytes for those as well, so it calls a QuickTime film sent as `video/mp4`
-  `video/quicktime`, which no post can show. It also knows many other kinds, such as
-  PDF, which are what their header says here, or `application/octet-stream`.
+  is, and the answer gives that type. What begins as a JPEG, PNG, GIF, WebP or
+  AVIF is kept as one whatever the header says, except that a PNG may be called
+  `image/apng`, as one that moves is. HEIC, MP4 and WebM each begin like others of
+  their kin, and there the header stands if it names what the beginning leaves
+  open: that the film is to be shown as a `video/mp4`, that there is only sound in
+  it, or which kind of HEIF a picture is. Under any other name it is kept as what
+  it begins as. The reference goes by the bytes alone, so it calls a QuickTime
+  film sent as `video/mp4` `video/quicktime`, which no post can show. It also
+  knows many other kinds, such as PDF, which are what their header says here, or
+  `application/octet-stream`.
 
-  What an app may upload is still held to the header, since that is asked before
-  the first byte comes. A file that a record here names already keeps the type it
-  has there. So does all that [a tool brings](identity.md#an-account-that-a-tool-brings)
-  in a move: a profile that has called a PNG `image/jpeg` for years can be saved
-  again.
+  What an app may upload is still held to the header, as at the reference, since that
+  is asked before the first byte comes. So one that may only send pictures can send a
+  film under the name of one, which is then kept as a film.
+
+  A file that a record here names already keeps the type it has there. So does all
+  that [a tool brings](identity.md#an-account-that-a-tool-brings) in a move: a
+  profile that has called a PNG `image/jpeg` for years can be saved again.
 - **A profile picture from the network's first months.** Records then named a file
   by `cid` and `mimeType` alone, and an app that changes the name in such a profile
   sends the picture back as it found it, which the lexicon refuses. With
@@ -347,11 +353,14 @@ Some of what apps send is put right, as the reference does it:
   If the file is not here it is a 400 `BlobNotFound`. In a batch, in a space or in
   any other record nothing is changed.
 
-Checked by [`crates/server/tests/what_apps_send.rs`](../crates/server/tests/what_apps_send.rs),
-and by [`tools/compare-validation.sh`](../tools/compare-validation.sh), which sends
-the same to the reference and names each difference with its reason. The files
-there are beginnings made by hand. Not tried: files from real cameras and phones,
-and a profile that is really from 2023.
+Checked by
+[`crates/server/tests/what_apps_send.rs`](../crates/server/tests/what_apps_send.rs),
+and by [`tools/compare-validation.sh`](../tools/compare-validation.sh), which
+sends the same to the reference and names each difference with its reason. The
+files there are beginnings made by hand. Sixteen that ffmpeg made, pictures, films
+and sound, were sent to both under thirteen names each, once, on 28 December 2026,
+and differed as is said here and in no other way. Not tried: files from real
+cameras and phones, and a profile that is really from 2023.
 
 ### how much may be written
 

@@ -360,8 +360,8 @@ impl Auth {
     }
 }
 
-/// A file's type as its scopes and the store know it, from a
-/// `Content-Type` header: in lower case, without its parameters.
+/// What an upload is called in its `Content-Type` header: in lower case, without
+/// parameters. Scopes go by it, and the store where nothing else says what it is.
 pub(crate) fn blob_type(content_type: Option<&str>) -> String {
     content_type
         .map(|m| {

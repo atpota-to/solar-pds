@@ -244,8 +244,13 @@ fn file(kind: &str) -> Vec<u8> {
         "jpeg-ls" => b"\xff\xd8\xff\xf7\0\x0b\x08\0\x01".to_vec(),
         "png" => PNG.to_vec(),
         "gif" => b"GIF89a\x01\0\x01\0\0\0\0".to_vec(),
+        "older gif" => b"GIF87a\x01\0\x01\0\0\0\0".to_vec(),
         "webp" => b"RIFF\x24\0\0\0WEBPVP8 ".to_vec(),
         "webm" => ebml(b"webm"),
+        // Some put a checksum before all the rest, and the name right after it.
+        "webm, checked" => {
+            b"\x1a\x45\xdf\xa3\x91\xbf\x84\x01\x02\x03\x04\x42\x82\x84webm\x42\x86\x81\x01".to_vec()
+        }
         "mkv" => ebml(b"matroska"),
         "text" => b"RIFF and GIF and ftyp are words".to_vec(),
         "short" => b"\xff\xd8".to_vec(),
@@ -271,27 +276,51 @@ fn a_file_is_what_it_begins_as() {
         ("png", "text/html", "image/png"),
         ("gif", "*/*", "image/gif"),
         ("gif", "image/png; charset=utf-8", "image/gif"),
+        ("older gif", plain, "image/gif"),
         ("webp", "image/jpeg", "image/webp"),
         // One that moves begins as one that does not.
         ("png", "image/apng", "image/apng"),
-        // Of the others the header may know more, if it says anything that can be.
         ("avif", form, "image/avif"),
-        ("avif", "image/jpeg", "image/avif"),
+        ("avif", "image/heic", "image/avif"),
+        ("avis", "image/jpeg", "image/avif"),
+        // Of the others the header may know more, if it names one of the kin.
         ("mif1", "image/avif", "image/avif"),
+        ("mif1", "image/heic", "image/heic"),
+        ("mif1", "image/png", "image/heif"),
         ("mif1", "", "image/heif"),
         ("heic", plain, "image/heic"),
         ("heic", "image/heif", "image/heif"),
+        ("heic", "image/avif", "image/heic"),
+        ("heix", "image/jpeg", "image/heic"),
         ("isom", form, "video/mp4"),
         ("isom", "image/png", "video/mp4"),
         ("isom", "video/*", "video/mp4"),
         ("isom", "video/webm", "video/mp4"),
+        ("isom", "video/quicktime", "video/mp4"),
+        ("isom", "audio/mpeg", "video/mp4"),
         ("isom", "audio/mp4", "audio/mp4"),
+        ("mp42", "video/x-matroska", "video/mp4"),
+        ("mp42", "audio/x-m4a", "audio/x-m4a"),
+        ("mp41", "audio/m4a", "audio/m4a"),
+        ("avc1", plain, "video/mp4"),
+        ("hvc1", plain, "video/mp4"),
+        ("av01", plain, "video/mp4"),
+        ("dash", plain, "video/mp4"),
+        ("cmfc", plain, "video/mp4"),
+        ("MSNV", plain, "video/mp4"),
+        ("XAVC", plain, "video/mp4"),
         ("qt  ", plain, "video/quicktime"),
         ("qt  ", "video/mp4", "video/mp4"),
+        ("qt  ", "video/x-matroska", "video/quicktime"),
+        ("M4V ", plain, "video/x-m4v"),
         ("M4A ", "", "audio/x-m4a"),
+        ("M4A ", "audio/mpeg", "audio/x-m4a"),
+        ("3gp4", plain, "video/3gpp"),
+        ("3g2a", plain, "video/3gpp2"),
         ("webm", form, "video/webm"),
         ("webm", "video/mp4", "video/webm"),
         ("webm", "audio/webm", "audio/webm"),
+        ("webm, checked", plain, "video/webm"),
         // What is not known here is what its header says, and so is what is too short.
         ("mkv", "video/x-matroska", "video/x-matroska"),
         ("jpeg-ls", "image/jls", "image/jls"),
@@ -327,6 +356,29 @@ fn a_picture_sent_as_a_form_can_be_shown() {
     let reply = app.save(&profile, json!({}));
     assert_eq!(reply.status, 200, "{}", reply.text());
     assert_eq!(app.profile(), profile);
+}
+
+/// A post shows what is kept as an MP4 and no other film. So one that is, and that its app
+/// calls something else, has to be known for it, and a QuickTime film goes as the MP4 that
+/// its app calls it.
+#[test]
+fn a_film_sent_as_another_kind_can_be_shown() {
+    let server = start("sent-as-another-kind");
+    let app = App::new(&server);
+    for (kind, says) in [
+        ("isom", "video/quicktime"),
+        ("mp42", "video/x-matroska"),
+        ("qt  ", "video/mp4"),
+    ] {
+        let video = app.upload(&format!("Content-Type: {says}\r\n"), &file(kind));
+        let post = json!({
+            "$type": "app.bsky.feed.post",
+            "text": "a film",
+            "createdAt": "2026-12-22T00:00:00.000Z",
+            "embed": {"$type": "app.bsky.embed.video", "video": video},
+        });
+        app.make(&post, json!({"validate": true}));
+    }
 }
 
 /// The server before this one took an app's word, and called a PNG a JPEG. The record that

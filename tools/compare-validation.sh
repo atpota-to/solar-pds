@@ -252,6 +252,8 @@ def ebml(name):
     fields = b"\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08\x42\x82"
     fields += bytes([0x80 | len(name)]) + name + b"\x42\x87\x81\x04\x42\x85\x81\x02"
     return b"\x1a\x45\xdf\xa3" + bytes([0x80 | len(fields)]) + fields
+def checked(body):
+    return b"\x1a\x45\xdf\xa3" + bytes([0x86 + len(body)]) + b"\xbf\x84\x01\x02\x03\x04" + body
 jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF\0\x01\x01\0\0\x01\0\x01\0\0\xff\xd9"
 gif = b"GIF89a\x01\0\x01\0\0\0\0;"
 webp = b"RIFF\x1a\0\0\0WEBPVP8L\r\0\0\0"
@@ -274,21 +276,33 @@ for name, file, kind in [
     ("a PNG that moves as image/apng", png((b"acTL", bytes(8))), "image/apng"),
     ("a PNG that moves as image/png", png((b"acTL", bytes(8))), "image/png"),
     ("a GIF with no name", gif, plain),
+    ("an older GIF with no name", gif.replace(b"89", b"87"), plain),
     ("a WebP as image/jpeg", webp, "image/jpeg"),
     ("an AVIF as image/jpeg", branded(b"avif"), "image/jpeg"),
+    ("an AVIF as image/heic", branded(b"avif"), "image/heic"),
+    ("an AVIF that moves with no name", branded(b"avis"), plain),
     ("a HEIC with no name", branded(b"heic"), plain),
     ("a HEIC as image/heif", branded(b"heic"), "image/heif"),
+    ("a HEIC as image/avif", branded(b"heix"), "image/avif"),
     ("an HEIF with no name", branded(b"mif1"), plain),
     ("an MP4 as a form", branded(b"isom"), form),
     ("an MP4 as video/mp4", branded(b"mp42"), "video/mp4"),
     ("an MP4 as image/png", branded(b"avc1"), "image/png"),
+    ("an MP4 as video/quicktime", branded(b"isom"), "video/quicktime"),
+    ("an MP4 as video/x-matroska", branded(b"mp42"), "video/x-matroska"),
+    ("an MP4 as audio/mpeg", branded(b"iso5"), "audio/mpeg"),
+    *((f"an MP4 of the brand {brand} with no name", branded(brand.encode()), plain)
+      for brand in ("dash", "cmfc", "MSNV", "XAVC", "hvc1", "av01")),
     ("a sound file with no name", branded(b"M4A "), plain),
     ("a sound file as audio/mp4", branded(b"isom"), "audio/mp4"),
     ("a QuickTime film with no name", branded(b"qt  "), plain),
     ("a QuickTime film as video/mp4", branded(b"qt  "), "video/mp4"),
+    ("a film of Apple's with no name", branded(b"M4V "), plain),
     ("a film of a phone with no name", branded(b"3gp4"), plain),
+    ("a film of another phone with no name", branded(b"3g2a"), plain),
     ("a WebM as video/mp4", ebml(b"webm"), "video/mp4"),
     ("a WebM with no name", ebml(b"webm"), plain),
+    ("a WebM with a checksum and no name", checked(b"\x42\x82\x84webm\x42\x87\x81\x04"), plain),
     ("a Matroska film with no name", ebml(b"matroska"), plain),
     ("a PDF with no name", b"%PDF-1.7\n", plain),
     ("a text as text/plain", b"RIFF, GIF and ftyp are words.\n", "text/plain"),

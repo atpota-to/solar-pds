@@ -1365,13 +1365,14 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
     if let Err(refused) = taken {
         return super::failed(&refused);
     }
-    let mut mime = blob_type(call.content_type.as_deref());
+    let said = blob_type(call.content_type.as_deref());
     // What the app was let upload went by the header, before a byte came. What a
     // move brings stays what the server before this one called it: the account's
     // records call it that too, and could not be saved again if it changed.
-    if auth.moving().is_none() {
-        mime = kept_as(mime, intake.start());
-    }
+    let mime = match auth.moving() {
+        None => kept_as(&said, intake.start()),
+        Some(_) => &said,
+    };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_micros()).unwrap_or(u64::MAX))
@@ -1379,7 +1380,7 @@ pub(crate) fn finish_upload(app: &App, call: &Call, auth: &Auth, intake: Intake)
     let info = match app.store.finish_blob(
         &auth.account,
         intake,
-        Some((&mime, i64::try_from(now).unwrap_or(i64::MAX))),
+        Some((mime, i64::try_from(now).unwrap_or(i64::MAX))),
     ) {
         Ok(BlobAdded::Added(info) | BlobAdded::AlreadyHere(info)) => info,
         Err(BlobError::TooLarge) => {
