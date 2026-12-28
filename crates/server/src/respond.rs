@@ -23,7 +23,7 @@ use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
 use solarpds_mst::BlockStore;
 use solarpds_repo::{write_block, write_header};
-use solarpds_store::{Account, Export, PowerState, Store};
+use solarpds_store::{Account, Export, MAX_BLOB_LEN, PowerState, Store};
 use solarpds_syntax::{AtIdentifier, Did, Handle, Nsid, RecordKey, Tid};
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -793,7 +793,11 @@ fn describe_server(app: &App, _: &Params<'_>) -> Handled {
     let mut body = b"{".to_vec();
     field(&mut body, "did", &app.did);
     body.extend_from_slice(
-        b",\"availableUserDomains\":[],\"inviteCodeRequired\":true,\"links\":{},\"contact\":{}}",
+        format!(
+            ",\"availableUserDomains\":[],\"inviteCodeRequired\":true,\"blobUploadLimit\":\
+             {MAX_BLOB_LEN},\"links\":{{}},\"contact\":{{}}}}"
+        )
+        .as_bytes(),
     );
     Ok(with(200, JSON, body))
 }

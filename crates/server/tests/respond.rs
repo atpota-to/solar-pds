@@ -17,7 +17,7 @@ use solarpds_http::{Head, Length, parse, write_head};
 use solarpds_mst::MemoryStore;
 use solarpds_repo::{CarReader, Commit};
 use solarpds_server::{App, Body, Config, Response, respond};
-use solarpds_store::{ImportOptions, Store};
+use solarpds_store::{ImportOptions, MAX_BLOB_LEN, Store};
 use solarpds_syntax::Tid;
 use solarpds_testkit::json_to_value;
 use std::collections::BTreeMap;
@@ -121,6 +121,7 @@ fn the_server_describes_itself() {
     assert_eq!(body["did"], "did:web:pds.test");
     assert_eq!(body["availableUserDomains"], Json::Array(vec![]));
     assert_eq!(body["inviteCodeRequired"], true);
+    assert_eq!(body["blobUploadLimit"], MAX_BLOB_LEN);
 
     let health = get(&app, "/xrpc/_health");
     assert_eq!(json(&health)["version"], env!("CARGO_PKG_VERSION"));

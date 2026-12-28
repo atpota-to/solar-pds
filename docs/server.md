@@ -42,7 +42,7 @@ command gives it one. Everything else it has to say goes to standard error.
 
 | call | answer |
 | --- | --- |
-| `com.atproto.server.describeServer` | the server's DID, `did:web:` and its host name; no handle suffixes on offer; an invitation needed, since nobody signs up here |
+| `com.atproto.server.describeServer` | the server's DID, `did:web:` and its host name; no handle suffixes on offer; an invitation needed, since nobody signs up here; the size of the largest blob that is taken, in bytes, which is 128 MiB. What stands before the server may take less |
 | `com.atproto.sync.getRepo` | the whole repo as a CAR file, sent in chunks as it is read. With `since`, the commit and what was written after that revision, read through an index on revision so that a small diff of a large repo costs what the diff holds |
 | `com.atproto.sync.getRecord` | the blocks that prove a record is in the repo, or that it is not: the commit, the tree nodes on the way, the record |
 | `com.atproto.sync.getLatestCommit`, `getRepoStatus`, `listRepos` | what is hosted, at which revision, and whether each account is [active](identity.md#account-status) |

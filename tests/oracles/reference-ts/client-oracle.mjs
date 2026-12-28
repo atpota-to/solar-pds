@@ -233,6 +233,7 @@ if (privilegedPassword) {
 // this server and for uploads, and the upload made with it, with no session,
 // as the video service makes it.
 const { data: described } = await agent.com.atproto.server.describeServer()
+assert.equal(described.blobUploadLimit, 128 * 1024 * 1024)
 const uploadAuth = await agent.com.atproto.server.getServiceAuth({
   aud: described.did,
   lxm: 'com.atproto.repo.uploadBlob',

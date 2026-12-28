@@ -8,7 +8,8 @@
 # day after the birthdays that count, and compares what an app that is signed
 # in with an app password is told of its preferences.
 #
-# Then has that app list and revoke the app passwords on each.
+# Then has that app list and revoke the app passwords on each, and asks each what
+# anybody may ask about the server itself.
 #
 #   tools/compare-validation.sh
 #
@@ -285,6 +286,18 @@ for step, answer in got["reference"].items():
     if not same:
         print(f"            solar: {got['solar'][step]}{f', as {known}' if known else ''}")
     differ += same == bool(known)
+
+# What each says of itself: what there is, and of what kind.
+def kinds(value):
+    return {name: kinds(one) if isinstance(one, dict) else type(one).__name__ for name, one in value.items()}
+for name in ["com.atproto.server.describeServer"]:
+    answers = [xrpc(base, name, None, None, "GET") for base in (reference, solar)]
+    got = [(status, kinds(body)) for status, body in answers]
+    same = got[0] == got[1]
+    differ += not same
+    print(f"{'same' if same else 'DIFFERENT':9} {name}: {got[0]}")
+    if not same:
+        print(f"            solar: {got[1]}")
 
 print(f"{differ} different, {len(EXPECTED) + len(ENDS_AT_ONCE)} known to be")
 sys.exit(1 if differ else 0)
