@@ -31,7 +31,9 @@ fn an_identity_is_left_as_it_is_while_the_clock_is_ahead() {
         did::name_key(state, &next.signing.public());
     });
     let (head, events) = (home.account(), home.events());
-    heard(-1200);
+    // Half a minute more than the 20 that are looked for: how long the machine has run is
+    // counted in whole seconds, and one more of them may be up by the time it is asked.
+    heard(-1230);
     let is_refused = |act: &dyn Fn(&Settling<'_>) -> Result<(), Halt>| {
         let Err(Halt::Unread(why)) = home.with(act) else {
             panic!("it was not refused");
