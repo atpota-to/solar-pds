@@ -96,6 +96,8 @@ fn a_directory_that_drips_is_waited_for_by_nobody_but_wake_and_that_ten_seconds(
     while started.elapsed() < Duration::from_secs(4) {
         answers_at_once(&server);
         assert_eq!(server.post(&did, &access).0, 200);
+        // However fast the machine is, that is not the 1,666 posts an account has for an hour.
+        std::thread::sleep(Duration::from_millis(10));
     }
     until("it has noted what it goes by", || {
         scene.store().served().unwrap().is_some()
