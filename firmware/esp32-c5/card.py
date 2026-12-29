@@ -188,7 +188,7 @@ class Copies:
             folder = os.path.join(here, account)
             if not os.path.isdir(folder) or account.startswith("."):
                 continue
-            if not named(account).startswith(("did:", to_card("did:"))):
+            if not re.match(f"did:|{to_card('did:')}|did-[0-9a-f]{{64}}$", named(account)):
                 stop(f"{folder} is not named after an account. If it has a `?` or an odd letter in "
                      "its name, the card has to be mounted with the option utf8")
             blobs = sorted(name for name in os.listdir(folder) if not name.startswith("."))
@@ -264,7 +264,8 @@ def missing(database, store):
             "SELECT did, cid FROM blob JOIN account ON account.id = blob.account"):
         # A CID of a file: four bytes that say what it is, and its SHA-256.
         name = "b" + base64.b32encode(cid).decode().lower().rstrip("=")
-        path = os.path.join(store + ".blobs", did, name)
+        folder = did if len(did) <= 200 else "did-" + hashlib.sha256(did.encode()).hexdigest()
+        path = os.path.join(store + ".blobs", folder, name)
         if not os.path.isfile(path) or digest_of(path) != cid[4:]:
             print(f"note: an image or video of {did} is not there, or is damaged: {name}")
             lost += 1
@@ -318,6 +319,17 @@ def remove(path):
         os.remove(path)
 
 
+def clear_away(there):
+    """Takes away what was copied to a card for nothing. The store is still where it was."""
+    parts = [there + end for end in (".new", ".blobs.new")]
+    for part in parts:
+        with contextlib.suppress(OSError):
+            remove(part)
+    if any(os.path.lexists(part) for part in parts):
+        print(f"card.py: what was copied is still on the card, with the accounts' keys in it: {parts[0]}. "
+              "The next `put` clears it away", file=sys.stderr)
+
+
 def put(store, card, anywhere=False):
     """Moves a store to a card. Returns what there is to say."""
     card, store = card_of(card, anywhere), os.path.abspath(store)
@@ -336,10 +348,11 @@ def put(store, card, anywhere=False):
         stop(f"{store} is on the card itself. Copy it to this computer first, with what is beside it")
     if os.path.exists(there):
         stop("there is a store on the card already, which may be newer: take that first")
-    copies = Copies()
+    copies, begun, moved = Copies(), False, False
     try:
         with alone(store) as database:
             missing(database, store)
+            begun = True
             # What a `put` left that did not get to its end.
             for end in (".new", ".blobs.new"):
                 remove(there + end)
@@ -356,6 +369,7 @@ def put(store, card, anywhere=False):
                 put_to_sleep(database)
                 # From here on it is in one place or in none, and never in two.
                 move([name + end for end in ("", "-wal", "-shm", ".blobs")], home, kept)
+                moved = True
             except BaseException:
                 with contextlib.suppress(OSError):
                     os.rmdir(kept)
@@ -382,6 +396,8 @@ def put(store, card, anywhere=False):
                 raise
     finally:
         copies.close()
+        if begun and not moved:
+            clear_away(there)
     said = (f"the store is on the card. What it was here is in {kept}: a copy, asleep, which is not "
             "to be used while the board has the store")
     if slept:
@@ -468,6 +484,14 @@ def take(card, store, anywhere=False):
                       f"in two parts. All of the store is in {folder}. Go on with that, and use the card "
                       "no more", file=sys.stderr)
                 raise
+            if whole and isinstance(error, OSError):
+                # The card may not give all of it once more.
+                with alone(here) as database:
+                    put_to_sleep(database)
+                stop(f"the card gave the store, and then did not let it be put aside: {error}. So it is on "
+                     f"the card still, and all of it is in {folder} as well, asleep. The card may be "
+                     "worn out: go on with the one here, and use the card no more. `solarpds wake "
+                     f"{here}` has it take writes")
             shutil.rmtree(folder, ignore_errors=True)
             if isinstance(error, Damaged):
                 stop(f"{there} is damaged, and is still on the card. `copy` brings what there is of it "
@@ -494,6 +518,27 @@ def take(card, store, anywhere=False):
             "until the next `put`")
 
 
+@contextlib.contextmanager
+def as_it_was(store):
+    """If a store turns out to be damaged within this, it is put back as it was before. SQLite puts
+    the log into the store as it closes it, and deletes the log, and whoever wants to save what
+    there is needs both."""
+    names = [store, store + "-wal"]
+    aside = tempfile.mkdtemp(dir=os.path.dirname(store))
+    try:
+        if os.path.exists(names[1]) and os.path.getsize(names[1]):
+            for name in names:
+                shutil.copy2(name, aside)
+        yield
+    except Damaged:
+        for name in os.listdir(aside):
+            os.replace(os.path.join(aside, name), os.path.join(os.path.dirname(store), name))
+        remove(store + "-shm")
+        raise
+    finally:
+        shutil.rmtree(aside, ignore_errors=True)
+
+
 def copy(card, folder, anywhere=False):
     """Makes a copy of the card's store. Returns what there is to say."""
     card, folder = card_of(card, anywhere), os.path.abspath(folder)
@@ -503,7 +548,7 @@ def copy(card, folder, anywhere=False):
                             dir=os.path.dirname(folder))
     try:
         here = bring(store_on(card), part, NAME)
-        with alone(here) as database:
+        with as_it_was(here), alone(here) as database:
             missing(database, here)
             put_to_sleep(database)
         synced(part)

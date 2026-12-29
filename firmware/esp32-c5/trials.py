@@ -2,7 +2,7 @@
 """Puts the firmware through its trials in the emulator, and compares with a computer.
 
     firmware/esp32-c5/trials.py [files] [same] [rename] [kill] [cut] [noise] [fail]
-                                [serve] [posts] [live] [clock] [damaged] [refused] [pulled]
+                                [serve] [posts] [live] [clock] [damaged] [refused] [full] [pulled]
                                 [card] [--rounds N] [--power SETTING]
 
 Needs `run.py setup` and `run.py build` first, and builds what it compares with itself.
@@ -45,6 +45,8 @@ Needs `run.py setup` and `run.py build` first, and builds what it compares with 
             nobody may write.
     refused the card takes no writes for a while after the start. The same holds, until it does
             and the store was looked through.
+    full    the card is full, and the store has more in its log than there is room for. The server
+            gives up some of the room that the store keeps for that, and a post is taken.
     pulled  what `on_a_board.py` does with a real board, with the emulator killed in place of
             the plug that somebody pulls.
     card    `card.py` by itself, with folders in place of cards: `test_card.py`.
@@ -1671,6 +1673,66 @@ def refused():
     return not wrong
 
 
+def fill_up(card, name, free):
+    """Puts a file on a card's image that leaves so many bytes free."""
+    said = subprocess.run(["mdir", "-i", card, "::"], stdout=subprocess.PIPE, text=True).stdout
+    there = int(re.sub(r"\D", "", re.search(r"([\d ]+) bytes free", said)[1]))
+    run.run(["mcopy", "-i", card, "-", f"::{name}"], input=bytes(max(there - free, 0)))
+
+
+def full():
+    """A server that is stopped with three megabytes in the store's log finds no room for them at
+    its next start, and has to use the room that the store keeps for a full card. At the start
+    after that there is no room at all. Both times it has to open writes and to have all that it
+    had."""
+    folder, wrong, answered = os.path.join(WORK, "full"), [], []
+    a_store(folder)
+    shutil.rmtree(os.path.join(folder, "solar.db.blobs"))  # no card has names like those in it
+    account = Account(os.path.join(folder, "solar.db"))
+    card, port = os.path.join(WORK, "full.img"), 18096
+    run.make_card(card, {
+        "job": "serve", "hostname": HOSTNAME, "ssid": run.SSID, "password": run.PASSWORD,
+        "time": int(time.time())}, megabytes=160, cluster=4)
+    fill(card, folder)
+    chip = run.emulator(card, net=f"user,hostfwd=tcp:127.0.0.1:{port}-:80")
+    with Served(chip, "writes are open", os.path.join(WORK, "full-before.log")):
+        time.sleep(2)
+    copy = folder + "-copy"
+    copy_store(card, copy)
+    store = os.path.join(copy, "solar.db")
+    with contextlib.closing(sqlite3.connect(store)) as database:
+        database.execute("PRAGMA wal_autocheckpoint = 0")
+        for does in ("CREATE TABLE much(bytes)", "INSERT INTO much VALUES(randomblob(3000000))",
+                     "DROP TABLE much"):
+            database.execute(does)
+            database.commit()
+        run.run(["mcopy", "-o", "-i", card, store, store + "-wal", "::"])
+    for turn, free in enumerate((300_000, 0)):
+        fill_up(card, f"filler-{turn}", free)
+        with Served(chip, "SERVING: ", os.path.join(WORK, f"full-{turn}.log")) as board:
+            if not board.until("writes are open", 60):
+                wrong.append(f"with {free} bytes free writes stay closed")
+                break
+            # At the second start the log itself can give enough.
+            if turn == 0 and "the card is full: some of the room" not in board.said():
+                wrong.append(f"with {free} bytes free no room was given up")
+            session = Session(Connection(port), account)
+            try:
+                session.sign_in()
+                answered.append(session.create(text=f"on a full card, {turn}"))
+            except ValueError as error:
+                wrong.append(f"with {free} bytes free: {error}")
+            session.connection.close()
+            wrong += fell(board.said())
+        wrong += check_card(card, stopped=True)
+    wrong += check_store(card, copy, account, answered, [])
+    spare = os.path.join(copy, "solar.db.spare")
+    left_of_it = os.path.getsize(spare) >> 20 if os.path.exists(spare) else 0
+    print("\n".join(wrong) or f"full: {len(answered)} starts on a full card, and a post was taken "
+          f"after each; {left_of_it} of 16 MB are left of the room for that")
+    return not wrong
+
+
 def card_use(said):
     """How many sectors the card gave and took, by the last line that says so."""
     return [int(number) for number in re.search(
@@ -1690,7 +1752,7 @@ def main():
         "same": same, "rename": rename, "kill": lambda: kill(given.rounds),
         "cut": lambda: cut(given.rounds), "noise": lambda: cut(given.rounds, noise=True),
         "fail": lambda: fail(given.rounds), "posts": lambda: posts(given.rounds // 2),
-        "live": live, "clock": clock, "damaged": damaged, "refused": refused,
+        "live": live, "clock": clock, "damaged": damaged, "refused": refused, "full": full,
         "pulled": pulled,
         "serve": lambda: serve(given.power)}
     trials = given.trials or list(known)

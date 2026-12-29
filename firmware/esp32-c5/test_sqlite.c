@@ -23,6 +23,7 @@
 #define STARTS 12
 #define ACTS 200
 #define SHUT 8  // how a start ends if the store cannot be opened, and `mend.c` leaves it so
+#define SEVEN 7 // posts of the part with a log that cannot be read somewhere
 #define FD 1000 // what SQLite and `mend.c` see of a file on the card is this much more
 
 // The way to the card. SQLite asks through a table of system calls, but for `fsync`, and
@@ -138,16 +139,25 @@ static sqlite3 *open_posts(void)
 }
 
 // The log can end in the middle of a sector after a cut, and what is written next would share
-// that with the last post. So it is emptied before anything is written: see `empty_log` in `app/src/serve.rs`.
-static void empty_log(sqlite3 *db)
+// that with the last post. So it is emptied before anything is written, and until then whoever
+// else would write to it is refused: see `empty_log` in `app/src/serve.rs`.
+static void empty_log(sqlite3 *db, sqlite3 *other)
 {
     sqlite3_stmt *empties;
+    doing("sign in before the log is emptied");
+    solarpds_files_log_for(ONLY_ME);
+    task++;
+    if (ask(other, "INSERT INTO post VALUES(1000, 1, 'too early')") != SQLITE_IOERR) {
+        wrong("the log is written to: %s", sqlite3_errmsg(other));
+    }
+    task--;
     doing("empty the log at the start");
     if (sqlite3_prepare_v2(db, "PRAGMA wal_checkpoint(TRUNCATE)", -1, &empties, NULL)
         || sqlite3_step(empties) != SQLITE_ROW || sqlite3_column_int(empties, 0) != 0
         || sqlite3_finalize(empties)) {
         wrong("the log cannot be emptied: %s", sqlite3_errmsg(db));
     }
+    solarpds_files_log_for(EVERYBODY);
 }
 
 // Reads every post. After a start those that nobody knew of are known by what is there.
@@ -240,15 +250,18 @@ static void image_one(void)
     }
 }
 
-// One start: all is as it was told to be, and work goes on until it is done or the power goes.
-static void post_for_a_while(void)
+// A start. All has to be as it was told to be.
+static sqlite3 *start_with_posts(bool last, sqlite3 **other)
 {
     srand(number);
     doing("start");
     start();
+    if (!all_lead_to_an_end()) {
+        _exit(1);
+    }
     use_the_card();
     fs->dir->mkdir_p(0, "/images", 0700);
-    sqlite3 *db = open_posts(), *other;
+    sqlite3 *db = open_posts();
     if (!db && !solarpds_mend("/pds.db")) {
         // It cannot tell a cut from damage if the log had been begun again, which has what was
         // there before in it, or if a write had been refused before.
@@ -258,21 +271,35 @@ static void post_for_a_while(void)
         posts->mended++;
         db = open_posts();
     }
-    if (!db || !(other = open_posts())) {
+    if (!db || !(*other = open_posts())) {
         wrong("it cannot be opened");
     }
     // The power can go at once.
-    if (!by_chance(3)) {
+    if (!last && !by_chance(3)) {
         left = rand() % 3;
         cut_after = rand() % (by_chance(4) ? 100 : 9000);
     }
-    empty_log(db);
+    empty_log(db, *other);
     doing("look after the start");
     pause_faults(true);
     read_posts(db, true);
     check(db);
     pause_faults(false);
+    return db;
+}
+
+// After the last cut somebody has to look as well.
+static void start_and_look(void)
+{
+    sqlite3 *other;
+    start_with_posts(true, &other);
+}
+
+// Work goes on until it is done or the power goes.
+static void post_for_a_while(void)
+{
     char every[60];
+    sqlite3 *other, *db = start_with_posts(false, &other);
     snprintf(every, sizeof every, "PRAGMA wal_autocheckpoint=%d", 20 + rand() % 200);
     ask(db, every);
     static const double often[] = {0, 0.002, 0.01, 0.03};
@@ -297,6 +324,80 @@ static void post_for_a_while(void)
     }
 }
 
+// Seven posts, which stay in the log.
+static void post_seven(void)
+{
+    char what[1700], text[1600];
+    start();
+    use_the_card();
+    sqlite3 *db = open_posts();
+    ask(db, "PRAGMA wal_autocheckpoint=0");
+    for (int post = 0; post < SEVEN; post++) {
+        text_of(post, 1, text);
+        snprintf(what, sizeof what, "INSERT INTO post VALUES(%d, 1, '%s')", post, text);
+        if (ask(db, what)) {
+            wrong("post %d: %s", post, sqlite3_errmsg(db));
+        }
+    }
+}
+
+// How many posts there are if a sector of the card cannot be read, and SHUT if the store is
+// left shut.
+static void count_posts(void)
+{
+    sqlite3_stmt *all;
+    int found = 0;
+    start();
+    use_the_card();
+    sqlite3 *db = open_posts();
+    if (!db && solarpds_mend("/pds.db")) {
+        db = open_posts();
+    }
+    if (!db || sqlite3_prepare_v2(db, "SELECT id FROM post", -1, &all, NULL)) {
+        _exit(SHUT);
+    }
+    while (sqlite3_step(all) == SQLITE_ROW) {
+        found++;
+    }
+    _exit(sqlite3_finalize(all) ? SHUT : 100 + found);
+}
+
+// A card loses any one sector in the middle of posts that were answered, and not in a cut. Then
+// `mend.c` must not take it for the end. Of the last post it cannot know. Returns how often it did.
+static int lose_each(size_t size)
+{
+    int bad = 0, shut = 0;
+    uint8_t *before = malloc(size);
+    number = 0;
+    if (in_a_child(post_seven)) {
+        return 1;
+    }
+    memcpy(before, disk, size);
+    for (uint32_t sector = (disk[14] | disk[15] << 8) + 1; sector < sectors; sector++) {
+        // Those of the log and the database are among the few that are not empty.
+        const uint8_t *at = before + (size_t)sector * SECTOR;
+        if (at[0] == 0 && memcmp(at, at + 1, SECTOR - 1) == 0) {
+            continue;
+        }
+        memcpy(disk, before, size);
+        *dead = sector;
+        int ended = in_a_child(count_posts);
+        shut += ended == SHUT;
+        if (ended >= 100 && ended < 100 + SEVEN - 1) {
+            printf("card 0: without sector %u of the card only %d posts are there\n", sector,
+                   ended - 100);
+            bad++;
+        }
+    }
+    *dead = 0;
+    free(before);
+    if (shut < 20) {
+        printf("card 0: only %d sectors of the store keep it shut\n", shut);
+        bad++;
+    }
+    return bad;
+}
+
 int main(int count, char **given)
 {
     int image = count == 4 ? open(given[1], O_RDWR) : -1;
@@ -317,16 +418,16 @@ int main(int count, char **given)
     sectors = first_file = size / SECTOR; // so that any can be spoilt
     dead = &model->dead;
     memcpy(empty, disk, size);
-    int cuts = 0, bad = 0, first = atoi(given[2]), cards = atoi(given[3]);
+    int cuts = 0, bad = lose_each(size), first = atoi(given[2]), cards = atoi(given[3]);
     for (int card = first; card < first + cards; card++) {
         memcpy(disk, empty, size);
         memset(posts->now, 0, sizeof posts->now);
         posts->last = 0;
         memset(posts->maybe, 0xff, sizeof posts->maybe);
         model->dead = 0;
-        for (int turn = 0; turn < STARTS; turn++) {
+        for (int turn = 0; turn <= STARTS; turn++) {
             number = card * TURNS + turn;
-            int ended = in_a_child(post_for_a_while);
+            int ended = in_a_child(turn < STARTS ? post_for_a_while : start_and_look);
             cuts += ended == CUT;
             if (ended != 0 && ended != CUT) {
                 bad += ended != SHUT;

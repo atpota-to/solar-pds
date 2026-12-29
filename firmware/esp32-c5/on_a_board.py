@@ -100,7 +100,8 @@ class Board:
         return said
 
     def sign_in(self, patience=300):
-        """Waits until the board answers and takes writes, and signs in."""
+        """Waits until the board answers and takes writes, and signs in. Returns since when it takes
+        them, which is another time after each start."""
         until = time.monotonic() + patience
         while True:
             self.token = None
@@ -108,8 +109,9 @@ class Board:
                 self.token = json.loads(self.ask(
                     "/xrpc/com.atproto.server.createSession",
                     json.dumps({"identifier": HANDLE, "password": self.password})))["accessJwt"]
-                if json.loads(self.ask("/xrpc/_status"))["writes"]:
-                    return
+                status = json.loads(self.ask("/xrpc/_status"))
+                if status["writes"]:
+                    return status["since"]
                 error = "writes are closed. It says why on its USB port"
             except (OSError, ValueError) as raised:
                 error = raised
@@ -183,15 +185,19 @@ def time_it(board, count):
 
 def cuts(board, count):
     """Writes until the board is gone, `count` times, and looks each time it is back."""
-    lost, turn = 0, -1
+    lost, turn, started = 0, -1, None
     while turn < count:
-        board.sign_in()
+        since = board.sign_in()
         try:
             wrong = board.missing()
         except OSError:
             print("it is gone before all posts were looked at, so this cut does not count", flush=True)
             continue
-        turn += 1
+        if since == started:
+            print("the board was out of reach and did not start again. That was the network and no "
+                  "cut, so it does not count", flush=True)
+        else:
+            turn, started = turn + 1, since
         lost += bool(wrong)
         print(f"after {turn} cuts: all {len(board.answered)} posts that were answered are there"
               if not wrong else f"after {turn} cuts: WRONG: " + "; ".join(wrong[:5]), flush=True)

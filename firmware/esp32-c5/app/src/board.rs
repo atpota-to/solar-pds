@@ -58,6 +58,7 @@ unsafe extern "C" {
     fn solarpds_stack_left() -> u32;
     fn solarpds_set_clock(unix_seconds: i64) -> c_int;
     fn solarpds_ask_time(server: *const c_char, wait_ms: u32) -> c_int;
+    fn solarpds_files_log_for(who: c_int);
 }
 
 /// The free heap on the chip, and in the RAM outside it.
@@ -116,6 +117,21 @@ pub fn mend(database: &str) -> bool {
     };
     // SAFETY: the name ends in a zero and is there until the call is over.
     unsafe { solarpds_mend(database.as_ptr()) }
+}
+
+/// Who may write to the log of a store.
+#[derive(Clone, Copy)]
+pub enum Who {
+    Everybody = 0,
+    /// The thread that says so.
+    OnlyMe = 1,
+    Nobody = 2,
+}
+
+/// Has the card refuse everybody else who would write to the log of a store from now on.
+pub fn log_for(who: Who) {
+    // SAFETY: it takes a number, one of those that the C side has names for.
+    unsafe { solarpds_files_log_for(who as c_int) }
 }
 
 /// Starts the chip again, after ten seconds.

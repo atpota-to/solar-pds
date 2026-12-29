@@ -38,6 +38,9 @@ uint32_t esp_rom_crc32_le(uint32_t crc, const uint8_t *from, uint32_t size);
 typedef void *SemaphoreHandle_t;
 #define pdMS_TO_TICKS(ms) (ms)
 #define vTaskDelay(ticks) ((void)(ticks))
+typedef int TaskHandle_t;
+extern TaskHandle_t task; // whose turn it is
+#define xTaskGetCurrentTaskHandle() task
 
 // A place in a file has 32 bits in ESP-IDF, and `struct folder` begins with this of its own.
 struct vdir { int unused; };

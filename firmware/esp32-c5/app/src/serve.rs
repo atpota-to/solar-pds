@@ -2,11 +2,12 @@
 //! (`solarpds wake`) is done here at each start: the network, the time, a look at the store.
 
 use crate::settings::Settings;
-use crate::{CARD, board, report};
+use crate::{CARD, board, board::Who, report};
 use rusqlite::{Connection, OpenFlags};
 use solarpds_server::identity::{Place, Settling, at_its_host, everybody, is_asked};
 use solarpds_server::{App, Config, Crawl, Failed, Limits};
-use solarpds_store::{PowerState, Store};
+use solarpds_store::{Error, PowerState, Store};
+use std::fs::OpenOptions;
 use std::net::TcpListener;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -62,6 +63,8 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     if !std::fs::exists(&path).map_err(said("the store"))? {
         return Err("there is no store on the card: `card.py put` puts one there".into());
     }
+    // Until the log is empty nobody else may write to it, whatever it is that they write.
+    board::log_for(Who::OnlyMe);
     // A card that takes no more writes can still be read. Then nothing may be tidied either.
     let log = empty_log(&path);
     let mut store = if let Err(error) = &log {
@@ -76,18 +79,21 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
         .set_cache_kib(CACHE_KIB)
         .map_err(said("SQLite's cache"))?;
     // However it was left: the chip has only now started.
-    let mut closed = close_writes(&store);
+    let mut closed = close_writes(&path, &store);
     for _ in 0..5 {
         if closed.is_ok() {
             break;
         }
         std::thread::sleep(Duration::from_secs(1));
-        closed = close_writes(&store);
+        closed = close_writes(&path, &store);
     }
     if let Err(error) = &closed {
         solarpds_store::hold_writes(true);
+        board::log_for(Who::Nobody);
         writes_are("WRITES STAY CLOSED: the card takes none");
         println!("the card says: {error}");
+    } else {
+        board::log_for(Who::Everybody);
     }
 
     let mut app = App::new(
@@ -161,6 +167,27 @@ fn say_each_minute(who: String) -> Result<(), String> {
         .map_err(said("a thread to say how things are"))
 }
 
+/// Does something to a store that needs room on the card. If there is none, some of what the
+/// store keeps for that is given up, 2 MB at a time, for as long as there is any.
+fn with_room<T>(path: &str, does: impl Fn() -> Result<T, Error>) -> Result<T, Error> {
+    let give_up = || -> std::io::Result<bool> {
+        let room = OpenOptions::new()
+            .write(true)
+            .open(format!("{path}.spare"))?;
+        let bytes = room.metadata()?.len();
+        room.set_len(bytes.saturating_sub(2 * 1024 * 1024))?;
+        Ok(bytes > 0)
+    };
+    loop {
+        match does() {
+            Err(error) if error.is_full() && give_up().unwrap_or(false) => {
+                println!("the card is full: some of the room that is kept for that is given up");
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Puts what is in a store's log into the store and empties the log, which has to come before
 /// anything is written after a start.
 ///
@@ -179,20 +206,23 @@ pub fn empty_log(path: &str) -> Result<Connection, String> {
         let busy = store.query_row("PRAGMA wal_checkpoint(TRUNCATE)", (), |row| {
             row.get::<_, i64>(0)
         })?;
-        Ok((busy == 0).then_some(store))
+        if busy == 0 {
+            Ok(store)
+        } else {
+            Err(Error::Busy)
+        }
     };
-    let mut done: rusqlite::Result<_> = once();
+    let mut done = with_room(path, once);
     if done.is_err() && board::mend(path) {
-        done = once();
+        done = with_room(path, once);
     }
-    done.map_err(|error| format!("the store's log: {error}"))?
-        .ok_or_else(|| "the store's log is in use".into())
+    done.map_err(|error| format!("the store's log: {error}"))
 }
 
 /// Has the store say that writes are closed, which everybody goes by who would write.
-fn close_writes(store: &Store) -> Result<(), solarpds_store::Error> {
-    store.checkpoint()?; // see `empty_log`
-    store.set_power(PowerState::Waking, None, now())
+fn close_writes(path: &str, store: &Store) -> Result<(), Error> {
+    with_room(path, || store.checkpoint())?; // see `empty_log`
+    with_room(path, || store.set_power(PowerState::Waking, None, now()))
 }
 
 /// Waits until the chip knows the time, which it does not when it starts. Before that nobody
@@ -232,8 +262,9 @@ impl Shut {
 /// Has writes opened beside the server, which answers whoever reads meanwhile: to look through
 /// a large store takes minutes. Unless the store is damaged it is tried again until it is done.
 ///
-/// If they are not yet `closed`, since the card took no writes, that comes first, and is tried
-/// each second. Until then this program keeps them closed by itself.
+/// If they are not yet `closed`, since the card took no writes, that comes first. It is tried
+/// each second, and after a minute once in each. Until then nobody can write anything, which
+/// this program sees to by itself.
 fn open_writes_beside(settings: &Settings, closed: bool) -> Result<(), String> {
     let stay_closed = settings.get("writes") == Some("closed");
     let trust_clock = settings.get("trust_clock") == Some("yes");
@@ -251,11 +282,20 @@ fn open_writes_beside(settings: &Settings, closed: bool) -> Result<(), String> {
         settings.number("cut_from_serving")?,
         settings.get("noise").map(str::to_owned),
     );
-    let open = || Store::open_existing(format!("{CARD}/solar.db").as_ref());
+    let path = format!("{CARD}/solar.db");
     let until_open = move || {
-        let untidied = || Store::open_untidied(format!("{CARD}/solar.db").as_ref());
-        while !closed && untidied().and_then(|store| close_writes(&store)).is_err() {
-            std::thread::sleep(Duration::from_secs(1));
+        if !closed {
+            board::log_for(Who::OnlyMe);
+            let close = || close_writes(&path, &Store::open_untidied(path.as_ref())?);
+            for turn in 0_u32.. {
+                match close() {
+                    Ok(()) => break,
+                    Err(error) if turn % 60 == 59 => println!("the card says: {error}"),
+                    Err(_) => {}
+                }
+                std::thread::sleep(Duration::from_secs(if turn < 60 { 1 } else { 60 }));
+            }
+            board::log_for(Who::Everybody);
         }
         solarpds_store::hold_writes(false);
         if stay_closed {
@@ -265,7 +305,7 @@ fn open_writes_beside(settings: &Settings, closed: bool) -> Result<(), String> {
         writes_are("writes are closed until the store was looked through");
         let mut told = String::new();
         loop {
-            let shut = open()
+            let shut = Store::open_existing(path.as_ref())
                 .map_err(Shut::by("the store"))
                 .and_then(|mut store| open_writes(&mut store, trust_clock));
             let why = match shut {
@@ -374,7 +414,7 @@ fn damage(store: &Store) -> Result<Option<String>, Shut> {
         )),
         Ok(found) => Ok(found),
         // It can be too damaged for the check to get to its end.
-        Err(solarpds_store::Error::Sqlite(error))
+        Err(Error::Sqlite(error))
             if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseCorrupt) =>
         {
             Ok(Some(error.to_string()))

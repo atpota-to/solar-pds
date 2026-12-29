@@ -174,7 +174,14 @@ class Cards(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 self.put()
         self.assertEqual(self.posts(self.store), 1)
-        self.assertFalse(os.path.exists(self.on_card("solar.db")))
+        self.assertEqual(os.listdir(self.card), [])  # nor is there a copy with the keys
+        said = io.StringIO()
+        with mock.patch.object(card.Copies, "look", side_effect=OSError(5, "input/output error")), \
+             mock.patch("os.remove", side_effect=OSError(5, "input/output error")), \
+             contextlib.redirect_stderr(said), self.assertRaises(OSError):
+            self.put()
+        self.assertIn("still on the card, with the accounts' keys in it", said.getvalue())
+        self.assertIn("solar.db.new", os.listdir(self.card))
         self.put()
         self.assertEqual(sorted(os.listdir(self.card)), ["solar.db", "solar.db.blobs"])
 
@@ -225,10 +232,19 @@ class Cards(unittest.TestCase):
 
         with mock.patch("os.mkdir", side_effect=OSError(30, "read-only file system")):
             self.refuses("takes no writes", card.take, self.card, self.store)
-        with mock.patch("os.rename", not_the_images), self.assertRaises(OSError):
-            card.take(self.card, self.store, anywhere=True)
         self.assertEqual(os.listdir(self.home), before)
+        with mock.patch("os.rename", not_the_images), self.assertRaises(SystemExit) as stopped:
+            card.take(self.card, self.store, anywhere=True)
         self.assertEqual(sorted(os.listdir(self.card)), ["solar.db", "solar.db.blobs"])
+        # What the card gave is kept, since it may not give it again, and asleep.
+        self.assertFalse(os.path.exists(self.store))
+        here = re.search(r"`solarpds wake (\S+)`", str(stopped.exception))[1]
+        with open(os.path.join(here + ".blobs", DID, self.name), "rb") as file:
+            self.assertEqual(file.read(), self.image)
+        self.assertIn("writes are closed", self.post("in the copy", here, code=1))
+        program("wake", here)
+        self.post("the second", here)
+        self.assertEqual(self.posts(here), 2)
 
     def test_a_card_that_fails_half_way(self):
         """The store on it is in two parts by then, so the copy at home is kept."""
@@ -335,6 +351,41 @@ class Cards(unittest.TestCase):
             card.copy(self.card, os.path.join(self.home, "copy"), anywhere=True)
         folder = re.search(r"What there is of it is in (\S+), ", str(stopped.exception))[1]
         self.assertEqual(card.digest_of(os.path.join(folder, "solar.db")), card.digest_of(self.store))
+
+    def test_a_damaged_store_with_a_log(self):
+        """The copy has both as they were: SQLite would put the one into the other."""
+        self.put()
+        store, log = self.on_card("solar.db"), self.on_card("solar.db-wal")
+        with contextlib.closing(sqlite3.connect(store)) as database:
+            database.execute("UPDATE blob SET mime = 'image/png'")
+            database.commit()
+            shutil.copy(log, self.on_card("log"))
+        os.replace(self.on_card("log"), log)
+        with open(store, "r+b") as file:
+            file.seek(4096 * 5)
+            file.write(os.urandom(4096 * 30))
+        before = [card.digest_of(path) for path in (store, log)]
+        with self.assertRaises(SystemExit) as stopped:
+            card.copy(self.card, os.path.join(self.home, "copy"), anywhere=True)
+        folder = re.search(r"What there is of it is in (\S+), ", str(stopped.exception))[1]
+        self.assertEqual(sorted(os.listdir(folder)), ["solar.db", "solar.db-wal", "solar.db.blobs"])
+        self.assertEqual([card.digest_of(os.path.join(folder, name))
+                          for name in ("solar.db", "solar.db-wal")], before)
+
+    def test_a_long_name(self):
+        """An account whose name is too long for a folder has one that is named by its hash."""
+        did = "did:web:" + "a" * 60 + "." + "b" * 60 + "." + "c" * 60 + "." + "d" * 60 + ".example"
+        folder = "did-" + hashlib.sha256(did.encode()).hexdigest()
+        with contextlib.closing(sqlite3.connect(self.store)) as database, database:
+            database.execute("UPDATE account SET did = ?", (did,))
+        os.rename(os.path.join(self.store + ".blobs", DID), os.path.join(self.store + ".blobs", folder))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.put()
+            card.take(self.card, self.store, anywhere=True)
+        self.assertNotIn("is not there", said.getvalue())
+        with open(os.path.join(self.store + ".blobs", folder, self.name), "rb") as file:
+            self.assertEqual(file.read(), self.image)
 
     @contextlib.contextmanager
     def unread(self, *places):

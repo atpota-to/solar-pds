@@ -50,6 +50,10 @@ esp_err_t solarpds_volume_hold(void);
 esp_err_t solarpds_volume_release(void);
 bool solarpds_volume_undo(void);
 esp_err_t solarpds_files_start(const char *at);
+// Who may write to the log of a store from now on: see `empty_log` in `app/src/serve.rs`. Whoever
+// may not gets the error `EROFS`.
+enum solarpds_who { EVERYBODY, ONLY_ME, NOBODY };
+void solarpds_files_log_for(enum solarpds_who who);
 // Writes anew the sector of a store, or of its log, that a cut has left so that the card cannot
 // read it, if nothing can be lost by that. Whether it did, and SQLite is to be asked again.
 bool solarpds_mend(const char *database);

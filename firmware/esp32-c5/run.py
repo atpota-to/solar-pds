@@ -175,10 +175,12 @@ def get_emulator(wanted):
     if found != sha256:
         os.remove(archive)
         sys.exit(f"{name} has the hash {found} and not {sha256}")
+    # It gets its name once all of it is there, for whoever is stopped here.
     with tarfile.open(archive) as files:
         inside = [one for one in files if one.isfile() and one.name.endswith("/esp-emu")]
-        inside[0].name = os.path.basename(EMULATOR)
+        inside[0].name = os.path.basename(EMULATOR) + ".part"
         files.extract(inside[0], folder, filter="data")
+    os.replace(EMULATOR + ".part", EMULATOR)
     os.remove(archive)
 
 
@@ -324,16 +326,17 @@ def built_for():
     return next(board for board, (name, _) in BOARDS.items() if f"_BOARD_{name}=y" in built_with())
 
 
-def make_card(path, settings, files=()):
+def make_card(path, settings, files=(), megabytes=4096, cluster=64):
     """Makes a card's image: one FAT32 volume with `solarpds.txt` on it, and `files`, pairs
     of a file here and its name there. It is a card of 4 GB with clusters of 32 KiB, as they
     are sold, and takes up only what is written on it. What is free on it is not empty, but
-    holds noise, as on a card that has been in use."""
+    holds noise, as on a card that has been in use. For a trial it can be smaller, with fewer
+    sectors in a cluster."""
     if os.path.exists(path):
         os.remove(path)
     with open(path, "wb") as file:
-        file.truncate(4 * 1024**3)
-    run(["mkfs.fat", "-F", "32", "-s", "64", path], stdout=subprocess.DEVNULL)
+        file.truncate(megabytes << 20)
+    run(["mkfs.fat", "-F", "32", "-s", str(cluster), path], stdout=subprocess.DEVNULL)
     with open(path, "r+b") as file:
         file.seek(place_of(file, 3))
         for _ in range(NOISE):

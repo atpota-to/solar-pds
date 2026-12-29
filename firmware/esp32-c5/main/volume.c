@@ -71,10 +71,13 @@ static uint8_t *there; // one sector, to look at what the card has
 
 // What waits for the change to be whole, each with where it belongs. If the card fails there
 // can be more than the journal has room for, so that FatFs need not stop with a sector in its
-// hands: it would read no other before that is written.
-#define MANY 128
+// hands: it would read no other before that is written. Then each ROOM of them are a change of
+// their own, and they are written in the order that FatFs made them in. A sector that changes
+// again waits again, unless it is in the last of those changes. Otherwise a file could lead to
+// a cluster in the first that is only taken in the second.
+#define MANY (10 * ROOM)
 static uint8_t (*wait)[SECTOR];
-static uint32_t sectors[MANY];
+static uint32_t sectors[MANY]; // 0 for one that nobody needs any more
 static uint32_t waiting;
 static bool held;
 static bool too_large; // what is held is more than the journal has room for
@@ -174,13 +177,9 @@ static uint8_t sum_of(const uint8_t *piece)
 // that before the change is whole.
 static void leave_to_file(uint32_t sector, unsigned count)
 {
-    for (uint32_t n = 0; n < waiting;) {
+    for (uint32_t n = 0; n < waiting; n++) {
         if (sectors[n] >= sector && sectors[n] - sector < count) {
-            waiting--;
-            sectors[n] = sectors[waiting];
-            memcpy(wait[n], wait[waiting], SECTOR);
-        } else {
-            n++;
+            sectors[n] = 0;
         }
     }
 }
@@ -396,21 +395,26 @@ static void finish(void)
     }
 }
 
-// Has the first of what waits written, as many as the journal has room for, as one change.
-// That is there as soon as the journal is: what comes after can be done again, by the next to
-// write or at the next start.
-static esp_err_t commit_some(void)
+// Has the first change of those that wait written. It is there as soon as the journal is: what
+// comes after that can be done again, by the next to write or at the next start.
+static esp_err_t write_first(uint32_t size)
 {
-    ESP_RETURN_ON_ERROR(complete(), TAG, "the change before this one");
     struct head *head = (struct head *)block[0];
-    uint32_t count = waiting < ROOM ? waiting : ROOM;
+    uint32_t count = 0;
+    for (uint32_t n = 0; n < size; n++) {
+        if (sectors[n]) {
+            places[count++] = sectors[n];
+            memcpy(block[count], wait[n], SECTOR);
+        }
+    }
+    if (!count) {
+        return ESP_OK;
+    }
     memset(block[0], 0, SECTOR);
     memcpy(head->is, HEAD, sizeof HEAD);
     head->volume = number;
     head->count = count;
-    memcpy(head->sectors, sectors, count * sizeof *sectors);
-    memcpy(places, sectors, sizeof places);
-    memcpy(block[1], wait, count * SECTOR);
+    memcpy(head->sectors, places, count * sizeof *places);
     for (uint32_t n = 0; n < count; n++) {
         if (read_one(there, places[n]) != ESP_OK) {
             head->unread |= 1u << n;
@@ -433,30 +437,35 @@ static esp_err_t commit_some(void)
     on_card = WHOLE;
     whole = count;
     placed = 0;
-    waiting -= count;
-    memmove(sectors, sectors + count, waiting * sizeof *sectors);
-    memmove(wait, wait + count, waiting * SECTOR);
-    complete();
     return ESP_OK;
 }
 
+// Has all that waits written, a change at a time.
 static esp_err_t commit(void)
 {
-    do {
-        ESP_RETURN_ON_ERROR(waiting ? commit_some() : complete(), TAG, "a change");
-    } while (waiting);
-    return ESP_OK;
-}
-
-// Where in this list a sector is, or -1.
-static int in(const uint32_t *list, uint32_t count, uint32_t sector)
-{
-    for (uint32_t n = 0; n < count; n++) {
-        if (list[n] == sector) {
-            return n;
+    while (waiting) {
+        ESP_RETURN_ON_ERROR(complete(), TAG, "the change before this one");
+        uint32_t size = waiting < ROOM ? waiting : ROOM;
+        ESP_RETURN_ON_ERROR(write_first(size), TAG, "a change");
+        waiting -= size;
+        memmove(sectors, sectors + size, waiting * sizeof *sectors);
+        memmove(wait, wait + size, waiting * SECTOR);
+        if (!waiting) {
+            complete(); // which can as well be done later
+            return ESP_OK;
         }
     }
-    return -1;
+    return complete();
+}
+
+// Where in this list a sector is for the last time, or -1.
+static int in(const uint32_t *list, uint32_t count, uint32_t sector)
+{
+    int at = count - 1;
+    while (at >= 0 && list[at] != sector) {
+        at--;
+    }
+    return at;
 }
 
 static DRESULT told(esp_err_t error)
@@ -503,12 +512,17 @@ static DRESULT volume_read(BYTE drive, BYTE *to, uint32_t sector, UINT count)
 // Takes a sector of a table or a folder, which waits until the change is whole.
 static esp_err_t wait_with(const uint8_t *from, uint32_t sector)
 {
-    int at = in(sectors, waiting, sector);
-    if (at < 0) {
-        if (waiting >= ROOM) {
+    int at = in(sectors, waiting, sector), last = waiting ? (waiting - 1) / ROOM * ROOM : 0;
+    if (at < last) {
+        if (waiting && waiting % ROOM == 0) {
             // A change that is larger than the journal goes in parts, unless it may not.
             too_large = held;
-            if (held || (commit() != ESP_OK && waiting == MANY)) {
+            if (held) {
+                return ESP_ERR_NO_MEM;
+            }
+            // Until that is done nothing is written to files: see `write_data`.
+            failed |= commit() != ESP_OK;
+            if (waiting == MANY) {
                 return ESP_ERR_NO_MEM;
             }
         }

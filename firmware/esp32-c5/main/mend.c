@@ -64,11 +64,11 @@ static bool write_anew(int fd, off_t at, const char *what)
 // The first sector of the file that cannot be read, or -1.
 static off_t first_unread(int fd, off_t size)
 {
-    for (off_t at = 0; at + PAGES <= size; at += PAGES) {
+    for (off_t at = 0; at + SECTOR <= size; at += PAGES) {
         if (pread(fd, bytes, PAGES, at) == PAGES) {
             continue;
         }
-        for (off_t sector = at; sector < at + PAGES; sector += SECTOR) {
+        for (off_t sector = at; sector < at + PAGES && sector + SECTOR <= size; sector += SECTOR) {
             if (!reads(fd, bytes, SECTOR, sector)) {
                 return sector;
             }

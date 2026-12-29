@@ -45,6 +45,8 @@
 #include "esp_vfs_ops.h"
 #include "diskio.h"
 #include "ff.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "solarpds.h"
 
@@ -748,6 +750,25 @@ static int files_close(void *ctx, int fd)
     return error ? fail(error) : 0;
 }
 
+// Who may write to a store's log: everybody, one task, or nobody.
+static enum solarpds_who writers = EVERYBODY;
+static TaskHandle_t writer;
+
+static bool may_write(const struct node *node)
+{
+    size_t length = strlen(node->path);
+    return writers == EVERYBODY || length < 4 || strcmp(node->path + length - 4, "-wal") != 0
+           || (writers == ONLY_ME && writer == xTaskGetCurrentTaskHandle());
+}
+
+void solarpds_files_log_for(enum solarpds_who who)
+{
+    pthread_mutex_lock(&lock);
+    writers = who;
+    writer = xTaskGetCurrentTaskHandle();
+    pthread_mutex_unlock(&lock);
+}
+
 // Reads or writes at a place. It goes by way of a piece of RAM on the chip: the card is
 // read by hardware that cannot reach the outside RAM, and ESP-IDF would otherwise take such
 // a buffer one sector at a time.
@@ -762,6 +783,9 @@ static ssize_t move(struct handle *handle, void *to, const void *from, size_t si
     if (at < 0 || (from && size > (size_t)(INT32_MAX - at))) {
         return fail(from ? EFBIG : EINVAL);
     }
+    if (from && !may_write(node)) {
+        return fail(EROFS);
+    }
     if (from ? (handle->flags & O_ACCMODE) == O_RDONLY : (handle->flags & O_ACCMODE) == O_WRONLY) {
         return fail(EBADF);
     }
@@ -772,6 +796,9 @@ static ssize_t move(struct handle *handle, void *to, const void *from, size_t si
         off_t length = length_for(node, at + size);
         if (length > at + size || at > f_size(node->file)) {
             res = lengthen(node, length > at + size ? length : at);
+            if (res == FR_DENIED && f_size(node->file) >= at + size) {
+                res = FR_OK; // there was no room for a megabyte, but there is for this
+            }
         }
     }
     size_t moved = 0;
@@ -1003,8 +1030,12 @@ static int set_length(struct handle *handle, off_t length)
     }
     forgive(node->file);
     FRESULT res = FR_OK;
+    off_t size = f_size(node->file), wanted = length;
     length = length_for(node, length);
-    if (length > f_size(node->file)) {
+    if (wanted <= size && length > size) {
+        length = size; // nobody asked for more, and there may be no room for it
+    }
+    if (length > size) {
         res = lengthen(node, length);
         if (res == FR_DENIED) {
             return ENOSPC;
@@ -1012,7 +1043,7 @@ static int set_length(struct handle *handle, off_t length)
         if (res != FR_OK) {
             put_aside(node->file);
         }
-    } else if (length < f_size(node->file)) {
+    } else if (length < size) {
         res = shorten(node->file, length);
     }
     node->changed = time(NULL);

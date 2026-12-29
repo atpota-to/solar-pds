@@ -48,6 +48,10 @@ static const esp_vfs_fs_ops_t *fs;
 static long cut_after = -1; // sectors still written before the power goes; -1 for never
 static int left;            // and how it leaves the last one: an `enum solarpds_left`
 static double fails;        // how probable it is that a command fails
+TaskHandle_t task;
+// If not -1: so many changes still go to the journal, then so many fail, and then the power goes
+// after so many sectors.
+static int journal_works = -1, journal_fails, cut_then;
 static int in_a_row;        // and how many of the next do
 static bool refuses;        // whether it takes no writes at all
 static long refuse_after = -1; // writes that it still takes before that; -1 for never
@@ -56,6 +60,16 @@ static struct model *model;
 static uint32_t *dead; // a sector that cannot be read until it is written again, or 0
 
 static bool by_chance(int one_in) { return rand() % one_in == 0; }
+
+static bool journal_failing(void)
+{
+    if (fails > 0 && journal_works >= 0 && --journal_works < 0) {
+        cut_after = cut_then;
+        journal_works = --journal_fails > 0 ? 0 : -1;
+        return true;
+    }
+    return false;
+}
 
 static bool failing(void)
 {
@@ -104,7 +118,7 @@ esp_err_t solarpds_card_write(const uint8_t *from, uint32_t sector, unsigned cou
         return ESP_FAIL;
     }
     // One that fails can have written some of it, or all.
-    bool fails_now = failing();
+    bool fails_now = failing() || (sector == 16 && count > 1 && journal_failing());
     unsigned before = fails_now ? rand() % (count + 1) : count;
     for (unsigned n = 0; n < before; n++) {
         uint8_t *at = disk + (size_t)(sector + n) * SECTOR;
@@ -515,13 +529,10 @@ static void resized(struct file *file, int fd, int least, int most)
     file->size = size;
 }
 
-static void write_one(int slot)
+static void write_at(int slot, int at, int count)
 {
     int which = opened[slot].file, fd = opened[slot].fd;
     struct file *file = &model->files[which];
-    int count = 1 + rand() % (by_chance(3) ? 1 + rand() % 400000 : 5000);
-    int at = !by_chance(3) ? rand() % (file->size + 1)
-             : by_chance(4) ? rand() % LARGEST : file->size;
     if (at + count > LARGEST - (1 << 20)) {
         return;
     }
@@ -539,6 +550,13 @@ static void write_one(int slot)
         wrong("%s", strerror(errno));
     }
     if (put == count) {
+        if (end > at + count && size_open(fd) < end && number / TURNS % 2) {
+            // There is no room for all that it was to grow by.
+            end = size_open(fd);
+            if (end < at + count) {
+                wrong("it has %d bytes", end);
+            }
+        }
         if (end > was) {
             memset(file->data + was, 0, end - was);
         }
@@ -552,6 +570,14 @@ static void write_one(int slot)
     }
     resized(file, fd, was, end);
     widen(&file->unknown, from, at + count > file->size ? at + count : file->size);
+}
+
+static void write_one(int slot)
+{
+    int size = model->files[opened[slot].file].size;
+    int count = 1 + rand() % (by_chance(3) ? 1 + rand() % 400000 : 5000);
+    write_at(slot, !by_chance(3) ? rand() % (size + 1) : by_chance(4) ? rand() % LARGEST : size,
+             count);
 }
 
 static void read_some(int slot)
@@ -585,12 +611,13 @@ static void sync_one(int slot)
     }
 }
 
-static void resize_one(int slot)
+static void resize_to(int slot, int end)
 {
     int which = opened[slot].file;
     struct file *file = &model->files[which];
-    int was = file->size, end = by_chance(3) ? rand() % (LARGEST / 3) : rand() % (was + 1);
+    int was = file->size, wanted = end;
     end = length_of(which, end);
+    end = wanted <= was && end > was ? was : end;
     doing("make file %d end at %d, not %d", which, end, was);
     int least = end < was ? end : was, most = end < was ? was : end;
     widen(&file->written, least, 1 << 30);
@@ -607,6 +634,34 @@ static void resize_one(int slot)
         memset(file->data + was, 0, end - was);
     }
     file->size = end;
+}
+
+static void resize_one(int slot)
+{
+    int size = model->files[opened[slot].file].size;
+    resize_to(slot, by_chance(3) ? rand() % (LARGEST / 3) : rand() % (size + 1));
+}
+
+// A file that is there grows by a megabyte, which is more than one change to the tables. The card
+// refuses some of those, takes the next, and the power goes. The file must not lead to clusters
+// then that the tables have as free.
+static void grow_and_be_cut(int slot)
+{
+    int size = 1 << 20;
+    pause_faults(true);
+    resize_to(slot, size);
+    sync_one(slot);
+    pause_faults(false);
+    if (model->files[opened[slot].file].size == size) {
+        journal_works = rand() % 3;
+        journal_fails = 1 + rand() % 6;
+        cut_then = rand() % 200;
+        double before = fails;
+        fails = 1e-12; // nothing else does, or it would not come so far
+        write_at(slot, size, 1 + rand() % 5000);
+        fails = before;
+        journal_works = -1;
+    }
 }
 
 // A name that something was taken from can go on as an empty file, if the card fails.
@@ -867,6 +922,11 @@ static void work(void)
             catch_up();
         }
         step(100);
+        int slot = rand() % 8, name = opened[slot].fd != NONE ? name_of(opened[slot].file) : NONE;
+        if (number % 4 == 3 && name != NONE && strstr(names[name], ".db") && opened[slot].writes
+            && by_chance(3)) {
+            grow_and_be_cut(slot);
+        }
     }
     if (by_chance(2)) {
         only_reads();
@@ -1045,6 +1105,48 @@ static bool is_whole(const char *image)
     return whole && at_end;
 }
 
+static uint32_t bits_of(const uint8_t *at)
+{
+    return at[0] | at[1] << 8 | at[2] << 16 | (uint32_t)at[3] << 24;
+}
+
+// Follows the clusters of one file or folder to their end, which `fsck.fat` does only as far as
+// a file is long: each has to be a cluster that is taken, and by nobody else. Otherwise the file
+// goes on in what is given to another later. Then the same for all that is in a folder.
+static bool leads_to_an_end(uint32_t cluster, bool is_folder, uint8_t *taken)
+{
+    uint32_t tables = disk[14] | disk[15] << 8, files = tables + disk[16] * bits_of(disk + 36);
+    uint32_t count = (sectors - files) / disk[13] + 2;
+    for (; cluster < 0x0ffffff8; cluster = bits_of(disk + tables * SECTOR + cluster * 4) & 0x0fffffff) {
+        if (cluster < 2 || cluster >= count || taken[cluster]
+            || !(bits_of(disk + tables * SECTOR + cluster * 4) & 0x0fffffff)) {
+            printf("card %u, turn %u: a chain leads to cluster %u, which is %s\n", number / TURNS,
+                   number % TURNS, cluster,
+                   cluster < 2 || cluster >= count ? "none" : taken[cluster] ? "another's" : "free");
+            return false;
+        }
+        taken[cluster] = 1;
+        const uint8_t *entry = disk + (files + (size_t)(cluster - 2) * disk[13]) * SECTOR;
+        for (int n = 0; is_folder && n < disk[13] * SECTOR && entry[n]; n += 32) {
+            uint32_t first = entry[n + 26] | entry[n + 27] << 8 | entry[n + 20] << 16
+                             | (uint32_t)entry[n + 21] << 24;
+            if (entry[n] != 0xe5 && entry[n] != '.' && !(entry[n + 11] & 8) && first
+                && !leads_to_an_end(first, entry[n + 11] & 16, taken)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool all_lead_to_an_end(void)
+{
+    uint8_t *taken = calloc(sectors, 1);
+    bool so = leads_to_an_end(bits_of(disk + 44), true, taken);
+    free(taken);
+    return so;
+}
+
 static int in_a_child(void (*does)(void))
 {
     int status;
@@ -1111,7 +1213,8 @@ int main(int count, char **given)
             if (ended < 0 || looked < 0) {
                 printf("card %d, turn %d: it fell with signal %d\n", card, turn, -ended - looked);
             }
-            if ((ended != 0 && ended != CUT) || looked != 0 || !is_whole(given[1])) {
+            if ((ended != 0 && ended != CUT) || looked != 0 || !is_whole(given[1])
+                || !all_lead_to_an_end()) {
                 bad++;
                 break;
             }
