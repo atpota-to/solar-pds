@@ -91,9 +91,10 @@ is the option of a smaller board, and better use of the power it has:
   [update](docs/trying-it.md#keeping-it-running) is a file copy, and a
   [backup](docs/power.md#making-a-copy) is a copy of the store and of the folder
   its blobs are in, which the server makes once a day if it is given a place for it.
-- **Heavy work waits for spare power.** Backups, repo exports and other big jobs
-  run when power is plentiful: whenever they're due on wall power, and on solar
-  only once the battery is full and the panel is still producing.
+- **Heavy work is held back when power is short.** While power is `thrifty` the
+  daily copy is made once a week, and whole accounts and videos are sent one at a
+  time. Waiting for a full battery with the panel still producing is a plan, and
+  nothing does it yet.
 - **It shuts down on purpose.** When power runs low it refuses new writes,
   checkpoints SQLite and halts before the battery gives out. When power comes
   back it checks the clock first, then asks relays to reconnect so they replay

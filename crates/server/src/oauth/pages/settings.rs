@@ -570,7 +570,7 @@ fn switch_on(office: Office<'_>, who: &Let) -> Result<Came, Stop> {
         if is_empty {
             s.ask_anew();
             let now = s.seen(did)?;
-            if !identity::has_repo(&office.app().store(), &now)? {
+            if !identity::has_repo(office.app().store(), &now)? {
                 return Err(Halt::Unfit(
                     "The records of this account have not come here yet, so it stays off".into(),
                 ));
@@ -850,7 +850,7 @@ fn all(
             html.put("<li><details><summary>Handle</summary>");
             is_now(&mut html);
             html.fill(
-                "The document that you publish at \u{1} says which it is, and nobody else can change that. This server reads it when it starts and once a day.</p></details></li>",
+                "The document that you publish at \u{1} says which it is, and nobody else can change that. Once you have changed it, whoever runs this server has it taken over here with <code>solarpds announce</code>.</p></details></li>",
                 &[&address],
             );
         } else {

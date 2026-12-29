@@ -281,13 +281,18 @@ asks nobody anything, so it refuses where the command would ask:
 
 - The handle does not lead to this DID yet, by DNS or by its own website. One below the
   server's name need not, since the server answers for it.
-- Another account here has it.
+- Another account here has it, or has asked for it and the directory has not taken that yet.
 - Somebody else changed the DID since this server last did or saw it. A new handle would go on
   top of that, and nothing would tell of it afterwards.
-- Another change is on its way to the directory.
 - The store has no rotation key that the DID names, or the DID names another server.
 
-The page says which it is, and where the command can do it, how that is typed.
+The page says which it is. If somebody else changed the DID, it also says how the command is
+typed. For a handle that leads nowhere yet it says which record is missing, where the command
+prints that and goes on.
+
+If the directory does not answer, or does not show the change yet, the page says that it is not
+done yet. The operation is kept, and pressing the same button again goes on with it. Another
+handle, or switching the account on, goes on with it first and waits until it is over.
 
 ## a new DID
 

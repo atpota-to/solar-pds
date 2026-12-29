@@ -238,7 +238,8 @@ makes of it: whether they are 13, 16 and 18 or older
 (`#declaredAgePref`). As in the reference, that is worked out each time the
 preferences are read, so it is right from each birthday on, and the date itself
 is neither shown to nor taken from a session of an app password or of OAuth.
-Here every session is one of those, so a command does what the app cannot:
+Here every session is one of those, so the page at
+[`/account/settings`](oauth.md#settings) or a command does what the app cannot:
 
 - `solarpds birth-date <store> <did> 1990-05-17` keeps the date, as the app
   writes it: midnight in UTC;
@@ -711,7 +712,7 @@ without a token, and the message says what to do instead, for an app to show:
 | what is asked for | what the message names |
 | --- | --- |
 | making an app password | the page at `/account/passwords`, and `solarpds app-password` |
-| a new password | the same for an app password, and `solarpds password` for the account's |
+| a new password | the same for an app password; for the account's, `/account/settings` or `solarpds password` |
 | activating or deactivating the account | the page at `/account/settings`, and `solarpds activate`, `solarpds deactivate` |
 | a new account | `solarpds create-account`, `solarpds move-in`, and `solarpds let-in` for a tool |
 | moving, and signing what the directory is told, for whoever has no [door](identity.md#an-account-that-a-tool-brings) | `solarpds move-in`, `solarpds move-out`, and `solarpds let-in` and `solarpds let-out` for a tool |

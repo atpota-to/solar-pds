@@ -298,8 +298,9 @@ try it, `--draw 4` does.
 
 **The rest is for one account**, that `solarpds owner` names, on the pages Power and The box
 of [this server's own pages](oauth.md#the-places): what comes in and what is drawn, what the
-battery holds, the hours and the days, and the time zone. The first account that is made in
-an empty store, or moved to one, is named by itself, and the command says so. As long as
+battery holds, the hours and the days, and the time zone. The first account that
+`create-account` or `move-in` brings into an empty store is named by itself, and the command
+says so. After `move-out`, `let-in` or `recover` it is named with `solarpds owner`. As long as
 nobody is, nobody sees that. Everybody else who has an account here is told that these pages
 are not for them.
 
@@ -335,15 +336,28 @@ at any moment, whatever is unplugged or cut off, except before the first is done
 [The box](#who-sees-them) says when the last was made, and what kept the next from being
 made if something did. The same goes to the log once.
 
+A copy is replaced only if this store made it itself, which it knows by a list of when it made
+each one. The same store from before, on a spare card or put back from an older copy, does not
+have the newer copy in its list, and that one is left as it is: it may be the only place where
+what was written since still is. The server says so and makes none until that file is moved
+away, or it is given another folder. The same goes for a copy with a `-wal` or `-journal` file
+beside it, as one has that a server was started on, and for a folder where only
+`store.db.blobs` is left, if there are pictures in it that this store does not have.
+
 - **When.** A day after the last one, beside the first request from then on, and once a week
   while power is `thrifty`. None is begun while the store is asleep, and one that is under way
   is given up when `wind-down` closes writes. If one fails it is tried again in an hour.
+- **A picture that is missing or damaged here** does not keep the rest from being copied, and
+  is named in the log and on The box. If the copy has it whole from before, that one stays.
+- **One at a time.** The folder is locked while a copy is made in it, and a second one is
+  refused meanwhile. A network share that knows no locks is used without.
 - **One copy, and not one for each day.** What somebody deleted yesterday is not in today's.
   Two sticks that take turns give an older one: the server makes a new copy on whichever is
   there, if that one's is a day old.
-- **The first copy is not made on the store's own disk**, since that is what a stick that is not
-  mounted looks like, and the copies would fill the disk they are to guard against. If it is
-  meant all the same, `solarpds copy` makes the first, and the server goes on from there.
+- **The first copy is not made on the store's own disk, nor on the system's**, since that is
+  what a stick that is not mounted looks like, and the copies would fill the disk they are to
+  guard against. If it is meant all the same, `solarpds copy` makes the first, and the server
+  goes on from there.
 - **Anybody who has the copy has the accounts.** Nothing in it is encrypted: it has the keys
   of all of them. Keep the stick where nobody else can read it.
 - **A stick with FAT32 or exFAT** keeps no word of who may read a file. Mount it for the server
@@ -356,8 +370,17 @@ made if something did. The same goes to the log once.
 not. Do that after every `create-account` and every `move-in`: the account is in no copy from
 before, and neither is the key that signs for it.
 
-Under systemd, as in [trying it](trying-it.md#keeping-it-running), the server may write in its own
-folder only. With `sudo systemctl edit solarpds` it is given the other one. Take the line
+Under systemd, as in [trying it](trying-it.md#keeping-it-running), the server runs as the user
+`solarpds`, and a new disk with ext4 belongs to root. Give that user the folder once the disk is
+mounted, since the folder below it is another one:
+
+```sh
+sudo install -d -m 700 -o solarpds -g solarpds /mnt/copies
+```
+
+A stick with FAT32 or exFAT has no owners, and the options above do it instead.
+
+The server may also write in its own folder only. With `sudo systemctl edit solarpds` it is given the other one. Take the line
 `ExecStart=/usr/local/bin/…` from `systemctl cat solarpds` and put `--copy-to` behind it:
 
 ```ini

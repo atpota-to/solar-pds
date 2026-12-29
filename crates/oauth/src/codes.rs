@@ -83,7 +83,9 @@ pub fn key_to_type(key: &[u8; KEY_BYTES]) -> String {
 pub fn address(key: &[u8; KEY_BYTES], account: &str, server: &str) -> String {
     let most = MOST_ADDRESS - FIXED;
     let server = written(server, most / 2);
-    let account = written(account, most - server.len());
+    // An app takes what is before a colon for the name of the server, also of one that is
+    // written as %3A. A DID has some, and is shown for an account without a handle.
+    let account = written(&account.replace(':', "-"), most - server.len());
     let key = base32(key).to_ascii_uppercase();
     let parts = [
         "otpauth://totp/",
@@ -96,8 +98,7 @@ pub fn address(key: &[u8; KEY_BYTES], account: &str, server: &str) -> String {
     parts.concat()
 }
 
-/// A name as it is written in an address, with at most so many characters. One with a colon,
-/// as a DID has, would be read as two.
+/// A name as it is written in an address, with at most so many characters.
 fn written(name: &str, most: usize) -> String {
     let mut out = String::new();
     for c in name.chars() {
@@ -196,7 +197,7 @@ mod tests {
         );
         assert_eq!(
             address(KEY, "did:plc:ewvi7nxzyoun6zhxrhs64oiz", "localhost:2583"),
-            "otpauth://totp/did%3Aplc%3Aewvi7nxzyoun6zhxrhs64oiz\
+            "otpauth://totp/did-plc-ewvi7nxzyoun6zhxrhs64oiz\
              ?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=localhost%3A2583"
         );
     }

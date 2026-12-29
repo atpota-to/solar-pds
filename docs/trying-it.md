@@ -435,7 +435,9 @@ opens as little as can be.
   502.
 - **Other options**, such as a second `--crawl`: change the line in
   `/etc/systemd/system/solarpds.service`, then `sudo systemctl daemon-reload`
-  and `sudo systemctl restart solarpds`.
+  and `sudo systemctl restart solarpds`. If `systemctl cat solarpds` shows a second
+  `ExecStart` line, as after `--copy-to` or with a supervisor, that one counts: change
+  it with `sudo systemctl edit solarpds`.
 - **A full disk** stops all writing, and signing in. Apps are told so, and the
   log says `database or disk is full`. Find what fills it, with `df -h` and `sudo
   du -xh / | sort -h | tail`. What the server has open for somebody who is reading a
@@ -554,9 +556,10 @@ Look at each of them: a proxy may do none of this unless it is told to.
 - **Spaces.** No app that people use has kept anything in one here. Where
   others are in the space, this server and theirs have to reach each other over
   the internet, and that has been done only on one machine.
-- **What the app offers and this server does not do.** Changing the handle or the
-  password, and deleting the account, are done at the machine: `solarpds plc change
-  … --handle`, `solarpds password` and `solarpds delete-account`. A new app password is
+- **What the app offers and this server does not do.** Another handle and another
+  account password are had at [`/account/settings`](oauth.md#settings), or at the
+  machine with `solarpds plc change … --handle` and `solarpds password`. Deleting the
+  account is done at the machine only, with `solarpds delete-account`. A new app password is
   made on the page [`/account/passwords`](oauth.md#the-places) or with `solarpds
   app-password`: an app can only list and revoke them. The app is told so when it asks.
   There is no email address here.

@@ -53,7 +53,9 @@ fn shown(office: Office<'_>, store: &Store, who: &Let) -> Result<Response, Stop>
         );
     }
 
-    html.put("<h2>Changes</h2><p>A new password, another handle, and switching the account off or on again.</p>");
+    html.put(
+        "<h2>Changes</h2><p>The account password, sign-in codes, and what else can be changed.</p>",
+    );
     go(&mut html, "/account", who, |html| {
         html.put("<p><button class=\"b\" formaction=\"/account/settings\">Settings</button></p>");
     });

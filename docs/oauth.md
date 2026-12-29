@@ -88,7 +88,7 @@ To sign out is to close the tabs.
 Go from one place to another by the list of places, and not by the browser's Back. Each
 page is the answer to a form, and none is kept by the browser, so Back can end at an
 error of its own. To load that again helps: the browser asks whether it may send the form
-once more.
+once more. The page that you signed in on wants a new code then, if you use sign-in codes.
 
 These pages were looked at in Chromium only, as wide as a computer and as narrow as a
 phone. Nobody has tried them on a phone, in another browser, with a screen reader or
@@ -97,8 +97,9 @@ with a password manager. One that has a button for changing a password asks
 
 ### settings
 
-Each change on `/account/settings` takes the account password again, and a code if codes are
-on. So nobody can change anything there with a tab that was left open.
+Each change on `/account/settings` takes the account password again, so nobody who does not
+have it can change anything there with a tab that was left open. A sign-in code is asked for
+when you sign in there, and once more only to switch codes off.
 
 - **A new password.** The page makes it and shows it, and it counts once it has been typed
   back. If the answer is lost on its way, the old one is still good. The apps that were let in
@@ -107,7 +108,9 @@ on. So nobody can change anything there with a tab that was left open.
 - **Switching the account off, and on again.** Off, the account takes no posts, its records and
   pictures are not given out, and relays are told that it is deactivated. Nothing is deleted.
   It is what `solarpds deactivate` and `activate` do, with the same questions asked first: an
-  account whose DID names another server, or a key that is not here, is not switched on.
+  account whose DID names another server, or a key that is not here, is not switched on. Nor
+  is one that was at another server in the meantime and whose records from there have not come:
+  for that there is only the command, which says where it was.
 - **Another handle.** The server looks whom the new name leads to before it changes anything,
   and refuses one that does not lead to this account. For a `did:plc` it then signs the
   change and sends it to the directory, for which the store has to hold a rotation key of the
@@ -136,6 +139,7 @@ QR code and the same key to type, and codes count once the app has shown a right
 - **After five wrong ones no code of that account is looked at for an hour.** Only whoever has the
   password gets as far as the code, so a stranger cannot do that to you. Somebody who has it can.
   Then have a new password made at the machine.
+- Switching codes on or off ends every other page of these places that is open. Sign in there again.
 - **A lost phone:** `solarpds password <store> <did>` makes a new password and switches the codes
   off. The page's own new password leaves them on.
 - **Apps that ask for a password themselves** go on with their app passwords and ask for no code.
