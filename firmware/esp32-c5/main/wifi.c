@@ -39,7 +39,10 @@ static esp_err_t start(const char *ssid, const char *password)
     ESP_RETURN_ON_FALSE(state, ESP_ERR_NO_MEM, TAG, "no memory");
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif");
     ESP_RETURN_ON_ERROR(esp_event_loop_create_default(), TAG, "events");
-    ESP_RETURN_ON_FALSE(esp_netif_create_default_wifi_sta(), ESP_FAIL, TAG, "station");
+    esp_netif_t *station = esp_netif_create_default_wifi_sta();
+    ESP_RETURN_ON_FALSE(station, ESP_FAIL, TAG, "station");
+    // The name that a router lists it under.
+    ESP_RETURN_ON_ERROR(esp_netif_set_hostname(station, "solarpds"), TAG, "its name");
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     ESP_RETURN_ON_ERROR(esp_wifi_init(&init), TAG, "init");
     ESP_RETURN_ON_ERROR(

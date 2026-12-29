@@ -21,9 +21,10 @@
 //   to them alone. FAT keeps no journal of its tables and folders, and a card that spoils the
 //   sector it was at when the power went would take the whole folder with it.
 //
-// What it cannot give: a file that is being renamed when the power goes can be lost, under
-// both of its names. So whoever has to keep it says that it is there only once it has its new
-// name, which is how the store does it with blobs.
+// What it cannot give on a card that has no room for a journal (`volume.c`): there a file that
+// is being renamed when the power goes can be lost, under both of its names. So whoever has to
+// keep it says that it is there only once it has its new name, which is how the store does it
+// with blobs.
 //
 // One lock is held for each call. There is one card, so waiting for it is waiting anyway.
 
@@ -181,6 +182,24 @@ static struct node *open_at(const char *path)
     return NULL;
 }
 
+// What makes a name goes between these two: if any of it fails, nothing of it is left. FatFs
+// leaves a folder with room it has taken and not cleared, or half a name.
+static FRESULT begin(void)
+{
+    return solarpds_volume_hold() == ESP_OK ? FR_OK : FR_DISK_ERR;
+}
+
+static FRESULT end(FRESULT res)
+{
+    if (res == FR_OK && solarpds_volume_release() != ESP_OK) {
+        res = FR_DISK_ERR;
+    }
+    if (res != FR_OK) {
+        solarpds_volume_undo();
+    }
+    return res;
+}
+
 // A number for the file at `path`: the same each time it is asked for, and never that of
 // another file that is open, which is all that anybody here compares it with.
 static ino_t number_for(const char *path)
@@ -265,7 +284,9 @@ static FRESULT write_in(FIL *file, const void *from, UINT size, UINT *put)
     FSIZE_t before = f_size(file);
     bool modified = file->flag & FA_MODIFIED;
     FRESULT res = f_write(file, from, size, put);
-    if (!modified && f_size(file) == before) {
+    if (f_size(file) != before) {
+        file->flag |= FA_MODIFIED; // which it does not say of a write that failed on its way
+    } else if (!modified) {
         file->flag &= (BYTE)~FA_MODIFIED;
     }
     return res;
@@ -343,16 +364,22 @@ static FRESULT open_file(const char *path, BYTE how, FIL **out)
     if (!*out) {
         return FR_NOT_ENOUGH_CORE;
     }
-    FRESULT res = f_open(*out, path, FA_READ | FA_WRITE | how);
+    bool makes = how != FA_OPEN_EXISTING, open = false;
+    FRESULT res = makes ? begin() : FR_OK;
     if (res == FR_OK) {
-        res = sync_entry(*out);
-        if (res == FR_OK) {
-            return FR_OK;
-        }
-        close_for_good(*out);
-    } else {
-        free(*out);
+        res = f_open(*out, path, FA_READ | FA_WRITE | how);
+        open = res == FR_OK;
+        res = open ? sync_entry(*out) : res;
+        res = makes ? end(res) : res;
     }
+    if (res == FR_OK) {
+        return FR_OK;
+    }
+    if (open) {
+        (*out)->flag &= (BYTE)~(FA_MODIFIED | FA_DIRTY); // there is no such file
+        f_close(*out);
+    }
+    free(*out);
     *out = NULL;
     return res;
 }
@@ -418,19 +445,18 @@ static FRESULT rename_file(const char *from, const char *to)
     if (res == FR_OK) {
         ours = data_of(old);
         theirs = data_of(new);
-        solarpds_volume_hold();
-        res = set_data(old, none);
+        res = begin();
         if (res == FR_OK) {
-            res = set_data(new, ours);
-        }
-        if (solarpds_volume_release() != ESP_OK && res == FR_OK) {
-            res = FR_DISK_ERR;
-        }
-        if (res != FR_OK) {
-            solarpds_volume_hold();
-            set_data(new, theirs);
-            set_data(old, ours);
-            solarpds_volume_release();
+            res = set_data(old, none);
+            if (res == FR_OK) {
+                res = set_data(new, ours);
+            }
+            res = end(res);
+            if (res != FR_OK) {
+                // The card has it so already, unless it has no journal.
+                set_data(new, theirs);
+                set_data(old, ours);
+            }
         }
     }
     if (res != FR_OK) {
@@ -466,7 +492,9 @@ static FRESULT rename_file(const char *from, const char *to)
         old->flag &= (BYTE)~FA_MODIFIED;
     }
     close_for_good(old);
-    f_unlink(from);
+    if (f_unlink(from) != FR_OK) {
+        f_unlink(from); // the data is elsewhere by now, so there is no way back
+    }
     if (mover) {
         mover->file = new;
         strcpy(mover->path, to);
@@ -482,9 +510,6 @@ static FRESULT remove_name(const char *path)
     struct node *node = open_at(path);
     if (!node || node->is_dir) {
         return f_unlink(path);
-    }
-    if (settle(node->file) != FR_OK) {
-        node->file->flag &= (BYTE)~FA_DIRTY; // it need not reach the card any more
     }
     char aside[NAME];
     snprintf(aside, sizeof aside, GONE "/%u", ++gone_so_far);
@@ -531,7 +556,7 @@ static FRESULT lengthen(struct node *node, off_t end)
     while (res == FR_OK && f_size(node->file) < end) {
         off_t left = end - f_size(node->file);
         UINT put = 0, want = left < PIECE ? left : PIECE;
-        res = f_write(node->file, piece, want, &put);
+        res = write_in(node->file, piece, want, &put);
         if (res == FR_OK && put < want) {
             return FR_DENIED;
         }
@@ -707,7 +732,11 @@ static ssize_t move(struct handle *handle, void *to, const void *from, size_t si
     if (from && res == FR_DENIED) {
         return fail(ENOSPC);
     }
-    return res == FR_OK || moved ? (ssize_t)moved : fail(errno_of(res));
+    if (res == FR_OK || moved) {
+        return moved;
+    }
+    // SQLite takes `EIO` from a read for damage to its file, and other errors for errors.
+    return fail(!from && res == FR_DISK_ERR ? ENODEV : errno_of(res));
 }
 
 static ssize_t files_pread(void *ctx, int fd, void *to, size_t size, off_t at)
@@ -858,7 +887,8 @@ static int do_rename(const char *from, const char *to)
                 return EBUSY;
             }
         }
-        return errno_of_new(f_rename(from, to));
+        FRESULT res = begin();
+        return errno_of_new(res == FR_OK ? end(f_rename(from, to)) : res);
     }
     if (strcasecmp(from, to) == 0) {
         return 0; // one name to FAT
@@ -914,13 +944,19 @@ static int files_ftruncate(void *ctx, int fd, off_t length)
     return error ? fail(error) : 0;
 }
 
+static FRESULT make_folder(const char *path)
+{
+    FRESULT res = begin();
+    return res == FR_OK ? end(f_mkdir(path)) : res;
+}
+
 static int files_mkdir(void *ctx, const char *path, mode_t mode)
 {
     char card[NAME];
     int error = to_card(path, card);
     if (!error) {
         pthread_mutex_lock(&lock);
-        error = is_root(card) ? EEXIST : errno_of_new(f_mkdir(card));
+        error = is_root(card) ? EEXIST : errno_of_new(make_folder(card));
         pthread_mutex_unlock(&lock);
     }
     return error ? fail(error) : 0;
@@ -1087,7 +1123,7 @@ static const esp_vfs_fs_ops_t ops = {
 // Empties `/gone` of what was open when the power went.
 static FRESULT empty_gone(void)
 {
-    FRESULT res = f_mkdir(GONE);
+    FRESULT res = make_folder(GONE);
     if (res != FR_EXIST) {
         return res;
     }

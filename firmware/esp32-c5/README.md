@@ -9,12 +9,22 @@ is in [docs/esp32-c5.md](../../docs/esp32-c5.md).
 | | |
 | --- | --- |
 | `run.py` | sets up, builds and boots it in the emulator |
-| `trials.py` | checks the store on the card and the server against x86-64, and stops the store in the middle of writes |
+| `trials.py` | checks the store on the card and the server against x86-64, stops both in the middle of writes, and has the server live in a small internet of its own |
+| `card.py` | moves a store from a computer to a card and back, and writes the settings |
+| `test_card.py` | tests of `card.py`, with folders in place of cards |
+| `test_files.c`, `test_files.h` | tests of the files on the card and the journal, on a computer, with errors and power cuts by chance: `trials.py files` |
+| `on_a_board.py` | tries a real board: how long writes take, and what is left when the plug is pulled |
+| `world.py` | the small internet: a time server, name servers, a PLC directory, a relay, an app |
 | `versions.toml`, `python.txt` | the exact versions of ESP-IDF, the emulator and their tools |
-| `main` | the part in C: the card, the files on it, Wi-Fi, and what SQLite and Rust miss |
+| `sdkconfig.defaults`, `partitions.csv` | what ESP-IDF is told, and how the flash is divided |
+| `main` | the part in C: the card, the journal and the files on it, Wi-Fi, and what SQLite and Rust miss |
 | `app` | the part in Rust, with a workspace and a `Cargo.lock` of its own |
 
-The card has a file `solarpds.txt` with lines of the form `name = value`. `job` says what
-the firmware is to do, and `ssid` and `password` are the Wi-Fi network's.
-
 The boards are LilyGO's T-Dongle-C5 and Seeed's XIAO ESP32-C5: `run.py --board`.
+
+[How to try it on a board](../../docs/esp32-c5.md#trying-it-on-a-board), and [how to live with
+one that has no command line](../../docs/esp32-c5.md#living-without-a-command-line), are in the
+same document. So are the settings.
+
+Only `build/firmware.bin` is for a board. The one in `build/tests-only` trusts a certificate
+authority whose key everybody has.

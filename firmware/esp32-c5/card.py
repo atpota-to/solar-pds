@@ -1,0 +1,498 @@
+#!/usr/bin/env python3
+"""Prepares a card for the board, and brings back what is on it.
+
+    card.py put STORE CARD              moves a store from this computer to the card
+    card.py take CARD STORE             moves it back from the card to this computer
+    card.py copy CARD FOLDER            makes a copy of it, and leaves it where it is
+    card.py set CARD [NAME=VALUE ...]   changes the settings on the card, or shows them
+
+CARD is the folder where the card is mounted. STORE is the store's file, as every command of
+`solarpds` takes it. The board has no command line, so what `solarpds` does with a store is
+done on a computer: take it, run the command, put it back.
+
+Unplug the board only to take the card out, and once its log says SERVING. If the power went
+at another moment, start it once more before.
+
+A store may only be in use in one place. Two that both go on writing are two histories of
+the same accounts, and others would believe neither. So `put` and `take` leave nothing that
+could be started by mistake: what was in the old place is kept there under another name.
+
+`set` asks for a value that is left out, and does not show what is typed for `password`. An
+empty value takes the setting away.
+
+What is on the card can be read by whoever has it: the accounts' keys, and the name and
+password of the Wi-Fi network. The same goes for every copy.
+
+Needs nothing but Python 3.9 with SQLite 3.37 or later in it. It has been tried on Linux only.
+"""
+
+import argparse
+import base64
+import contextlib
+import getpass
+import hashlib
+import os
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+import time
+
+NAME = "solar.db"  # on the card
+TAKEN = "taken"  # the folder there for what `take` has taken
+SETTINGS = "solarpds.txt"
+LARGEST = 2**31 - 1  # what the firmware can have in one file
+# A folder has room for 65,536 entries on FAT, and the name of a blob takes six.
+MOST_BLOBS = 10_900
+# What `main/files.c` puts in place of what FAT has no room for in a name.
+SPECIAL = {character: chr(0xF000 + ord(character)) for character in '"*:<>?|\\'}
+
+# What is worth setting, and what is said of it in a new file.
+KNOWN = {
+    "job": "what the board does: serve",
+    "ssid": "the Wi-Fi network",
+    "password": "and its password",
+    "hostname": "the server's public name, without https://",
+    "relays": "relays to ask to read this server, with spaces between",
+    "power": "while there is nothing to do: full, slower or sleep. Neither of the last two has been "
+             "tried on a board",
+    "time_server": "who is asked for the time; pool.ntp.org if this is empty",
+    "trust_clock": "yes opens writes although something in the store is dated later than now",
+}
+
+
+def stop(why):
+    sys.exit(f"card.py: {why}")
+
+
+def to_card(name):
+    return "".join(SPECIAL.get(character, character) for character in name)
+
+
+def from_card(name):
+    back = {there: here for here, there in SPECIAL.items()}
+    return "".join(back.get(character, character) for character in name)
+
+
+def card_of(path, anywhere, mounts=None):
+    """The folder of a card, if it is one: a card that is not mounted is an empty folder on this
+    computer. `mounts` is what Linux says is mounted, for a test."""
+    path = os.path.realpath(path)
+    if not os.path.isdir(path):
+        stop(f"{path} is not a folder")
+    if anywhere:
+        return path
+    if mounts is None and os.path.exists("/proc/self/mountinfo"):
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as file:
+            mounts = file.read()
+    if mounts is None:
+        if not os.path.ismount(path):
+            stop(f"nothing is mounted at {path}. `--folder` takes it for a card all the same")
+        return path
+    found = None
+    for line in mounts.splitlines():
+        before, _, after = line.partition(" - ")
+        at = re.sub(r"\\(\d{3})", lambda octal: chr(int(octal[1], 8)), before.split(" ")[4])
+        if at == path:
+            found = after.split(" ")  # the last one is on top
+    if not found:
+        stop(f"nothing is mounted at {path}. `--folder` takes it for a card all the same")
+    kind, options = found[0], found[-1].split(",")
+    if kind in ("exfat", "ntfs", "ntfs3", "ext4"):
+        stop(f"the card has {kind} on it, and the board reads FAT32 only")
+    if kind == "vfat" and not {"utf8", "iocharset=utf8"} & set(options):
+        stop("this card is mounted so that some of the names on it cannot be read. Mount it with "
+             "the option utf8: sudo mount -o utf8,uid=$(id -u),umask=077 /dev/… " + path)
+    return path
+
+
+def digest_of(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        while some := file.read(1 << 20):
+            digest.update(some)
+    return digest.digest()
+
+
+class Copies:
+    """Files that are copied, and looked at again once all of them are written."""
+
+    def __init__(self):
+        self.done = []
+        self.held = []
+
+    def file(self, here, there, hold=False):
+        """Copies one. With `hold` what is read stays open until `close`: to close a store's file
+        would let go of the locks that SQLite has on it."""
+        if os.path.getsize(here) > LARGEST:
+            stop(f"{here} is larger than the 2 GB that the board can have in one file")
+        digest = hashlib.sha256()
+        source = open(here, "rb", buffering=0)
+        self.held.append(source)
+        with open(there, "xb") as to:
+            while some := source.read(1 << 20):
+                digest.update(some)
+                to.write(some)
+            to.flush()
+            os.fsync(to.fileno())
+            if hasattr(os, "posix_fadvise"):
+                # So that it is read from the card and not from memory, below.
+                os.posix_fadvise(to.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        if not hold:
+            self.held.pop().close()
+        self.done.append((there, digest.digest()))
+
+    def blobs(self, here, there, named):
+        """Copies a folder of blobs, with a folder for each account in it."""
+        os.mkdir(there, 0o700)
+        for account in sorted(os.listdir(here)):
+            folder = os.path.join(here, account)
+            if not os.path.isdir(folder) or account.startswith("."):
+                continue
+            if not named(account).startswith(("did:", to_card("did:"))):
+                stop(f"{folder} is not named after an account. If it has a `?` or an odd letter in "
+                     "its name, the card has to be mounted with the option utf8")
+            blobs = sorted(name for name in os.listdir(folder) if not name.startswith("."))
+            if len(blobs) > MOST_BLOBS:
+                stop(f"{account} has {len(blobs)} images and videos here, and a card has room for "
+                     f"{MOST_BLOBS} of one account")
+            os.mkdir(os.path.join(there, named(account)), 0o700)
+            for blob in blobs:
+                self.file(os.path.join(folder, blob), os.path.join(there, named(account), named(blob)))
+
+    def look(self):
+        for path, digest in self.done:
+            if digest_of(path) != digest:
+                stop(f"{path} does not read as it was written: the card may be broken")
+
+    def close(self):
+        while self.held:
+            self.held.pop().close()
+
+
+@contextlib.contextmanager
+def alone(store):
+    """Opens a store that nobody else may have open meanwhile, and puts all of it in its one file.
+    Stops if something is wrong with it."""
+    if sqlite3.sqlite_version_info < (3, 37):
+        stop(f"the SQLite in this Python is {sqlite3.sqlite_version}, and 3.37 or later is needed")
+    try:
+        with contextlib.closing(sqlite3.connect(store, timeout=0, isolation_level=None)) as database:
+            database.execute("PRAGMA locking_mode = EXCLUSIVE")
+            database.execute("BEGIN EXCLUSIVE")
+            database.execute("COMMIT")
+            found = database.execute("PRAGMA integrity_check").fetchone()[0]
+            if found != "ok":
+                stop(f"{store} is damaged: {found}")
+            flush(database)
+            yield database
+    except sqlite3.OperationalError as error:
+        if "locked" in str(error):
+            stop(f"{store} is in use: stop the server first, and whatever starts it again")
+        stop(f"{store}: {error}")
+    except sqlite3.DatabaseError as error:
+        stop(f"{store} is not a store, or is damaged: {error}")
+
+
+def flush(database):
+    if database.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+        raise sqlite3.OperationalError("the database is locked")
+
+
+def put_to_sleep(database):
+    """What `solarpds wind-down` leaves: nobody can write in a copy before `solarpds wake`."""
+    now = time.time_ns() // 1000
+    database.execute(
+        "INSERT INTO power (id, state, since, boot) VALUES (1, 'asleep', ?1, NULL) ON CONFLICT (id) "
+        "DO UPDATE SET state = 'asleep', retry_after = NULL, since = ?1, boot = NULL", (now,))
+    flush(database)
+
+
+def missing(database, store):
+    """Names the blobs that are not there or are not what the store says. They can be had again,
+    which the rest cannot, so nothing stops for them."""
+    lost = 0
+    for did, cid in database.execute(
+            "SELECT did, cid FROM blob JOIN account ON account.id = blob.account"):
+        # A CID of a file: four bytes that say what it is, and its SHA-256.
+        name = "b" + base64.b32encode(cid).decode().lower().rstrip("=")
+        path = os.path.join(store + ".blobs", did, name)
+        if not os.path.isfile(path) or digest_of(path) != cid[4:]:
+            print(f"note: an image or video of {did} is not there, or is damaged: {name}")
+            lost += 1
+    return lost
+
+
+def synced(*folders):
+    """Waits until this computer has written all it has been given. What goes wrong with that is
+    only said of single folders, so it is asked of those in which something got a new name."""
+    if hasattr(os, "sync"):
+        os.sync()
+    for folder in folders:
+        there = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(there)
+        finally:
+            os.close(there)
+
+
+def move(names, here, there):
+    """Moves what there is of these from one folder to another: all, or none if it stops."""
+    try:
+        for name in names:
+            if os.path.exists(os.path.join(here, name)):
+                os.rename(os.path.join(here, name), os.path.join(there, name))
+    except BaseException:
+        for name in names:
+            if os.path.exists(os.path.join(there, name)) and not os.path.exists(os.path.join(here, name)):
+                os.rename(os.path.join(there, name), os.path.join(here, name))
+        raise
+
+
+def room_for(store, card):
+    """Stops if the card has no room for the store and what is beside it."""
+    unit, needed = 65_536, 0  # the most that FAT32 gives to a file of one byte
+    for path in [store, *(os.path.join(folder, name) for folder, _, names in os.walk(store + ".blobs")
+                          for name in names)]:
+        needed += -(-os.path.getsize(path) // unit) * unit
+    free = shutil.disk_usage(card).free
+    if needed > free:
+        taken = (f". What was taken from it before is still there, in the folder `{TAKEN}`: once you "
+                 "are sure that this store has all of that, delete the folder"
+                 if os.path.exists(os.path.join(card, TAKEN)) else "")
+        stop(f"the card has {free >> 20} MB free, and the store needs {needed >> 20}{taken}")
+
+
+def remove(path):
+    if os.path.isdir(path):
+        shutil.rmtree(path)
+    elif os.path.exists(path):
+        os.remove(path)
+
+
+def put(store, card, anywhere=False):
+    """Moves a store to a card. Returns what there is to say."""
+    card, store = card_of(card, anywhere), os.path.abspath(store)
+    there = os.path.join(card, NAME)
+    if not os.path.isfile(store):
+        stop(f"there is no {store}")
+    for path in (store, store + ".blobs"):
+        if os.path.islink(path):
+            # The images are beside the name that a store is opened by, so to go by where the
+            # link leads would leave them out.
+            stop(f"{path} is a link. Put the store and its images in one place first, without one")
+    if os.path.commonpath([os.path.realpath(store), card]) == card:
+        stop(f"{store} is on the card itself. Copy it to this computer first, with what is beside it")
+    if os.path.exists(there):
+        stop("there is a store on the card already, which may be newer: take that first")
+    copies = Copies()
+    try:
+        with alone(store) as database:
+            missing(database, store)
+            # What a `put` left that did not get to its end.
+            for end in (".new", ".blobs.new"):
+                remove(there + end)
+            room_for(store, card)
+            if os.path.isdir(store + ".blobs"):
+                copies.blobs(store + ".blobs", there + ".blobs.new", to_card)
+            copies.file(store, there + ".new", hold=True)
+            copies.look()
+            put_to_sleep(database)
+            # From here on it is in one place or in none, and never in two.
+            kept = tempfile.mkdtemp(
+                prefix=f"{os.path.basename(store)}-put-on-a-card-{time.strftime('%Y-%m-%d')}-",
+                dir=os.path.dirname(store))
+            name = os.path.basename(store)
+            try:
+                move([name + end for end in ("", "-wal", "-shm", ".blobs")], os.path.dirname(store), kept)
+            except BaseException:
+                os.rmdir(kept)
+                raise
+            try:
+                synced(kept, os.path.dirname(store))
+                # What the last `take` left, now that all of the new one is there.
+                for end in ("-wal", "-shm", ".blobs"):
+                    remove(there + end)
+                remove(os.path.join(card, TAKEN))
+                if os.path.isdir(there + ".blobs.new"):
+                    os.rename(there + ".blobs.new", there + ".blobs")
+                os.rename(there + ".new", there)
+                synced(card)
+            except BaseException:
+                print(f"card.py: this did not get to its end. All of the store is in {kept}, asleep. Take "
+                      f"the card out, put it back in and look at it. If it has no `{NAME}`, this does the "
+                      f"rest: card.py put {os.path.join(kept, name)} {card}", file=sys.stderr)
+                raise
+    finally:
+        copies.close()
+    said = (f"the store is on the card. What it was here is in {kept}: a copy, asleep, which is not "
+            "to be used while the board has the store")
+    if not os.path.exists(os.path.join(card, SETTINGS)):
+        said += "\nthe card has no settings yet: card.py set"
+    return said
+
+
+def store_on(card):
+    """The store on a card, which has to be there."""
+    there = os.path.join(card, NAME)
+    if not os.path.isfile(there):
+        if os.path.isfile(there + ".new"):
+            stop("the last `put` did not get to its end, so there is no store on the card. It is on the "
+                 "computer it came from, whole, in a folder with `put-on-a-card` in its name")
+        if os.path.isfile(os.path.join(card, TAKEN, NAME)):
+            stop("the store was taken from the card before. The card still has what it was then, in "
+                 f"the folder `{TAKEN}`: whoever has lost the one that was taken can use that")
+        stop("there is no store on the card")
+    return there
+
+
+def bring(there, folder, name):
+    """Copies the card's store into a folder."""
+    here, copies = os.path.join(folder, name), Copies()
+    try:
+        for end in ("", "-wal"):
+            if os.path.exists(there + end):
+                copies.file(there + end, here + end)
+        if os.path.isdir(there + ".blobs"):
+            copies.blobs(there + ".blobs", here + ".blobs", from_card)
+    finally:
+        copies.close()
+    for path, _, files in os.walk(folder):
+        for file in files:
+            os.chmod(os.path.join(path, file), 0o600)
+    return here
+
+
+def take(card, store, anywhere=False):
+    """Moves the store from a card to this computer. Returns what there is to say."""
+    card, store = card_of(card, anywhere), os.path.abspath(store)
+    for end in ("", "-wal", "-shm", ".blobs"):
+        if os.path.lexists(store + end):
+            stop(f"there is a {store + end} here already")
+    there, taken = store_on(card), os.path.join(card, TAKEN)
+    try:
+        # Now, and not once all is copied: a card that is full or worn out can refuse it.
+        remove(taken)
+        os.mkdir(taken)
+    except OSError as error:
+        stop(f"the card takes no writes, so the store cannot leave it: {error}. `copy` makes a copy of "
+             "it. Use the card no more if you go on with that")
+    home, name = os.path.dirname(store), os.path.basename(store)
+    try:
+        folder = tempfile.mkdtemp(prefix=name + "-from-a-card-", dir=home)
+        try:
+            here = bring(there, folder, name)
+            with alone(here) as database:
+                missing(database, here)
+            synced(folder)
+            # As in `put`: in one place or in none.
+            move([NAME + end for end in ("", "-wal", ".blobs")], card, taken)
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.rmdir(taken)
+        raise
+    try:
+        synced(card, taken)
+        move(os.listdir(folder), folder, home)
+        os.rmdir(folder)
+        synced(home)
+    except BaseException:
+        print("card.py: this did not get to its end. All of the store is in "
+              f"{folder if os.path.exists(folder) else home}. Take the card out, put it back in and look at "
+              f"it. If it still has `{NAME}`, delete one of the two before you use the other",
+              file=sys.stderr)
+        raise
+    return (f"the store is {store}. The card still has all of it, keys too, in the folder `{TAKEN}`, "
+            "until the next `put`")
+
+
+def copy(card, folder, anywhere=False):
+    """Makes a copy of the card's store. Returns what there is to say."""
+    card, folder = card_of(card, anywhere), os.path.abspath(folder)
+    if os.path.lexists(folder):
+        stop(f"there is a {folder} already")
+    part = tempfile.mkdtemp(prefix=os.path.basename(folder) + "-not-whole-",
+                            dir=os.path.dirname(folder))
+    try:
+        here = bring(store_on(card), part, NAME)
+        with alone(here) as database:
+            missing(database, here)
+            put_to_sleep(database)
+        synced(part)
+        os.rename(part, folder)
+        synced(os.path.dirname(folder))
+    except BaseException:
+        shutil.rmtree(part, ignore_errors=True)
+        raise
+    return (f"a copy of the store is in {folder}, with the accounts' keys in it. It is asleep: if you "
+            "ever have to use it, docs/power.md says how, under `after a copy is put back`")
+
+
+def settings(card, given, anywhere=False):
+    card = card_of(card, anywhere)
+    path, lines = os.path.join(card, SETTINGS), []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as file:
+            lines = file.read().splitlines()
+        if not given:
+            for line in lines:
+                name = line.split("=")[0].strip()
+                print(f"{name} = (not shown)" if name == "password" else line)
+            return
+    elif not any(one.split("=")[0].strip() == "job" for one in given):
+        given = ["job=serve", *(given or ["ssid", "password", "hostname"])]
+    for one in given:
+        name, equals, value = one.partition("=")
+        name = name.strip()
+        if not equals:
+            about = f"{name}, {KNOWN[name]}" if name in KNOWN else name
+            value = getpass.getpass(f"{about}: ") if name == "password" else input(f"{about}: ")
+        value = value.strip()
+        if name not in KNOWN:
+            print(f"note: `{name}` is not among the settings that are usual: {', '.join(KNOWN)}")
+        if "\n" in value or "\r" in value or not name or name.startswith("#"):
+            stop(f"`{name}` cannot be set like that")
+        old = [line for line in lines if line.split("=")[0].strip() == name]
+        at = lines.index(old[0]) if old else len(lines)
+        lines = [line for line in lines if line not in old]
+        if value:
+            about = [f"# {KNOWN[name]}"] if name in KNOWN and not old else []
+            lines[at:at] = [*about, f"{name} = {value}"]
+    with open(path + ".new", "w", encoding="utf-8", newline="\n") as file:
+        file.write("".join(line + "\n" for line in lines))
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(path + ".new", path)
+    synced(card)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    for name, words in (("put", ("STORE", "CARD")), ("take", ("CARD", "STORE")),
+                        ("copy", ("CARD", "FOLDER")), ("set", ("CARD",))):
+        one = commands.add_parser(name)
+        for word in words:
+            one.add_argument(word)
+        one.add_argument("--folder", action="store_true",
+                         help="CARD is a folder like any other, and not where a card is mounted")
+        if name == "set":
+            one.add_argument("given", nargs="*", metavar="NAME=VALUE")
+    given = parser.parse_args()
+    os.umask(0o077)
+    if given.command == "set":
+        settings(given.CARD, given.given, given.folder)
+        return
+    does = {"put": lambda: put(given.STORE, given.CARD, given.folder),
+            "take": lambda: take(given.CARD, given.STORE, given.folder),
+            "copy": lambda: copy(given.CARD, given.FOLDER, given.folder)}
+    print(does[given.command]())
+
+
+if __name__ == "__main__":
+    main()

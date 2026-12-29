@@ -31,7 +31,7 @@ cuts out.
 > and what it costs; [`docs/targets.md`](docs/targets.md) says where it builds
 > and how far it is from fitting an ESP32-S3, and
 > [`docs/esp32-c5.md`](docs/esp32-c5.md) what runs of it on an ESP32-C5 without
-> Linux, so far in an emulator and for reading only.
+> Linux, so far in an emulator.
 > [`docs/trying-it.md`](docs/trying-it.md) has the steps for putting it on a
 > machine and trying it with the Bluesky app, followed so far in a closed
 > network and not on the internet.

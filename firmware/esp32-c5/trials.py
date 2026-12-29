@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """Puts the firmware through its trials in the emulator, and compares with a computer.
 
-    firmware/esp32-c5/trials.py [same] [rename] [kill] [cut] [noise] [fail] [serve]
-                                [posts] [live] [--rounds N]
+    firmware/esp32-c5/trials.py [files] [same] [rename] [kill] [cut] [noise] [fail]
+                                [serve] [posts] [live] [clock] [damaged] [pulled] [card]
+                                [--rounds N] [--power SETTING]
 
 Needs `run.py setup` and `run.py build` first, and builds what it compares with itself.
 
+    files   the card's file system by itself, on this computer and without the emulator, so that
+            many thousand cases can be tried of errors of the card and cuts of the power, one
+            after the other and in the middle of all it does: `test_files.c`.
     same    the store on the card: a repo comes in and goes out, an account is made and
             written in, all is read back. Every CID, signature and digest has to be the one
             that this computer comes to.
     rename  a file is renamed, onto another or not, open or not; deleted while it is open; made
             shorter. Each is cut off after its first sector, its second, and so on to the end.
             A name has to have what it had or what it was to have, and the file system to be
-            whole, then and after the next start.
+            whole, then and after the next start. And if a computer writes to the card before
+            that start, what it wrote has to be there afterwards.
     kill    the emulator is killed at any moment while the firmware writes, over and over.
             What was said to be written has to be there, and nothing be damaged. All that
             the firmware had given to the card by then is on it, in order, so this is
@@ -28,8 +33,16 @@ Needs `run.py setup` and `run.py build` first, and builds what it compares with 
     live    the server as it would live, with a small internet of its own (`world.py`): it asks
             for the time, has a relay read it, and an account that was made on this computer
             writes, with an app password and through an app that signs in with OAuth. What it
-            asks of others goes over TLS. For this a firmware is built that trusts the
-            authority of the repository's tests as well.
+            asks of others goes over TLS. Then the card goes back to this computer as with
+            `card.py`, something is written there, and it returns to the chip. For this a
+            firmware is built that trusts the authority of the repository's tests as well.
+    clock   the server starts with a time server that does not know the time, then has one that
+            is an hour behind, and then the right time. Nothing may be written before that.
+    damaged the store on the card is damaged. Whoever reads is to be served all the same, and
+            nobody may write.
+    pulled  what `on_a_board.py` does with a real board, with the emulator killed in place of
+            the plug that somebody pulls.
+    card    `card.py` by itself, with folders in place of cards: `test_card.py`.
     serve   the server over Wi-Fi, with writes closed. It and the Linux server get the same
             store and the same requests, and every answer has to be the same. Then many ask
             at once. Says how little memory was left.
@@ -40,6 +53,7 @@ Nothing here can reach the internet: see `run.py`.
 import argparse
 import concurrent.futures
 import contextlib
+import functools
 import glob
 import html
 import json
@@ -58,7 +72,11 @@ import time
 import urllib.parse
 import zlib
 
+import card as card_tool
+import on_a_board
 import run
+import test_card
+from run import FELL, fell
 
 WORK = os.path.join(run.BUILD, "trials")
 HOST = "x86_64-unknown-linux-gnu"
@@ -67,9 +85,6 @@ ON_A_COMPUTER = os.path.join(
 REPOCHECK = os.path.join(run.ROOT, "target", "release", "repocheck")
 MEMORY = re.compile(r"^memory .*$", re.M)
 FOUND = re.compile(r"^FOUND (\d+) (\S+)$", re.M)
-# What the chip says when it falls over, and as what else starts it again after that. It says
-# `rst:` once at each start.
-FELL = re.compile(r"Guru Meditation|panicked at|abort\(\)|assert failed|stack overflow|^rst:.*", re.M)
 
 
 def prepare():
@@ -80,8 +95,8 @@ def prepare():
     run.run(["cargo", f"+{run.rust()}", "build", "--quiet", "--release", "--locked", "--example",
              "on_a_computer", "--target", HOST, "--config", "unstable.build-std=[]"],
             cwd=os.path.join(run.HERE, "app"), env={**os.environ, "RUSTC_BOOTSTRAP": "1"})
-    run.run(["cargo", "build", "--quiet", "--release", "--locked", "-p", "solarpds-repocheck"],
-            cwd=run.ROOT)
+    run.run(["cargo", "build", "--quiet", "--release", "--locked", "-p", "solarpds-repocheck",
+             "-p", "solarpds"], cwd=run.ROOT)
     run.run([REPOCHECK, "--make", "2000", repo_car()], stdout=subprocess.DEVNULL)
 
 
@@ -92,6 +107,54 @@ def repo_car():
 def here(*words):
     """Runs the trials' program on this computer, and returns what it says."""
     return run.run([ON_A_COMPUTER, *words], stdout=subprocess.PIPE, text=True).stdout
+
+
+def files(rounds):
+    """Builds `main/files.c` and `main/volume.c` for this computer, and `test_files.c` with them."""
+    folder, fatfs = os.path.join(WORK, "files"), os.path.join(run.IDF, "components", "fatfs")
+    os.makedirs(os.path.join(folder, "freertos"))
+    for name in ("esp_check", "esp_err", "esp_heap_caps", "esp_log", "esp_rom_crc", "esp_vfs",
+                 "esp_vfs_ops", "freertos/FreeRTOS", "freertos/semphr"):
+        with open(os.path.join(folder, name + ".h"), "w") as file:
+            file.write('#include "test_files.h"\n')
+    for name in ("files.c", "volume.c"):
+        with open(os.path.join(run.HERE, "main", name)) as file:
+            code = file.read()
+        # What is not the same here and in ESP-IDF: see `test_files.h`.
+        for theirs, ours in (("off_t", "int32_t"), ("DIR", "struct vdir")):
+            code = re.sub(rf"\b{theirs}\b", ours, code)
+        with open(os.path.join(folder, name), "w") as file:
+            file.write(code)
+    test = os.path.join(folder, "test_files")
+    parts = [os.path.join(fatfs, *name) for name in (
+        ("src", "ff.c"), ("src", "ffunicode.c"), ("diskio", "diskio.c"))]
+    run.run(["cc", "-O2", "-g", "-w", "-D_GNU_SOURCE",
+             *(f"-I{path}" for path in (
+                 folder, run.HERE, os.path.join(run.HERE, "main"),
+                 os.path.join(run.BUILD, "config"), os.path.join(fatfs, "src"),
+                 os.path.join(fatfs, "diskio"))),
+             "-o", test, os.path.join(run.HERE, "test_files.c"),
+             *(os.path.join(folder, name) for name in ("files.c", "volume.c")), *parts, "-lpthread"])
+
+    def lane(number):
+        # Few sectors to a cluster, so that small files change much of the tables.
+        card = os.path.join(folder, f"{number}.img")
+        run.run(["mkfs.fat", "-C", "-F", "32", "-s", str(1 + number % 2), card,
+                 str(40960 * (1 + number % 2))], stdout=subprocess.DEVNULL)
+        return subprocess.run([test, card, str(number * rounds), str(rounds)],
+                              stdout=subprocess.PIPE, text=True)
+
+    begun, lanes = time.monotonic(), os.cpu_count() or 2
+    with concurrent.futures.ThreadPoolExecutor(lanes) as pool:
+        all_done = list(pool.map(lane, range(lanes)))
+    said = "".join(done.stdout for done in all_done)
+    cards, cuts, wrong = (sum(map(int, some)) for some in zip(*re.findall(
+        r"^(\d+) cards, (\d+) cuts, (\d+) wrong$", said, re.M)))
+    print(f"files: {cards} cards, started {20 * cards} times, cut off {cuts} times, in "
+          f"{time.monotonic() - begun:.0f} s: {wrong} wrong")
+    print("".join(re.findall("^card .*\n", said, re.M)), end="")
+    fell = any(done.returncode for done in all_done)
+    return cards == rounds * lanes and cuts > cards and not fell
 
 
 def emulate(card, seconds, *ends):
@@ -138,10 +201,18 @@ def same():
     return not damage
 
 
-def fell(said):
-    """The lines that show that the firmware fell over, but not its first start."""
-    found = FELL.findall(said)
-    return found[1:] if found and found[0].startswith("rst:") else found
+def journal_of(sector):
+    """The change that is whole in a card's journal: where each sector belongs, and what it is to
+    have. `sector` reads one of the card's. See `struct head` in `main/volume.c`."""
+    head = sector(16)
+    is_one, volume, count, *places = struct.unpack("<16s17I", head[:84])
+    if is_one.rstrip(b"\0") != b"solarpds change" or not 0 < count <= 15 \
+            or volume != int.from_bytes(sector(0)[67:71], "little"):
+        return []
+    changes = [sector(17 + n) for n in range(count)]
+    if zlib.crc32(b"".join(changes), zlib.crc32(head[:388])) != int.from_bytes(head[388:392], "little"):
+        return []
+    return list(zip(places, changes))
 
 
 @contextlib.contextmanager
@@ -157,17 +228,11 @@ def finished(card):
             file.write(new)
             file.flush()
 
-        head = sector(16)
-        is_one, volume, count, *places = struct.unpack("<16s17I", head[:84])
-        before = {}
-        if is_one.rstrip(b"\0") == b"solarpds change" and 0 < count <= 15 \
-                and volume == int.from_bytes(sector(0)[67:71], "little"):
-            changes = [sector(17 + n) for n in range(count)]
-            if zlib.crc32(b"".join(changes), zlib.crc32(head[:84])) \
-                    == int.from_bytes(head[84:88], "little"):
-                before = {place: sector(place) for place in places[:count]}
-                for place, change in zip(places, changes):
-                    sector(place, change)
+        before, changes = {}, journal_of(sector)
+        # One sector may be spoilt. That nobody else has written there is known here.
+        for place, change in changes:
+            before[place] = sector(place)
+            sector(place, change)
         try:
             yield
         finally:
@@ -228,13 +293,53 @@ RENAMED = {
 }
 
 
+def written_elsewhere(card):
+    """The card goes into a computer before the firmware has finished the change in its journal.
+    What the computer writes there has to be there after the next start."""
+    with open(card, "rb") as file:
+        def sector(number):
+            file.seek(512 * number)
+            return file.read(512)
+
+        if not journal_of(sector):
+            return []
+    other, mine = card + ".other", card + ".txt"
+    run.run(["cp", "--sparse=always", card, other])
+    with open(mine, "w") as file:
+        file.write("written on a computer\n" * 5_000)
+    run.run(["mcopy", "-i", other, mine, "::mine.txt"])
+    # One entry of a folder and nothing else.
+    for name in ("from", "to"):
+        subprocess.run(["mattrib", "-i", other, "+h", f"::{name}"], stderr=subprocess.DEVNULL)
+    tell(other, {"job": "files"})
+    said = emulate(other, 60)
+    wrong = fell(said) + ([] if "DONE: well" in said else ["it did not start again"])
+    with open(mine, "rb") as file:
+        if text_of(other, "mine.txt") != file.read():
+            wrong.append("what the computer wrote is not there any more")
+    found = subprocess.run(["fsck.fat", "-n", other], stdout=subprocess.PIPE, text=True).stdout
+    if "share clusters" in found:
+        wrong.append("two files have the same place on the card")
+    if "is given up" in said:
+        GIVEN_UP.append(card)
+    os.remove(mine)
+    if not wrong:
+        os.remove(other)
+    return [f"after a computer: {line}" for line in wrong]
+
+
+GIVEN_UP = []
+# How the sector is left that was being written when the power went: `noise` in the settings.
+NOISE = {"": "as it was", "yes": "noise", "torn": "partly written"}
+
+
 def rename():
     def one(kind, sectors, noise):
         """Cuts this off after so many sectors. Says whether there were as many, and what is
         wrong."""
-        name = f"{kind}, after {sectors} sectors" + (" and noise" if noise else "")
-        card = os.path.join(WORK, f"rename-{kind}-{sectors}-{'noise' if noise else 'cut'}.img")
-        run.make_card(card, {"job": "rename", "kind": kind, "noise": "yes" if noise else "",
+        name = f"{kind}, after {sectors} sectors" + (f", the last {NOISE[noise]}" if noise else "")
+        card = os.path.join(WORK, f"rename-{kind}-{sectors}-{noise or 'cut'}.img")
+        run.make_card(card, {"job": "rename", "kind": kind, "noise": noise,
                              "cut_from_first_write": sectors})
         said = emulate(card, 60, "CUT: ")
         cut_off = "CUT: " in said
@@ -244,6 +349,8 @@ def rename():
             damage = check_card(card, stopped=cut_off)
         wrong += damage
         if cut_off:
+            # A computer that finds noise where a folder should be has no use for the card.
+            wrong += [] if noise else written_elsewhere(card)
             if any(one not in may for one, may in zip(found, RENAMES[kind])):
                 wrong.append("a name has what it should not")
             if NEW not in found:
@@ -268,16 +375,19 @@ def rename():
         for kind in RENAMES:
             sectors, more = 1, True
             while more:
-                places = [(n, noise) for n in range(sectors, sectors + 8) for noise in (0, 1)]
+                places = [(n, noise) for n in range(sectors, sectors + 8) for noise in NOISE]
                 some = list(pool.map(lambda place, kind=kind: one(kind, *place), places))
                 sectors += 8
                 more = all(cut_off for cut_off, _ in some)
                 count += sum(cut_off for cut_off, _ in some)
                 wrong += [line for _, lines in some for line in lines]
+                if sectors == 9 and not some[0][0]:
+                    wrong.append(f"{kind}: it was not cut off at all")
     print(f"rename: cut off at {count} places, in {time.monotonic() - begun:.0f} s: "
-          f"{len(wrong)} wrong")
+          f"{len(wrong)} wrong; a change was given up {len(GIVEN_UP)} times, since a computer had "
+          "written to the card before the next start")
     print("\n".join(wrong), end="\n" if wrong else "")
-    return not wrong
+    return not wrong and bool(GIVEN_UP)
 
 
 def steps(count):
@@ -301,7 +411,7 @@ def copy_store(card, folder):
             subprocess.run(["mcopy", "-s", "-n", "-i", card, name.rstrip("/"), folder])
     blobs = os.path.join(folder, "solar.db.blobs")
     for name in os.listdir(blobs) if os.path.isdir(blobs) else []:
-        os.rename(os.path.join(blobs, name), os.path.join(blobs, name.replace("\uf03a", ":")))
+        os.rename(os.path.join(blobs, name), os.path.join(blobs, card_tool.from_card(name)))
 
 
 def left(card, folder, reference):
@@ -344,13 +454,20 @@ class Writer:
     def run(self, settings, seconds, cut=False):
         """Starts the firmware and reads what it says until it says `CUT`, if it is to be cut
         off, or, this many seconds after its first write, is killed. It is never asked to
-        stop."""
+        stop. If the last write failed it has some more seconds for one that does not."""
         tell(self.card, {"job": "write", **settings})
         process = subprocess.Popen(run.emulator(self.card, "--timeout", "300s"),
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    text=True, errors="replace")
-        killer = threading.Timer(seconds, process.kill)
         wrong, begun, starts, was_cut = [], self.last, 0, False
+        went_on = threading.Event()  # not set while the last that it said is `FAILED`
+
+        def stop():
+            if not went_on.wait(20):
+                wrong.append("it did not go on after a failure")
+            process.kill()
+
+        killer = threading.Timer(seconds, stop)
         for line in process.stdout:
             if not line.endswith("\n"):
                 break
@@ -360,15 +477,18 @@ class Writer:
                 self.last = int(line.split()[1])
             elif line.startswith("WROTE "):
                 self.last = int(line.split()[1])
+                went_on.set()
                 if not killer.ident:
                     killer.start()
                 if self.expected[self.last] != line.split()[2]:
                     wrong.append(f"step {self.last} came to another commit")
             elif line.startswith("FAILED "):
                 self.failures += 1
+                went_on.clear()
                 if "fail_one_in" not in settings:
                     wrong.append(line.strip())
-            elif line.startswith("DONE: ") or starts > 1 or (FELL.search(line) and starts < 1):
+            elif line.startswith("DONE: ") or starts > 1 or (
+                    FELL.search(line) and not line.startswith("rst:")):
                 wrong.append(line.strip())
                 break
             elif line.startswith("CUT: "):
@@ -386,6 +506,8 @@ class Writer:
         for line in process.stdout:
             if line.startswith("WROTE ") and line.endswith("\n"):
                 self.last = int(line.split()[1])
+            elif FELL.search(line) and not line.startswith("rst:"):
+                wrong.append(line.strip())
         process.wait()
         return wrong, (self.last or 0) - (begun or 0)
 
@@ -457,7 +579,8 @@ def cut(rounds, noise=False):
             settings = {"cut_from_start": writer.random.randint(1, 60)}
         else:
             settings = {"cut_from_first_write": writer.random.randint(1, 5000)}
-        return writer.run({**settings, "noise": "yes" if noise else ""}, 60, cut=True)
+        left = random.choice(("yes", "torn")) if noise else ""
+        return writer.run({**settings, "noise": left}, 60, cut=True)
 
     return many("noise" if noise else "cut", rounds, one)
 
@@ -540,13 +663,20 @@ def a_store(folder):
 
 
 def put_on(card, folder):
-    """Copies the store to a card, with the names as `files.c` has them."""
-    copy = folder + "-names"
+    """Puts a copy of a store on a card, as `card.py put` does. That writes to a folder, which
+    is where a real card would be mounted."""
+    copy, mounted = folder + "-to-go", folder + "-card"
     shutil.copytree(folder, copy)
-    blobs = os.path.join(copy, "solar.db.blobs")
-    for name in os.listdir(blobs) if os.path.isdir(blobs) else []:
-        os.rename(os.path.join(blobs, name), os.path.join(blobs, name.replace(":", "\uf03a")))
-    run.run(["mcopy", "-s", "-i", card, *(os.path.join(copy, name) for name in os.listdir(copy)),
+    os.mkdir(mounted)
+    card_tool.put(os.path.join(copy, "solar.db"), mounted, anywhere=True)
+    fill(card, mounted)
+    shutil.rmtree(copy)
+    shutil.rmtree(mounted)
+
+
+def fill(card, mounted):
+    """Copies all that is in a folder to a card's image."""
+    run.run(["mcopy", "-s", "-i", card, *(os.path.join(mounted, name) for name in os.listdir(mounted)),
              "::"])
 
 
@@ -583,18 +713,24 @@ def questions(port):
 
 
 class Served:
-    """A server that was started here, stopped at the end."""
+    """A server that was started here, stopped at the end. It has started once it says `begun`."""
 
-    def __init__(self, command, begun, log):
+    def __init__(self, command, begun, log, patience=60):
         with open(log, "wb") as to:
             self.process = subprocess.Popen(command, stdout=to, stderr=subprocess.STDOUT)
         self.log = log
-        until = time.monotonic() + 60
-        while begun not in self.said():
+        if not self.until(begun, patience):
+            self.process.kill()
+            sys.exit(f"it did not start:\n{self.said()[-3000:]}")
+
+    def until(self, words, patience):
+        """Waits until it says this. False if it does not, or comes to an end."""
+        until = time.monotonic() + patience
+        while words not in self.said():
             if self.process.poll() is not None or "DONE: " in self.said() or time.monotonic() > until:
-                self.process.kill()
-                sys.exit(f"serve: it did not start:\n{self.said()[-3000:]}")
+                return False
             time.sleep(0.1)
+        return True
 
     def said(self):
         with open(self.log, encoding="utf-8", errors="replace") as file:
@@ -608,13 +744,13 @@ class Served:
         self.process.wait()
 
 
-def serve():
-    run.run(["cargo", "build", "--release", "--locked", "-p", "solarpds"], cwd=run.ROOT)
+def serve(power):
     folder = os.path.join(WORK, "served")
     a_store(folder)
     card = os.path.join(WORK, "serve.img")
     run.make_card(card, {"job": "serve", "hostname": HOSTNAME, "ssid": run.SSID, "watch": "yes",
-                         "password": run.PASSWORD, "time": int(time.time()), "writes": "closed"})
+                         "password": run.PASSWORD, "time": int(time.time()), "writes": "closed",
+                         "power": power})
     put_on(card, folder)
     linux, chip = 18081, 18080
     with Served([solarpds(), "serve", os.path.join(folder, "solar.db"), "--hostname", HOSTNAME,
@@ -768,21 +904,25 @@ def one_after_another(chip, board):
     that loses a hundred bytes each time has nothing left after a day."""
     def free():
         time.sleep(11)  # it says how much every ten seconds
-        return int(re.search(r"chip free (\d+)", MEMORY.findall(board.said())[-1])[1])
+        said = MEMORY.findall(board.said())[-1]
+        return [int(free) for free in re.search(r"chip free (\d+) .*outside free (\d+)", said).groups()]
 
     def some():
+        came = []
         for _ in range(200):
             connection = Connection(chip)
-            connection.ask("/xrpc/com.atproto.server.describeServer", "Connection: close")
+            came.append(connection.ask("/xrpc/com.atproto.server.describeServer",
+                                       "Connection: close")[0])
             connection.close()
+        return came.count(200)
 
-    some()  # the network stack remembers the last few dozen for two minutes
+    answered = some()  # the network stack remembers the last few dozen for two minutes
     before = free()
-    some()
-    after = free()
-    print(f"serve: 200 connections one after another took {before - after} bytes on the chip "
-          "that did not come back;", *lows(board.said()))
-    return before - after < 200 * 8
+    answered += some()
+    lost = [then - now for then, now in zip(before, free())]
+    print(f"serve: 200 connections one after another took {lost[0]} bytes on the chip and {lost[1]} "
+          f"outside that did not come back; {answered} of 400 were answered;", *lows(board.said()))
+    return answered == 400 and lost[0] < 200 * 8 and lost[1] < 200 * 40
 
 
 def solarpds():
@@ -904,7 +1044,6 @@ def check_store(card, folder, account, posts, blobs):
 
 def posts(rounds):
     """Each round starts the server anew on the card as the last one left it."""
-    run.run(["cargo", "build", "--quiet", "--release", "--locked", "-p", "solarpds"], cwd=run.ROOT)
     at_once = max(1, (os.cpu_count() or 2) - 1)
     begun = time.monotonic()
 
@@ -920,11 +1059,11 @@ def posts(rounds):
             tell(card, {
                 "job": "serve", "hostname": HOSTNAME, "ssid": run.SSID, "password": run.PASSWORD,
                 # The emulator can be ahead of the clock here, and what is written is dated.
-                "time": int(time.time()) + 600 * turn, "noise": "yes" if turn % 2 else "",
+                "time": int(time.time()) + 600 * turn, "noise": list(NOISE)[turn % 3],
                 "cut_from_serving": chance.randint(1, 3000)})
             log, wrong, before = os.path.join(WORK, f"posts-{number}.log"), [], len(made)
             with Served(run.emulator(card, net=f"user,hostfwd=tcp:127.0.0.1:{port}-:80"),
-                        "SERVING: ", log) as board:
+                        "writes are open", log) as board:
                 try:
                     session = Session(Connection(port), account)
                     # A card that is cut off answers nobody, and this is not to wait for long.
@@ -966,6 +1105,47 @@ def posts(rounds):
         and not any(damage or wrong for _, damage, wrong in results)
 
 
+def pulled(turns=4):
+    """What docs/esp32-c5.md asks of whoever has a board: `on_a_board.py` writes until the plug is
+    pulled. The emulator is killed in its place."""
+    folder, card, port = os.path.join(WORK, "pulled"), os.path.join(WORK, "pulled.img"), 18095
+    on_a_board.make(folder, solarpds())
+    os.mkdir(folder + "-store")
+    shutil.copy(os.path.join(folder, "solar.db"), folder + "-store")
+    run.make_card(card, {})
+    put_on(card, folder + "-store")
+    client = on_a_board.Board(f"http://127.0.0.1:{port}", folder)
+    damage, stop = [], threading.Event()
+
+    def power():
+        """The board: on, and off a few seconds after something is written, until the last time."""
+        for turn in range(turns + 1):
+            tell(card, {"job": "serve", "hostname": HOSTNAME, "ssid": run.SSID,
+                        "password": run.PASSWORD, "time": int(time.time()) + 600 * turn})
+            with Served(run.emulator(card, net=f"user,hostfwd=tcp:127.0.0.1:{port}-:80"),
+                        "writes are open", os.path.join(WORK, "pulled.log")) as board:
+                before, until = len(client.answered), time.monotonic() + 600
+                while turn < turns and len(client.answered) == before and time.monotonic() < until:
+                    time.sleep(0.1)
+                if turn < turns and len(client.answered) == before:
+                    damage.append(f"nothing was written in ten minutes, after {turn} cuts")
+                if not stop.wait(random.uniform(1, 12) if turn < turns else 600) and turn == turns:
+                    damage.append("all that was written is not there ten minutes after the last cut")
+                damage.extend(fell(board.said()) + re.findall("^DONE: .*", board.said(), re.M))
+            with finished(card):
+                damage.extend(check_card(card, stopped=True))
+
+    with concurrent.futures.ThreadPoolExecutor(1) as pool:
+        going = pool.submit(power)
+        try:
+            fine = on_a_board.cuts(client, turns)
+        finally:
+            stop.set()
+        going.result()
+    print("\n".join(damage) or "pulled: the card's file system was whole each time")
+    return fine and not damage and len(client.answered) > turns
+
+
 def let_in(app, connection, origin, account):
     """Signs somebody in to an app as a browser would: opens the page that the app sends them
     to, types the password, presses Allow, and hands the app the code."""
@@ -986,28 +1166,40 @@ def let_in(app, connection, origin, account):
     app.exchange(connection, origin, answer["code"])
 
 
-def live():
+@functools.cache
+def the_world():
+    """The small internet, which there can only be one of."""
     sys.path += glob.glob(os.path.join(run.VENV, "lib", "python*", "site-packages"))
-    from world import APPVIEW, TIMELINE, World
+    from world import APPVIEW, World
+    return World("atproto repo:app.bsky.feed.post blob:image/* "
+                 f"rpc:app.bsky.feed.getTimeline?aud={APPVIEW}#bsky_appview")
+
+
+def in_the_world(card, port):
+    """The command for a firmware that has the small internet around it, and trusts it."""
+    with run.for_tests():
+        return run.emulator(card, net=f"user,dns=127.0.0.1,hostfwd=tcp:127.0.0.1:{port}-:80")
+
+
+def live():
     folder, card = os.path.join(WORK, "live"), os.path.join(WORK, "live.img")
-    world = World("atproto repo:app.bsky.feed.post blob:image/* "
-                  f"rpc:app.bsky.feed.getTimeline?aud={APPVIEW}#bsky_appview")
+    world = the_world()
+    from world import APPVIEW, TIMELINE
     a_store(folder)
     account = Account(os.path.join(folder, "solar.db"), world.directory)
     with contextlib.closing(sqlite3.connect(os.path.join(folder, "solar.db"))) as database:
         old = sum(b"#commit" in frame[:40] for frame, in database.execute("SELECT frame FROM event"))
-    run.make_card(card, {
+    settings = {
         "job": "serve", "hostname": HOSTNAME, "ssid": run.SSID, "password": run.PASSWORD,
         "time_server": "time.example.com", "plc": "https://plc.example.com",
         "relays": "relay.example.com", "watch": "yes",
-        "services": f"{APPVIEW}#bsky_appview=https://appview.example.com"})
+        "services": f"{APPVIEW}#bsky_appview=https://appview.example.com"}
+    run.make_card(card, settings)
     put_on(card, folder)
     port, origin = 18090, f"https://{HOSTNAME}"
-    with run.for_tests():
-        firmware = run.emulator(
-            card, net=f"user,dns=127.0.0.1,hostfwd=tcp:127.0.0.1:{port}-:80")
+    firmware = in_the_world(card, port)
     made, blobs, wrong = [], [], []
-    with Served(firmware, "SERVING: ", os.path.join(WORK, "live.log")) as board:
+    with Served(firmware, "writes are open", os.path.join(WORK, "live.log")) as board:
         print("\n".join(re.findall(r"^(?:the time|writes are|WRITES).*", board.said(), re.M)))
         print("live: with the store open:", *lows(board.said()))
         reader, heard = Connection(port), []
@@ -1132,6 +1324,177 @@ def live():
             wrong.append("the repo is not what the chip sent of it")
     print("\n".join(wrong) or f"live: all {len(made)} records and {len(blobs)} blobs are in the "
           "store on the card, and it and the card's file system are whole")
+    return not wrong and home_and_back(card, settings, firmware, port, account, made, blobs)
+
+
+def home_and_back(card, settings, firmware, port, account, made, blobs):
+    """What whoever has a board does for want of a command line there. The card comes to this
+    computer, `solarpds` does something with the store, and the card goes back."""
+    mounted, home = os.path.join(WORK, "mounted"), os.path.join(WORK, "home")
+    store, wrong = os.path.join(home, "solar.db"), []
+    os.mkdir(mounted)
+    os.mkdir(home)
+    names = run.run(["mdir", "-b", "-i", card, "::"], stdout=subprocess.PIPE, text=True).stdout
+    run.run(["mcopy", "-s", "-n", "-i", card, *(name.rstrip("/") for name in names.split()), mounted])
+    card_tool.take(mounted, store, anywhere=True)
+    command("wake", store)
+    record = os.path.join(WORK, "record.json")
+    with open(record, "w") as file:
+        json.dump({"$type": "app.bsky.feed.post", "text": "written at home",
+                   "createdAt": "2026-12-29T00:00:00.000Z"}, file)
+    said = command("write", store, account.did, "create", "app.bsky.feed.post", record)
+    made.append((re.search(r"at://\S+", said)[0], re.search(r"\bbafy\w+", said)[0]))
+    account.password = command("password", store, account.did).split("\n")[0].split(": ")[-1]
+    command("owner", store, account.did)
+    command("wind-down", store)
+    card_tool.put(store, mounted, anywhere=True)
+    run.make_card(card, settings)
+    os.remove(os.path.join(mounted, "solarpds.txt"))
+    fill(card, mounted)
+
+    with Served(firmware, "writes are open", os.path.join(WORK, "live-again.log")) as board:
+        def page(path, **fields):
+            """Opens one of the account's own pages with its password."""
+            body = urllib.parse.urlencode(
+                {"handle": account.handle, "password": account.password, **fields}).encode()
+            status, _, said = connection.ask(
+                path, f"Origin: https://{HOSTNAME}", "Sec-Fetch-Site: same-origin", method="POST",
+                body=body, kind="application/x-www-form-urlencoded")
+            if status != 200:
+                wrong.append(f"{path}: {status}")
+            return said.decode()
+
+        connection = Connection(port)
+        box = page("/box")
+        if "T-Dongle-C5" not in box and "XIAO ESP32-C5" not in box:
+            wrong.append("the page about the box does not say what it is")
+        new = re.search(r"\b\w{4}-\w{4}-\w{4}-\w{4}\b", page("/account/passwords", new="from the page"))
+        page("/account")
+        page("/account/apps")
+        page("/power")
+        if new:
+            # The one from before, and the one that the chip has just made.
+            for account.app_password in (account.app_password, new[0]):
+                session = Session(connection, account)
+                session.sign_in()
+                made.append(session.create(text="after the card was at home"))
+        else:
+            wrong.append("no app password came from the page")
+        said = board.said()
+        print("live: started again, after the pages:", *lows(said))
+    wrong += fell(said) + re.findall("^DONE: .*|^WRITES STAY.*", said, re.M)
+    with finished(card):
+        wrong += check_card(card, stopped=True)
+        wrong += check_store(card, home + "-back", account, made, blobs)
+    print("\n".join(wrong) or "live: the card was at home and is back: what was written there and "
+          f"since is on it, {len(made)} records in all")
+    return not wrong
+
+
+def clock():
+    """Writes stay closed while the clock is behind the store, and open once it is right."""
+    folder, card, port = os.path.join(WORK, "clock"), os.path.join(WORK, "clock.img"), 18091
+    world, wrong = the_world(), []
+    os.mkdir(folder)
+    account = Account(os.path.join(folder, "solar.db"), world.directory)
+    settings = {"job": "serve", "hostname": HOSTNAME, "ssid": run.SSID, "password": run.PASSWORD,
+                "time_server": "time.example.com", "plc": "https://plc.example.com"}
+    run.make_card(card, settings)
+    put_on(card, folder)
+
+    def tried():
+        """Whether somebody can sign in and post."""
+        session = Session(Connection(port), account)
+        try:
+            session.sign_in()
+            return session.create(text="is it time?")
+        except ValueError as error:
+            if " 503 " not in str(error):
+                wrong.append(f"it was refused otherwise: {error}")
+            return None
+        finally:
+            session.connection.close()
+
+    # First whoever is asked does not know the time, and then it is an hour behind.
+    world.clock.knows, world.clock.ahead = False, -3600
+    threading.Timer(20, setattr, (world.clock, "knows", True)).start()
+    log = os.path.join(WORK, "clock.log")
+    with Served(in_the_world(card, port), "WRITES STAY CLOSED until", log, 120) as board:
+        if "does not know the time" not in board.said():
+            wrong.append("it did not notice that the time server does not know the time")
+        if tried():
+            wrong.append("a post was taken an hour before the newest one")
+        world.clock.ahead = 0
+        begun = time.monotonic()
+        if not board.until("writes are open", 200):
+            wrong.append("writes were not opened when the time was right")
+        print(f"clock: writes were open {time.monotonic() - begun:.0f} s after the time was right")
+        if "so it is asked again" not in board.said():
+            wrong.append("a large step of the clock was taken on one answer")
+        if not tried():
+            wrong.append("no post was taken after that")
+        said = board.said()
+    wrong += fell(said) + re.findall("^DONE: .*", said, re.M)
+    # The clock stays an hour behind, and somebody knows that this is no reason.
+    tell(card, {**settings, "trust_clock": "yes"})
+    world.clock.ahead = -3600
+    with Served(in_the_world(card, port), "SERVING: ", log) as board:
+        if not board.until("writes are open", 60) or not tried():
+            wrong.append("`trust_clock = yes` did not open writes")
+        said = board.said()
+    world.clock.ahead = 0
+    wrong += fell(said) + re.findall("^DONE: .*", said, re.M)
+    print("\n".join(wrong) or "clock: nothing was taken before the clock was right, and all after that")
+    return not wrong
+
+
+def damaged():
+    """Pages of the store are noise. The server has to say so, and to answer as it can."""
+    folder, wrong = os.path.join(WORK, "damaged"), []
+    a_store(folder)
+    store = os.path.join(folder, "solar.db")
+    account = Account(store)
+    with contextlib.closing(sqlite3.connect(store)) as database:
+        database.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    with open(store, "rb") as file:
+        whole = file.read()
+    size = int.from_bytes(whole[16:18])
+    # Pages that hold rows of a table, in the first, second and last third of the store.
+    leaves = [at for at in range(size, len(whole), size) if whole[at] == 13]
+    chance = random.Random("damaged")
+
+    def one(number):
+        at = leaves[len(leaves) * (2 * number + 1) // 6]
+        card, port = os.path.join(WORK, f"damaged-{number}.img"), 18092 + number
+        mounted = f"{folder}-{number}"
+        os.mkdir(mounted)
+        with open(os.path.join(mounted, "solar.db"), "wb") as file:
+            file.write(whole[:at] + chance.randbytes(512) + whole[at + 512:])
+        run.make_card(card, {"job": "serve", "hostname": HOSTNAME, "ssid": run.SSID,
+                             "password": run.PASSWORD, "time": int(time.time())})
+        fill(card, mounted)
+        with Served(run.emulator(card, net=f"user,hostfwd=tcp:127.0.0.1:{port}-:80"), "SERVING: ",
+                    os.path.join(WORK, f"damaged-{number}.log")) as board:
+            if not board.until("WRITES STAY CLOSED: ", 120):
+                wrong.append(f"page {at // size}: it did not say that the store is damaged")
+            session = Session(Connection(port), account)
+            if session.connection.ask("/xrpc/com.atproto.server.describeServer")[0] != 200:
+                wrong.append(f"page {at // size}: it does not serve")
+            session.sign_in()
+            try:
+                session.create(text="into a damaged store")
+                wrong.append(f"page {at // size}: somebody could write")
+            except ValueError as error:
+                if " 503 " not in str(error):
+                    wrong.append(f"page {at // size}: a post was refused otherwise: {error}")
+            session.connection.close()
+            time.sleep(12)  # longer than it would take to start again
+            wrong.extend(fell(board.said()) + re.findall("^DONE: .*", board.said(), re.M))
+            return re.search("WRITES STAY CLOSED: .*|$", board.said())[0]
+
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        print("\n".join(f"damaged: {line[:150]}" for line in pool.map(one, range(3))))
+    print("\n".join(wrong) or "damaged: it served whoever reads, and nobody could write")
     return not wrong
 
 
@@ -1146,17 +1509,22 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("trials", nargs="*", metavar="trial")
     parser.add_argument("--rounds", type=int, default=60, help="how often to kill, cut and fail")
+    parser.add_argument("--power", choices=("full", "slower", "sleep"), default="full",
+                        help="what `serve` has the chip do while it has nothing to do")
     given = parser.parse_args()
-    known = {"same": same, "rename": rename, "kill": lambda: kill(given.rounds),
-             "cut": lambda: cut(given.rounds), "noise": lambda: cut(given.rounds, noise=True),
-             "fail": lambda: fail(given.rounds), "posts": lambda: posts(given.rounds // 2),
-             "live": live, "serve": serve}
+    known = {
+        "files": lambda: files(given.rounds), "card": lambda: test_card.passes(solarpds()),
+        "same": same, "rename": rename, "kill": lambda: kill(given.rounds),
+        "cut": lambda: cut(given.rounds), "noise": lambda: cut(given.rounds, noise=True),
+        "fail": lambda: fail(given.rounds), "posts": lambda: posts(given.rounds // 2),
+        "live": live, "clock": clock, "damaged": damaged, "pulled": pulled,
+        "serve": lambda: serve(given.power)}
     trials = given.trials or list(known)
     for trial in trials:
         if trial not in known:
             parser.error(f"there is no trial `{trial}`")
     prepare()
-    if "live" in trials:
+    if {"live", "clock"} & set(trials):
         board = run.built_for()
         with run.for_tests():
             run.build(board, run.an_authority_more())

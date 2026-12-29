@@ -9,6 +9,8 @@
 
 #include "esp_freertos_hooks.h"
 #include "esp_heap_caps.h"
+#include "esp_pm.h"
+#include "esp_private/esp_clk.h"
 #include "esp_pthread.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
@@ -63,6 +65,17 @@ void solarpds_restart(void)
     printf("starting again in ten seconds\n");
     vTaskDelay(pdMS_TO_TICKS(10000));
     esp_restart();
+}
+
+int solarpds_save_power(bool sleep)
+{
+    // What reaches the card or the radio keeps it at the speed that this needs.
+    const esp_pm_config_t config = {
+        .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .min_freq_mhz = esp_clk_xtal_freq() / 1000000,
+        .light_sleep_enable = sleep,
+    };
+    return esp_pm_configure(&config);
 }
 
 // The stack of a thread that has ended is given back when the chip has nothing else to do.

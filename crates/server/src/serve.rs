@@ -470,6 +470,14 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Hears the word that a writer to the store has given, whoever it is.
+    fn hear(&self, word: &[u8]) {
+        if word == [solarpds_store::ACTIVE] {
+            self.notifier.has_come();
+        }
+        self.news(true);
+    }
+
     /// Wakes the firehose subscribers if another connection has committed to
     /// the store since this was last asked: what a client's ping or another
     /// process's word sets off. Asking costs one small question of the
@@ -1052,6 +1060,18 @@ fn serve_with(
 /// when this server writes: until then no subscriber hears of it, and no relay
 /// is asked for it.
 fn listen_for_news(shared: &Arc<Shared>) {
+    // Where no other program can be, the store has no socket and says it in this one.
+    if let Some(words) = solarpds_store::heard_here() {
+        let hearing = shared.clone();
+        let spawned = std::thread::Builder::new()
+            .name("news".into())
+            .stack_size(shared.limits.stack)
+            .spawn(move || words.iter().for_each(|word| hearing.hear(&[word])));
+        if let Err(e) = spawned {
+            log(format_args!("starting a thread: {e}"));
+        }
+        return;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::FileTypeExt;
@@ -1096,12 +1116,7 @@ fn listen_for_news(shared: &Arc<Shared>) {
                 let mut byte = [0u8; 16];
                 loop {
                     match socket.recv(&mut byte) {
-                        Ok(n) => {
-                            if byte.get(..n) == Some(&[solarpds_store::ACTIVE]) {
-                                shared.notifier.has_come();
-                            }
-                            shared.news(true);
-                        }
+                        Ok(n) => shared.hear(byte.get(..n).unwrap_or_default()),
                         Err(e) if e.kind() == ErrorKind::Interrupted => {}
                         Err(e) => {
                             log(format_args!("listening for other processes' writes: {e}"));

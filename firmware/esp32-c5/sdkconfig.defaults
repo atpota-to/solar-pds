@@ -33,19 +33,37 @@ CONFIG_FATFS_FS_LOCK=32
 # A file's buffer is a part of it, and on the chip, where the card's hardware can reach.
 CONFIG_FATFS_USE_DYN_BUFFERS=n
 CONFIG_FATFS_ALLOC_PREFER_EXTRAM=n
-# After a power cut the counts kept on the card can be wrong.
-CONFIG_FATFS_DONT_TRUST_FREE_CLUSTER_CNT=1
-CONFIG_FATFS_DONT_TRUST_LAST_ALLOC=1
+# That buffer is as long as the longest sector there can be. Nothing here uses this layer, but
+# its sectors count, and by default they have 4,096 bytes.
+CONFIG_WL_SECTOR_SIZE_512=y
 
-# The network.
-CONFIG_LWIP_MAX_SOCKETS=24
+# The network. A socket for each of 12 connections, for the listener, for one that is turned
+# away, and for 16 others: strangers' apps that are looked at, and what is asked of others.
+# What is left of ESP-IDF's 64 is for files.
+CONFIG_LWIP_MAX_SOCKETS=30
 # Connections that are ending count among the first, and those that nobody has picked up yet
 # among the second. One more than fits is cut off without a word.
-CONFIG_LWIP_MAX_ACTIVE_TCP=32
+CONFIG_LWIP_MAX_ACTIVE_TCP=40
 CONFIG_LWIP_TCP_ACCEPTMBOX_SIZE=16
+# One for each name that is looked up (`CMakeLists.txt`), and a few more.
+CONFIG_LWIP_MAX_UDP_PCBS=24
+# The code of Wi-Fi stays in the flash. In the RAM on the chip it would be faster than the
+# card and the signatures leave any use for.
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
 # Nothing is kept in the flash: neither the network nor how the radio was set.
 CONFIG_ESP_WIFI_NVS_ENABLED=n
 CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n
+
+# So that `power` in the settings on the card can have the chip run slower or sleep while it
+# has nothing to do. Not while a computer listens on its USB port, which ends with sleep.
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y
+CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
+# To wake up to ten thousandths of a second later than was foreseen is borne. More than that
+# ends the program with an error, and the chip starts again.
+CONFIG_PM_LIGHTSLEEP_TICK_OVERFLOW_PROTECTION=y
+CONFIG_PM_LIGHTSLEEP_TICK_OVERFLOW_TOLERANCE=10
 
 # The first thread only mounts the card and starts the next.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144

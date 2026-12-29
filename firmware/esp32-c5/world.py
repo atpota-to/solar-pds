@@ -86,10 +86,12 @@ def names(texts):
 
 
 class Clock:
-    """An NTP server, whose time can be made wrong."""
+    """An NTP server, whose time can be made wrong. Before each answer it sends one with a time
+    ten years on, such as somebody else on the network could send: it is not to what was asked."""
 
     def __init__(self):
         self.ahead = 0
+        self.knows = True
         self.asked = 0
         in_background(self.serve)
 
@@ -99,10 +101,11 @@ class Clock:
             while True:
                 asked, who = server.recvfrom(512)
                 self.asked += 1
-                now = time.time() + self.ahead + 2_208_988_800
-                stamp = struct.pack(">II", int(now), int(now % 1 * 2**32))
-                server.sendto(struct.pack(">BBbb II4s", 0x24, 1, 6, -20, 0, 0, b"TEST") + stamp
-                              + asked[40:48] + stamp + stamp, who)
+                right = time.time() + self.ahead + 2_208_988_800 if self.knows else 0
+                for now, to in ((right + 315_360_000, b"others.."), (right, asked[40:48])):
+                    stamp = struct.pack(">II", int(now) % 2**32, int(now % 1 * 2**32))
+                    server.sendto(struct.pack(">BBbb II4s", 0x24, 1, 6, -20, 0, 0, b"TEST") + stamp
+                                  + to + stamp + stamp, who)
 
 
 def cbor(value):

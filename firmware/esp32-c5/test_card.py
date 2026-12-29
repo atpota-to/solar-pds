@@ -1,0 +1,352 @@
+#!/usr/bin/env python3
+"""Tests of `card.py`, with folders of this computer in place of cards.
+
+    test_card.py [PATH OF solarpds]
+
+Needs the program to make stores with: `cargo build --release -p solarpds`. `trials.py card`
+runs these as well.
+"""
+
+import base64
+import contextlib
+import hashlib
+import io
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import card
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SOLARPDS = [os.path.join(HERE, "../../target/release/solarpds")]
+DID = "did:plc:cardcardcardcardcardcard"
+VFAT = "36 25 8:1 / {} rw,nosuid shared:1 - vfat /dev/sdx1 rw,fmask=0077,codepage=437{}\n"
+
+
+def program(*words, code=0):
+    done = subprocess.run([*SOLARPDS, *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True)
+    if (done.returncode == 0) != (code == 0):
+        raise AssertionError(f"{words}: {done.returncode} {done.stdout}")
+    return done.stdout
+
+
+class Cards(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(os.umask, os.umask(0o077))
+        self.home, self.card = (os.path.join(folder.name, name) for name in ("home", "card"))
+        os.mkdir(self.home)
+        os.mkdir(self.card)
+        self.store = os.path.join(self.home, "solar.db")
+        program("create-account", self.store, DID)
+        self.post("the first")
+        # An image, as an upload leaves it: the next post would clear it away.
+        self.image = os.urandom(5000)
+        cid = b"\x01\x55\x12\x20" + hashlib.sha256(self.image).digest()
+        self.name = "b" + base64.b32encode(cid).decode().lower().rstrip("=")
+        os.makedirs(os.path.join(self.store + ".blobs", DID))
+        with open(os.path.join(self.store + ".blobs", DID, self.name), "wb") as file:
+            file.write(self.image)
+        with contextlib.closing(sqlite3.connect(self.store)) as database, database:
+            database.execute(
+                "INSERT INTO blob (account, cid, mime, size) SELECT id, ?, 'image/jpeg', 5000 FROM account",
+                (cid,))
+
+    def post(self, text, store=None, code=0):
+        record = os.path.join(self.home, "record.json")
+        with open(record, "w") as file:
+            json.dump({"$type": "app.bsky.feed.post", "text": text,
+                       "createdAt": "2026-12-29T00:00:00.000Z"}, file)
+        return program("write", store or self.store, DID, "create", "app.bsky.feed.post", record,
+                       code=code)
+
+    def posts(self, store):
+        """How many there are, for whoever can open the store."""
+        with contextlib.closing(sqlite3.connect(store)) as database:
+            return database.execute("SELECT count(*) FROM record").fetchone()[0]
+
+    def refuses(self, words, does, *given, **more):
+        with self.assertRaises(SystemExit) as stopped:
+            does(*given, anywhere=True, **more)
+        self.assertRegex(str(stopped.exception), words)
+
+    def on_card(self, *names):
+        return os.path.join(self.card, *names)
+
+    def put(self):
+        return card.put(self.store, self.card, anywhere=True)
+
+    def test_there_and_back(self):
+        self.put()
+        self.assertEqual(sorted(os.listdir(self.card)), ["solar.db", "solar.db.blobs"])
+        account = "did\uf03aplc\uf03a" + DID[8:]
+        with open(self.on_card("solar.db.blobs", account, self.name), "rb") as file:
+            self.assertEqual(file.read(), self.image)
+        # Nothing at home goes by the store's name any more. The copy there is asleep.
+        kept, = (name for name in os.listdir(self.home) if name.startswith("solar.db"))
+        self.assertRegex(kept, "put-on-a-card")
+        kept = os.path.join(self.home, kept, "solar.db")
+        self.assertIn("writes are closed", self.post("in the copy", kept, code=1))
+        self.assertTrue(os.path.isfile(os.path.join(kept + ".blobs", DID, self.name)))
+        card.take(self.card, self.store, anywhere=True)
+        self.assertEqual(sorted(name for name in os.listdir(self.home) if name.startswith("solar.db")
+                                and "card" not in name), ["solar.db", "solar.db.blobs"])
+        self.assertEqual(sorted(os.listdir(self.card)), ["taken"])
+        with open(os.path.join(self.store + ".blobs", DID, self.name), "rb") as file:
+            self.assertEqual(file.read(), self.image)
+        self.post("the second")
+        self.assertEqual(self.posts(self.store), 2)
+        # The next `put` takes away what the last `take` left.
+        self.put()
+        self.assertEqual(sorted(os.listdir(self.card)), ["solar.db", "solar.db.blobs"])
+
+    def test_never_over_a_store(self):
+        self.put()
+        os.mkdir(os.path.join(self.home, "other"))
+        other = os.path.join(self.home, "other", "solar.db")
+        program("create-account", other, DID)
+        self.refuses("there is a store on the card already", card.put, other, self.card)
+        self.assertEqual(self.posts(self.on_card("solar.db")), 1)
+        self.refuses("is a .*solar.db here already", card.take, self.card, other)
+        self.assertTrue(os.path.exists(self.on_card("solar.db")))
+
+    def test_what_was_taken_is_not_put(self):
+        self.put()
+        card.take(self.card, self.store, anywhere=True)
+        self.refuses("on the card itself", card.put, self.on_card("taken", "solar.db"), self.card)
+        self.assertEqual(self.posts(self.on_card("taken", "solar.db")), 1)
+        self.refuses("taken from the card before", card.take, self.card, self.store + "-2")
+        self.assertFalse([name for name in os.listdir(self.home) if "from-a-card" in name])
+
+    def test_what_is_only_in_the_log(self):
+        """The board's plug is pulled, so its last writes are in `solar.db-wal` alone."""
+        self.put()
+        with contextlib.closing(sqlite3.connect(self.on_card("solar.db"))) as database:
+            database.execute("UPDATE blob SET mime = 'image/png'")
+            database.commit()
+            for name in ("solar.db", "solar.db-wal"):
+                with open(self.on_card(name), "rb") as file:
+                    data = file.read()
+                with open(self.on_card("pulled-" + name), "wb") as file:
+                    file.write(data)
+        for name in ("solar.db", "solar.db-wal"):
+            os.replace(self.on_card("pulled-" + name), self.on_card(name))
+        copy = os.path.join(self.home, "copy")
+        card.copy(self.card, copy, anywhere=True)
+        card.take(self.card, self.store, anywhere=True)
+        for store in (os.path.join(copy, "solar.db"), self.store, self.on_card("taken", "solar.db")):
+            with contextlib.closing(sqlite3.connect(store)) as database:
+                self.assertEqual(database.execute("SELECT mime FROM blob").fetchall(), [("image/png",)])
+
+    def test_a_copy(self):
+        self.put()
+        copy = os.path.join(self.home, "copy")
+        card.copy(self.card, copy, anywhere=True)
+        self.assertEqual(sorted(os.listdir(self.card)), ["solar.db", "solar.db.blobs"])
+        self.assertIn("writes are closed", self.post("in the copy", os.path.join(copy, "solar.db"), code=1))
+        program("wake", os.path.join(copy, "solar.db"))
+        self.post("in the copy", os.path.join(copy, "solar.db"))
+        self.refuses("already", card.copy, self.card, copy)
+
+    def test_a_copy_that_is_cut_off(self):
+        self.put()
+        copy = os.path.join(self.home, "copy")
+        with mock.patch.object(card.Copies, "blobs", side_effect=OSError(28, "no space")):
+            for does, to in ((card.copy, copy), (card.take, self.store)):
+                before = os.listdir(self.home)
+                with self.assertRaises(OSError):
+                    does(self.card, to, anywhere=True)
+                self.assertEqual(os.listdir(self.home), before)
+        self.assertEqual(self.posts(self.on_card("solar.db")), 1)
+
+    def test_a_put_that_is_cut_off(self):
+        """The store stays where it was, and the next `put` clears what there is of the last."""
+        with mock.patch.object(card.Copies, "look", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.put()
+        self.assertEqual(self.posts(self.store), 1)
+        self.assertFalse(os.path.exists(self.on_card("solar.db")))
+        self.put()
+        self.assertEqual(sorted(os.listdir(self.card)), ["solar.db", "solar.db.blobs"])
+
+    def stopped_at(self, sync, does, *given):
+        """What is said if it is stopped while it waits for the disk, this many times later."""
+        said, synced = io.StringIO(), mock.Mock(side_effect=[None] * sync + [KeyboardInterrupt])
+        with mock.patch.object(card, "synced", synced), contextlib.redirect_stderr(said):
+            with self.assertRaises(KeyboardInterrupt):
+                does(*given, anywhere=True)
+        return said.getvalue()
+
+    def test_a_take_that_is_cut_off(self):
+        """Before the store has left the card nothing has changed. After that it says where it is."""
+        self.put()
+        before = os.listdir(self.home)
+        self.assertEqual(self.stopped_at(0, card.take, self.card, self.store), "")
+        self.assertEqual(os.listdir(self.home), before)
+        self.assertEqual(sorted(os.listdir(self.card)), ["solar.db", "solar.db.blobs"])
+        said = self.stopped_at(1, card.take, self.card, self.store)
+        folder = re.search(r"All of the store is in (\S+)\. ", said)[1]
+        self.assertEqual(self.posts(os.path.join(folder, "solar.db")), 1)
+        self.assertEqual(os.listdir(self.card), ["taken"])
+
+    def test_a_put_that_is_cut_off_late(self):
+        """The store has left its place, and may be on the card or not. What is said is true."""
+        for sync, on_card in ((0, False), (1, True)):
+            said = self.stopped_at(sync, card.put, self.store, self.card)
+            kept = re.search(r"card.py put (\S+) ", said)[1]
+            self.assertEqual(os.path.exists(self.on_card("solar.db")), on_card)
+            self.assertFalse(os.path.exists(self.store))
+            if on_card:
+                break
+            self.refuses("did not get to its end", card.take, self.card, self.store)
+            card.put(kept, self.card, anywhere=True)
+            card.take(self.card, self.store, anywhere=True)
+            self.assertEqual(self.posts(self.store), 1)
+            self.assertTrue(os.path.isfile(os.path.join(self.store + ".blobs", DID, self.name)))
+
+    def test_a_card_that_takes_no_writes(self):
+        """It is refused before anything is copied, and so is the store's move once it is."""
+        self.put()
+        before, rename = os.listdir(self.home), os.rename
+
+        def not_the_images(here, there):
+            if here == self.on_card("solar.db.blobs"):
+                raise OSError(5, "input/output error")
+            rename(here, there)
+
+        with mock.patch("os.mkdir", side_effect=OSError(30, "read-only file system")):
+            self.refuses("takes no writes", card.take, self.card, self.store)
+        with mock.patch("os.rename", not_the_images), self.assertRaises(OSError):
+            card.take(self.card, self.store, anywhere=True)
+        self.assertEqual(os.listdir(self.home), before)
+        self.assertEqual(sorted(os.listdir(self.card)), ["solar.db", "solar.db.blobs"])
+
+    def test_a_card_with_too_little_room(self):
+        self.put()
+        card.take(self.card, self.store, anywhere=True)
+        usage = mock.Mock(free=1000)
+        with mock.patch("shutil.disk_usage", return_value=usage):
+            self.refuses("0 MB free.*`taken`", card.put, self.store, self.card)
+        self.assertEqual(self.posts(self.store), 1)
+        self.assertEqual(os.listdir(self.card), ["taken"])
+
+    def test_a_card_that_spoils_what_it_gets(self):
+        real = card.digest_of
+        with mock.patch.object(card, "digest_of", lambda path: b"" if ".new" in path else real(path)):
+            self.refuses("does not read as it was written", card.put, self.store, self.card)
+        self.assertEqual(self.posts(self.store), 1)
+
+    def test_a_store_in_use(self):
+        with contextlib.closing(sqlite3.connect(self.store)) as other:
+            other.execute("SELECT count(*) FROM record").fetchone()
+            self.refuses("in use", card.put, self.store, self.card)
+        # And nobody can begin to use it while it is copied, or after its file was read again.
+        tried, real = [], card.Copies.file
+
+        def and_try(copies, here, there, **more):
+            real(copies, here, there, **more)
+            done = subprocess.run([sys.executable, "-c", (
+                "import sqlite3, sys\n"
+                "sqlite3.connect(sys.argv[1], timeout=0).execute('SELECT count(*) FROM record')")
+                , self.store], stderr=subprocess.PIPE, text=True)
+            tried.append(done.stderr)
+
+        with mock.patch.object(card.Copies, "file", and_try):
+            self.put()
+        self.assertEqual(len(tried), 2)
+        for said in tried:
+            self.assertIn("database is locked", said)
+
+    def test_links(self):
+        link = os.path.join(self.home, "link.db")
+        os.symlink(self.store, link)
+        self.refuses("is a link", card.put, link, self.card)
+        os.rename(self.store + ".blobs", os.path.join(self.home, "images"))
+        os.symlink("images", self.store + ".blobs")
+        self.refuses("is a link", card.put, self.store, self.card)
+        self.assertEqual(os.listdir(self.card), [])
+
+    def test_a_damaged_store(self):
+        with open(self.store, "r+b") as file:
+            file.seek(4096 * 3)
+            file.write(os.urandom(2000))
+        self.refuses("damaged", card.put, self.store, self.card)
+        self.assertEqual(os.listdir(self.card), [])
+
+    def test_a_missing_image(self):
+        os.remove(os.path.join(self.store + ".blobs", DID, self.name))
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.put()
+        self.assertIn(self.name, said.getvalue())
+
+    def test_too_many_images(self):
+        with mock.patch.object(card, "MOST_BLOBS", 0):
+            self.refuses("1 images and videos", card.put, self.store, self.card)
+        self.assertEqual(self.posts(self.store), 1)
+
+    def test_folders_with_other_names(self):
+        """As a card gives them that is not mounted with utf8."""
+        self.put()
+        blobs = self.on_card("solar.db.blobs")
+        os.rename(os.path.join(blobs, os.listdir(blobs)[0]), os.path.join(blobs, "did?plc?card"))
+        self.refuses("utf8", card.take, self.card, self.store)
+        self.assertFalse(os.path.exists(self.store))
+        self.assertTrue(os.path.exists(self.on_card("solar.db")))
+
+    def test_what_is_a_card(self):
+        self.assertEqual(card.card_of(self.card, False, VFAT.format(self.card, ",utf8")), self.card)
+        self.assertEqual(
+            card.card_of(self.card, False, VFAT.format(self.card, ",iocharset=utf8")), self.card)
+        for words, mounts in (
+                ("nothing is mounted", VFAT.format("/elsewhere", ",utf8")),
+                ("utf8", VFAT.format(self.card, ",iocharset=iso8859-1")),
+                ("exfat", VFAT.format(self.card, ",utf8").replace("vfat", "exfat"))):
+            with self.assertRaises(SystemExit) as stopped:
+                card.card_of(self.card, False, mounts)
+            self.assertIn(words, str(stopped.exception))
+        # And with what this computer has: the folder is not where anything is mounted.
+        with self.assertRaises(SystemExit):
+            card.put(self.store, self.card)
+        self.assertEqual(self.posts(self.store), 1)
+
+    def test_settings(self):
+        path, said = self.on_card("solarpds.txt"), io.StringIO()
+
+        def lines():
+            with open(path) as file:
+                return [line for line in file.read().splitlines() if not line.startswith("#")]
+
+        with contextlib.redirect_stdout(said):
+            card.settings(self.card, ["ssid=home", "password = with = and spaces "], anywhere=True)
+            self.assertEqual(lines(), ["job = serve", "ssid = home", "password = with = and spaces"])
+            card.settings(self.card, ["ssid=other", "password=", "power=slower"], anywhere=True)
+            self.assertEqual(lines(), ["job = serve", "ssid = other", "power = slower"])
+            with mock.patch("getpass.getpass", return_value="typed"):
+                card.settings(self.card, ["password"], anywhere=True)
+            card.settings(self.card, [], anywhere=True)
+        self.assertIn("password = typed", lines())
+        self.assertIn("ssid = other", said.getvalue())
+        self.assertNotIn("typed", said.getvalue())
+        self.refuses("cannot be set", card.settings, self.card, ["ssid=a\nb"])
+
+
+def passes(program_there):
+    SOLARPDS[0] = program_there
+    tests = unittest.defaultTestLoader.loadTestsFromTestCase(Cards)
+    done = unittest.TextTestRunner(verbosity=0).run(tests)
+    print(f"card: {done.testsRun} tests of `card.py`, "
+          f"{len(done.failures) + len(done.errors)} went wrong")
+    return done.wasSuccessful()
+
+
+if __name__ == "__main__":
+    sys.exit(not passes(sys.argv[1] if len(sys.argv) > 1 else SOLARPDS[0]))

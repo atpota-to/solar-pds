@@ -4,6 +4,8 @@
 // and not two (the second would keep files open behind the back of `files.c`), so that what
 // goes to it can be counted, and so that a test can have the power go between two sectors.
 
+#include <string.h>
+
 #include "driver/gpio.h"
 #include "driver/sdspi_host.h"
 #include "driver/spi_common.h"
@@ -44,7 +46,7 @@ static const char *TAG = "card";
 static sdmmc_card_t *card;
 static struct solarpds_card_use use;
 static uint32_t cut_after; // sectors still to be written before the power "goes"; 0 for never
-static bool cut_to_noise;  // whether the last of them is left as noise, or as it was
+static int cut_leaves;     // how the last of them is left: an `enum solarpds_left`
 static uint32_t fail_one_in; // for a test: how seldom a transfer fails; 0 for never
 static uint32_t fail_times;  // how many fail in a row
 static uint32_t failing;     // how many of those are still to come
@@ -107,16 +109,23 @@ esp_err_t solarpds_card_read(uint8_t *to, uint32_t sector, unsigned count)
 }
 
 // For a test: what the card may hold if the power goes in the middle of a write. The sectors
-// before the one it was at are written, and that one is as it was or is noise. Nothing follows.
+// before the one it was at are written, and that one is as it was, or is noise, or has its new
+// contents up to some entry and noise or erased flash after that. Nothing follows.
 static void cut(const uint8_t *from, uint32_t sector, unsigned whole)
 {
-    static DMA_ATTR uint8_t noise[SECTOR];
+    static DMA_ATTR uint8_t spoilt[SECTOR];
     if (whole) {
         sdmmc_write_sectors(card, from, sector, whole);
     }
-    if (cut_to_noise) {
-        esp_fill_random(noise, sizeof noise);
-        sdmmc_write_sectors(card, noise, sector + whole, 1);
+    if (cut_leaves != LEFT_AS_IT_WAS) {
+        size_t good = cut_leaves == LEFT_TORN ? 32 * (1 + esp_random() % 15) : 0;
+        memcpy(spoilt, from + whole * SECTOR, good);
+        if (cut_leaves == LEFT_TORN && esp_random() % 2) {
+            memset(spoilt + good, 0xff, sizeof spoilt - good);
+        } else {
+            esp_fill_random(spoilt + good, sizeof spoilt - good);
+        }
+        sdmmc_write_sectors(card, spoilt, sector + whole, 1);
     }
     printf("CUT: at sector %lu, the %u of a write\n", sector + whole, whole + 1);
     fflush(stdout);
@@ -156,6 +165,21 @@ static void leave_the_display(void)
 #endif
 }
 
+// While the chip sleeps, ESP-IDF lets go of its pins, and the card and the display would take
+// what they like from that. These it is to hold.
+static void hold_in_sleep(void)
+{
+    static const int pins[] = {
+        PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS,
+#ifdef PIN_DISPLAY_CS
+        PIN_DISPLAY_CS, PIN_DISPLAY_LIGHT,
+#endif
+    };
+    for (size_t n = 0; n < sizeof pins / sizeof *pins; n++) {
+        gpio_sleep_sel_dis(pins[n]);
+    }
+}
+
 esp_err_t solarpds_card_start(void)
 {
     leave_the_display();
@@ -182,6 +206,7 @@ esp_err_t solarpds_card_start(void)
     ESP_RETURN_ON_ERROR(sdmmc_card_init(&host, &found), TAG, "no card answers");
     ESP_RETURN_ON_FALSE(found.csd.sector_size == SECTOR, ESP_ERR_NOT_SUPPORTED, TAG, "its sectors");
     card = &found;
+    hold_in_sleep();
     ESP_LOGI(TAG, "%llu MB, %d kHz", (unsigned long long)found.csd.capacity * SECTOR / 1000000,
              found.real_freq_khz);
     return ESP_OK;
@@ -198,8 +223,8 @@ void solarpds_card_fail(uint32_t one_in, uint32_t times)
     fail_one_in = one_in;
 }
 
-void solarpds_card_cut_after(uint32_t sectors, bool noise)
+void solarpds_card_cut_after(uint32_t sectors, int left)
 {
+    cut_leaves = left;
     cut_after = sectors;
-    cut_to_noise = noise;
 }

@@ -37,9 +37,10 @@ const TIMEOUT: c_int = 0x107;
 
 unsafe extern "C" {
     fn solarpds_card_use(out: *mut CardUse);
-    fn solarpds_card_cut_after(sectors: u32, noise: bool);
+    fn solarpds_card_cut_after(sectors: u32, left: c_int);
     fn solarpds_card_fail(one_in: u32, times: u32);
     fn solarpds_restart();
+    fn solarpds_save_power(sleep: bool) -> c_int;
     fn solarpds_wifi_join(
         ssid: *const c_char,
         password: *const c_char,
@@ -69,10 +70,16 @@ pub fn card_use() -> CardUse {
 }
 
 /// For a test: as this many sectors more are written, leaves the last of them as it was, or
-/// as noise, says `CUT` and lets nobody write again.
-pub fn cut_after(sectors: u32, noise: bool) {
+/// spoils it as `noise` in the settings says (`yes`: all of it, `torn`: all but its beginning),
+/// says `CUT` and lets nobody write again.
+pub fn cut_after(sectors: u32, noise: Option<&str>) {
+    let left = match noise {
+        None => 0,
+        Some("torn") => 2,
+        Some(_) => 1,
+    };
     // SAFETY: it sets two numbers that the card's writes look at.
-    unsafe { solarpds_card_cut_after(sectors, noise) }
+    unsafe { solarpds_card_cut_after(sectors, left) }
 }
 
 /// For a test: has one in so many of the card's commands to read or write fail, and with it
@@ -86,6 +93,15 @@ pub fn fail(one_in: u32, times: u32) {
 pub fn restart() {
     // SAFETY: it takes nothing. The card was written to last by whoever failed.
     unsafe { solarpds_restart() }
+}
+
+/// Has the chip run slower from now on while it has nothing to do, and sleep too if `sleep`.
+pub fn save_power(sleep: bool) -> Result<(), String> {
+    // SAFETY: it takes a `bool` and keeps nothing.
+    match unsafe { solarpds_save_power(sleep) } {
+        0 => Ok(()),
+        error => Err(format!("saving power: ESP-IDF's error {error:#x}")),
+    }
 }
 
 /// How many bytes of this thread's stack have never been used.

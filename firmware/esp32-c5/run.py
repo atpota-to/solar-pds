@@ -6,8 +6,8 @@
 With no word it does all three. Each can be named by itself:
 
     setup   gets ESP-IDF, its compiler, its Python packages and the emulator, in the
-            versions of `versions.toml` and `python.txt`, and looks at their hashes.
-            About 4 GB, in the folder `SOLARPDS_ESP` names or `.espressif` here. What is
+            versions of `versions.toml` and `python.txt`, and looks at the hashes of
+            all but the Python packages. About 4 GB, in the folder `SOLARPDS_ESP` names or `.espressif` here. What is
             there already is left. This is the only step that uses the internet.
     build   makes `build/firmware.bin`, all that goes into the chip's flash, and says how
             large the parts are.
@@ -64,6 +64,16 @@ SETTINGS, NOISE = 4096, 64
 
 # The network that the emulator offers the firmware.
 SSID, PASSWORD = "myssid", "mypassword"
+
+# What the chip says when it falls over, and as what else starts it again after that. It says
+# `rst:` once at each start.
+FELL = re.compile(r"Guru Meditation|panicked at|abort\(\)|assert failed|stack overflow|^rst:.*", re.M)
+
+
+def fell(said):
+    """The lines that show that the firmware fell over, but not its first start."""
+    found = FELL.findall(said)
+    return found[1:] if found and found[0].startswith("rst:") else found
 
 
 def versions():
@@ -387,7 +397,7 @@ def boot(board):
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
     )
     print(done.stdout)
-    if "DONE: well" not in done.stdout:
+    if "DONE: well" not in done.stdout or fell(done.stdout):
         sys.exit("the firmware did not get to its end")
 
 

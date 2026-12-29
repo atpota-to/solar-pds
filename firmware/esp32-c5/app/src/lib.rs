@@ -29,7 +29,7 @@ fn main() {
 fn run() -> Result<(), String> {
     let settings = Settings::read(&format!("{CARD}/solarpds.txt"))?;
     report("at the start");
-    match settings.get("job").unwrap_or("look") {
+    match settings.get("job").unwrap_or("serve") {
         "look" => look(&settings),
         "trial" => within(|| trial::all(CARD)),
         "write" => {
@@ -60,7 +60,7 @@ fn run() -> Result<(), String> {
 /// many sectors.
 fn cut(settings: &Settings, name: &str) -> Result<(), String> {
     if let Some(sectors) = settings.number(name)? {
-        board::cut_after(sectors, settings.get("noise").is_some());
+        board::cut_after(sectors, settings.get("noise"));
     }
     Ok(())
 }

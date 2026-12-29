@@ -1,0 +1,908 @@
+// Tests of the card's file system (`main/files.c`, `main/volume.c`) on a computer: with the
+// FatFs of ESP-IDF, on a card that is an image in memory.
+//
+//     test_files IMAGE FIRST HOW_MANY
+//
+// IMAGE is an empty card. For each number from FIRST on it begins with that and does a few
+// thousand things with nine names, by chance but the same for the same number. Now and then a
+// command to the card fails for good, which it does on the chip after three tries, or the power
+// goes in the middle of a write, or both. Then the card is started again, as by the chip, and
+// every file has to have what was last written and synced, whatever failed: a name has what it
+// had or what it was to have, and `fsck.fat` finds nothing that does harm.
+//
+// `trials.py files` builds and runs it. The emulator would take days for as many cases.
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "test_files.h"
+
+#include "main/solarpds.h"
+
+#define SECTOR 512
+#define LARGEST (3 << 20)
+#define TURNS 20  // starts of one card
+#define STEPS 600 // things done in each
+#define CUT 9     // how a turn ends if the power goes
+
+// The card and the few things that are missing.
+
+static uint8_t *disk;
+static uint32_t sectors;
+static const esp_vfs_fs_ops_t *fs;
+static long cut_after = -1; // sectors still written before the power goes; -1 for never
+static int left;            // and how it leaves the last one: an `enum solarpds_left`
+static double fails;        // how probable it is that a command fails
+static int in_a_row;        // and how many of the next do
+
+static bool by_chance(int one_in) { return rand() % one_in == 0; }
+
+static bool failing(void)
+{
+    if (in_a_row) {
+        in_a_row--;
+        return true;
+    }
+    if (fails > 0 && rand() < fails * RAND_MAX) {
+        in_a_row = rand() % 4;
+        return true;
+    }
+    return false;
+}
+
+esp_err_t solarpds_card_read(uint8_t *to, uint32_t sector, unsigned count)
+{
+    if (failing() || (uint64_t)sector + count > sectors) {
+        return ESP_FAIL;
+    }
+    memcpy(to, disk + (size_t)sector * SECTOR, (size_t)count * SECTOR);
+    return ESP_OK;
+}
+
+esp_err_t solarpds_card_write(const uint8_t *from, uint32_t sector, unsigned count)
+{
+    if (failing() || (uint64_t)sector + count > sectors) {
+        return ESP_FAIL;
+    }
+    for (unsigned n = 0; n < count; n++) {
+        uint8_t *at = disk + (size_t)(sector + n) * SECTOR;
+        if (cut_after >= 0 && cut_after-- == 0) {
+            size_t good = left == LEFT_TORN ? 32 * (1 + rand() % 15) : 0;
+            bool erased = by_chance(2);
+            if (left != LEFT_AS_IT_WAS) {
+                memcpy(at, from + n * SECTOR, good);
+                for (size_t byte = good; byte < SECTOR; byte++) {
+                    at[byte] = left == LEFT_TORN && erased ? 0xff : rand();
+                }
+            }
+            fflush(stdout);
+            _exit(CUT);
+        }
+        memcpy(at, from + n * SECTOR, SECTOR);
+    }
+    return ESP_OK;
+}
+
+uint32_t solarpds_card_sectors(void) { return sectors; }
+
+uint32_t esp_rom_crc32_le(uint32_t crc, const uint8_t *from, uint32_t size)
+{
+    static uint32_t table[256];
+    for (uint32_t n = 0; !table[255] && n < 256; n++) {
+        table[n] = n;
+        for (int bit = 0; bit < 8; bit++) {
+            table[n] = table[n] & 1 ? table[n] >> 1 ^ 0xedb88320 : table[n] >> 1;
+        }
+    }
+    crc = ~crc;
+    while (size--) {
+        crc = table[(crc ^ *from++) & 255] ^ crc >> 8;
+    }
+    return ~crc;
+}
+
+esp_err_t esp_vfs_register_fs(const char *at, const esp_vfs_fs_ops_t *ops, int flags, void *ctx)
+{
+    fs = ops;
+    return ESP_OK;
+}
+
+void *ff_memalloc(unsigned size) { return malloc(size); }
+void ff_memfree(void *what) { free(what); }
+int ff_mutex_create(int volume) { return 1; }
+void ff_mutex_delete(int volume) {}
+int ff_mutex_take(int volume) { return 1; }
+void ff_mutex_give(int volume) {}
+
+// What the files should be, which outlives the turns.
+
+#define NAMES 9
+#define FILES 24
+#define NONE -1
+
+static const char *const names[NAMES] = {
+    "/a", "/b", "/c", "/d1/a long name, which takes several entries", "/d1/did:plc:abc",
+    "/d2/another long name of more than one", "/d2/q",
+    // These two grow by a megabyte at a time.
+    "/d1/x.db", "/d2/y.db",
+};
+
+struct range { int from, to; };
+static const struct range NOWHERE = {1 << 30, 0};
+
+struct file {
+    bool used;
+    int open; // how many have it open
+    int size;
+    int synced;            // its size at the last `fsync`
+    struct range written;  // since then: after a cut nobody knows what is there
+    struct range unknown;  // since a write to it has failed
+    uint8_t data[LARGEST];
+};
+
+static struct model {
+    int file[NAMES]; // which of the files has the name, or NONE
+    struct file files[FILES];
+    // What was being done when the power went. Then it is right if it was done, or if not.
+    enum { NOTHING, OPENING, RENAMING, DELETING } doing;
+    int from, to;     // the names
+    int had, to_be;   // what `to` had, and the file that `from` or a new name is of
+    char what[200];
+    bool spoils; // whether a cut leaves its sector as something else than it was
+} *model;
+
+static struct { int fd, file; bool writes; } opened[8];
+static unsigned number;
+static uint8_t bytes[LARGEST];
+
+static void __attribute__((noreturn, format(printf, 1, 2))) wrong(const char *what, ...)
+{
+    va_list more;
+    printf("card %u, turn %u, while doing `%s`: ", number / TURNS, number % TURNS, model->what);
+    va_start(more, what);
+    vprintf(what, more);
+    va_end(more);
+    printf("\n");
+    fflush(stdout);
+    _exit(1);
+}
+
+// Whether what has just failed may: the card fails at times, or is full.
+static bool may_fail(void) { return errno == ENOSPC || (fails > 0 && errno == EIO); }
+
+static void __attribute__((format(printf, 1, 2))) doing(const char *what, ...)
+{
+    va_list more;
+    va_start(more, what);
+    vsnprintf(model->what, sizeof model->what, what, more);
+    va_end(more);
+}
+
+static void widen(struct range *range, int from, int to)
+{
+    range->from = from < range->from ? from : range->from;
+    range->to = to > range->to ? to : range->to;
+}
+
+static int new_file(void)
+{
+    for (int n = 0; n < FILES; n++) {
+        struct file *file = &model->files[n];
+        if (!file->used) {
+            file->used = true;
+            file->open = file->size = file->synced = 0;
+            file->written = file->unknown = NOWHERE;
+            return n;
+        }
+    }
+    return NONE;
+}
+
+// Forgets a file that has no name and that nobody has open.
+static void let_go(int file)
+{
+    for (int name = 0; name < NAMES; name++) {
+        if (model->file[name] == file) {
+            return;
+        }
+    }
+    if (file != NONE && !model->files[file].open) {
+        model->files[file].used = false;
+    }
+}
+
+static int name_of(int file)
+{
+    for (int name = 0; name < NAMES; name++) {
+        if (model->file[name] == file) {
+            return name;
+        }
+    }
+    return NONE;
+}
+
+static int size_on_card(const char *path)
+{
+    struct stat about;
+    return fs->dir->stat_p(0, path, &about) ? NONE : (int)about.st_size;
+}
+
+static int size_open(int fd)
+{
+    struct stat about;
+    if (fs->fstat_p(0, fd, &about)) {
+        wrong("an open file has no size");
+    }
+    return about.st_size;
+}
+
+// The first byte in [from, to) that is not what the file should have, or NONE.
+static int differs(const struct file *file, const uint8_t *has, int from, int to)
+{
+    for (int at = from; at < to; at++) {
+        bool known = at < file->unknown.from || at >= file->unknown.to;
+        if (known && has[at - from] != file->data[at]) {
+            return at;
+        }
+    }
+    return NONE;
+}
+
+// Reads a file by its name into `bytes`. Its size, or NONE if there is none.
+static int read_all(const char *path)
+{
+    int size = size_on_card(path), at = 0;
+    if (size == NONE) {
+        return NONE;
+    }
+    int fd = fs->open_p(0, path, O_RDONLY, 0);
+    while (fd >= 0 && at < size) {
+        ssize_t got = fs->pread_p(0, fd, bytes + at, size - at, at);
+        if (got <= 0) {
+            break;
+        }
+        at += got;
+    }
+    if (fd < 0 || at < size) {
+        wrong("%s cannot be read at %d of %d", path, at, size);
+    }
+    fs->close_p(0, fd);
+    return size;
+}
+
+// Whether a name has just what this file is to have, or nobody the name if it is NONE.
+static bool has(int name, int which)
+{
+    int size = read_all(names[name]);
+    if (which == NONE || size == NONE) {
+        return which == NONE && size == NONE;
+    }
+    const struct file *file = &model->files[which];
+    return size == file->size && differs(file, bytes, 0, size) == NONE;
+}
+
+// The same after a cut: what was not synced may be there or not, and all else has to be. Only
+// what is in one sector with it can be spoilt as well. SQLite knows that and has it twice.
+static bool still_has(int name, int which)
+{
+    int size = read_all(names[name]);
+    if (which == NONE || size == NONE) {
+        return which == NONE && size == NONE;
+    }
+    const struct file *file = &model->files[which];
+    if (file->written.to == 0) {
+        return size == file->size && differs(file, bytes, 0, size) == NONE;
+    }
+    int around = model->spoils ? SECTOR : 1;
+    int first = file->written.from / around * around;
+    int sure = first < file->synced ? first : file->synced;
+    if (size < sure || differs(file, bytes, 0, sure) != NONE) {
+        return false;
+    }
+    int after = file->written.to + around - 1;
+    after -= after % around;
+    return after >= file->synced
+           || (size >= file->synced && differs(file, bytes + after, after, file->synced) == NONE);
+}
+
+static bool is_empty(int name) { return size_on_card(names[name]) == 0; }
+
+// The card works again, and has done what it was behind with. Then things can be looked at.
+static void pause_faults(bool on)
+{
+    static double before;
+    static long cut_before;
+    if (!on) {
+        fails = before;
+        cut_after = cut_before;
+        return;
+    }
+    before = fails;
+    cut_before = cut_after;
+    fails = in_a_row = 0;
+    cut_after = -1;
+    int fd = fs->open_p(0, "/works", O_RDWR | O_CREAT, 0);
+    if (fd < 0 ? errno != ENOSPC : fs->close_p(0, fd) || fs->dir->unlink_p(0, "/works")) {
+        wrong("the card works again, and is not used: %s", strerror(errno));
+    }
+}
+
+// What somebody with a file open, or none, may do. Each leaves in `model` what should be.
+
+static void open_one(int slot, int name)
+{
+    int was = model->file[name], fresh = NONE;
+    bool writes = !by_chance(4), makes = writes && by_chance(2), empties = writes && by_chance(3);
+    bool only_new = makes && by_chance(8);
+    if (was == NONE && makes && (fresh = new_file()) == NONE) {
+        return;
+    }
+    doing("open %s%s%s%s", names[name], makes ? ", make" : "", empties ? ", empty" : "",
+          only_new ? ", only new" : "");
+    model->to = name;
+    model->to_be = fresh;
+    model->doing = OPENING;
+    if (was != NONE && empties && !only_new) {
+        widen(&model->files[was].written, 0, 1 << 30);
+    }
+    int fd = fs->open_p(0, names[name], (writes ? O_RDWR : O_RDONLY) | (makes ? O_CREAT : 0)
+                        | (empties ? O_TRUNC : 0) | (only_new ? O_EXCL : 0), 0);
+    if (fd < 0) {
+        bool right = (was == NONE && !makes && errno == ENOENT)
+                     || (was != NONE && only_new && errno == EEXIST);
+        if (!right && !may_fail()) {
+            wrong("%s", strerror(errno));
+        }
+        if (!right) {
+            pause_faults(true);
+            int size = size_on_card(names[name]);
+            if (was == NONE && size > 0) {
+                wrong("it failed, and something is there");
+            } else if (was == NONE && size == 0 && fresh != NONE) {
+                model->file[name] = fresh;
+                fresh = NONE;
+            } else if (was != NONE) {
+                struct file *file = &model->files[was];
+                if (size == NONE || size > file->size || (size < file->size && !empties)) {
+                    wrong("it failed, and has %d bytes of %d", size, file->size);
+                }
+                file->size = size;
+            }
+            pause_faults(false);
+        }
+        if (fresh != NONE) {
+            model->files[fresh].used = false;
+        }
+    } else {
+        if (was == NONE ? !makes : only_new) {
+            wrong("it should have been refused");
+        }
+        int which = was == NONE ? fresh : was;
+        struct file *file = &model->files[which];
+        model->file[name] = which;
+        if (empties) {
+            file->size = file->synced = 0;
+            file->unknown = NOWHERE;
+        }
+        file->open++;
+        opened[slot].fd = fd;
+        opened[slot].file = which;
+        opened[slot].writes = writes;
+    }
+    model->doing = NOTHING;
+}
+
+static void close_one(int slot)
+{
+    int which = opened[slot].file, name = name_of(which);
+    struct file *file = &model->files[which];
+    doing("close file %d", which);
+    int failed = fs->close_p(0, opened[slot].fd);
+    opened[slot].fd = NONE;
+    file->open--;
+    if (failed && !may_fail()) {
+        wrong("%s", strerror(errno));
+    }
+    if (failed && file->written.to) {
+        // What was not synced can be gone.
+        widen(&file->unknown, file->written.from, file->written.to);
+        if (name != NONE) {
+            pause_faults(true);
+            int size = size_on_card(names[name]);
+            if (size == NONE
+                || (size < file->size && size < file->synced && size < file->written.from)) {
+                wrong("it failed, and has %d bytes of %d", size, file->size);
+            }
+            file->size = size;
+            pause_faults(false);
+        }
+    }
+    let_go(which);
+}
+
+// How long a file is made that has to have `size` bytes, as `length_for` in `main/files.c`.
+static int length_of(int which, int size)
+{
+    int name = name_of(which);
+    bool grows = name != NONE && strstr(names[name], ".db") && size > 0;
+    return grows ? (size + (1 << 20) - 1) >> 20 << 20 : size;
+}
+
+// A file has another size after something failed: somewhere between two.
+static void resized(struct file *file, int fd, int least, int most)
+{
+    int size = size_open(fd);
+    if (size < least || size > most) {
+        wrong("it failed, and has %d bytes, not between %d and %d", size, least, most);
+    }
+    if (size > file->size) {
+        memset(file->data + file->size, 0, size - file->size);
+    }
+    file->size = size;
+}
+
+static void write_one(int slot)
+{
+    int which = opened[slot].file, fd = opened[slot].fd;
+    struct file *file = &model->files[which];
+    int count = 1 + rand() % (by_chance(3) ? 1 + rand() % 400000 : 5000);
+    int at = !by_chance(3) ? rand() % (file->size + 1)
+             : by_chance(4) ? rand() % LARGEST : file->size;
+    if (at + count > LARGEST - (1 << 20)) {
+        return;
+    }
+    static unsigned writes;
+    writes++;
+    for (int n = 0; n < count; n++) {
+        bytes[n] = n % 251 ^ writes;
+    }
+    doing("write %d at %d of file %d, of %d", count, at, which, file->size);
+    int was = file->size, end = at + count > was ? length_of(which, at + count) : was;
+    int from = at < was ? at : was;
+    widen(&file->written, from, end > was ? 1 << 30 : at + count);
+    ssize_t put = fs->pwrite_p(0, fd, bytes, count, at);
+    if (put < 0 && !may_fail()) {
+        wrong("%s", strerror(errno));
+    }
+    if (put == count) {
+        if (end > was) {
+            memset(file->data + was, 0, end - was);
+        }
+        memcpy(file->data + at, bytes, count);
+        file->size = end;
+        return;
+    }
+    if (put >= 0 && fails == 0
+        && (fs->pwrite_p(0, fd, bytes + put, count - put, at + put) >= 0 || errno != ENOSPC)) {
+        wrong("only %zd were written", put);
+    }
+    resized(file, fd, was, end);
+    widen(&file->unknown, from, at + count > file->size ? at + count : file->size);
+}
+
+static void read_some(int slot)
+{
+    const struct file *file = &model->files[opened[slot].file];
+    int count = 1 + rand() % (by_chance(3) ? 300000 : 5000), at = rand() % (file->size + 10);
+    doing("read %d at %d of file %d, of %d", count, at, opened[slot].file, file->size);
+    int there = file->size - at < 0 ? 0 : file->size - at, most = count < there ? count : there;
+    ssize_t got = fs->pread_p(0, opened[slot].fd, bytes, count, at);
+    if (got > most || (got < most && fails == 0)) {
+        wrong("%zd were read", got);
+    }
+    int odd = got < 0 ? NONE : differs(file, bytes, at, at + got);
+    if (odd != NONE) {
+        wrong("byte %d is %02x and not %02x", odd, bytes[odd - at], file->data[odd]);
+    }
+    if (size_open(opened[slot].fd) != file->size) {
+        wrong("it has %d bytes", size_open(opened[slot].fd));
+    }
+}
+
+static void sync_one(int slot)
+{
+    struct file *file = &model->files[opened[slot].file];
+    doing("sync file %d", opened[slot].file);
+    if (fs->fsync_p(0, opened[slot].fd) == 0) {
+        file->written = NOWHERE;
+        file->synced = file->size;
+    } else if (!may_fail()) {
+        wrong("%s", strerror(errno));
+    }
+}
+
+static void resize_one(int slot)
+{
+    int which = opened[slot].file;
+    struct file *file = &model->files[which];
+    int was = file->size, end = by_chance(3) ? rand() % (LARGEST / 3) : rand() % (was + 1);
+    end = length_of(which, end);
+    doing("make file %d end at %d, not %d", which, end, was);
+    int least = end < was ? end : was, most = end < was ? was : end;
+    widen(&file->written, least, 1 << 30);
+    file->synced = least < file->synced ? least : file->synced;
+    if (fs->dir->ftruncate_p(0, opened[slot].fd, end)) {
+        if (!may_fail()) {
+            wrong("%s", strerror(errno));
+        }
+        resized(file, opened[slot].fd, least, most);
+        widen(&file->unknown, least, most);
+        return;
+    }
+    if (end > was) {
+        memset(file->data + was, 0, end - was);
+    }
+    file->size = end;
+}
+
+// A name that something was taken from can go on as an empty file, if the card fails.
+static void nothing_left_at(int name)
+{
+    pause_faults(true);
+    int size = size_on_card(names[name]);
+    if (size > 0) {
+        wrong("it was done, and %s still has %d bytes", names[name], size);
+    }
+    model->file[name] = size == 0 ? new_file() : NONE;
+    pause_faults(false);
+}
+
+static void rename_one(int from, int to)
+{
+    int file = model->file[from], had = model->file[to];
+    doing("rename %s, file %d, to %s, file %d", names[from], file, names[to], had);
+    model->from = from;
+    model->to = to;
+    model->to_be = file;
+    model->had = had;
+    model->doing = RENAMING;
+    int failed = fs->dir->rename_p(0, names[from], names[to]);
+    if (file == NONE) {
+        if (!failed || (errno != ENOENT && !may_fail())) {
+            wrong("there was nothing to rename: %d", errno);
+        }
+    } else if (!failed) {
+        model->file[to] = file;
+        model->file[from] = NONE;
+        let_go(had);
+        nothing_left_at(from);
+    } else if (!may_fail()) {
+        wrong("%s", strerror(errno));
+    } else {
+        pause_faults(true);
+        if (has(from, file) && has(to, had)) {
+            // Nothing has changed.
+        } else if (has(from, file) && had == NONE && is_empty(to)) {
+            model->file[to] = new_file();
+        } else if (has(from, NONE) && has(to, file)) {
+            model->file[to] = file;
+            model->file[from] = NONE;
+            let_go(had);
+        } else {
+            wrong("it failed, and one of the two has what it should not");
+        }
+        pause_faults(false);
+    }
+    model->doing = NOTHING;
+}
+
+static void delete_one(int name)
+{
+    int file = model->file[name];
+    doing("delete %s, file %d", names[name], file);
+    model->from = name;
+    model->to_be = file;
+    model->doing = DELETING;
+    int failed = fs->dir->unlink_p(0, names[name]);
+    if (file == NONE) {
+        if (!failed || (errno != ENOENT && !may_fail())) {
+            wrong("there was nothing to delete: %d", errno);
+        }
+    } else if (!failed) {
+        model->file[name] = NONE;
+        let_go(file);
+        nothing_left_at(name);
+    } else if (!may_fail()) {
+        wrong("%s", strerror(errno));
+    } else {
+        pause_faults(true);
+        if (has(name, NONE)) {
+            model->file[name] = NONE;
+            let_go(file);
+        } else if (!has(name, file)) {
+            wrong("it failed, and has what it should not");
+        }
+        pause_faults(false);
+    }
+    model->doing = NOTHING;
+}
+
+// Makes a folder of its own that grows from one cluster to several, and takes it away again:
+// the only thing that has FatFs clear room for names that had something else in it.
+#define CROWD "/crowd"
+
+static int clear_crowd(void)
+{
+    char path[300];
+    struct dirent *entry;
+    struct vdir *folder = fs->dir->opendir_p(0, CROWD);
+    int count = 0;
+    while (folder && (entry = fs->dir->readdir_p(0, folder))) {
+        snprintf(path, sizeof path, CROWD "/%s", entry->d_name);
+        count += strncmp(entry->d_name, "one of a crowd, number ", 23) == 0;
+        if (fs->dir->unlink_p(0, path) && fails == 0) {
+            wrong("%s: %s", path, strerror(errno));
+        }
+    }
+    if (folder) {
+        fs->dir->closedir_p(0, folder);
+        if (fs->dir->rmdir_p(0, CROWD) && fails == 0) {
+            wrong("the folder is not empty: %s", strerror(errno));
+        }
+    }
+    return count;
+}
+
+static void a_crowd(void)
+{
+    char path[60];
+    int made = 0, count = rand() % 40;
+    doing("a folder with %d files", count);
+    if (fs->dir->mkdir_p(0, CROWD, 0700) && !may_fail()) {
+        wrong("%s", strerror(errno));
+    }
+    for (int n = 0; n < count; n++) {
+        snprintf(path, sizeof path, CROWD "/one of a crowd, number %d", n);
+        int fd = fs->open_p(0, path, O_RDWR | O_CREAT | O_EXCL, 0);
+        if (fd < 0 && errno != ENOENT && !may_fail()) {
+            wrong("%s", strerror(errno));
+        }
+        made += fd >= 0;
+        if (fd >= 0) {
+            fs->close_p(0, fd);
+        }
+    }
+    pause_faults(true);
+    int found = clear_crowd();
+    if (found < made || found > count) {
+        wrong("%d files are there, and %d were made", found, made);
+    }
+    pause_faults(false);
+}
+
+static void start(void)
+{
+    if (solarpds_volume_start() != ESP_OK || solarpds_files_start("/card") != ESP_OK) {
+        wrong("the card does not start");
+    }
+}
+
+// One turn: the chip starts, and goes on until its work is done or the power goes.
+static void work(void)
+{
+    srand(number);
+    doing("start");
+    start();
+    if (number % TURNS == 0) {
+        if (fs->dir->mkdir_p(0, "/d1", 0700) || fs->dir->mkdir_p(0, "/d2", 0700)) {
+            wrong("%s", strerror(errno));
+        }
+        // Every other card is nearly full, so that all that is given up is soon used again.
+        int fd = fs->open_p(0, "/rest", O_RDWR | O_CREAT, 0);
+        if (number / TURNS % 2
+            && fs->dir->ftruncate_p(0, fd, (int)(sectors / 2048 - 4 - rand() % 8) << 20)) {
+            wrong("%s", strerror(errno));
+        }
+        fs->close_p(0, fd);
+    }
+    for (int slot = 0; slot < 8; slot++) {
+        opened[slot].fd = NONE;
+    }
+    static const double often[] = {0.002, 0.01, 0.03};
+    fails = number % 2 ? often[rand() % 3] : 0;
+    if (number % 4 >= 2) {
+        left = rand() % 3;
+        model->spoils = left != LEFT_AS_IT_WAS;
+        cut_after = rand() % 6000;
+    }
+    for (int step = 0; step < STEPS; step++) {
+        int what = rand() % 100, slot = rand() % 8, name = rand() % NAMES;
+        bool is_open = opened[slot].fd != NONE, writes = is_open && opened[slot].writes;
+        if (what < 18 && !is_open) {
+            open_one(slot, name);
+        } else if (what >= 18 && what < 28 && is_open) {
+            close_one(slot);
+        } else if (what >= 28 && what < 60 && writes) {
+            write_one(slot);
+        } else if (what >= 60 && what < 72 && is_open) {
+            read_some(slot);
+        } else if (what >= 72 && what < 82 && is_open) {
+            sync_one(slot);
+        } else if (what >= 82 && what < 87 && writes) {
+            resize_one(slot);
+        } else if (what >= 87 && what < 94) {
+            rename_one(name, (name + 1 + rand() % (NAMES - 1)) % NAMES);
+        } else if (what >= 94 && what < 99) {
+            delete_one(name);
+        } else if (what == 99) {
+            a_crowd();
+        }
+    }
+    doing("the end");
+    pause_faults(true);
+    for (int slot = 0; slot < 8; slot++) {
+        if (opened[slot].fd != NONE) {
+            sync_one(slot);
+            close_one(slot);
+        }
+    }
+    for (int name = 0; name < NAMES; name++) {
+        if (!has(name, model->file[name])) {
+            wrong("%s is not file %d as it should be", names[name], model->file[name]);
+        }
+    }
+}
+
+// What a name has now is what its file has from here on.
+static void settle(int name, int file)
+{
+    model->file[name] = file;
+    if (file != NONE) {
+        struct file *its = &model->files[file];
+        its->used = true;
+        its->size = its->synced = read_all(names[name]);
+        memcpy(its->data, bytes, its->size);
+        its->written = its->unknown = NOWHERE;
+    }
+}
+
+// The power goes again, at the next start.
+static void start_and_go(void)
+{
+    srand(~number);
+    left = 1 + rand() % 2;
+    cut_after = rand() % 12;
+    start();
+}
+
+// The next start: is all there?
+static void look(void)
+{
+    char before[sizeof model->what];
+    strcpy(before, model->what);
+    doing("%.170s`, and then `start again", before);
+    start();
+    clear_crowd();
+    int from = model->from, to = model->to, file = model->to_be;
+    bool renames = model->doing == RENAMING && file != NONE;
+    for (int name = 0; name < NAMES; name++) {
+        int which = model->file[name];
+        if (renames && (name == from || name == to)) {
+            continue;
+        }
+        if (still_has(name, which)) {
+            settle(name, which);
+        } else if (model->doing == OPENING && name == to && file != NONE && is_empty(name)) {
+            settle(name, file);
+        } else if (model->doing == DELETING && name == from && has(name, NONE)) {
+            settle(name, NONE);
+        } else if (model->doing == DELETING && name == from && is_empty(name)) {
+            settle(name, new_file());
+        } else {
+            wrong("%s has %d bytes and is not file %d, of %d", names[name], size_on_card(names[name]),
+                  which, which == NONE ? 0 : model->files[which].size);
+        }
+    }
+    if (renames) {
+        bool made = model->had == NONE && is_empty(to);
+        if (still_has(from, file) && (made || still_has(to, model->had))) {
+            settle(from, file);
+            settle(to, made ? new_file() : model->had);
+        } else if ((is_empty(from) || has(from, NONE)) && still_has(to, file)) {
+            settle(to, file);
+            settle(from, is_empty(from) ? new_file() : NONE);
+        } else {
+            wrong("%s has %d bytes and %s %d", names[from], size_on_card(names[from]), names[to],
+                  size_on_card(names[to]));
+        }
+    }
+    model->doing = NOTHING;
+    for (int n = 0; n < FILES; n++) {
+        model->files[n].open = 0;
+        let_go(n);
+    }
+}
+
+// Whether `fsck.fat` finds something that does harm. Room that is nobody's does not, nor a file
+// that has more of it than it is long, nor a second table that is behind the first.
+static bool is_whole(const char *image)
+{
+    static const char *const fine[] = {
+        "fsck.fat ", " files, ", "Reclaimed ", "Free cluster summary", "uto-", "Leaving filesystem", "Dirty bit",
+        "Automatically", "FATs differ", "Using first FAT", "chain length is >",
+        "  Truncating file to", "/",
+    };
+    char command[600], line[600];
+    bool whole = true, at_end = false;
+    snprintf(command, sizeof command, "fsck.fat -n '%s'", image);
+    FILE *said = popen(command, "r");
+    while (said && fgets(line, sizeof line, said)) {
+        bool is_fine = strspn(line, "\n ") == strlen(line);
+        for (size_t n = 0; n < sizeof fine / sizeof *fine; n++) {
+            is_fine |= fine[n][0] == '/' ? line[0] == '/' : strstr(line, fine[n]) != NULL;
+        }
+        at_end |= strstr(line, " files, ") != NULL;
+        if (!is_fine) {
+            whole = false;
+            printf("card %u, turn %u: fsck.fat: %s", number / TURNS, number % TURNS, line);
+        }
+    }
+    pclose(said);
+    return whole && at_end;
+}
+
+static int in_a_child(void (*does)(void))
+{
+    int status;
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        does();
+        fflush(stdout);
+        _exit(0);
+    }
+    waitpid(child, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -WTERMSIG(status);
+}
+
+int main(int count, char **given)
+{
+    int image = count == 4 ? open(given[1], O_RDWR) : -1;
+    if (image < 0) {
+        fprintf(stderr, "test_files IMAGE FIRST HOW_MANY\n");
+        return 2;
+    }
+    size_t size = lseek(image, 0, SEEK_END);
+    sectors = size / SECTOR;
+    disk = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, image, 0);
+    model = mmap(NULL, sizeof *model, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    uint8_t *empty = malloc(size);
+    if (disk == MAP_FAILED || model == MAP_FAILED || !empty) {
+        perror("test_files");
+        return 2;
+    }
+    memcpy(empty, disk, size);
+    int cuts = 0, bad = 0, first = atoi(given[2]), cards = atoi(given[3]);
+    for (int card = first; card < first + cards; card++) {
+        srand(card);
+        memcpy(disk, empty, size);
+        memset(model->files, 0, sizeof model->files);
+        memset(model->file, 0xff, sizeof model->file); // NONE
+        model->doing = NOTHING;
+        for (int turn = 0; turn < TURNS; turn++) {
+            number = card * TURNS + turn;
+            int ended = in_a_child(work);
+            cuts += ended == CUT;
+            if (ended == CUT && by_chance(2)) {
+                cuts += in_a_child(start_and_go) == CUT;
+            }
+            int looked = ended == 0 || ended == CUT ? in_a_child(look) : 0;
+            if (ended < 0 || looked < 0) {
+                printf("card %d, turn %d: it fell with signal %d\n", card, turn, -ended - looked);
+            }
+            if ((ended != 0 && ended != CUT) || looked != 0 || !is_whole(given[1])) {
+                bad++;
+                break;
+            }
+        }
+    }
+    printf("%d cards, %d cuts, %d wrong\n", cards, cuts, bad);
+    memcpy(disk, empty, size);
+    return bad != 0;
+}

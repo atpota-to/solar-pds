@@ -16,8 +16,11 @@
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_random.h"
+#include "esp_sntp.h"
 #include "esp_timer.h"
 #include "esp_vfs.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #include "solarpds.h"
 
@@ -177,6 +180,47 @@ esp_err_t solarpds_system_start(void)
     return esp_vfs_register_fs("/proc", &ops, flags, "/proc");
 }
 
+// Nothing here was written before this day, 29 December 2026, so it is not earlier.
+#define EARLIEST 1798502400
+// What a server that does not know the time says, a zero, is read as this, in February 2036.
+#define NO_TIME 2085978496
+#define DAY 86400
+// How far off a clock may be that has been set before, in seconds. More has to be said twice.
+#define FAR 300
+
+static SemaphoreHandle_t answered;
+static esp_timer_handle_t again; // asks once more, from a thread that is not the network's
+
+static void ask_again(void *unused)
+{
+    sntp_restart();
+}
+
+// Called with the answer of a time server, in place of ESP-IDF's own, which takes any time.
+// Whether the answer is one to what was asked, lwIP has looked at: see `CMakeLists.txt`.
+void sntp_sync_time(struct timeval *said)
+{
+    static bool known;
+    static int64_t off_before;
+    struct timeval now;
+    gettimeofday(&now, NULL);
+    int64_t off = (int64_t)said->tv_sec - now.tv_sec;
+    if (said->tv_sec < EARLIEST || (said->tv_sec >= NO_TIME && said->tv_sec < NO_TIME + DAY)) {
+        ESP_LOGW(TAG, "the time server does not know the time: it says %lld", (int64_t)said->tv_sec);
+        return;
+    }
+    if (known && llabs(off) > FAR && llabs(off - off_before) > FAR) {
+        ESP_LOGW(TAG, "by the time server the clock is off by %lld seconds, so it is asked again", off);
+        off_before = off;
+        esp_timer_start_once(again, 2 * 1000 * 1000);
+        return;
+    }
+    settimeofday(said, NULL);
+    known = true;
+    off_before = 0;
+    xSemaphoreGive(answered);
+}
+
 int solarpds_ask_time(const char *server, uint32_t wait_ms)
 {
     static char name[128]; // it is asked again every hour, by this name
@@ -184,9 +228,17 @@ int solarpds_ask_time(const char *server, uint32_t wait_ms)
         if (strlen(server) >= sizeof name) {
             return ESP_ERR_INVALID_ARG;
         }
+        answered = xSemaphoreCreateBinary();
+        ESP_RETURN_ON_FALSE(answered, ESP_ERR_NO_MEM, TAG, "no memory");
+        const esp_timer_create_args_t of_it = {.callback = ask_again, .name = "the time"};
+        ESP_RETURN_ON_ERROR(esp_timer_create(&of_it, &again), TAG, "the time");
         strcpy(name, server);
         esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(name);
+        config.wait_for_sync = false;
         ESP_RETURN_ON_ERROR(esp_netif_sntp_init(&config), TAG, "the time");
+    } else {
+        xSemaphoreTake(answered, 0); // an earlier answer
+        sntp_restart();
     }
-    return esp_netif_sntp_sync_wait(pdMS_TO_TICKS(wait_ms));
+    return xSemaphoreTake(answered, pdMS_TO_TICKS(wait_ms)) ? ESP_OK : ESP_ERR_TIMEOUT;
 }

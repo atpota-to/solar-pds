@@ -22,7 +22,8 @@ solarpds-repo = { path = "../../../crates/repo" }
 solarpds-server = { path = "../../../crates/server" }
 solarpds-store = { path = "../../../crates/store" }
 solarpds-syntax = { path = "../../../crates/syntax" }
-# The same as the store has: this only tells SQLite which kind of system it is on.
+# The same as the store has: to tell SQLite which kind of system it is on, and to tell its
+# errors apart.
 rusqlite = { version = "0.43", default-features = false }
 # Not used here by name. The random numbers of `ring` come from ESP-IDF with this.
 ring = { version = "0.17", default-features = false, features = ["less-safe-getrandom-espidf"] }

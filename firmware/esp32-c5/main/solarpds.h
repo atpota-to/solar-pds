@@ -33,15 +33,19 @@ esp_err_t solarpds_card_write(const uint8_t *from, uint32_t sector, unsigned cou
 uint32_t solarpds_card_sectors(void);
 // The file system on the card, with its journal.
 esp_err_t solarpds_volume_start(void);
-// What FatFs does to its folders between these two is one change: after a cut either all of it
-// is there or nothing. It is for a few sectors, and for whoever has locked out all others.
-void solarpds_volume_hold(void);
+// What FatFs does to its folders from the first of these to the second is one change: after a
+// cut either all of it is there or nothing. It is for a few sectors, and for whoever has locked
+// out all others. In place of the second, or after it if it fails, the third has all of it
+// forgotten.
+esp_err_t solarpds_volume_hold(void);
 esp_err_t solarpds_volume_release(void);
+void solarpds_volume_undo(void);
 esp_err_t solarpds_files_start(const char *at);
 void solarpds_card_use(struct solarpds_card_use *out);
-// For a test: as this many sectors more are written, leaves the last of them as it was, or
-// as noise, says `CUT` and stops all writing for good.
-void solarpds_card_cut_after(uint32_t sectors, bool noise);
+// For a test: as this many sectors more are written, leaves the last of them in one of these
+// ways, says `CUT` and stops all writing for good.
+enum solarpds_left { LEFT_AS_IT_WAS, LEFT_AS_NOISE, LEFT_TORN };
+void solarpds_card_cut_after(uint32_t sectors, int left);
 // For a test: one in this many of the card's commands to read or write fails, and with it this
 // many after it.
 void solarpds_card_fail(uint32_t one_in, uint32_t times);
@@ -55,8 +59,12 @@ int solarpds_set_clock(int64_t unix_seconds);
 // Makes `/etc` and `/proc`, with the few files there that the crates read.
 esp_err_t solarpds_system_start(void);
 // Sets the time of day by what this NTP server says, and again every hour from then on. Waits
-// this long for its first answer: 0 if one came. The server is the one of the first call.
+// this long for an answer: 0 if one came. The server is the one of the first call, and is asked
+// at once by each.
 int solarpds_ask_time(const char *server, uint32_t wait_ms);
+// Has the chip run slower from now on while it has nothing to do, and sleep as well if `sleep`.
+// It stays in the network. 0 if that is so.
+int solarpds_save_power(bool sleep);
 // Starts the chip again, after a while.
 void solarpds_restart(void);
 
