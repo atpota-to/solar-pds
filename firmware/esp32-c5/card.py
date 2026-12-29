@@ -10,12 +10,15 @@ CARD is the folder where the card is mounted. STORE is the store's file, as ever
 `solarpds` takes it. The board has no command line, so what `solarpds` does with a store is
 done on a computer: take it, run the command, put it back.
 
-Unplug the board only to take the card out, and once its log says SERVING. If the power went
-at another moment, start it once more before.
+Unplug the board only to take the card out, and once its log says that writes are open, or
+WRITES STAY CLOSED. If the power went at another moment, start it once more before.
 
 A store may only be in use in one place. Two that both go on writing are two histories of
 the same accounts, and others would believe neither. So `put` and `take` leave nothing that
-could be started by mistake: what was in the old place is kept there under another name.
+could be started by mistake: what was in the old place is kept there under another name. On
+the computer that is asleep, so `solarpds` writes nothing in it. A board asks nobody, and
+writes in whatever store is on its card. So such a copy may go on a card only if the store
+that it was made of is never used again.
 
 `set` asks for a value that is left out, and does not show what is typed for `password`. An
 empty value takes the setting away.
@@ -29,6 +32,7 @@ Needs nothing but Python 3.9 with SQLite 3.37 or later in it. It has been tried 
 import argparse
 import base64
 import contextlib
+import errno
 import getpass
 import hashlib
 import os
@@ -45,6 +49,9 @@ SETTINGS = "solarpds.txt"
 LARGEST = 2**31 - 1  # what the firmware can have in one file
 # A folder has room for 65,536 entries on FAT, and the name of a blob takes six.
 MOST_BLOBS = 10_900
+SECTOR = 512  # what a card reads or does not read as a whole
+PART = 1 << 20  # how much is copied at once
+MOST_UNREAD = 2_000  # with more places in one file that cannot be read, the card is gone or broken
 # What `main/files.c` puts in place of what FAT has no room for in a name.
 SPECIAL = {character: chr(0xF000 + ord(character)) for character in '"*:<>?|\\'}
 
@@ -115,6 +122,10 @@ def digest_of(path):
     return digest.digest()
 
 
+class Damaged(SystemExit):
+    """A store in which something is wrong."""
+
+
 class Copies:
     """Files that are copied, and looked at again once all of them are written."""
 
@@ -124,14 +135,17 @@ class Copies:
 
     def file(self, here, there, hold=False):
         """Copies one. With `hold` what is read stays open until `close`: to close a store's file
-        would let go of the locks that SQLite has on it."""
+        would let go of the locks that SQLite has on it.
+
+        What cannot be read is zeros in the copy. All the rest is copied, and then this raises
+        `Damaged`."""
         if os.path.getsize(here) > LARGEST:
             stop(f"{here} is larger than the 2 GB that the board can have in one file")
-        digest = hashlib.sha256()
+        digest, unread = hashlib.sha256(), []
         source = open(here, "rb", buffering=0)
         self.held.append(source)
         with open(there, "xb") as to:
-            while some := source.read(1 << 20):
+            while some := self.some(source, unread):
                 digest.update(some)
                 to.write(some)
             to.flush()
@@ -142,9 +156,33 @@ class Copies:
         if not hold:
             self.held.pop().close()
         self.done.append((there, digest.digest()))
+        if unread:
+            raise Damaged(f"card.py: {here} cannot be read in {len(unread)} places of {SECTOR} bytes, the "
+                          f"first at {unread[0]}")
 
-    def blobs(self, here, there, named):
-        """Copies a folder of blobs, with a folder for each account in it."""
+    @staticmethod
+    def some(source, unread):
+        """The next bytes of a file. A sector that cannot be read is zeros, and noted."""
+        at = source.tell()
+        try:
+            # After one that could not be read, a sector at a time to the end of that part.
+            return source.read(SECTOR if unread and at - unread[-1] < PART else PART)
+        except OSError:
+            pass
+        source.seek(at)
+        try:
+            return source.read(SECTOR - at % SECTOR)
+        except OSError:
+            if len(unread) == MOST_UNREAD:
+                raise  # the card may not be there any more
+        unread.append(at)
+        zeros = bytes(max(0, min(SECTOR - at % SECTOR, os.fstat(source.fileno()).st_size - at)))
+        source.seek(at + len(zeros))
+        return zeros
+
+    def blobs(self, here, there, named, go_on=False):
+        """Copies a folder of blobs, with a folder for each account in it. With `go_on` one that
+        cannot be read stops nothing, since `missing` names it."""
         os.mkdir(there, 0o700)
         for account in sorted(os.listdir(here)):
             folder = os.path.join(here, account)
@@ -159,7 +197,12 @@ class Copies:
                      f"{MOST_BLOBS} of one account")
             os.mkdir(os.path.join(there, named(account)), 0o700)
             for blob in blobs:
-                self.file(os.path.join(folder, blob), os.path.join(there, named(account), named(blob)))
+                try:
+                    self.file(os.path.join(folder, blob),
+                              os.path.join(there, named(account), named(blob)))
+                except Damaged:
+                    if not go_on:
+                        raise
 
     def look(self):
         for path, digest in self.done:
@@ -184,7 +227,7 @@ def alone(store):
             database.execute("COMMIT")
             found = database.execute("PRAGMA integrity_check").fetchone()[0]
             if found != "ok":
-                stop(f"{store} is damaged: {found}")
+                raise Damaged(f"card.py: {store} is damaged: {found}")
             flush(database)
             yield database
     except sqlite3.OperationalError as error:
@@ -192,12 +235,16 @@ def alone(store):
             stop(f"{store} is in use: stop the server first, and whatever starts it again")
         stop(f"{store}: {error}")
     except sqlite3.DatabaseError as error:
-        stop(f"{store} is not a store, or is damaged: {error}")
+        raise Damaged(f"card.py: {store} is not a store, or is damaged: {error}") from None
 
 
 def flush(database):
     if database.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
         raise sqlite3.OperationalError("the database is locked")
+
+
+def is_asleep(database):
+    return database.execute("SELECT count(*) FROM power WHERE state = 'asleep'").fetchone()[0] > 0
 
 
 def put_to_sleep(database):
@@ -282,6 +329,9 @@ def put(store, card, anywhere=False):
             # The images are beside the name that a store is opened by, so to go by where the
             # link leads would leave them out.
             stop(f"{path} is a link. Put the store and its images in one place first, without one")
+        if os.path.ismount(path):
+            stop(f"something is mounted at {path}, so it cannot be moved aside. Copy what is in it to "
+                 "a folder of that name first")
     if os.path.commonpath([os.path.realpath(store), card]) == card:
         stop(f"{store} is on the card itself. Copy it to this computer first, with what is beside it")
     if os.path.exists(there):
@@ -298,19 +348,25 @@ def put(store, card, anywhere=False):
                 copies.blobs(store + ".blobs", there + ".blobs.new", to_card)
             copies.file(store, there + ".new", hold=True)
             copies.look()
-            put_to_sleep(database)
-            # From here on it is in one place or in none, and never in two.
+            home, name = os.path.split(store)
             kept = tempfile.mkdtemp(
-                prefix=f"{os.path.basename(store)}-put-on-a-card-{time.strftime('%Y-%m-%d')}-",
-                dir=os.path.dirname(store))
-            name = os.path.basename(store)
+                prefix=f"{name}-put-on-a-card-{time.strftime('%Y-%m-%d')}-", dir=home)
+            slept = is_asleep(database)
             try:
-                move([name + end for end in ("", "-wal", "-shm", ".blobs")], os.path.dirname(store), kept)
+                put_to_sleep(database)
+                # From here on it is in one place or in none, and never in two.
+                move([name + end for end in ("", "-wal", "-shm", ".blobs")], home, kept)
             except BaseException:
-                os.rmdir(kept)
+                with contextlib.suppress(OSError):
+                    os.rmdir(kept)
+                print("card.py: the store could not be put aside, and there is none on the card. "
+                      + (f"Some of it is in {kept}: move that back to {home}. " if os.path.exists(kept)
+                         else f"It is where it was, {store}. ")
+                      + f"It is asleep, and `solarpds wake {store}` has it take writes again",
+                      file=sys.stderr)
                 raise
             try:
-                synced(kept, os.path.dirname(store))
+                synced(kept, home)
                 # What the last `take` left, now that all of the new one is there.
                 for end in ("-wal", "-shm", ".blobs"):
                     remove(there + end)
@@ -328,6 +384,9 @@ def put(store, card, anywhere=False):
         copies.close()
     said = (f"the store is on the card. What it was here is in {kept}: a copy, asleep, which is not "
             "to be used while the board has the store")
+    if slept:
+        said += ("\nnote: this store was asleep. The board will write in it all the same, so if it is a "
+                 "copy of one that is still in use, do not start the board with this card")
     if not os.path.exists(os.path.join(card, SETTINGS)):
         said += "\nthe card has no settings yet: card.py set"
     return said
@@ -348,20 +407,34 @@ def store_on(card):
 
 
 def bring(there, folder, name):
-    """Copies the card's store into a folder."""
-    here, copies = os.path.join(folder, name), Copies()
+    """Copies the card's store into a folder. If this raises `Damaged`, what the card did give is
+    there."""
+    here, copies, damaged = os.path.join(folder, name), Copies(), None
     try:
         for end in ("", "-wal"):
             if os.path.exists(there + end):
-                copies.file(there + end, here + end)
+                try:
+                    copies.file(there + end, here + end)
+                except Damaged as error:
+                    damaged = damaged or error
         if os.path.isdir(there + ".blobs"):
-            copies.blobs(there + ".blobs", here + ".blobs", from_card)
+            copies.blobs(there + ".blobs", here + ".blobs", from_card, go_on=True)
     finally:
         copies.close()
     for path, _, files in os.walk(folder):
         for file in files:
             os.chmod(os.path.join(path, file), 0o600)
+    if damaged:
+        raise damaged
     return here
+
+
+def is_empty(folder):
+    """Whether it is known that nothing is in it."""
+    try:
+        return not os.listdir(folder)
+    except OSError:
+        return False
 
 
 def take(card, store, anywhere=False):
@@ -378,18 +451,29 @@ def take(card, store, anywhere=False):
     except OSError as error:
         stop(f"the card takes no writes, so the store cannot leave it: {error}. `copy` makes a copy of "
              "it. Use the card no more if you go on with that")
-    home, name = os.path.dirname(store), os.path.basename(store)
+    home, name = os.path.split(store)
     try:
-        folder = tempfile.mkdtemp(prefix=name + "-from-a-card-", dir=home)
+        folder, whole = tempfile.mkdtemp(prefix=name + "-from-a-card-", dir=home), False
         try:
             here = bring(there, folder, name)
             with alone(here) as database:
                 missing(database, here)
             synced(folder)
+            whole = True
             # As in `put`: in one place or in none.
             move([NAME + end for end in ("", "-wal", ".blobs")], card, taken)
-        except BaseException:
+        except BaseException as error:
+            if whole and not is_empty(taken):
+                print("card.py: the card failed while the store on it was put aside, so it may have that "
+                      f"in two parts. All of the store is in {folder}. Go on with that, and use the card "
+                      "no more", file=sys.stderr)
+                raise
             shutil.rmtree(folder, ignore_errors=True)
+            if isinstance(error, Damaged):
+                stop(f"{there} is damaged, and is still on the card. `copy` brings what there is of it "
+                     "to this computer. If the power went while the board was writing, start the board "
+                     "with this card once more after that, since it can put right what a cut leaves, and "
+                     f"try this again. What is wrong: {error}")
             raise
     except BaseException:
         with contextlib.suppress(OSError):
@@ -425,6 +509,18 @@ def copy(card, folder, anywhere=False):
         synced(part)
         os.rename(part, folder)
         synced(os.path.dirname(folder))
+    except Damaged as error:
+        # The card may not give it a second time.
+        stop(f"the store on the card is damaged. What there is of it is in {part}, as it was on the card, "
+             "with the accounts' keys in it. It is not asleep, so whoever opens it can write in it: do "
+             "that only if the board never gets this card again. What is wrong with it: "
+             + str(error).removeprefix("card.py: "))
+    except OSError as error:
+        if is_empty(part) or error.errno in (errno.ENOSPC, errno.EDQUOT):
+            shutil.rmtree(part, ignore_errors=True)
+            raise  # this computer has no room, and the card can be asked again
+        stop(f"this did not get to its end: {error}. What was copied until then is in {part}, with the "
+             "accounts' keys in it. If the card still gives the store, delete that and try again")
     except BaseException:
         shutil.rmtree(part, ignore_errors=True)
         raise
@@ -491,7 +587,10 @@ def main():
     does = {"put": lambda: put(given.STORE, given.CARD, given.folder),
             "take": lambda: take(given.CARD, given.STORE, given.folder),
             "copy": lambda: copy(given.CARD, given.FOLDER, given.folder)}
-    print(does[given.command]())
+    try:
+        print(does[given.command]())
+    except OSError as error:
+        stop(error)
 
 
 if __name__ == "__main__":

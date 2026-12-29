@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -229,6 +230,52 @@ class Cards(unittest.TestCase):
         self.assertEqual(os.listdir(self.home), before)
         self.assertEqual(sorted(os.listdir(self.card)), ["solar.db", "solar.db.blobs"])
 
+    def test_a_card_that_fails_half_way(self):
+        """The store on it is in two parts by then, so the copy at home is kept."""
+        self.put()
+        rename, said = os.rename, io.StringIO()
+
+        def only_the_store(here, there):
+            if here != self.on_card("solar.db"):
+                raise OSError(30, "read-only file system")
+            rename(here, there)
+
+        with mock.patch("os.rename", only_the_store), contextlib.redirect_stderr(said):
+            with self.assertRaises(OSError):
+                card.take(self.card, self.store, anywhere=True)
+        folder = re.search(r"All of the store is in (\S+)\. ", said.getvalue())[1]
+        self.assertEqual(self.posts(os.path.join(folder, "solar.db")), 1)
+        self.assertTrue(os.path.isfile(os.path.join(folder, "solar.db.blobs", DID, self.name)))
+
+    def test_a_store_that_cannot_be_put_aside(self):
+        """It stays where it was, and what is said has it take writes again."""
+        rename, said = os.rename, io.StringIO()
+
+        def not_the_images(here, there):
+            if here == self.store + ".blobs":
+                raise OSError(16, "device or resource busy")
+            rename(here, there)
+
+        before = os.listdir(self.home)
+        with mock.patch("os.rename", not_the_images), contextlib.redirect_stderr(said):
+            with self.assertRaises(OSError):
+                self.put()
+        self.assertEqual(sorted(os.listdir(self.home)), sorted(before))
+        self.assertFalse(os.path.exists(self.on_card("solar.db")))
+        program(*re.search(r"`solarpds (wake \S+)`", said.getvalue())[1].split())
+        self.post("after that")
+        with mock.patch("os.path.ismount", lambda path: path == self.store + ".blobs"):
+            self.refuses("something is mounted", card.put, self.store, self.card)
+
+    def test_a_copy_is_put(self):
+        """The board does not go by its being asleep, so that is said."""
+        self.assertNotIn("asleep. The board", self.put())
+        copy = os.path.join(self.home, "copy")
+        card.copy(self.card, copy, anywhere=True)
+        os.mkdir(self.on_card("other"))
+        said = card.put(os.path.join(copy, "solar.db"), self.on_card("other"), anywhere=True)
+        self.assertIn("asleep. The board will write in it all the same", said)
+
     def test_a_card_with_too_little_room(self):
         self.put()
         card.take(self.card, self.store, anywhere=True)
@@ -280,6 +327,76 @@ class Cards(unittest.TestCase):
             file.write(os.urandom(2000))
         self.refuses("damaged", card.put, self.store, self.card)
         self.assertEqual(os.listdir(self.card), [])
+        # On the card it stays where it is, and a copy has all that there was.
+        shutil.copy(self.store, self.on_card("solar.db"))
+        self.refuses("damaged, and is still on the card. `copy`", card.take, self.card, self.store + "-2")
+        self.assertEqual(os.listdir(self.card), ["solar.db"])
+        with self.assertRaises(SystemExit) as stopped:
+            card.copy(self.card, os.path.join(self.home, "copy"), anywhere=True)
+        folder = re.search(r"What there is of it is in (\S+), ", str(stopped.exception))[1]
+        self.assertEqual(card.digest_of(os.path.join(folder, "solar.db")), card.digest_of(self.store))
+
+    @contextlib.contextmanager
+    def unread(self, *places):
+        """Within this these places cannot be read: each is a file on the card and where in it."""
+        class Raw(io.FileIO):
+            def read(self, size=-1):
+                at = self.tell()
+                bad = [place - place % 512 for name, place in places if self.name.endswith(name)]
+                if any(one <= at < one + 512 for one in bad):
+                    raise OSError(5, "Input/output error")
+                # As Linux does it: what comes before the sector is given.
+                return super().read(min([size, *(one - at for one in bad if one > at)]))
+
+        def opens(path, mode="r", buffering=-1, **more):
+            return Raw(path) if buffering == 0 else open(path, mode, buffering, **more)
+
+        with mock.patch.object(card, "open", opens, create=True):
+            yield
+
+    def test_a_sector_that_cannot_be_read(self):
+        self.put()
+        with open(self.on_card("solar.db"), "rb") as file:
+            before = file.read()
+        with self.unread(("solar.db", 4096 * 3 + 700)):
+            self.refuses("damaged, and is still on the card.*places of 512 bytes, the first at 12800",
+                         card.take, self.card, self.store)
+            self.assertFalse(os.path.exists(self.store))
+            with self.assertRaises(SystemExit) as stopped:
+                card.copy(self.card, os.path.join(self.home, "copy"), anywhere=True)
+        self.assertRegex(str(stopped.exception), "It is not asleep.*in 1 places .* the first at 12800$")
+        folder = re.search(r"What there is of it is in (\S+), ", str(stopped.exception))[1]
+        with open(os.path.join(folder, "solar.db"), "rb") as file:
+            self.assertEqual(file.read(), before[:12800] + bytes(512) + before[13312:])
+        images = os.path.join(folder, "solar.db.blobs", DID, self.name)
+        self.assertEqual(card.digest_of(images), hashlib.sha256(self.image).digest())
+        # And nothing has changed on the card.
+        self.assertEqual(card.digest_of(self.on_card("solar.db")), hashlib.sha256(before).digest())
+        card.take(self.card, self.store, anywhere=True)
+        self.assertEqual(self.posts(self.store), 1)
+
+    def test_the_end_of_an_image_that_cannot_be_read(self):
+        self.put()
+        said = io.StringIO()
+        with self.unread((self.name, 4999)), contextlib.redirect_stdout(said):
+            card.take(self.card, self.store, anywhere=True)
+        self.assertIn(self.name, said.getvalue())
+        self.assertEqual(self.posts(self.store), 1)
+        with open(os.path.join(self.store + ".blobs", DID, self.name), "rb") as file:
+            self.assertEqual(file.read(), self.image[:4608] + bytes(5000 - 4608))
+
+    def test_a_card_that_goes_away(self):
+        self.put()
+        places = [("solar.db", at) for at in range(8192, os.path.getsize(self.on_card("solar.db")), 512)]
+        with self.unread(*places), mock.patch.object(card, "MOST_UNREAD", 5):
+            with self.assertRaises(OSError):
+                card.take(self.card, self.store, anywhere=True)
+            self.assertEqual(os.listdir(self.home).count("solar.db"), 0)
+            self.refuses("did not get to its end", card.copy, self.card, os.path.join(self.home, "copy"))
+        kept, = [name for name in os.listdir(self.home) if name.startswith("copy-not-whole-")]
+        self.assertGreaterEqual(os.path.getsize(os.path.join(self.home, kept, "solar.db")), 8192)
+        card.take(self.card, self.store, anywhere=True)
+        self.assertEqual(self.posts(self.store), 1)
 
     def test_a_missing_image(self):
         os.remove(os.path.join(self.store + ".blobs", DID, self.name))

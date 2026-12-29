@@ -3,10 +3,12 @@
 
 use crate::settings::Settings;
 use crate::{CARD, board, report};
+use rusqlite::{Connection, OpenFlags};
 use solarpds_server::identity::{Place, Settling, at_its_host, everybody, is_asked};
 use solarpds_server::{App, Config, Crawl, Failed, Limits};
 use solarpds_store::{PowerState, Store};
 use std::net::TcpListener;
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How much memory SQLite may keep pages in, in KiB. It has 2 MiB on Linux.
@@ -60,12 +62,20 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     if !std::fs::exists(&path).map_err(said("the store"))? {
         return Err("there is no store on the card: `card.py put` puts one there".into());
     }
-    let mut store = Store::open_existing(path.as_ref()).map_err(said("the store"))?;
+    // A card that takes no more writes can still be read. Then nothing may be tidied either.
+    let log = empty_log(&path);
+    let mut store = if let Err(error) = &log {
+        println!("{error}");
+        Store::open_untidied(path.as_ref())
+    } else {
+        Store::open_existing(path.as_ref())
+    }
+    .map_err(said("the store"))?;
+    drop(log);
     store
         .set_cache_kib(CACHE_KIB)
         .map_err(said("SQLite's cache"))?;
-    // However it was left: the chip has only now started. A card that takes no more writes can
-    // still be read.
+    // However it was left: the chip has only now started.
     let mut closed = close_writes(&store);
     for _ in 0..5 {
         if closed.is_ok() {
@@ -75,7 +85,9 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
         closed = close_writes(&store);
     }
     if let Err(error) = &closed {
-        println!("WRITES STAY CLOSED: the card takes none: {error}");
+        solarpds_store::hold_writes(true);
+        writes_are("WRITES STAY CLOSED: the card takes none");
+        println!("the card says: {error}");
     }
 
     let mut app = App::new(
@@ -112,11 +124,74 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     }
     println!("SERVING: {hostname}");
     open_writes_beside(settings, closed.is_ok())?;
+    say_each_minute(format!("SERVING: {hostname} at http://{ip}"))?;
     Err(solarpds_server::serve(listener, app, limits()).to_string())
+}
+
+/// What was last said of writes.
+static WRITES: Mutex<String> = Mutex::new(String::new());
+
+fn writes_are(what: &str) {
+    println!("{what}");
+    if let Ok(mut said) = WRITES.lock() {
+        what.clone_into(&mut said);
+    }
+}
+
+/// Says every minute how things are. The board's USB port is there once it has power, and what
+/// it said before somebody listens is lost.
+fn say_each_minute(who: String) -> Result<(), String> {
+    let say = move || {
+        loop {
+            std::thread::sleep(Duration::from_secs(60));
+            let card = board::card_use();
+            println!(
+                "{who}; {}; the card has {} MB, at {} kHz; it is {}",
+                WRITES.lock().map(|said| said.clone()).unwrap_or_default(),
+                card.megabytes,
+                card.khz,
+                solarpds_repo::datetime(now())
+            );
+        }
+    };
+    std::thread::Builder::new()
+        .stack_size(16 * 1024)
+        .spawn(say)
+        .map(|_| ())
+        .map_err(said("a thread to say how things are"))
+}
+
+/// Puts what is in a store's log into the store and empties the log, which has to come before
+/// anything is written after a start.
+///
+/// SQLite is told that a cut can spoil the whole sector it was writing, and so ends each commit
+/// on a sector of its own (`SQLITE_POWERSAFE_OVERWRITE=0`). But after a cut the log can end
+/// in the middle of one, and SQLite goes on from there. If the power went again just then, the
+/// last commit would be lost, which somebody was told is written.
+///
+/// If the store cannot be opened since the card does not read what was being written, that is
+/// put right first. What this returns has to be kept until the store is open: SQLite deletes a
+/// log when the last who has it goes.
+pub fn empty_log(path: &str) -> Result<Connection, String> {
+    let once = || {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let store = Connection::open_with_flags(path, flags)?;
+        let busy = store.query_row("PRAGMA wal_checkpoint(TRUNCATE)", (), |row| {
+            row.get::<_, i64>(0)
+        })?;
+        Ok((busy == 0).then_some(store))
+    };
+    let mut done: rusqlite::Result<_> = once();
+    if done.is_err() && board::mend(path) {
+        done = once();
+    }
+    done.map_err(|error| format!("the store's log: {error}"))?
+        .ok_or_else(|| "the store's log is in use".into())
 }
 
 /// Has the store say that writes are closed, which everybody goes by who would write.
 fn close_writes(store: &Store) -> Result<(), solarpds_store::Error> {
+    store.checkpoint()?; // see `empty_log`
     store.set_power(PowerState::Waking, None, now())
 }
 
@@ -158,8 +233,7 @@ impl Shut {
 /// a large store takes minutes. Unless the store is damaged it is tried again until it is done.
 ///
 /// If they are not yet `closed`, since the card took no writes, that comes first, and is tried
-/// each second: once the card takes them again, nobody is to write before the store was looked
-/// at, or at all if the settings say that writes stay closed.
+/// each second. Until then this program keeps them closed by itself.
 fn open_writes_beside(settings: &Settings, closed: bool) -> Result<(), String> {
     let stay_closed = settings.get("writes") == Some("closed");
     let trust_clock = settings.get("trust_clock") == Some("yes");
@@ -179,13 +253,16 @@ fn open_writes_beside(settings: &Settings, closed: bool) -> Result<(), String> {
     );
     let open = || Store::open_existing(format!("{CARD}/solar.db").as_ref());
     let until_open = move || {
-        while !closed && open().and_then(|store| close_writes(&store)).is_err() {
+        let untidied = || Store::open_untidied(format!("{CARD}/solar.db").as_ref());
+        while !closed && untidied().and_then(|store| close_writes(&store)).is_err() {
             std::thread::sleep(Duration::from_secs(1));
         }
+        solarpds_store::hold_writes(false);
         if stay_closed {
-            println!("writes stay closed, as the settings say");
+            writes_are("writes stay closed, as the settings say");
             return;
         }
+        writes_are("writes are closed until the store was looked through");
         let mut told = String::new();
         loop {
             let shut = open()
@@ -194,7 +271,9 @@ fn open_writes_beside(settings: &Settings, closed: bool) -> Result<(), String> {
             let why = match shut {
                 Ok(()) => break,
                 Err(Shut::Damaged(what)) => {
-                    println!("WRITES STAY CLOSED: SQLite finds the store damaged: {what}");
+                    writes_are(&format!(
+                        "WRITES STAY CLOSED: SQLite finds the store damaged: {what}"
+                    ));
                     return;
                 }
                 Err(Shut::Failed(why)) => format!(" for now: {why}"),
@@ -205,10 +284,8 @@ fn open_writes_beside(settings: &Settings, closed: bool) -> Result<(), String> {
                 ),
             };
             if why != told {
-                println!(
-                    "WRITES STAY CLOSED{why}. It is {}",
-                    solarpds_repo::datetime(now())
-                );
+                writes_are(&format!("WRITES STAY CLOSED{why}"));
+                println!("it is {}", solarpds_repo::datetime(now()));
                 told = why;
             }
             // The clock is put right by the next answer about the time, or by waiting.
@@ -257,7 +334,9 @@ fn open_writes(store: &mut Store, trust_clock: bool) -> Result<(), Shut> {
         }
     }
     let took = begun.elapsed().as_secs_f32();
-    look_at_identities(store);
+    if let Ok(all) = everybody(store) {
+        look_at_identities(store, all);
+    }
     // Room for whoever has to end something when the card is full. It is there after the
     // first start.
     if let Err(error) = store.keep_spare() {
@@ -266,16 +345,33 @@ fn open_writes(store: &mut Store, trust_clock: bool) -> Result<(), Shut> {
     store
         .set_power(PowerState::Awake, None, now())
         .map_err(Shut::by("opening writes"))?;
-    println!("writes are open: the store was looked through in {took:.1} s");
+    writes_are(&format!(
+        "writes are open: the store was looked through in {took:.1} s"
+    ));
     if let Err(error) = store.renew_unused_uploads(now()) {
         println!("pictures that were uploaded for no post yet may be deleted early: {error}");
+    }
+    // An operation that was on its way when the power went can be settled only now, and until
+    // then its account takes no writes.
+    if let Ok(under_way) = store.operations() {
+        look_at_identities(store, under_way.into_iter().map(|(did, _)| did).collect());
     }
     Ok(())
 }
 
 /// What SQLite finds wrong with the store.
 fn damage(store: &Store) -> Result<Option<String>, Shut> {
+    // It lists pages that it could not read with what is wrong in others. If the card did not
+    // answer for a while, that says nothing of the store.
+    let unread = |found: &String| {
+        ["unable to get the page", "failed to get page"]
+            .iter()
+            .any(|said| found.contains(said))
+    };
     match store.quick_check() {
+        Ok(Some(found)) if unread(&found) => Err(Shut::Failed(
+            "the card did not give all of the store".into(),
+        )),
         Ok(found) => Ok(found),
         // It can be too damaged for the check to get to its end.
         Err(solarpds_store::Error::Sqlite(error))
@@ -287,14 +383,12 @@ fn damage(store: &Store) -> Result<Option<String>, Shut> {
     }
 }
 
-/// Before anybody can write: if the store is a copy that was put back, an account may have moved
-/// away since, and what is written to that one here would be lost. For ten seconds at most, as
-/// on Linux. The server itself looks as well, for longer.
-fn look_at_identities(store: &Store) {
+/// Asks the directory about these accounts, for ten seconds at most, as `solarpds wake` does.
+/// Before anybody can write that is for all: if the store is a copy that was put back, one may
+/// have moved away since, and what is written to that one here would be lost. The server itself
+/// looks as well, for longer.
+fn look_at_identities(store: &Store, all: Vec<String>) {
     let Ok(Some(served)) = store.served() else {
-        return;
-    };
-    let Ok(all) = everybody(store) else {
         return;
     };
     if all.is_empty() || !is_asked(&served) {

@@ -1,0 +1,343 @@
+// Tests SQLite on the card's file system (`main/files.c`, `main/volume.c`, `main/mend.c`) on a
+// computer, with the card of `test_files.c`, which is a part of this.
+//
+//     test_sqlite IMAGE FIRST HOW_MANY
+//
+// `test_files.c` knows what each file should have, and not what SQLite makes of it: which bytes
+// it goes by before they are synced, and what it does with an error. So here a database has
+// posts put into it, changed and deleted, by chance, with SQLite built and set as for the chip.
+// Commands to the card fail, for a while it takes no writes, and the power goes. Whoever was
+// told that a post is written has to find it, now and after the next start, and SQLite's own
+// check has to find nothing wrong. Here the card can also be unable to read any sector that it
+// was writing when the power went.
+//
+// `trials.py files` builds and runs it.
+
+#define main files_main
+#include "test_files.c"
+#undef main
+
+#include <sqlite3.h>
+
+#define POSTS 300
+#define STARTS 12
+#define ACTS 200
+#define SHUT 8  // how a start ends if the store cannot be opened, and `mend.c` leaves it so
+#define FD 1000 // what SQLite and `mend.c` see of a file on the card is this much more
+
+// The way to the card. SQLite asks through a table of system calls, but for `fsync`, and
+// `mend.c` is built to call these.
+
+int card_open(const char *path, int flags, ...)
+{
+    int fd = fs->open_p(0, path, flags & (O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC), 0600);
+    return fd < 0 ? fd : fd + FD;
+}
+
+int card_close(int fd) { return fs->close_p(0, fd - FD); }
+int card_access(const char *path, int how) { return fs->dir->access_p(0, path, how); }
+int card_stat(const char *path, struct stat *st) { return fs->dir->stat_p(0, path, st); }
+int card_fstat(int fd, struct stat *st) { return fs->fstat_p(0, fd - FD, st); }
+int card_unlink(const char *path) { return fs->dir->unlink_p(0, path); }
+int card_truncate(int fd, off_t to) { return fs->dir->ftruncate_p(0, fd - FD, to); }
+ssize_t card_read(int fd, void *to, size_t n) { return fs->read_p(0, fd - FD, to, n); }
+
+ssize_t card_write(int fd, const void *from, size_t n)
+{
+    return fs->write_p(0, fd - FD, from, n);
+}
+
+ssize_t card_pread(int fd, void *to, size_t n, off_t at)
+{
+    return fs->pread_p(0, fd - FD, to, n, at);
+}
+
+ssize_t card_pwrite(int fd, const void *from, size_t n, off_t at)
+{
+    return fs->pwrite_p(0, fd - FD, from, n, at);
+}
+
+int card_fcntl(int fd, int what, ...)
+{
+    va_list more;
+    va_start(more, what);
+    struct flock *lock = va_arg(more, struct flock *);
+    va_end(more);
+    if (what == F_GETLK) {
+        lock->l_type = F_UNLCK;
+    }
+    return 0;
+}
+
+int card_wait(useconds_t us) { return 0; }
+int card_mode(int fd, mode_t mode) { return 0; }
+int card_owner(int fd, uid_t user, gid_t group) { return 0; }
+
+int card_folder(const char *path, int *fd)
+{
+    *fd = -1;
+    return SQLITE_CANTOPEN;
+}
+
+int fsync(int fd) { return fd < FD ? 0 : fs->fsync_p(0, fd - FD); }
+int fdatasync(int fd) { return fsync(fd); }
+
+static void use_the_card(void)
+{
+    static const struct { const char *name; void *does; } calls[] = {
+        {"open", card_open}, {"close", card_close}, {"access", card_access},
+        {"stat", card_stat}, {"lstat", card_stat}, {"fstat", card_fstat},
+        {"ftruncate", card_truncate}, {"fcntl", card_fcntl}, {"read", card_read},
+        {"write", card_write}, {"pread", card_pread}, {"pwrite", card_pwrite},
+        {"unlink", card_unlink}, {"fchmod", card_mode}, {"fchown", card_owner},
+        {"openDirectory", card_folder},
+    };
+    sqlite3_vfs *vfs = sqlite3_vfs_find("unix-excl");
+    for (size_t n = 0; n < sizeof calls / sizeof *calls; n++) {
+        if (vfs->xSetSystemCall(vfs, calls[n].name, (sqlite3_syscall_ptr)calls[n].does)) {
+            wrong("SQLite has no %s", calls[n].name);
+        }
+    }
+}
+
+// What there should be, which outlives the starts: a version of each post, or 0 for none. Of a
+// write that was refused nobody knows, until the next that is not.
+static struct posts {
+    int now[POSTS], maybe[POSTS];
+    int last;
+    int told, refused, mended, shut;
+} *posts;
+
+static void text_of(int post, int version, char *out)
+{
+    unsigned length = version ? 20 + (post * 7919u + version * 104729u) % 1500 : 0;
+    for (unsigned n = 0; n < length; n++) {
+        out[n] = 'a' + (post + version * 13u + n * (1 + version % 5)) % 26;
+    }
+    out[length] = 0;
+}
+
+static int ask(sqlite3 *db, const char *what)
+{
+    return sqlite3_exec(db, what, NULL, NULL, NULL);
+}
+
+static sqlite3 *open_posts(void)
+{
+    sqlite3 *db;
+    if (sqlite3_open_v2("/pds.db", &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, "unix-excl")
+        || ask(db, "PRAGMA journal_mode=WAL") || ask(db, "PRAGMA synchronous=FULL")
+        || ask(db, "PRAGMA cache_size=20")
+        || ask(db, "CREATE TABLE IF NOT EXISTS"
+                   " post(id INTEGER PRIMARY KEY, version INT, text TEXT)")) {
+        doing("open the database: %s", sqlite3_errmsg(db));
+        sqlite3_close(db);
+        return NULL;
+    }
+    return db;
+}
+
+// The log can end in the middle of a sector after a cut, and what is written next would share
+// that with the last post. So it is emptied before anything is written: see `empty_log` in `app/src/serve.rs`.
+static void empty_log(sqlite3 *db)
+{
+    sqlite3_stmt *empties;
+    doing("empty the log at the start");
+    if (sqlite3_prepare_v2(db, "PRAGMA wal_checkpoint(TRUNCATE)", -1, &empties, NULL)
+        || sqlite3_step(empties) != SQLITE_ROW || sqlite3_column_int(empties, 0) != 0
+        || sqlite3_finalize(empties)) {
+        wrong("the log cannot be emptied: %s", sqlite3_errmsg(db));
+    }
+}
+
+// Reads every post. After a start those that nobody knew of are known by what is there.
+static void read_posts(sqlite3 *db, bool started)
+{
+    sqlite3_stmt *all;
+    int found[POSTS] = {0};
+    char text[1600];
+    if (sqlite3_prepare_v2(db, "SELECT id, version, text FROM post", -1, &all, NULL)) {
+        wrong("the posts cannot be read: %s", sqlite3_errmsg(db));
+    }
+    while (sqlite3_step(all) == SQLITE_ROW) {
+        int post = sqlite3_column_int(all, 0);
+        found[post] = sqlite3_column_int(all, 1);
+        text_of(post, found[post], text);
+        if (strcmp(text, (const char *)sqlite3_column_text(all, 2)) != 0) {
+            wrong("post %d has another text", post);
+        }
+    }
+    if (sqlite3_finalize(all)) {
+        wrong("the posts cannot be read to their end: %s", sqlite3_errmsg(db));
+    }
+    for (int post = 0; post < POSTS; post++) {
+        if (found[post] != posts->now[post]
+            && !(started && posts->maybe[post] != NONE && found[post] == posts->maybe[post])) {
+            wrong("post %d has version %d, and %d was told to be written", post, found[post],
+                  posts->now[post]);
+        }
+        if (started) {
+            posts->now[post] = found[post];
+            posts->maybe[post] = NONE;
+        }
+    }
+}
+
+static void check(sqlite3 *db)
+{
+    sqlite3_stmt *says;
+    if (sqlite3_prepare_v2(db, "PRAGMA integrity_check", -1, &says, NULL)
+        || sqlite3_step(says) != SQLITE_ROW
+        || strcmp((const char *)sqlite3_column_text(says, 0), "ok") != 0) {
+        wrong("SQLite finds: %s", sqlite3_errmsg(db));
+    }
+    sqlite3_finalize(says);
+}
+
+// Puts a post there or deletes it, and notes what was said of it.
+static void post_one(sqlite3 *db)
+{
+    int post = rand() % POSTS, version = by_chance(8) ? 0 : posts->last + 1;
+    char text[1600], what[1700];
+    if (posts->maybe[post] != NONE) {
+        return;
+    }
+    text_of(post, version, text);
+    if (version) {
+        snprintf(what, sizeof what, "INSERT OR REPLACE INTO post VALUES(%d, %d, '%s')", post,
+                 version, text);
+    } else {
+        snprintf(what, sizeof what, "DELETE FROM post WHERE id = %d", post);
+    }
+    doing("%.40s", what);
+    posts->maybe[post] = version;
+    posts->last += version != 0;
+    if (ask(db, what)) {
+        posts->refused++;
+    } else if (sqlite3_changes(db)) {
+        posts->told++;
+        posts->now[post] = version;
+        memset(posts->maybe, 0xff, sizeof posts->maybe); // what was refused is written over
+    } else {
+        posts->maybe[post] = NONE;
+    }
+}
+
+// A file is written and gets its name, as an image does.
+static void image_one(void)
+{
+    static uint8_t image[70000];
+    static unsigned made;
+    char path[40];
+    doing("an image");
+    snprintf(path, sizeof path, "/images/part-%u", made++);
+    int fd = fs->open_p(0, path, O_RDWR | O_CREAT | O_TRUNC, 0);
+    if (fd >= 0) {
+        fs->pwrite_p(0, fd, image, rand() % sizeof image, 0);
+        fs->fsync_p(0, fd);
+        fs->close_p(0, fd);
+        fs->dir->rename_p(0, path, "/images/one");
+    }
+}
+
+// One start: all is as it was told to be, and work goes on until it is done or the power goes.
+static void post_for_a_while(void)
+{
+    srand(number);
+    doing("start");
+    start();
+    use_the_card();
+    fs->dir->mkdir_p(0, "/images", 0700);
+    sqlite3 *db = open_posts(), *other;
+    if (!db && !solarpds_mend("/pds.db")) {
+        // It cannot tell a cut from damage if the log had been begun again, which has what was
+        // there before in it, or if a write had been refused before.
+        posts->shut++;
+        _exit(*dead ? SHUT : 1);
+    } else if (!db) {
+        posts->mended++;
+        db = open_posts();
+    }
+    if (!db || !(other = open_posts())) {
+        wrong("it cannot be opened");
+    }
+    // The power can go at once.
+    if (!by_chance(3)) {
+        left = rand() % 3;
+        cut_after = rand() % (by_chance(4) ? 100 : 9000);
+    }
+    empty_log(db);
+    doing("look after the start");
+    pause_faults(true);
+    read_posts(db, true);
+    check(db);
+    pause_faults(false);
+    char every[60];
+    snprintf(every, sizeof every, "PRAGMA wal_autocheckpoint=%d", 20 + rand() % 200);
+    ask(db, every);
+    static const double often[] = {0, 0.002, 0.01, 0.03};
+    fails = often[rand() % 4];
+    int refuses_at = by_chance(3) ? rand() % ACTS : ACTS, again_at = refuses_at + rand() % 40;
+    for (int done = 0; done < ACTS; done++) {
+        refuses = done >= refuses_at && done < again_at;
+        int what = rand() % 20;
+        if (what == 0) {
+            doing("empty the log");
+            ask(db, by_chance(2) ? "PRAGMA wal_checkpoint(TRUNCATE)" : "PRAGMA wal_checkpoint");
+        } else if (what == 1) {
+            image_one();
+        } else if (what == 2) {
+            doing("read%s", refuses ? " while the card takes no writes" : "");
+            pause_faults(true);
+            read_posts(by_chance(2) ? db : other, false);
+            pause_faults(false);
+        } else {
+            post_one(db);
+        }
+    }
+}
+
+int main(int count, char **given)
+{
+    int image = count == 4 ? open(given[1], O_RDWR) : -1;
+    if (image < 0) {
+        fprintf(stderr, "test_sqlite IMAGE FIRST HOW_MANY\n");
+        return 2;
+    }
+    size_t size = lseek(image, 0, SEEK_END);
+    int shared = MAP_SHARED | MAP_ANONYMOUS;
+    disk = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, image, 0);
+    model = mmap(NULL, sizeof *model, PROT_READ | PROT_WRITE, shared, -1, 0);
+    posts = mmap(NULL, sizeof *posts, PROT_READ | PROT_WRITE, shared, -1, 0);
+    uint8_t *empty = malloc(size);
+    if (disk == MAP_FAILED || model == MAP_FAILED || posts == MAP_FAILED || !empty) {
+        perror("test_sqlite");
+        return 2;
+    }
+    sectors = first_file = size / SECTOR; // so that any can be spoilt
+    dead = &model->dead;
+    memcpy(empty, disk, size);
+    int cuts = 0, bad = 0, first = atoi(given[2]), cards = atoi(given[3]);
+    for (int card = first; card < first + cards; card++) {
+        memcpy(disk, empty, size);
+        memset(posts->now, 0, sizeof posts->now);
+        posts->last = 0;
+        memset(posts->maybe, 0xff, sizeof posts->maybe);
+        model->dead = 0;
+        for (int turn = 0; turn < STARTS; turn++) {
+            number = card * TURNS + turn;
+            int ended = in_a_child(post_for_a_while);
+            cuts += ended == CUT;
+            if (ended != 0 && ended != CUT) {
+                bad += ended != SHUT;
+                break;
+            }
+        }
+    }
+    printf("%d posts were written, and %d refused\n", posts->told, posts->refused);
+    printf("%d stores were opened again though a sector could not be read, and %d not\n",
+           posts->mended, posts->shut);
+    printf("%d cards, %d cuts, %d wrong\n", cards, cuts, bad);
+    memcpy(disk, empty, size);
+    return bad != 0;
+}

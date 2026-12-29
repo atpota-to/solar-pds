@@ -34,7 +34,14 @@ fn run() -> Result<(), String> {
         "trial" => within(|| trial::all(CARD)),
         "write" => {
             cut(&settings, "cut_from_start")?;
+            unread(&settings)?;
             within(|| {
+                // As the server does at its start.
+                let path = format!("{CARD}/solar.db");
+                let _log = match std::fs::exists(&path) {
+                    Ok(true) => Some(serve::empty_log(&path)?),
+                    _ => None,
+                };
                 trial::for_ever(CARD, || {
                     // For a test: how seldom the card fails, and how often in a row.
                     if let Some(one_in) = settings.number("fail_one_in")? {
@@ -50,6 +57,11 @@ fn run() -> Result<(), String> {
         }),
         "serve" => {
             ready_sqlite()?;
+            // For a test: how many seconds the card takes no writes.
+            if let Some(seconds) = settings.number("refuse_writes")? {
+                board::refuse(seconds);
+            }
+            unread(&settings)?;
             serve::for_ever(&settings)
         }
         job => Err(format!("there is no job `{job}`")),
@@ -61,6 +73,15 @@ fn run() -> Result<(), String> {
 fn cut(settings: &Settings, name: &str) -> Result<(), String> {
     if let Some(sectors) = settings.number(name)? {
         board::cut_after(sectors, settings.get("noise"));
+    }
+    Ok(())
+}
+
+/// For a test: which sector the card cannot read, if any, as a cut can leave the one that was
+/// being written.
+fn unread(settings: &Settings) -> Result<(), String> {
+    if let Some(sector) = settings.number("unread")? {
+        board::unread(sector);
     }
     Ok(())
 }

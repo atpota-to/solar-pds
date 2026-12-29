@@ -53,7 +53,7 @@ pub use oauth::{
     OauthSession, PasswordShape, SessionId, password_shape,
 };
 pub use operation::{Before, By, Copied, Here, Maker, Operation, Then};
-pub use power::{Power, PowerState};
+pub use power::{Power, PowerState, hold_writes};
 pub use served::Served;
 pub use session::{AppPassword, MAX_APP_PASSWORDS, PasswordSessions, Refreshed, random};
 pub use settle::{Done, Settled};

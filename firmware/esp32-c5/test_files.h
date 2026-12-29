@@ -36,6 +36,8 @@ uint32_t esp_rom_crc32_le(uint32_t crc, const uint8_t *from, uint32_t size);
 // `ffconf.h` names these two for what FatFs is not built with here.
 #define portTICK_PERIOD_MS 1
 typedef void *SemaphoreHandle_t;
+#define pdMS_TO_TICKS(ms) (ms)
+#define vTaskDelay(ticks) ((void)(ticks))
 
 // A place in a file has 32 bits in ESP-IDF, and `struct folder` begins with this of its own.
 struct vdir { int unused; };

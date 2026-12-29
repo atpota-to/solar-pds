@@ -30,6 +30,10 @@ pub struct CardUse {
     pub writes: u32,
     /// Sectors written.
     pub sectors_written: u32,
+    /// How large it is.
+    pub megabytes: u32,
+    /// How fast its clock is.
+    pub khz: u32,
 }
 
 /// ESP-IDF's `ESP_ERR_TIMEOUT`.
@@ -39,6 +43,9 @@ unsafe extern "C" {
     fn solarpds_card_use(out: *mut CardUse);
     fn solarpds_card_cut_after(sectors: u32, left: c_int);
     fn solarpds_card_fail(one_in: u32, times: u32);
+    fn solarpds_card_refuse(seconds: u32);
+    fn solarpds_card_unread(sector: u32);
+    fn solarpds_mend(database: *const c_char) -> bool;
     fn solarpds_restart();
     fn solarpds_save_power(sleep: bool) -> c_int;
     fn solarpds_wifi_join(
@@ -87,6 +94,28 @@ pub fn cut_after(sectors: u32, noise: Option<&str>) {
 pub fn fail(one_in: u32, times: u32) {
     // SAFETY: it sets two numbers that every command to the card looks at.
     unsafe { solarpds_card_fail(one_in, times) }
+}
+
+/// For a test: has the card take no writes for so many seconds.
+pub fn refuse(seconds: u32) {
+    // SAFETY: it sets a time that every write looks at.
+    unsafe { solarpds_card_refuse(seconds) }
+}
+
+/// For a test: has the card give an error for this sector until it is written again.
+pub fn unread(sector: u32) {
+    // SAFETY: it sets a number that every command to the card looks at.
+    unsafe { solarpds_card_unread(sector) }
+}
+
+/// Writes anew the sector of a store or its log that a cut has left unreadable, if nothing can
+/// be lost by that. Returns whether it did. Nobody may have the store open.
+pub fn mend(database: &str) -> bool {
+    let Ok(database) = CString::new(database) else {
+        return false;
+    };
+    // SAFETY: the name ends in a zero and is there until the call is over.
+    unsafe { solarpds_mend(database.as_ptr()) }
 }
 
 /// Starts the chip again, after ten seconds.

@@ -39,8 +39,10 @@ firmware/esp32-c5/on_a_board.py     # tries a real board
 
 `run.py setup` gets ESP-IDF, its compiler and the emulator in the versions of
 [`versions.toml`](../firmware/esp32-c5/versions.toml), about 4 GB, and checks their hashes.
-It is the only step that uses the internet. The emulator is started in a network of its
-own with nothing else in it, so what the firmware sends can reach nobody.
+It also has cargo get the crates, and is the only step that uses the internet: after it, a build
+in a network with nothing in it went through (run). If it is cut off, run it again. The emulator
+is started in a network of its own with nothing else in it, so what the firmware sends can reach
+nobody.
 
 The folder is a workspace of its own. Nothing in the root workspace depends on it, and the
 usual build and tests do not see it. CI does not build it.
@@ -127,7 +129,10 @@ is a layer of ours over the same FAT library that:
 - lengthens the database and its log by a megabyte at a time. FAT has no journal for its
   tables, so the fewer writes to them the better;
 - says that the card does not answer (`ENODEV`) when a read fails for good. SQLite takes the
-  usual `EIO` for a sign that the database itself is damaged.
+  usual `EIO` for a sign that the database itself is damaged;
+- keeps in memory what it was told to write and the card then refused, reads it from there, and
+  writes it before anything else once the card takes writes again. SQLite counts on what it has
+  written before it asks for a sync, and FatFs by itself would read nothing more of the file.
 
 A file can have 2 GB at most, because ESP-IDF counts places in files in 32 bits. The store's
 database is one file. The pictures and videos are files of their own.
@@ -141,9 +146,9 @@ that is there was two such writes, with no file under the name between them.
 tables and folders until the whole change is known. It writes the change to 16 sectors that
 FAT32 keeps in reserve before its tables, then where it belongs, and then marks it as done.
 If the power goes meanwhile the next start finishes the change, or finds it incomplete and
-leaves everything as it was. If the card fails meanwhile, the change is finished before
-anything else is written, and one that failed before it was whole is taken back. A computer
-sees an ordinary FAT32 card.
+leaves everything as it was. A sector that cannot be read after a cut is written first. If the
+card fails meanwhile, the change is finished before anything else is written, and one that
+failed before it was whole is taken back. A computer sees an ordinary FAT32 card.
 
 - It needs FAT32 with at least 32 reserved sectors, which is what formatting programs make.
   Without them it says so in the log and goes on without a journal.
@@ -152,9 +157,14 @@ sees an ordinary FAT32 card.
   finished if every sector has that or what it was to have. One may have neither, if it is
   something that no computer would write: the sector that was being written when the power
   went. If a computer has changed one of them, the board gives the change up, says so, and
-  leaves what the computer wrote. The file system then has the small faults that a cut leaves
-  on any FAT card, for `fsck.fat` to clear up. Starting the board once more before the card is
-  taken out avoids that.
+  leaves what the computer wrote. It does the same if the card's note of how much is free has
+  changed, and nothing of the change was in place yet or the odd sector may by now belong to
+  another file. The file system then has the small faults that a cut leaves on any FAT card,
+  for `fsck.fat` to clear up.
+- **After a cut, start the board once more before the card goes into a computer**, above all
+  before a program there repairs the file system. If the change was in place in part, such a
+  repair can give a file's room to another, and the board, which then finishes the change, gives
+  it back as well. That case is known and not solved (read, in the code).
 - FAT32 also notes how many clusters are free, and a cut can leave that wrong. After one the
   board counts them again when it needs to know.
 
@@ -172,6 +182,20 @@ tables:
 Up to 5,000 images that is little. The last row would be 10 to 25 seconds for each upload on a
 real card (estimated, at half a millisecond to one for each sector). These were counted with
 the firmware's file system on a computer.
+
+**A log that ends in the middle of a sector** (run). SQLite is built here to take a sector that
+was being written when the power went for lost (`SQLITE_POWERSAFE_OVERWRITE=0`), so it ends each
+commit on a sector of its own. After a cut its log can end in the middle of one all the same, and
+SQLite would go on from there. A second cut just then could take the last answered post with it, which
+happened once in 1,000 cards of the test below. So at each start the board has SQLite put its log
+into the database and empty it before anything is written.
+
+That sector may also be one that the card gives an error for until it is written again, and SQLite
+then refuses to open the store. [`main/mend.c`](../firmware/esp32-c5/main/mend.c) writes zeros
+there, and only if nothing of a commit comes after it in the log. In about 4 of 100 such cases it
+leaves the store as it is, because it cannot tell: an earlier write that the card refused, or a log
+that was being written over from its beginning, has left whole commits there. The board
+then says so and starts again every ten seconds. `card.py copy` brings such a store to a computer.
 
 **The card's errors** (run). A read or write that fails is tried twice more. ESP-IDF's driver
 can report a write of several sectors as good when the card has refused one of them (read, in
@@ -232,11 +256,17 @@ says that the store is damaged, takes no writes, and goes on serving whoever rea
 says so only if SQLite finds the damage twice. If anything else keeps it from opening writes,
 such as a card that fails for a while, it tries again every minute.
 
+A card can come to take no more writes and still be readable. `trials.py refused` has a card that
+was in use refuse every write for 40 seconds from the start. The server answered whoever reads,
+refused every post, and took them once the card did and the store had been looked through (run).
+A store that comes fresh from a computer needs one write before it opens, so with such a card the
+board starts again every ten seconds and serves nobody.
+
 | how it was stopped | rounds | steps written | store wrong | file system wrong |
 | --- | --- | --- | --- | --- |
 | the emulator is killed | 100 | (being measured) | 0 | 0 |
 | the card stops between two sectors | 100 | (being measured) | 0 | 0 |
-| the same, and the sector it was at is noise, or partly new and the rest noise or erased | 100 | (being measured) | 0 | 0 |
+| the same, and the sector it was at is noise, or partly new and the rest noise or erased; in some rounds it cannot be read until it is written again | 100 | (being measured) | 0 | 0 |
 | the card fails now and then, and the firmware goes on | 100 | (being measured) | 0 | 0 |
 
 `trials.py rename` goes through the operations that change a folder (renaming, deleting,
@@ -256,8 +286,25 @@ FatFs, and [`test_files.c`](../firmware/esp32-c5/test_files.c) does things with 
 opens, writes, reads, shortens, renames and deletes nine names in three folders, on cards that
 are nearly full or not. Commands to the card fail, and the power goes, as in the table above,
 sometimes again during the next start. After each start every file has to have what was last
-written and synced, and `fsck.fat` has to find nothing that does harm. (being measured). The first
-version of the journal failed that within seconds. What was wrong with it has been put right.
+written and synced, and `fsck.fat` has to find nothing that does harm. A card that takes no
+writes has to start as well, with every file to be read, and one that begins to refuse them while
+files are open has to go on giving all that was written. (being measured)
+
+[`test_sqlite.c`](../firmware/esp32-c5/test_sqlite.c) puts SQLite on top of that, built with the
+chip's options. It writes, deletes and reads back posts under the same failures and cuts. Every
+post that was told to be written has to be there after the next start, and SQLite's longer check
+has to find nothing. After a cut the sector that was being written is sometimes one that cannot be
+read. (being measured)
+
+The first version of the journal failed the first of these tests within seconds, and so did the
+second once the test had been made harder. A third passed it and still lost posts that had been
+answered, if the card had refused a write before: a reviewer's test found that, and the second test
+was written for it. What was wrong with each has been put right.
+
+To see what these tests would notice, 27 protections in the two files were taken away, one at a
+time, and both tests run without each, on up to 660 cards by itself and 300 with SQLite (x86-64).
+Without 18 of them something went wrong. Without the other nine nothing did. Either another part covers for
+those by now, or their case did not come up, so only reading the code speaks for them.
 
 None of this is a power cut. When the emulator is killed, everything that the firmware gave
 the card is on it, in order. A real card has a memory and a processor of its own. It may
@@ -301,9 +348,11 @@ there, the export passes the repository's own checker, and the Linux server open
 and gives the same answers.
 
 At each start the chip looks through the whole database, and opens writes only if SQLite finds
-nothing wrong with it. The log says `writes are open`, or `WRITES STAY CLOSED` and why.
-`/xrpc/_status` says whether they are open. It asks the directory about the accounts as well, for ten seconds at
-most, in case one has moved away, as `solarpds wake` does. Whoever reads is served meanwhile. The
+nothing wrong with it. The log says `writes are open`, or `WRITES STAY CLOSED` and why, and
+repeats that every minute with the server's name, its address, the card's size and speed and the
+time. `/xrpc/_status` says whether they are open. The chip asks the directory about the accounts
+as well, for ten seconds at most, in case one has moved away, as `solarpds wake` does, and once
+more about those with an operation on its way. Whoever reads is served meanwhile. The
 look grows with the database: at 1 to 2 MB a second, one of 100 MB takes one to two minutes on a
 card (estimated). The first start also writes the 16 MB file that is kept for a full card.
 
@@ -318,7 +367,7 @@ With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | (being measured) bytes, 47% of the 8,323,072 there is room for |
+| program in flash | (being measured) bytes, 48% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |
@@ -365,7 +414,7 @@ use the store meanwhile. `set` asks for the network, its password and the server
 writes `solarpds.txt`. `take` brings the store back for the next command, and `copy` makes a copy
 while it stays on the card. All of that has been done in turn with the emulator, on Linux (run):
 written on the chip, taken home, written at home, given a new password, put back, written on the
-chip again. [`test_card.py`](../firmware/esp32-c5/test_card.py) has 20 tests of what can go wrong
+chip again. [`test_card.py`](../firmware/esp32-c5/test_card.py) has 26 tests of what can go wrong
 on the way (run). No real card has been mounted for any of it.
 
 - Python 3.9 or later will do, if the SQLite in it is 3.37 or later. Debian 11's is not.
@@ -384,8 +433,18 @@ on the way (run). No real card has been mounted for any of it.
 one account, and relays and apps will refuse the second. `put` and `take` leave only one that
 `solarpds` or the board would open. The dated folder is a copy, with the accounts' keys in it:
 delete it, or keep it where nobody else can read it. It is asleep, and so is what `copy` makes:
-nobody can write in it before `solarpds wake`. What to do with a copy that has to be used is in
+`solarpds` writes nothing in it before `solarpds wake`. **A board does not go by that.** It opens
+writes in whatever store is on its card, since nobody is there to type `wake`. So put such a copy
+on a card only if the store that it was made of is never used again; `put` says so when it is
+given one. What to do with a copy that has to be used is in
 [power.md](power.md#after-a-copy-is-put-back).
+
+If the store on the card is damaged, or a part of it cannot be read, `take` leaves it there, and
+`copy` brings what there is of it to the computer and says where it is and what is wrong. What
+could not be read is zeros in that copy. It is as it was on the card, so it is not asleep: go on with
+it only if the board never gets that card again. If the power went while the board was writing, let
+the board start once more with the card after you have made the copy, and try `take` again: it may
+have put right what the cut left.
 
 | to do this | where |
 | --- | --- |
@@ -478,17 +537,24 @@ says why.
 
 The bar: under 60 mA, most writes under 2 seconds, and no damaged store after twenty cuts.
 
-1. **Put the firmware on it.** On any computer with Python, `pip install esptool pyserial`. Keep
-   what LilyGO has put there, which takes some minutes, and then write ours over it. PORT is
-   what appears when the board is plugged in: `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem…` on a
-   Mac, `COM3` or so on Windows.
+1. **Put the firmware on it**, from any computer with Python. `firmware/esp32-c5/run.py setup build`
+   makes `firmware/esp32-c5/build/firmware.bin`, on Linux. Do not use the one in
+   `build/tests-only`. PORT is what appears when the board
+   is plugged in: `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem…` on a Mac, `COM3` or so on Windows.
+   The third line keeps what LilyGO has put there, which takes some minutes, and the last writes
+   ours over it. In a new terminal the second line is needed again. On Windows it is
+   `board\Scripts\activate`, and the first is `python -m venv board`, with `pip install esptool
+   pyserial` after the second.
 
    ```sh
+   python3 -m venv board && board/bin/pip install esptool pyserial
+   . board/bin/activate
    esptool --port PORT read-flash 0 0x1000000 lilygo.bin
    esptool --port PORT write-flash 0 firmware.bin
    ```
 
-   If it does not connect, hold the BOOT button while plugging the board in.
+   If it does not connect, hold the BOOT button while plugging the board in. If Linux answers
+   `Permission denied`, run `sudo usermod -aG dialout $USER`, sign out and in again.
 2. **See it start without a card**, with `python -m serial.tools.miniterm PORT 115200`. It should
    say `no card answers`, and start again every ten seconds. That much shows that the chip,
    its outside RAM and the program get along. The screen stays dark.
@@ -503,8 +569,11 @@ The bar: under 60 mA, most writes under 2 seconds, and no damaged store after tw
    ```
 
    Take the card out properly, so that all of it is written.
-4. **Start it with the card.** The log should have the card's size and `20000 kHz`, an address,
-   the time, `SERVING`, and a little later `writes are open`. If it says `no card answers`, the pins in
+4. **Start it with the card**, and open the log as in step 2. What it says in the first seconds
+   is lost, since the port is there only once the board has power. Within two minutes there should
+   be a line with `SERVING`, the board's address, `writes are open`, and the card's size and speed,
+   which should be 20000 kHz. That line comes again every minute. If there is none, the board
+   starts over and over, and the log says why. If it says `no card answers`, the pins in
    `main/card.c` are the first thing to doubt.
 5. **Time the writes**, with the address from the log:
 
@@ -526,8 +595,8 @@ The bar: under 60 mA, most writes under 2 seconds, and no damaged store after tw
    ```
 
    It writes until the board is gone, and when the board is back looks for every post and image
-   that had been answered. Pull at any moment, and put it back after a few seconds. If anything
-   is missing it stops and says what.
+   that had been answered. Pull at any moment, and put it back after a few seconds. Leave the card
+   in the board between the cuts. If anything is missing it stops and says what.
 8. **Look at the card.** Start the board once more, wait for `writes are open`, unplug it, and with the
    card in the computer but not mounted run `sudo fsck.fat -n /dev/sdX1`. Then mount it and run
    `./card.py copy /media/you/CARD after`, which has SQLite look through the store and

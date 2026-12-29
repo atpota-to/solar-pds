@@ -182,8 +182,15 @@ static struct node *open_at(const char *path)
     return NULL;
 }
 
-// What makes a name goes between these two: if any of it fails, nothing of it is left. FatFs
-// leaves a folder with room it has taken and not cleared, or half a name.
+static bool is_ready(void)
+{
+    return solarpds_volume_ready() == ESP_OK;
+}
+
+static bool too_large; // whether that is why the last change failed
+
+// What makes or takes a name goes between these two: if any of it fails, nothing of it is left.
+// FatFs leaves a folder with room it has taken and not cleared, or half a name.
 static FRESULT begin(void)
 {
     return solarpds_volume_hold() == ESP_OK ? FR_OK : FR_DISK_ERR;
@@ -195,9 +202,35 @@ static FRESULT end(FRESULT res)
         res = FR_DISK_ERR;
     }
     if (res != FR_OK) {
-        solarpds_volume_undo();
+        too_large = solarpds_volume_undo();
     }
     return res;
+}
+
+static FRESULT open_file(const char *path, BYTE how, FIL **out);
+static FRESULT close_for_good(FIL *file);
+static FRESULT shorten(FIL *file, FSIZE_t end);
+
+// Deletes a file or an empty folder. If that is too much for one change, since each cluster it
+// has is a part of it, a file is emptied first, and an empty one is left if the rest fails. A
+// folder loses its name first.
+static FRESULT delete(const char *path)
+{
+    FRESULT res = begin();
+    too_large = false;
+    if (res == FR_OK) {
+        res = end(f_unlink(path));
+    }
+    if (res == FR_OK || !too_large) {
+        return res;
+    }
+    FIL *file;
+    if (open_file(path, FA_OPEN_EXISTING, &file) != FR_OK) {
+        return f_unlink(path);
+    }
+    res = shorten(file, 0);
+    close_for_good(file);
+    return res == FR_OK ? delete(path) : res;
 }
 
 // A number for the file at `path`: the same each time it is asked for, and never that of
@@ -281,6 +314,9 @@ static int look_up(const char *path, struct stat *st)
 
 static FRESULT write_in(FIL *file, const void *from, UINT size, UINT *put)
 {
+    if (!is_ready()) {
+        return FR_DISK_ERR;
+    }
     FSIZE_t before = f_size(file);
     bool modified = file->flag & FA_MODIFIED;
     FRESULT res = f_write(file, from, size, put);
@@ -295,22 +331,43 @@ static FRESULT write_in(FIL *file, const void *from, UINT size, UINT *put)
 // `f_sync`, which takes a file for settled even if it could not write its folder entry.
 static FRESULT sync_entry(FIL *file)
 {
-    FRESULT res = f_sync(file);
+    FRESULT res = !(file->flag & FA_MODIFIED) || is_ready() ? f_sync(file) : FR_DISK_ERR;
     if (res != FR_OK) {
         file->flag |= FA_MODIFIED;
     }
     return res;
 }
 
+// Puts aside the sector that is still to be written of a file, once the card has failed. FatFs
+// would write it before it reads anything else of that file, so of a card that takes no more
+// writes nothing could be read. It must not be lost: a write before this one may have put its
+// end there and been told that it is written. SQLite then goes by that until the next sync.
+static void put_aside(FIL *file)
+{
+    if ((file->flag & FA_DIRTY) && solarpds_volume_owe(file->buf, file->sect)) {
+        file->flag &= (BYTE)~FA_DIRTY;
+        file->fptr = 0;
+        file->sect = 0;
+    }
+}
+
 static FRESULT settle(FIL *file)
 {
-    if (!(file->flag & FA_MODIFIED) && (file->flag & FA_DIRTY)) {
-        if (disk_write(file->obj.fs->pdrv, file->buf, file->sect, 1) != RES_OK) {
-            return FR_DISK_ERR;
+    FRESULT res = !solarpds_volume_owes() || is_ready() ? FR_OK : FR_DISK_ERR;
+    if (res == FR_OK && !(file->flag & FA_MODIFIED) && (file->flag & FA_DIRTY)) {
+        if (disk_write(file->obj.fs->pdrv, file->buf, file->sect, 1) == RES_OK) {
+            file->flag &= (BYTE)~FA_DIRTY;
+        } else {
+            res = FR_DISK_ERR;
         }
-        file->flag &= (BYTE)~FA_DIRTY;
     }
-    return sync_entry(file);
+    if (res == FR_OK) {
+        res = sync_entry(file);
+    }
+    if (res != FR_OK) {
+        put_aside(file);
+    }
+    return res;
 }
 
 // After an error of the card FatFs refuses everything with that file until it is opened
@@ -329,9 +386,14 @@ static void forgive(FIL *file)
 
 // Closes a file and gives its buffer back, whatever the card says: FatFs would keep the file
 // locked until the next start. What cannot be written is given up, the data before the entry.
+// If the card takes no writes FatFs must not begin with the entry: it would read no other
+// folder and no table before that is written.
 static FRESULT close_for_good(FIL *file)
 {
     FRESULT res = settle(file);
+    if (!is_ready()) {
+        file->flag &= (BYTE)~(FA_MODIFIED | FA_DIRTY);
+    }
     if (f_close(file) != FR_OK) {
         file->flag &= (BYTE)~FA_DIRTY;
         if (f_close(file) != FR_OK) {
@@ -352,7 +414,7 @@ static FRESULT let_go(struct node *node)
     FRESULT res = node->is_dir ? FR_OK : close_for_good(node->file);
     node->file = NULL;
     if (node->gone) {
-        f_unlink(node->path);
+        delete(node->path);
     }
     return res;
 }
@@ -467,12 +529,12 @@ static FRESULT rename_file(const char *from, const char *to)
         if (new && !other) {
             close_for_good(new);
             if (made) {
-                f_unlink(to);
+                delete(to);
             }
         }
         if (kept) {
             close_for_good(kept);
-            f_unlink(aside);
+            delete(aside);
         }
         return res;
     }
@@ -486,14 +548,16 @@ static FRESULT rename_file(const char *from, const char *to)
         // This gives up the clusters that the file in hand has, so it is handed those.
         old->obj.sclust = theirs.first;
         old->obj.objsize = theirs.size ? theirs.size : 1;
-        f_truncate(old);
+        if (is_ready()) {
+            f_truncate(old);
+        }
         old->obj.sclust = 0;
         old->obj.objsize = 0;
         old->flag &= (BYTE)~FA_MODIFIED;
     }
     close_for_good(old);
-    if (f_unlink(from) != FR_OK) {
-        f_unlink(from); // the data is elsewhere by now, so there is no way back
+    if (delete(from) != FR_OK) {
+        delete(from); // the data is elsewhere by now, so there is no way back
     }
     if (mover) {
         mover->file = new;
@@ -509,7 +573,7 @@ static FRESULT remove_name(const char *path)
 {
     struct node *node = open_at(path);
     if (!node || node->is_dir) {
-        return f_unlink(path);
+        return delete(path);
     }
     char aside[NAME];
     snprintf(aside, sizeof aside, GONE "/%u", ++gone_so_far);
@@ -527,7 +591,7 @@ static FRESULT remove_name(const char *path)
 static FRESULT shorten(FIL *file, FSIZE_t end)
 {
     forgive(file);
-    FRESULT res = f_lseek(file, end);
+    FRESULT res = is_ready() ? f_lseek(file, end) : FR_DISK_ERR;
     if (res == FR_OK) {
         FSIZE_t size = file->obj.objsize;
         DWORD first = file->obj.sclust;
@@ -537,6 +601,9 @@ static FRESULT shorten(FIL *file, FSIZE_t end)
         res = f_sync(file);
         file->obj.objsize = size;
         file->obj.sclust = first;
+        if (res == FR_OK && !is_ready()) {
+            res = FR_DISK_ERR;
+        }
         if (res != FR_OK) {
             file->flag |= FA_MODIFIED; // the entry has to say again what is so
         }
@@ -544,7 +611,13 @@ static FRESULT shorten(FIL *file, FSIZE_t end)
     if (res == FR_OK) {
         res = f_truncate(file);
     }
-    return res == FR_OK ? sync_entry(file) : res;
+    if (res == FR_OK) {
+        res = sync_entry(file);
+    }
+    if (res != FR_OK) {
+        put_aside(file);
+    }
+    return res;
 }
 
 // Fills the file with zeros from its end up to `end`: a file made longer reads as zeros
@@ -721,6 +794,14 @@ static ssize_t move(struct handle *handle, void *to, const void *from, size_t si
             if (got < want) {
                 break;
             }
+        }
+    }
+    if (res != FR_OK && (node->file->flag & FA_DIRTY)) {
+        put_aside(node->file);
+        if (!from && !(node->file->flag & FA_DIRTY)) {
+            // That may be all that was in the way of the rest.
+            ssize_t more = move(handle, (uint8_t *)to + moved, NULL, size - moved, at + moved);
+            return more >= 0 ? moved + more : moved ? moved : more;
         }
     }
     if (from) {
@@ -928,6 +1009,9 @@ static int set_length(struct handle *handle, off_t length)
         if (res == FR_DENIED) {
             return ENOSPC;
         }
+        if (res != FR_OK) {
+            put_aside(node->file);
+        }
     } else if (length < f_size(node->file)) {
         res = shorten(node->file, length);
     }
@@ -971,7 +1055,7 @@ static int files_rmdir(void *ctx, const char *path)
         struct stat st;
         error = look_up(card, &st);
         if (!error) {
-            FRESULT res = S_ISDIR(st.st_mode) ? f_rmdir(card) : FR_OK;
+            FRESULT res = S_ISDIR(st.st_mode) ? delete(card) : FR_OK;
             // The one thing FatFs refuses here for is that there is something in it.
             error = !S_ISDIR(st.st_mode) ? ENOTDIR : res == FR_DENIED ? ENOTEMPTY : errno_of(res);
             struct node *node = error ? NULL : open_at(card);
@@ -1137,7 +1221,7 @@ static FRESULT empty_gone(void)
             break;
         }
         snprintf(path, sizeof path, GONE "/%s", info.fname);
-        f_unlink(path);
+        delete(path);
     }
     f_closedir(&dir);
     return res;
@@ -1153,8 +1237,8 @@ esp_err_t solarpds_files_start(const char *at)
     }
     FRESULT res = empty_gone();
     if (res != FR_OK) {
+        // A card that takes no writes any more can still be read.
         ESP_LOGE(TAG, "the card's /gone cannot be made or emptied: %d", res);
-        return ESP_FAIL;
     }
     return esp_vfs_register_fs(at, &ops, ESP_VFS_FLAG_CONTEXT_PTR | ESP_VFS_FLAG_STATIC, NULL);
 }

@@ -11,12 +11,30 @@
 
 use crate::{Error, Store, rev_column};
 use rusqlite::{Connection, OptionalExtension};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// What [`hold_writes`] was told last.
+static HELD: AtomicBool = AtomicBool::new(false);
+
+/// Keeps writes closed in this program whatever the store says, or stops doing so. For a
+/// microcontroller, whose card can refuse to have it written down that they are closed and take
+/// other writes a moment later. It does nothing where other programs can write as well.
+pub fn hold_writes(held: bool) {
+    HELD.store(held, Ordering::SeqCst);
+}
+
+fn are_held() -> bool {
+    crate::LONE && HELD.load(Ordering::SeqCst)
+}
 
 /// Refuses a change to the repo while writes are closed. Looked at inside
 /// the caller's own transaction, under the write lock, so that a change
 /// that begins after `wind-down` has closed writes is refused, and one
 /// that began before is finished, and checkpointed, first.
 pub(crate) fn open_for_writes(conn: &Connection) -> Result<(), Error> {
+    if are_held() {
+        return Err(Error::WritesClosed);
+    }
     let closed: Option<String> = conn
         .prepare_cached(
             "SELECT state FROM power WHERE id = 1 AND state IN ('winding-down', 'waking', 'asleep')",
@@ -127,6 +145,14 @@ pub(crate) fn newest_written(conn: &Connection) -> Result<Option<u64>, Error> {
 impl Store {
     /// The power state: awake, if the store has never been told.
     pub fn power(&self) -> Result<Power, Error> {
+        let mut power = self.power_kept()?;
+        if are_held() && power.state.writes_open() {
+            power.state = PowerState::Waking;
+        }
+        Ok(power)
+    }
+
+    fn power_kept(&self) -> Result<Power, Error> {
         let row: Option<PowerRow> = self
             .conn
             .prepare_cached("SELECT state, retry_after, since, boot FROM power WHERE id = 1")?

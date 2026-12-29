@@ -7,8 +7,10 @@ With no word it does all three. Each can be named by itself:
 
     setup   gets ESP-IDF, its compiler, its Python packages and the emulator, in the
             versions of `versions.toml` and `python.txt`, and looks at the hashes of
-            all but the Python packages. About 4 GB, in the folder `SOLARPDS_ESP` names or `.espressif` here. What is
-            there already is left. This is the only step that uses the internet.
+            all but the Python packages. About 4 GB, in the folder `SOLARPDS_ESP`
+            names or `.espressif` here. Also has cargo get the crates. What is there
+            already is left, and if this was cut off, the next one gets the rest. This
+            is the only step that uses the internet.
     build   makes `build/firmware.bin`, all that goes into the chip's flash, and says how
             large the parts are.
     boot    makes an empty card, starts the firmware in the emulator and waits until it
@@ -126,21 +128,31 @@ def setup():
     os.makedirs(TOOLS, exist_ok=True)
     idf = wanted["esp-idf"]
     if not os.path.isdir(IDF):
-        run(["git", "clone", "--depth", "1", "--branch", idf["tag"], "--recurse-submodules",
-             "--shallow-submodules", idf["url"], IDF])
+        # It has its name only once all of it is there, since git cannot go on with one that was
+        # cut off.
+        part = IDF + ".part"
+        shutil.rmtree(part, ignore_errors=True)
+        run(["git", "clone", "--depth", "1", "--branch", idf["tag"], idf["url"], part])
+        run(["git", "-C", part, "submodule", "update", "--init", "--recursive", "--depth", "1"])
+        os.rename(part, IDF)
     commit = run(["git", "-C", IDF, "rev-parse", "HEAD"], stdout=subprocess.PIPE, text=True)
     if commit.stdout.strip() != idf["commit"]:
         sys.exit(f"{IDF} is at {commit.stdout.strip()} and not at {idf['commit']}")
 
-    if not os.path.isdir(VENV):
-        run([sys.executable, "-m", "venv", VENV])
-        run([os.path.join(VENV, "bin", "pip"), "install", "--quiet", "--no-deps", "-r",
-             os.path.join(HERE, "python.txt")])
+    python = os.path.join(VENV, "bin", "python")
+    if not os.path.exists(python) or subprocess.run([python, "-m", "pip", "--version"],
+                                                    stdout=subprocess.DEVNULL).returncode != 0:
+        run([sys.executable, "-m", "venv", "--clear", VENV])
+    run([python, "-m", "pip", "install", "--quiet", "--no-deps", "-r",
+         os.path.join(HERE, "python.txt")])
     env = {**os.environ, "IDF_PATH": IDF, "IDF_TOOLS_PATH": os.path.join(TOOLS, "tools")}
-    run([os.path.join(VENV, "bin", "python"), os.path.join(IDF, "tools", "idf_tools.py"),
-         "--non-interactive", "install", f"--targets={CHIP}", *idf["tools"]], env=env)
+    run([python, os.path.join(IDF, "tools", "idf_tools.py"), "--non-interactive", "install",
+         f"--targets={CHIP}", *idf["tools"]], env=env)
     get_emulator(wanted["emulator"])
-    run(["rustup", "component", "add", "rust-src", "--toolchain", rust()])
+    run(["rustup", "toolchain", "install", rust(), "--profile", "minimal", "--component", "rust-src"])
+    # As in `build`: without this it leaves out what the standard library is made with.
+    run(["cargo", f"+{rust()}", "fetch", "--locked"], cwd=os.path.join(HERE, "app"),
+        env={**os.environ, "RUSTC_BOOTSTRAP": "1"})
 
 
 def get_emulator(wanted):

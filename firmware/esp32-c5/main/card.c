@@ -13,6 +13,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
@@ -50,6 +51,8 @@ static int cut_leaves;     // how the last of them is left: an `enum solarpds_le
 static uint32_t fail_one_in; // for a test: how seldom a transfer fails; 0 for never
 static uint32_t fail_times;  // how many fail in a row
 static uint32_t failing;     // how many of those are still to come
+static uint32_t unread;      // for a test: a sector that cannot be read until it is written, or 0
+static int64_t refuse_until; // for a test: until when nothing is written, in us since the start
 
 // Every command to the card goes through here, for two reasons.
 //
@@ -105,6 +108,9 @@ esp_err_t solarpds_card_read(uint8_t *to, uint32_t sector, unsigned count)
 {
     use.reads++;
     use.sectors_read += count;
+    if (unread && unread >= sector && unread - sector < count) {
+        return ESP_FAIL;
+    }
     return transfer(to, NULL, sector, count);
 }
 
@@ -120,8 +126,10 @@ static void cut(const uint8_t *from, uint32_t sector, unsigned whole)
     if (cut_leaves != LEFT_AS_IT_WAS) {
         size_t good = cut_leaves == LEFT_TORN ? 32 * (1 + esp_random() % 15) : 0;
         memcpy(spoilt, from + whole * SECTOR, good);
-        if (cut_leaves == LEFT_TORN && esp_random() % 2) {
-            memset(spoilt + good, 0xff, sizeof spoilt - good);
+        uint32_t rest = cut_leaves == LEFT_TORN ? esp_random() % 3 : 0;
+        if (rest) {
+            // Flash that has been erased is all ones on some cards and all zeros on others.
+            memset(spoilt + good, rest == 1 ? 0xff : 0, sizeof spoilt - good);
         } else {
             esp_fill_random(spoilt + good, sizeof spoilt - good);
         }
@@ -136,6 +144,9 @@ static void cut(const uint8_t *from, uint32_t sector, unsigned whole)
 
 esp_err_t solarpds_card_write(const uint8_t *from, uint32_t sector, unsigned count)
 {
+    if (esp_timer_get_time() < refuse_until) {
+        return ESP_FAIL;
+    }
     use.writes++;
     use.sectors_written += count;
     if (cut_after) {
@@ -144,7 +155,11 @@ esp_err_t solarpds_card_write(const uint8_t *from, uint32_t sector, unsigned cou
         }
         cut_after -= count;
     }
-    return transfer(NULL, from, sector, count);
+    esp_err_t error = transfer(NULL, from, sector, count);
+    if (error == ESP_OK && unread >= sector && unread - sector < count) {
+        unread = 0;
+    }
+    return error;
 }
 
 uint32_t solarpds_card_sectors(void)
@@ -207,8 +222,9 @@ esp_err_t solarpds_card_start(void)
     ESP_RETURN_ON_FALSE(found.csd.sector_size == SECTOR, ESP_ERR_NOT_SUPPORTED, TAG, "its sectors");
     card = &found;
     hold_in_sleep();
-    ESP_LOGI(TAG, "%llu MB, %d kHz", (unsigned long long)found.csd.capacity * SECTOR / 1000000,
-             found.real_freq_khz);
+    use.megabytes = (unsigned long long)found.csd.capacity * SECTOR / 1000000;
+    use.khz = found.real_freq_khz;
+    ESP_LOGI(TAG, "%lu MB, %lu kHz", use.megabytes, use.khz);
     return ESP_OK;
 }
 
@@ -221,6 +237,16 @@ void solarpds_card_fail(uint32_t one_in, uint32_t times)
 {
     fail_times = times;
     fail_one_in = one_in;
+}
+
+void solarpds_card_unread(uint32_t sector)
+{
+    unread = sector;
+}
+
+void solarpds_card_refuse(uint32_t seconds)
+{
+    refuse_until = esp_timer_get_time() + seconds * 1000000LL;
 }
 
 void solarpds_card_cut_after(uint32_t sectors, int left)
