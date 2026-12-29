@@ -381,10 +381,18 @@ fn whoever_is_switched_on_without_a_handle_is_told() {
     let visitor = Visitor::new(&scene, &server, &did);
     stuck(&scene, &visitor, "ada.example.org");
     let args = |did| ["plc", "change", "s.db", did, "--handle", "ada.example.org"];
-    scene.run(&args(&other)).stopped(&[
+    let has_asked = [
         "has asked for the handle ada.example.org",
         "`solarpds plc change` with `--close`",
-    ]);
+    ];
+    scene.run(&args(&other)).stopped(&has_asked);
+    let create = ["create-account", "s.db", "--handle", "ada.example.org"];
+    let more = ["--hostname", "here.test", "--any-handle"];
+    let asked = scene.plc.ledger().all().len();
+    scene
+        .run(&[&create[..], &more].concat())
+        .stopped(&has_asked);
+    assert_eq!(scene.plc.ledger().all().len(), asked);
     let names = |state: &mut State| state.also_known_as = vec!["at://ada.example.org".into()];
     scene.owner_does(&other, names);
     scene.posts(How::Usual);
@@ -392,6 +400,8 @@ fn whoever_is_switched_on_without_a_handle_is_told() {
     their.made("off", "");
     their.made("on", "");
     is_now(&scene, &other, "ada.example.org");
+    // Whoever has it can still have it said again, although the first still asks for it.
+    scene.run(&args(&other)).done();
     visitor.made("off", "");
     let says = visitor.made("on", "");
     assert!(

@@ -300,7 +300,8 @@ pub(crate) fn handle_free(store: &Store, handle: Option<&str>, did: &str) -> Res
             "another account here, {}, has the handle {handle}",
             other.did
         )),
-        _ => {
+        Some(_) => Ok(()),
+        None => {
             for (whose, operation) in store.operations().map_err(|e| e.to_string())? {
                 let Some(operation) = operation.filter(|_| whose != did) else {
                     continue;

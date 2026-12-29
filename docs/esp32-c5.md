@@ -405,7 +405,7 @@ With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | 4,063,312 bytes, 49% of the 8,323,072 there is room for |
+| program in flash | 4,063,232 bytes, 49% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |

@@ -16,6 +16,7 @@ use solarpds_drisl::Cid;
 use solarpds_store::{CopyMade, Error, PowerState, RecordWrite, Store};
 use std::collections::BTreeSet;
 use std::fs::{self, Permissions};
+use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -587,6 +588,42 @@ fn a_first_copy_that_was_cut_off_is_not_gone_on_with_by_an_older_store() {
     assert_eq!(files(&stick), has);
     copy(&store, &stick, START + 4).unwrap();
     assert!(!files(&stick).iter().any(|name| name.contains("begun")));
+}
+
+/// Nobody can look then whether the mark is there, and it is once the stick is back.
+#[test]
+fn a_first_copy_whose_stick_went_away_is_gone_on_with() {
+    let (dir, store, stick) = begin("went-away");
+    let mut all = [1, 2, 3].map(|n| upload(&store, DID, &[0x89, n]));
+    // As they are brought.
+    all.sort_by_key(|cid| Cid::parse(cid).unwrap().as_bytes().to_vec());
+    // The copy waits at the second until somebody writes here.
+    let second = dir.file(&format!("box/s.db.blobs/{DID}/{}", all[1]));
+    let bytes = fs::read(&second).unwrap();
+    fs::remove_file(&second).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&second).status();
+    assert!(made.unwrap().success());
+    let (copying, away) = (
+        store.copies().unwrap().begin(&stick).unwrap(),
+        dir.file("away"),
+    );
+    std::thread::scope(|scope| {
+        let copy = scope.spawn(|| copying.run(START));
+        let mut waits = fs::OpenOptions::new().write(true).open(&second).unwrap();
+        fs::rename(&stick, &away).unwrap();
+        waits.write_all(&bytes).unwrap();
+        drop(waits);
+        copy.join().unwrap().unwrap_err();
+    });
+    fs::rename(&away, &stick).unwrap();
+    assert!(files(&stick).iter().any(|name| name.ends_with(&all[0])));
+
+    fs::remove_file(&second).unwrap();
+    fs::write(&second, &bytes).unwrap();
+    let day = 86_400_000_000;
+    assert_eq!(store.clear_unused_blobs(START + day).unwrap(), 3);
+    copy(&store, &stick, START + day).unwrap();
+    assert_eq!(files(&stick), BTreeSet::from(["s.db".to_owned()]));
 }
 
 /// Another store that finds nothing yet but the mark has its copy there.

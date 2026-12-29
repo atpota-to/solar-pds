@@ -377,16 +377,14 @@ impl Copying {
         let partial = with(&self.to, ".partial");
         let file = private(&partial)
             .map_err(|why| refused(format!("{} cannot be made: {why}", partial.display())))?;
-        let is_there = Cell::new(false);
-        let made = self.copy((&file, &partial), &blobs, now_micros, &is_there);
+        let is_known = Cell::new(false);
+        let made = self.copy((&file, &partial), &blobs, now_micros, &is_known);
         if made.is_err() {
             let _ = fs::remove_file(&partial);
             let _ = fs::remove_file(with(&partial, "-journal"));
             // There is none from then. A store that is about to sleep is left alone, and so is
-            // what is known of one that may be in its place: a share can lose the answer. A first
-            // one that was begun is known by its time as well.
-            let is_begun = blobs.join(self.of.mark(now_micros)).exists();
-            if !is_there.get() && !is_begun && self.stop.check().is_ok() {
+            // what is known of one that may be in its place: a share can lose the answer.
+            if !is_known.get() && self.stop.check().is_ok() {
                 let _ = self.note(now_micros, false);
             }
         }
@@ -419,13 +417,14 @@ impl Copying {
         Ok(write.commit()?)
     }
 
-    /// `is_there` is set once the new one may be in the place of the one before.
+    /// `is_known` is set once something may be there that goes by this time: the mark of a first
+    /// one, or the new one in the place of the one before.
     fn copy(
         &self,
         (held, partial): (&File, &Path),
         blobs: &Path,
         now: u64,
-        is_there: &Cell<bool>,
+        is_known: &Cell<bool>,
     ) -> Result<CopyMade, Error> {
         // One that was cut off may have left a journal, which would be taken for this one's.
         let _ = fs::remove_file(with(partial, "-journal"));
@@ -456,7 +455,7 @@ impl Copying {
 
         // One that goes by the time of another is not to be told from it.
         let mark = (since == now).then(|| self.of.mark(now));
-        let (files, damaged) = self.bring(&copy, blobs, mark)?;
+        let (files, damaged) = self.bring(&copy, blobs, mark, is_known)?;
         self.stop.check()?;
         held.sync_all()?;
         if !still_named(held, partial) {
@@ -467,7 +466,7 @@ impl Copying {
         }
         let meta = held.metadata()?;
         let (is_beside, is_open) = seen(&meta, &self.of.store)?;
-        is_there.set(true);
+        is_known.set(true);
         fs::rename(partial, &self.to)?;
         if let Some(folder) = self.to.parent() {
             sync_folder(folder);
@@ -550,6 +549,7 @@ impl Copying {
         copy: &Connection,
         blobs: &Path,
         mark: Option<String>,
+        is_known: &Cell<bool>,
     ) -> Result<(u64, Vec<PathBuf>), Error> {
         let (mut files, mut damaged) = (0, Vec::new());
         // Not on the stack.
@@ -573,6 +573,9 @@ impl Copying {
                 not_led_away(blobs, &self.of.store)?;
                 if folder.is_none() && is_none(&self.to) {
                     if let Some(mark) = &mark {
+                        // Whether it is there may not be to be seen when this fails: the stick is
+                        // gone then, and comes back.
+                        is_known.set(true);
                         private(&blobs.join(mark))?;
                         sync_folder(blobs);
                     }

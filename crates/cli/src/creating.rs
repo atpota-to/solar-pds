@@ -31,7 +31,7 @@
 )]
 mod tests;
 
-use crate::moving::{say, typed, writes_open};
+use crate::moving::{handle_free, say, typed, writes_open};
 use crate::owner::name_first;
 use crate::{USAGE, check_hostname, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::Value;
@@ -236,6 +236,7 @@ impl Asked<'_> {
         let (begun, again) = match mine {
             Some(begun) => (begun, true),
             None => {
+                handle_free(&store, Some(handle), "")?;
                 self.is_nobodys(names)?;
                 self.begin(&store)?
             }

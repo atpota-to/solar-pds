@@ -1465,8 +1465,9 @@ def on_the_settings_page(page, account, connection, world, made):
 
     def change(what, new="", **more):
         said = page(path, ticket=value(page(path), "ticket"), do=what, new=new, **more)
-        if 'role="alert"' in said:
-            wrong.append(f"{what}: {re.sub('<[^>]*>', '', said.split('role="alert"')[1])[:300]}")
+        _, is_refused, why = said.partition('role="alert"')
+        if is_refused:
+            wrong.append(f"{what}: {re.sub('<[^>]*>', '', why)[:300]}")
         return said
 
     def is_active():
