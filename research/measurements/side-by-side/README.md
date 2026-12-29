@@ -6,12 +6,16 @@ next to eleven other PDSs, the reference among them. Every server got the same
 a time.
 
 Measured on 28 December 2026. Solar PDS is the static x86-64 build of commit
-f9eb882; what has come since is a mend to one test, and documents. Three rounds
-each, in a new random order every round, each from a fresh copy of the server's
-folder. The tables have the median of the three. The table for a machine that
-says it has 1 GB has two rounds and the mean of them. It is the second
-measurement, and [what is different from the first](#what-changed-since-the-first-measurement)
-is further down.
+f9eb882, on 29 December too. Two changes to the server have come since and are not
+measured here: what it writes by itself waits in another way, and its pages show how
+full the battery is and a line of one's own. Three rounds each, in a new random order
+every round, each from a fresh copy of the server's folder. The tables have the median
+of the three. The table for a machine that says it has 1 GB has two rounds and the mean
+of them. The two tables about a server that is left alone are of two runs on 29
+December, in which every server had one turn and all of them ran at the same time. It
+is the second measurement, and
+[what is different from the first](#what-changed-since-the-first-measurement) is
+further down.
 
 **What this cannot say.** The machine is an x86-64 virtual machine (Intel Xeon,
 2.1 GHz, 4 processors, 16 GB of memory) and not a Raspberry Pi. No power was
@@ -40,7 +44,13 @@ tie.
   wake once in 20 seconds. zds wakes about once in three seconds, the reference
   1.4 times a second, most others 2 to 41 times, and vlpds with its MinIO 1,300
   times. This is what Solar PDS is held to by its own checks, so it is no
-  surprise that it does well here.
+  surprise that it does well here. Those 20 seconds begin some ten after the load.
+  On 29 December the servers were looked at again, for fifteen minutes that began three
+  minutes after the last request. Then pds.js woke once in eight seconds, not 3.4 times
+  a second, and vlpds 840 times a second, not 1,300. With four readers that each ping
+  every thirty seconds, as Bluesky's relay does, nobody is quite at rest: Solar PDS and
+  millipds use 0.02 ms of processor time a second, zds and pds.js 0.1, the reference 1.2
+  and vlpds with its MinIO 20.
 - **One client at a time.** Solar PDS, zds and Cocoon answer a record, a page of
   100 posts, a proof and a picture in under a millisecond, millipds in 0.3 to 1.8
   and the reference in 1 to 3. An upload of 1 MB takes Solar PDS 5.2 ms, Cocoon 4.3
@@ -152,6 +162,61 @@ size table they are a twentieth, or a fortieth, larger than they look.
 After the plus sign is what runs beside the server: MinIO, or PostgreSQL. The other
 columns have it included: about 490 of vlpds's 1,316 wake-ups are MinIO's, and half
 of Tranquil's 41 are PostgreSQL's. A wake-up is a context switch of any thread.
+
+### Left alone for longer
+
+| server | processor, ms a second | wake-ups a second | processor with four readers that ping, ms a second | its lowest and highest minute | wake-ups a second then |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Solar PDS** | 0.00 | 0.00 | 0.02 | 0.02 to 0.03 | 0.14 |
+| reference 0.7.3 | 0.81 | 1.34 | 1.18 | 0.83 to 3.55 | 1.72 |
+| zds 0.31.12 | 0.10 | 0.40 | 0.11 | 0.10 to 0.14 | 0.94 |
+| Cocoon 0.17.1 | 0.54 | 10.1 | 0.65 | 0.55 to 0.76 | 16.1 |
+| Cocoon, full sync | 0.48 | 8.15 | 0.67 | 0.62 to 0.73 | 15.5 |
+| vlpds 1.5.1 | 20.4 | 838 | 19.9 | 18.2 to 22.4 | 636 |
+| Tranquil 0.10.0, Postgres | 2.26 | 32.5 | 2.63 | 2.14 to 3.36 | 34.8 |
+| Tranquil 0.10.0, own store | 0.74 | 15.2 | 0.82 | 0.78 to 0.87 | 15.3 |
+| rsky 1.16.0 | 0.55 | 8.41 | 0.58 | 0.55 to 0.62 | 8.58 |
+| atproto-crates 0.16.0-rc.2 | 0.34 | 8.57 | 0.39 | 0.36 to 0.44 | 8.66 |
+| Pegasus 95bb2c2 | 0.42 | 20.0 | 0.46 | 0.43 to 0.50 | 20.1 |
+| pds.js 2.5.2 | 0.02 | 0.13 | 0.10 | 0.06 to 0.44 | 0.38 |
+| rustproto 0.4.0 | 0.65 | 2.25 | 2.03 | 1.91 to 2.25 | 6.83 |
+| millipds faf0c36 | 0.00 | 0.00 | 0.02 | 0.02 to 0.03 | 0.13 |
+
+Measured on 29 December, all fourteen at once on the same two processors, once each.
+The first two columns are fifteen minutes with one silent reader of the firehose,
+begun three minutes after the last request. The others are ten minutes with four
+readers that each ping the server every thirty seconds, as Bluesky's relay does, two
+minutes after a fresh start and three seconds of reading, so the pings are not the
+only difference. MinIO and PostgreSQL are included. Ten milliseconds a second would be
+one per cent of a processor. millipds did not answer the pings.
+
+### Processor time for a request that comes by itself, ms
+
+| server | a record | 100 posts | a record with its proof | the session | 1 MB picture | upload of 1 MB | a post | a timeline |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Solar PDS** | 0.25 | 0.53 | 0.52 | 0.28 | 1.05 | 3.58 | 2.35 | 0.69 |
+| reference 0.7.3 | 4.16 | 14.2 | 14.8 | 2.78 | 13.5 | 13.6 | 28.7 | 8.12 |
+| zds 0.31.12 | 0.57 | 0.79 | 0.48 | 0.57 | 0.67 | 1.89 | 1.61 | 0.88 |
+| Cocoon 0.17.1 | 0.49 | 0.67 | 1.01 | 0.57 | 1.40 | 5.79 | 2.81 | - |
+| Cocoon, full sync | 0.55 | 0.69 | 1.44 | 0.63 | 1.42 | 4.59 | 2.54 | - |
+| vlpds 1.5.1 | lost in the rest | 5.91 | lost in the rest | lost in the rest | 1.00 | 8.51 | 3.57 | 0.60 |
+| Tranquil 0.10.0, Postgres | 1.60 | 2.75 | 3.71 | 2.35 | 2.08 | 8.23 | 21.5 | - |
+| Tranquil 0.10.0, own store | 0.77 | 1.96 | 1.52 | 1.02 | 1.23 | 5.73 | 26.6 | - |
+| rsky 1.16.0 | 0.95 | 40.2 | 2.51 | 0.90 | 11.3 | 9.12 | 13.4 | - |
+| atproto-crates 0.16.0-rc.2 | 1.56 | 13.5 | 6.38 | 1.13 | 2.45 | 5.69 | 11.7 | - |
+| Pegasus 95bb2c2 | 1.62 | 2.83 | 3.14 | 1.58 | 7.64 | 11.9 | 7.79 | - |
+| pds.js 2.5.2 | 1.19 | 3.17 | 139 | 1.43 | 7.87 | 8.99 | 10.6 | 6.83 |
+| rustproto 0.4.0 | 2.05 | 2.16 | 148 | 2.83 | 2.44 | 5.24 | 167 | - |
+| millipds faf0c36 | 1.11 | 2.73 | 2.52 | 1.25 | 3.43 | 7.30 | 5.47 | 2.26 |
+
+From the first of the two runs of 29 December: one client, half a second between two
+requests, and up to three servers busy at a time, but for the first half-minute, when
+Solar PDS, zds and Cocoon were asked while the others were still starting. What the
+server uses at rest in that time is taken out. At vlpds that is ten milliseconds for
+each request, more than some of them cost, so its other figures here can be out by a
+millisecond or two. Most requests cost more by themselves than among many, whose
+figures are in the table of [processor time](#processor-time-for-a-request-ms). A
+dash: not asked.
 
 ### One client at a time, ms at the median
 
@@ -565,6 +630,16 @@ ALL="ours ours=again reference cocoon cocoon_full rsky rustproto vlpds pdsjs zds
 python3 many.py results/main.jsonl 3 41 $ALL
 python3 many.py results/slow.jsonl 3 51 $ALL -- --sync-ms 5
 MEM_MB=1024 python3 many.py results/small.jsonl 2 61 reference pdsjs
+i=0; EACH="reference ours zds cocoon cocoon_full vlpds tranquil \
+    tranquil_store rsky crates pegasus pdsjs rustproto millipds"
+for s in $EACH; do
+  ./netns.sh python3 round.py $s --quiet $((i % 3)) --idle 900 > work/quiet-$s.json &
+  i=$((i + 1)); sleep 2
+done; wait; for s in $EACH; do cat work/quiet-$s.json; done > results/quiet.jsonl
+for s in $EACH; do
+  ./netns.sh python3 round.py $s --quiet r$s --rest-only --readers 4 --ping 30 --idle 600 \
+      > work/relays-$s.json & sleep 3
+done; wait; for s in $EACH; do cat work/relays-$s.json; done > results/relays.jsonl
 (cd floor && go build -o floor . && ../netns.sh python3 floor.py) > results/floor.txt
 for s in ours reference zds cocoon cocoon_full vlpds tranquil tranquil_store \
     rsky crates pegasus pdsjs rustproto millipds; do
@@ -573,10 +648,14 @@ for s in ours reference zds cocoon cocoon_full vlpds tranquil tranquil_store \
 done
 ```
 
-`many.py` adds to the file it is given, and the loop above to its two. The second line
-of the loop was run several times over, most often for Pegasus and rustproto. To make
+`many.py` adds to the file it is given, and the last loop to its two. The second line
+of that loop was run several times over, most often for Pegasus and rustproto. To make
 the tables from your own runs, move `main.jsonl`, `slow.jsonl` and `small.jsonl` out of
-`results/` first, or their rounds are counted with yours.
+`results/` first, or their rounds are counted with yours. The two runs of servers left
+alone keep all fourteen in memory at once: 1.5 GB at rest, and 3 GB if all their peaks
+came together. They took 25 and 13 minutes. Between them `round.py` learnt to have
+several readers, to ping, and to leave out the single requests; the rest of it stayed as
+it was.
 
 `NAME=anything` is the same server once more, with a row of its own. The scripts
 are meant to work also where there is only the second kind of cgroup. On such a

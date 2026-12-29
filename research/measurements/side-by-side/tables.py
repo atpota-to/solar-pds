@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Prints the tables of README.md from results/main, slow and small.jsonl: the median of the rounds
-for every figure. All fifteen rows have to be there; show.py takes any file.
+for every figure. The two about a server that is left alone come from results/quiet and relays.jsonl,
+which have one line for each server and no second Solar PDS. Every row has to be there; show.py takes
+any file.
 python3 tables.py > results/tables.md"""
 import json, os
 from statistics import median
@@ -18,11 +20,12 @@ def rounds(name):
     for line in open(f"{HERE}/results/{name}.jsonl"):
         d = json.loads(line)
         assert "failed" not in d, d
-        out.setdefault(d["as"], []).append(d)
+        out.setdefault(d.get("as", d["name"]), []).append(d)
     return out
 
 
 main, slow, small = rounds("main"), rounds("slow"), rounds("small")
+quiet, relays = rounds("quiet"), rounds("relays")  # one of each, and no second Solar PDS
 
 
 def mid(runs, *keys):
@@ -96,6 +99,52 @@ table("At rest", [
 ], note="""After the plus sign is what runs beside the server: MinIO, or PostgreSQL. The other
 columns have it included: about 490 of vlpds's 1,316 wake-ups are MinIO's, and half
 of Tranquil's 41 are PostgreSQL's. A wake-up is a context switch of any thread.""")
+
+
+def rest(series, *columns, minutes=False):
+    """The mean a second of some columns of the rest, or its lowest and highest minute."""
+    def each(rows): return sum(r[c] for r in rows for c in columns) / sum(r[0] for r in rows)
+    def cell(r):
+        rows = series[r[0]["name"]][0]["rest"]
+        if not minutes: return show(each(rows))
+        found = [each(rows[i:i + 12]) for i in range(0, len(rows) - 11, 12)]
+        return f"{show(min(found))} to {show(max(found))}"
+    return cell
+
+
+def alone(name):
+    """What a request that came by itself cost, less what the server would have used in that time at rest."""
+    def cell(r):
+        one, rows = r[0]["ops"].get(name), r[0]["rest"]
+        if not one or "ok" not in one: return "-"
+        cost = one["server_cpu_ms_each"] - sum(x[1] for x in rows) / sum(x[0] for x in rows) / one["per_second"]
+        return show(cost) if cost > 0 else "lost in the rest"
+    return cell
+
+
+ONCE = [n for n in TITLES if n != "ours=again"]
+table("Left alone for longer", [
+    ("processor, ms a second", rest(quiet, 1)), ("wake-ups a second", rest(quiet, 3, 4)),
+    ("processor with four readers that ping, ms a second", rest(relays, 1)), ("its lowest and highest minute", rest(relays, 1, minutes=True)),
+    ("wake-ups a second then", rest(relays, 3, 4))], quiet, ONCE, note="""Measured on 29 December, all fourteen at once on the same two processors, once each.
+The first two columns are fifteen minutes with one silent reader of the firehose,
+begun three minutes after the last request. The others are ten minutes with four
+readers that each ping the server every thirty seconds, as Bluesky's relay does, two
+minutes after a fresh start and three seconds of reading, so the pings are not the
+only difference. MinIO and PostgreSQL are included. Ten milliseconds a second would be
+one per cent of a processor. millipds did not answer the pings.""")
+
+table("Processor time for a request that comes by itself, ms", [
+    ("a record", alone("getRecord")), ("100 posts", alone("firstPage")), ("a record with its proof", alone("proof")),
+    ("the session", alone("getSession")), ("1 MB picture", alone("getBlob")), ("upload of 1 MB", alone("uploadBlob")),
+    ("a post", alone("createRecord")), ("a timeline", alone("timeline"))], quiet, ONCE, note="""From the first of the two runs of 29 December: one client, half a second between two
+requests, and up to three servers busy at a time, but for the first half-minute, when
+Solar PDS, zds and Cocoon were asked while the others were still starting. What the
+server uses at rest in that time is taken out. At vlpds that is ten milliseconds for
+each request, more than some of them cost, so its other figures here can be out by a
+millisecond or two. Most requests cost more by themselves than among many, whose
+figures are in the table of [processor time](#processor-time-for-a-request-ms). A
+dash: not asked.""")
 
 table("One client at a time, ms at the median", [
     ("a record", op("getRecord c1", "p50_ms")),
