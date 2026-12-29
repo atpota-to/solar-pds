@@ -1125,7 +1125,7 @@ as long as the kernel keeps them, and has allocated no more.
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 6.6 MiB (6,716 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 8 KiB | |
-| the static binary for 64-bit ARM | 3,816,136 bytes | 6 MB |
+| the static binary for 64-bit ARM | 3,816,392 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how

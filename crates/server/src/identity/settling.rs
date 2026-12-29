@@ -428,7 +428,7 @@ impl Settling<'_> {
     }
 
     /// The same, with what was known of the DID right before.
-    fn settle_knowing(&self, did: &str) -> Result<(Settled, Box<Present>, Known), Halt> {
+    pub(super) fn settle_knowing(&self, did: &str) -> Result<(Settled, Box<Present>, Known), Halt> {
         let mut settled = (Settled::Nothing, Known::default());
         let now = self.acting(did, &mut |now| {
             settled = self.settle_by(now)?;

@@ -626,6 +626,60 @@ fn what_another_command_here_has_land_meanwhile_is_not_taken_for_a_strangers() {
     }
 }
 
+/// A server looks as it starts and once a day, and somebody may press a button meanwhile. What
+/// was on its way as the look began is over then, and the next has landed: neither is somebody
+/// else's.
+#[test]
+fn a_look_does_not_take_what_was_done_here_meanwhile_for_a_strangers() {
+    // While what is on its way is settled, or once that is over.
+    for (at, by_stranger) in [(1, false), (1, true), (2, false), (2, true)] {
+        let home = Home::new("settling-look-meanwhile");
+        let (did, ours) = (home.did.clone(), home.ours.clone());
+        let (beside, now) = (home.beside(), home.now.get());
+        let agreed = home.with(|s| s.ready(&home.did)).unwrap();
+        let mut state = home.state_now();
+        call(&mut state, "first.example.org");
+        let op = after(&agreed.log, &home.ours, &state);
+        home.with(|s| s.keep(&agreed, &op, By::PlcChange)).unwrap();
+        home.plc.directory.take(&home.did, &op);
+        let mut times = 0;
+        home.plc.twist(move |there, asked| {
+            times += usize::from(!asked.is_post());
+            if times == at && !asked.is_post() {
+                times = 100;
+                let settling = Settling {
+                    place: Place::Store(&beside),
+                    directory: &there.url,
+                    read: &|url| panic!("{url} was read"),
+                    now: &|| now,
+                    say: &|_| {},
+                    pause: &|_| {},
+                    until: None,
+                    answers: None,
+                };
+                settling.ready(&did).unwrap();
+                has_landed(settling.carry_out(&did, By::PlcChange, &mut |now| {
+                    let mut state = now.state.clone().ok_or("it was ended")?;
+                    call(&mut state, NAME);
+                    Ok(Some(after(&now.log, &ours, &state)))
+                }));
+                if by_stranger {
+                    let op = next(there, &did, &ours, |state| {
+                        state.also_known_as.push("https://else.example.com".into());
+                    });
+                    there.take(&did, &op);
+                }
+            }
+            How::Usual
+        });
+        let look = home.with(|s| s.look(&home.did, HERE)).unwrap();
+        let found = home.store.known(&home.did).unwrap().found;
+        assert_eq!(look.found, found);
+        assert_eq!(found.is_some(), by_stranger, "{at}: {found:?}");
+        assert_eq!(home.log().len(), 3 + usize::from(by_stranger));
+    }
+}
+
 /// A command that asks nothing can go on top of what somebody else did, and is no yes to it: a
 /// key that nobody here put in does not pass for agreed to by that.
 #[test]

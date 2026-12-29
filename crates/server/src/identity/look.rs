@@ -293,39 +293,42 @@ impl Settling<'_> {
     /// answer counts: if the DID cannot be read, or the answer is older than one before,
     /// nothing is written down.
     pub fn look(&self, did: &str, address: &str) -> Result<Look, Halt> {
-        let (mut known, kept) = {
-            let store = self.place.store();
-            (store.known(did)?, store.before(did)?.operation)
-        };
-        let mut look = Look::default();
-        if kept.is_some() {
-            match self.settle(did) {
+        let is_any = self.place.store().before(did)?.operation.is_some();
+        let (mut look, mut noted) = (Look::default(), Ok(None));
+        if is_any {
+            match self.settle_knowing(did) {
                 // They are opened after a look, and then it is settled.
                 Err(Halt::Store(Error::WritesClosed)) => {}
                 Err(why) => return Err(why),
-                Ok((settled, now)) => {
-                    look.settled = now.before.operation.as_ref().map(|kept| {
+                Ok((settled, mut now, known)) => {
+                    let kept = now.before.operation.take();
+                    look.settled = kept.as_ref().map(|kept| {
                         let mut told = told(did, kept, &settled, &now.seen);
                         if matches!(settled, Settled::Landed(_)) {
                             told.push_str(left_by(kept));
                         }
                         (kept.maker, settled, told)
                     });
+                    // What was read for that is known from here on. What somebody else had done
+                    // by then is written down now, and the next answer finds that.
+                    if let Some(was) = &known.chain {
+                        now.before = self.place.store().before(did)?;
+                        noted = self.note_others(&now, was, kept.as_deref());
+                    }
                 }
             }
         }
-        let looked = self.acting(did, &mut |now| {
+        let look_again = &mut |now: &Present| {
             look.found = self.place.write(&mut |store| {
-                // What a command has done meanwhile is known by now.
-                if kept.is_none() {
-                    known = store.known(did)?;
-                }
-                let found = finding(now, &known, kept.as_deref(), address);
+                // What a command, or somebody at a page, has done meanwhile is known by now.
+                let (known, kept) = (store.known(did)?, now.before.operation.as_deref());
+                let found = finding(now, &known, kept, address);
                 store.looked(&now.before, &now.seen, found.as_deref(), (self.now)())?;
                 Ok(found)
             })?;
             Ok(())
-        });
+        };
+        let looked = noted.and_then(|_| self.acting(did, look_again));
         if looked.is_err()
             && let Some((_, settled, told)) = &look.settled
             && !stays(settled)
