@@ -5,16 +5,16 @@
 //! What is sent goes by [`Settling::carry_out`], as that command's does, so either goes on
 //! with what the other has begun. Here nobody is asked anything, so whatever somebody would
 //! have to say yes to is refused: a change that goes on top of one that somebody else made,
-//! and one in the place of another that is on its way.
+//! one that would undo that, and one in the place of another that is on its way.
 
 use super::{
-    End, Halt, Led, Names, Settling, canonical, changed_by_others, is_at, is_below, key_of_ours,
-    led, same_address, to_change, unended,
+    End, Halt, Led, Names, Present, Settling, canonical, changed_by_others, is_at, is_below,
+    key_of_ours, led, same_address, to_change, told, unended,
 };
 use crate::oauth::{Outside, Trouble, Wanted};
 use crate::plc_directory::DEFAULT;
 use solarpds_repo::plc;
-use solarpds_store::{By, Error, Maker, Store};
+use solarpds_store::{By, Error, Maker};
 use std::time::Instant;
 
 /// Names asked as whatever a stranger names is, until this moment.
@@ -84,58 +84,90 @@ pub(crate) fn may_be_named(
 
 /// Refuses a handle that another account here has, or is about to have: the operation that
 /// names it is on its way.
-fn is_free(store: &Store, did: &str, handle: &str) -> Result<(), Error> {
+fn is_free(settling: &Settling<'_>, did: &str, handle: &str) -> Result<(), Halt> {
+    let store = settling.place.store();
     let others = store.account_by_handle(handle)?;
-    let mut is_taken = others.is_some_and(|other| other.did != did);
+    if others.is_some_and(|other| other.did != did) {
+        return Err(Error::HandleTaken(handle.to_owned()).into());
+    }
     for (whose, operation) in store.operations()? {
         let names = operation.as_ref().and_then(|op| op.signed.state().handle());
-        is_taken |= whose != did && names.is_some_and(|name| name.eq_ignore_ascii_case(handle));
+        if whose != did && names.is_some_and(|name| name.eq_ignore_ascii_case(handle)) {
+            // That may be so for as long as nobody does anything about it.
+            let closed_by = operation.as_ref().map_or("", |op| op.maker.closed_by());
+            (settling.say)(&format!(
+                "{did} asked for the handle {handle}, and an operation of {whose} that names it is \
+                 still on its way. If nothing comes of that, `solarpds {closed_by}` with `--close` \
+                 takes it back"
+            ));
+            return Err(Halt::Unfit(format!(
+                "another account here has asked for {handle}, and the PLC directory has not taken \
+                 that yet. Whoever runs this server can see in its log which one"
+            )));
+        }
     }
-    match is_taken {
-        true => Err(Error::HandleTaken(handle.to_owned())),
-        false => Ok(()),
+    Ok(())
+}
+
+/// An account with nothing on its way, for something that is asked for on a page: what
+/// [`Settling::ready`] gives. A change of `plc change` or of a page that is on its way still
+/// goes first: the directory may never have had it, and nobody else sends it again.
+///
+/// But not if it would undo what somebody else has done with the DID since: see
+/// [`Settling::go_on_unasked`].
+///
+/// If what is on its way gives the account this very handle and stays there, that is the inner
+/// error: it is what was asked for, and not in its way.
+pub(crate) fn ready_after(
+    settling: &Settling<'_>,
+    did: &str,
+    handle: Option<&str>,
+) -> Result<Result<Box<Present>, String>, Halt> {
+    // Somebody else may have done something since the answer that is remembered.
+    settling.ask_anew();
+    match settling.ready(did) {
+        Err(Halt::Store(Error::OnItsWay(Maker::PlcChange))) => {}
+        now => return now.map(Ok),
+    }
+    let kept = settling.place.store().before(did)?.operation;
+    let names = kept.as_ref().and_then(|kept| kept.signed.state().handle());
+    match settling.go_on_unasked(did)? {
+        End::Stays(why) if handle.is_some() && names == handle => Ok(Err(why)),
+        End::Stays(why) => Err(Halt::Unfit(format!(
+            "what was asked for before is still on its way to the PLC directory and has to be over \
+             first ({}). Do this again in a minute",
+            unended(&why)
+        ))),
+        end => {
+            if let End::Settled(ending) = end {
+                let told = told(did, &ending.operation, &ending.settled, &ending.now.seen);
+                (settling.say)(&told);
+            }
+            settling.ready(did).map(Ok)
+        }
     }
 }
 
 /// Gives an account that is here this handle, by an operation that this server signs. That it
 /// may have it is for [`may_be_named`]. `address` is this server's.
-///
-/// What was asked for before and is still on its way goes first, whatever it is: the directory
-/// may never have had it, and nobody else sends it again.
 pub(crate) fn renamed(
     settling: &Settling<'_>,
     did: &str,
     handle: &str,
     address: &str,
 ) -> Result<End, Halt> {
-    // Somebody else may have done something since the answer that is remembered.
-    settling.ask_anew();
-    let now = match settling.ready(did) {
-        Err(Halt::Store(Error::OnItsWay(Maker::PlcChange))) => {
-            let before = settling.place.store().before(did)?.operation;
-            let is_it = before.is_some_and(|kept| kept.signed.state().handle() == Some(handle));
-            match settling.go_on(did)? {
-                End::Stays(why) if is_it => return Ok(End::Stays(why)),
-                End::Stays(why) => {
-                    return Err(Halt::Unfit(format!(
-                        "what was asked for before is still on its way to the PLC directory and \
-                         has to be over first ({}). Do this again in a minute",
-                        unended(&why)
-                    )));
-                }
-                _ => settling.ready(did),
-            }
-        }
-        now => now,
-    }?;
+    if !did.starts_with("did:plc:") {
+        return Err(Halt::Unfit(
+            "the handle of this account is in the document that you publish for its DID".into(),
+        ));
+    }
+    let now = match ready_after(settling, did, Some(handle))? {
+        Ok(now) => now,
+        Err(why) => return Ok(End::Stays(why)),
+    };
+    is_free(settling, did, handle)?;
     {
         let store = settling.place.store();
-        if !did.starts_with("did:plc:") {
-            return Err(Halt::Unfit(
-                "the handle of this account is in the document that you publish for its DID".into(),
-            ));
-        }
-        is_free(&store, did, handle)?;
         is_at(&store, &now, address)?.map_err(Halt::Unfit)?;
         let known = store.known(did)?;
         let kept = now.before.operation.as_deref();
@@ -162,12 +194,10 @@ pub(crate) fn renamed(
         if canonical(&wanted) == canonical(state) {
             return Ok(None);
         }
-        let key = {
-            let store = settling.place.store();
-            // Asked again: others may have been waited for since.
-            is_free(&store, did, handle).map_err(|e| e.to_string())?;
-            key_of_ours(&store, &state.rotation_keys).map_err(|e| e.to_string())?
-        };
+        // Asked again: others may have been waited for since.
+        is_free(settling, did, handle).map_err(|e| e.to_string())?;
+        let key = key_of_ours(&settling.place.store(), &state.rotation_keys);
+        let key = key.map_err(|e| e.to_string())?;
         let key = key.ok_or("this server has no say in this DID any more")?;
         let prev = now.log.last().and_then(plc::cid);
         let prev = prev.ok_or("the DID's last operation could not be read")?;

@@ -284,15 +284,20 @@ asks nobody anything, so it refuses where the command would ask:
 - Another account here has it, or has asked for it and the directory has not taken that yet.
 - Somebody else changed the DID since this server last did or saw it. A new handle would go on
   top of that, and nothing would tell of it afterwards.
+- Somebody else changed the DID by a key that ranks below this server's, while an earlier
+  change from here was still on its way. To send that again would undo theirs.
+- An operation of another command, such as `spaces on`, is on its way to the directory.
 - The store has no rotation key that the DID names, or the DID names another server.
 
 The page says which it is. If somebody else changed the DID, it also says how the command is
 typed. For a handle that leads nowhere yet it says which record is missing, where the command
 prints that and goes on.
 
-If the directory does not answer, or does not show the change yet, the page says that it is not
-done yet. The operation is kept, and pressing the same button again goes on with it. Another
-handle, or switching the account on, goes on with it first and waits until it is over.
+If the directory cannot be read, nothing is changed. If it was read, and then does not take the
+operation or does not show it yet, the page says that it is not done yet. The operation is kept,
+and pressing the same button again goes on with it. Another handle, or switching the account on,
+goes on with that one first, and is refused as long as it is on its way. So is the same handle
+for another account here. The log names the account and the command that takes it back.
 
 ## a new DID
 

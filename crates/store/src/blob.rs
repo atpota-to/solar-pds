@@ -510,8 +510,13 @@ pub(crate) fn folder_name(did: &str) -> String {
 
 /// What it is called where its DID cannot be a name.
 pub(crate) fn hashed_name(did: &str) -> String {
-    let mut name = String::from("did-");
-    for byte in solarpds_drisl::sha256(did.as_bytes()) {
+    name_of_hash("did-", did.as_bytes())
+}
+
+/// A name that has the hash of something in it.
+pub(crate) fn name_of_hash(begins: &str, of: &[u8]) -> String {
+    let mut name = String::from(begins);
+    for byte in solarpds_drisl::sha256(of) {
         name.push_str(&format!("{byte:02x}"));
     }
     name

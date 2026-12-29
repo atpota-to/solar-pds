@@ -144,6 +144,13 @@ fn a_new_password_is_shown_first_and_counts_once_it_is_typed_back() {
         }
     }
 
+    // Nor does the old one, for which there is no field on that page.
+    let old = [("new", &*server.password), ("offer", &offer)];
+    let page = send(&server, &[&who[..], &old].concat());
+    let text = body(&page);
+    assert_eq!(page.status, 400, "{text}");
+    assert!(text.contains("and the old one still counts"), "{text}");
+
     let typed = format!("  {} ", new.to_uppercase());
     let page = send(
         &server,
@@ -164,7 +171,8 @@ fn a_new_password_is_shown_first_and_counts_once_it_is_typed_back() {
     assert_eq!(app.refresh(&server, &tokens.refresh).status, 400);
 
     // Pressed twice, it says that it is done, and lets nobody in.
-    let page = send(&server, &[&who[..], &[("new", &new)]].concat());
+    let again = [("new", &*new), ("offer", &offer)];
+    let page = send(&server, &[&who[..], &again].concat());
     let text = body(&page);
     assert_eq!(page.status, 200);
     assert!(

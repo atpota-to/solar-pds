@@ -455,3 +455,37 @@ fn letting_an_app_in_takes_a_code_as_well() {
     assert_eq!(second.header("location"), first.header("location"));
     assert!(codes(&server).unwrap().used >= now() / STEP_SECS - 1);
 }
+
+/// A new password is made without a code, so it is no way to more tries at one.
+#[test]
+fn a_new_password_from_the_page_gives_no_more_tries() {
+    early_in_a_step();
+    let server = start("codes-tries");
+    with_codes(&server, DID);
+    let page = sign_in(&server, "/account/settings", &shows(&KEY, 0));
+    let ticket = value(&body(&page), "ticket");
+    let press = |ticket: &str, what: &str, more: &[(&str, &str)]| {
+        let who = [("handle", DID), ("ticket", ticket), ("do", what)];
+        let page = send(&server, "/account/settings", &[&who[..], more].concat());
+        body(&page)
+    };
+    let wrong = wrong_code();
+    let old = ("password", &*server.password);
+    for _ in 0..5 {
+        press(&ticket, "no-codes", &[old, ("new", &wrong)]);
+    }
+    let shown = press(&ticket, "password", &[old]);
+    let (_, new) = shown.split_once("<b class=\"n\">").unwrap();
+    let new = new.split_once('<').unwrap().0;
+    let offer = value(&shown, "offer");
+    let page = press(&ticket, "count", &[("new", new), ("offer", &offer)]);
+    assert!(
+        page.contains("The new password counts from now on"),
+        "{page}"
+    );
+    let ticket = value(&page, "ticket");
+    let right = shows(&KEY, 1);
+    let page = press(&ticket, "no-codes", &[("password", new), ("new", &right)]);
+    assert!(page.contains("There were 5 wrong codes"), "{page}");
+    assert!(codes(&server).is_some());
+}

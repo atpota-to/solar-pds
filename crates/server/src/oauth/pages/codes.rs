@@ -120,7 +120,8 @@ pub(super) fn check_code(
     Ok(Ok(()))
 }
 
-/// Forgets what was typed for an account, whose password or key is another from now on.
+/// Forgets what was typed for an account, whose key is another from now on. Not for another
+/// password, which is made without a code: whoever tries codes would have five more with each.
 pub(super) fn forget(office: Office<'_>, account: &Account) {
     let mut tries = hold(&office.memory.codes);
     tries.0.retain(|one| one.account != account.id);

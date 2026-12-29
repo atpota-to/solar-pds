@@ -17,7 +17,7 @@ use super::{
     password_from_stdin, plain_address, plc_flag, said_by, space_given, typed, writes_open,
 };
 use crate::letting::{other_name, shown};
-use crate::owner::name_first;
+use crate::owner::{name_first, say_if_nobody};
 use crate::plc::without_its_handle;
 use crate::settling::{halted, settling};
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
@@ -1118,6 +1118,7 @@ impl MoveIn<'_> {
                 println!("{}", self.not_replaced());
             }
             self.say_moved(did);
+            say_if_nobody(&store, self.store, did);
             return self.let_go(&old, did);
         }
         // If the directory took the operation after all, or somebody else sent one, it names
@@ -1412,6 +1413,7 @@ impl MoveIn<'_> {
         self.say_what_is_so(store, now)?;
         self.look_back(old, store, now, false)?;
         self.say_moved(did);
+        say_if_nobody(store, self.store, did);
         self.let_go(old, did)
     }
 
@@ -1813,8 +1815,8 @@ impl MoveIn<'_> {
     }
 
     /// Says that the move is made. The run in which the account became active names it as the
-    /// owner after that, if it is the first here. No later one does: somebody may have named
-    /// nobody since.
+    /// owner after that, if it is the first here. No later one does, since somebody may have named
+    /// nobody since. It says that nobody is.
     fn say_moved(&self, did: &str) {
         println!(
             "{did} has moved here: its DID names {} and this store's key for its repo, and it is \

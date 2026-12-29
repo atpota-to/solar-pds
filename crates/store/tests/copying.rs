@@ -478,16 +478,110 @@ fn a_copy_that_came_to_nothing_is_not_kept_in_mind() {
     assert_eq!(count(), 1);
     assert_eq!(store.copies().unwrap().made(&stick).unwrap(), Some(START));
     fs::remove_file(stick.join("s.db.blobs")).unwrap();
-    for now in 5..508 {
-        store
-            .copies()
-            .unwrap()
-            .begin(&stick)
-            .unwrap()
-            .run(START + now)
-            .unwrap();
+    // The list has an end, and the oldest go.
+    let db = rusqlite::Connection::open(dir.file("box/s.db")).unwrap();
+    let many: Vec<u8> = (0..9_999).flat_map(u64::to_be_bytes).collect();
+    let sql = "UPDATE secret SET value = CAST(?1 || value AS BLOB) WHERE name = 'copies made'";
+    db.execute(sql, [many]).unwrap();
+    assert_eq!(count(), 10_000);
+    copy(&store, &stick, START + 5).unwrap();
+    assert_eq!(count(), 10_000);
+    copy(&store, &stick, START + 6).unwrap();
+}
+
+/// A stick in each of two slots, or the command while the server makes one.
+#[test]
+fn of_two_that_are_made_at_once_both_are_known() {
+    let (dir, store, stick) = begin("both");
+    let other = dir.file("other");
+    fs::create_dir(&other).unwrap();
+    for round in 0..10 {
+        let [one, two] = [&stick, &other].map(|to| store.copies().unwrap().begin(to).unwrap());
+        std::thread::scope(|scope| {
+            for (n, copying) in [(1, one), (2, two)] {
+                scope.spawn(move || copying.run(START + 2 * round + n).unwrap());
+            }
+        });
+        let copies = store.copies().unwrap();
+        for (n, to) in [(1, &stick), (2, &other)] {
+            assert_eq!(copies.made(to).unwrap(), Some(START + 2 * round + n));
+        }
     }
-    assert_eq!(count(), 500);
+}
+
+/// The command makes one in the same folder between the moment when the server has got ready and
+/// the moment when it begins.
+#[test]
+fn one_that_was_made_there_just_before_is_known() {
+    let (_dir, store, stick) = begin("before");
+    copy(&store, &stick, START).unwrap();
+    let copies = store.copies().unwrap();
+    copy(&store, &stick, START + 1).unwrap();
+    let ready = copies.begin(&stick).unwrap();
+    copy(&store, &stick, START + 2).unwrap();
+    ready.run(START + 3).unwrap();
+}
+
+/// With the time of the one before, another store that knows of that one could take its place.
+#[test]
+fn a_store_that_is_only_busy_makes_none_by_an_old_time() {
+    let (dir, store, stick) = begin("busy");
+    copy(&store, &stick, START).unwrap();
+    let ready = store.copies().unwrap().begin(&stick).unwrap();
+    let another = rusqlite::Connection::open(dir.file("box/s.db")).unwrap();
+    another.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert!(ready.run(START + 1).unwrap_err().is_busy());
+    another.execute_batch("ROLLBACK").unwrap();
+    copy(&store, &stick, START + 2).unwrap();
+}
+
+/// The first one takes the longest, and power can go meanwhile. What it had brought by then is
+/// this store's, also once that is gone from the store.
+#[test]
+fn a_first_copy_that_was_cut_off_is_gone_on_with() {
+    let (_dir, store, stick) = begin("cut-off");
+    let gone = upload(&store, DID, b"\x89PNG one");
+    upload(&store, OTHER, b"\x89PNG two");
+    // Something that cannot be got over at the second account.
+    let in_the_way = stick.join(format!("s.db.blobs/{}/.incoming-copy", hashed(OTHER)));
+    fs::create_dir_all(&in_the_way).unwrap();
+    copy(&store, &stick, START).unwrap_err();
+    let brought = format!("s.db.blobs/{}/{gone}", hashed(DID));
+    assert!(stick.join(&brought).exists() && !stick.join("s.db").exists());
+    fs::remove_dir(&in_the_way).unwrap();
+
+    let day = 86_400_000_000;
+    assert_eq!(store.clear_unused_blobs(START + day).unwrap(), 2);
+    let kept = upload(&store, OTHER, b"\x89PNG three");
+    copy(&store, &stick, START + day).unwrap();
+    let has = [
+        "s.db".to_owned(),
+        format!("s.db.blobs/{}/{kept}", hashed(OTHER)),
+    ];
+    assert_eq!(files(&stick), BTreeSet::from(has));
+}
+
+/// `cp -r` and `rsync -a` leave links as they are, and one can lead from the copy into the store.
+#[test]
+fn a_copy_with_links_to_the_stores_own_files_is_refused() {
+    let (dir, store, stick) = begin("linked");
+    let first = upload(&store, DID, b"\x89PNG one");
+    let own = dir.file(&format!("box/s.db.blobs/{DID}"));
+    copy(&store, &stick, START).unwrap();
+    for name in [hashed(DID), DID.to_owned()] {
+        let link = stick.join("s.db.blobs").join(name);
+        fs::remove_dir_all(&link).ok();
+        symlink(&own, &link).unwrap();
+        fs::write(own.join(Cid::of_raw(b"new").to_string()), b"new").unwrap();
+        match copy(&store, &stick, START + 1) {
+            Err(Error::BadFolder(why)) => assert!(why.contains("is a link"), "{why}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(files(&own).len(), 2);
+        fs::remove_file(&link).unwrap();
+    }
+    copy(&store, &stick, START + 2).unwrap();
+    assert!(files(&stick).iter().any(|name| name.ends_with(&first)));
 }
 
 /// Whoever is told to move the file of another copy away may leave its pictures where they are.
@@ -600,7 +694,11 @@ fn no_copy_is_put_beside_the_log_of_another() {
         let log = stick.join(format!("s.db{more}"));
         fs::write(&log, b"of another").unwrap();
         match copy(&store, &stick, START) {
-            Err(Error::BadFolder(why)) => assert!(why.contains(&format!("s.db{more} is there"))),
+            Err(Error::BadFolder(why)) => {
+                assert!(why.contains(&format!("s.db{more} is there")), "{why}");
+                // The log alone is not to be moved: what it has would be lost.
+                assert!(why.contains("s.db away with the -wal"), "{why}");
+            }
             other => panic!("{other:?}"),
         }
         fs::remove_file(&log).unwrap();

@@ -499,6 +499,41 @@ fn what_was_done_after_an_arrival_is_told_of_and_what_was_done_instead_is_not() 
     }
 }
 
+/// An account that is off and whose DID names its key: `recover` has it arrive where it is. What
+/// somebody else did in the place of that is told of. That the account was elsewhere, and nobody
+/// here is to know what was done there, is not so then.
+#[test]
+fn what_was_done_in_the_place_of_a_recovery_is_told_of() {
+    let home = Home::new("settling-recover");
+    home.store.deactivate(&home.did, home.now.get()).unwrap();
+    let mut state = home.state_now();
+    call(&mut state, NAME);
+    let op = after(&home.log(), &home.ours, &state);
+    let now = home.with(|s| s.seen(&home.did)).unwrap();
+    home.with(|s| s.keep(&now, &op, By::Recover)).unwrap();
+    home.by_others(&home.ours, |state| call(state, "thief.example.org"));
+    home.with(|s| s.ready(&home.did)).unwrap();
+    let found = home.store.known(&home.did).unwrap().found;
+    assert!(found.is_some_and(|found| found.contains("knows nothing of")));
+}
+
+/// Keys that wait here come into use by whatever names them, and the DID is looked at once more
+/// after that. By then it is known.
+#[test]
+fn what_brings_waiting_keys_into_use_is_told_of_if_it_is_not_from_here() {
+    let home = Home::new("settling-waiting-keys");
+    home.with(|s| s.ready(&home.did)).unwrap();
+    let keys = home.store.next_keys_or_new(&home.did).unwrap();
+    home.by_others(&home.ours, |state| {
+        name_key(state, &keys.signing.public());
+        state.also_known_as.push("https://else.example.com".into());
+    });
+    let now = home.with(|s| s.ready(&home.did)).unwrap();
+    assert!(now.before.is_named_by(&now.seen));
+    let found = home.store.known(&home.did).unwrap().found;
+    assert!(found.is_some_and(|found| found.contains("knows nothing of")));
+}
+
 /// What was agreed to holds if another command here changed the DID since. It does not if
 /// somebody else did, nor if the other command's own operation was lost over that.
 #[test]

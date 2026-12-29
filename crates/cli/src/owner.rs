@@ -67,6 +67,23 @@ pub fn name_first(store: &Store, did: &str) {
     }
 }
 
+/// Says of an account that is the only one here that nobody is the owner, if so. For a command
+/// that is run again: an earlier run, or the server, had it active without naming it, or whoever
+/// has the machine has named nobody since.
+pub fn say_if_nobody(store: &Store, path: &str, did: &str) {
+    let is_only = || {
+        let accounts = store.accounts_page(None, 2)?;
+        let is_it = matches!(accounts.as_slice(), [only] if only.did == did);
+        Ok::<_, solarpds_store::Error>(is_it && store.owner()?.is_none())
+    };
+    if is_only().unwrap_or(false) {
+        println!(
+            "nobody is the owner of this box, so Power and The box are shown to nobody. This names \
+             this account: solarpds owner {path} {did}"
+        );
+    }
+}
+
 /// An account by its handle and its DID.
 fn named(account: &Account) -> String {
     match &account.handle {

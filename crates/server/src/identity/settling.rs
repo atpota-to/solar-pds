@@ -473,8 +473,15 @@ impl Settling<'_> {
                 }
                 // Keys that had waited may be in use since.
                 None => {
-                    if self.place.store().before(did)? == now.before {
+                    let before = self.place.store().before(did)?;
+                    if before == now.before {
                         return by_others(now, &known);
+                    }
+                    // What was read is known by now, so the next answer would not be held
+                    // against what was known before it.
+                    let now = Present { before, ..*now };
+                    if let Some(was) = &known.chain {
+                        self.note_others(&now, was, now.before.operation.as_deref())?;
                     }
                 }
             }
@@ -576,6 +583,31 @@ impl Settling<'_> {
     /// again and reads back. One that somebody else has to send is not sent. If somebody else
     /// changed the DID before it was over, [`Settling::ready`] says so afterwards.
     pub fn go_on(&self, did: &str) -> Result<End, Halt> {
+        self.go_on_if(did, &|_, _| Ok(()))
+    }
+
+    /// The same where nobody is there to be asked. An operation outranks what somebody did since
+    /// with a lower key, a move to another server among it, and would undo that if it were sent
+    /// again. That is refused, unless it was made for that.
+    pub(crate) fn go_on_unasked(&self, did: &str) -> Result<End, Halt> {
+        self.go_on_if(did, &|kept, settled| match settled {
+            Settled::InTheWay(cid) if !kept.is_to_undo(cid) => Err(Halt::Unfit(format!(
+                "somebody has changed {did} since the last change that was asked for here, which is \
+                 still on its way and would undo theirs if it were sent again. Whoever runs this \
+                 server looks at it with `solarpds plc look`, and takes the old one back with \
+                 `solarpds {}` and `--close`",
+                kept.maker.closed_by()
+            ))),
+            _ => Ok(()),
+        })
+    }
+
+    /// The same, if `may` lets it send what is on its way still.
+    fn go_on_if(
+        &self,
+        did: &str,
+        may: &dyn Fn(&Operation, &Settled) -> Result<(), Halt>,
+    ) -> Result<End, Halt> {
         let (settled, mut now) = self.settle(did)?;
         match now.before.operation.take() {
             None => Ok(End::Nothing),
@@ -584,16 +616,24 @@ impl Settling<'_> {
                 Ok(ended_so(did, kept, settled, now))
             }
             Some(kept) if kept.is_handed_out() => Ok(ended_so(did, kept, settled, now)),
-            Some(kept) => self.send(did, kept, false),
+            Some(kept) => {
+                may(&kept, &settled)?;
+                self.send(did, kept, false)
+            }
         }
     }
 
     /// Writes down that somebody else changed the DID since an operation was made that is over
     /// now, and gives that. Not if it was to have the account arrive and is not what did: what is
-    /// done with a DID whose account is elsewhere is nothing that this store was to know.
+    /// done with a DID whose account is elsewhere is nothing that this store was to know. The DID
+    /// named another key by then than the account has here.
     fn others_since(&self, kept: &Operation, now: &Present) -> Result<Option<String>, Halt> {
         let mut links = now.seen.chain.links().iter();
-        if kept.maker.then() == Then::Arrive && links.all(|link| link.cid != *kept.signed.cid()) {
+        let was_elsewhere = kept.followed.signing_key() != now.before.signing_key().as_deref();
+        if kept.maker.then() == Then::Arrive
+            && was_elsewhere
+            && links.all(|link| link.cid != *kept.signed.cid())
+        {
             return Ok(None);
         }
         // The account is active or has other keys since, by what was settled.

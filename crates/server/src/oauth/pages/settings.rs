@@ -22,7 +22,9 @@ use super::{
     theirs, tidy,
 };
 use crate::age::{self, Day};
-use crate::identity::{self, Asked, End, Halt, may_be_named, renamed, told, unended, web_address};
+use crate::identity::{
+    self, Asked, End, Halt, may_be_named, ready_after, renamed, told, unended, web_address,
+};
 use crate::moving::{has_repo, settling_in};
 use crate::oauth::{Call, Office, unix_micros};
 use crate::respond::{Response, log};
@@ -242,14 +244,22 @@ fn is_so_already(
 ) -> Result<Option<&'static str>, Stop> {
     let name = tidy(&field(form, "handle")?);
     let key = |account: &Account| Ok::<_, Error>(store.codes(account)?.map(|codes| codes.key));
+    // What the page showed whose button it is.
+    let shown = |what: What| {
+        let (ticket, offer) = (field(form, "ticket")?, field(form, "offer")?);
+        let start = &office.memory.start;
+        Ok::<_, Stop>(start.read_offer(what.name(), &ticket, &offer))
+    };
     Ok(match what {
-        Some(What::Count) if check(store, &name, typed)?.is_ok() => {
-            Some("The new password counts already. Sign in with it.")
+        Some(What::Count) => {
+            let new = shown(What::Count)?.and_then(|bits| bits.first_chunk().map(account_password));
+            // And not the old one, which is typed where the new one belongs.
+            let is_new = new.is_some_and(|new| typed.eq_ignore_ascii_case(&new));
+            (is_new && check(store, &name, typed)?.is_ok())
+                .then_some("The new password counts already. Sign in with it.")
         }
         Some(What::Codes) => {
-            let (ticket, offer) = (field(form, "ticket")?, field(form, "offer")?);
-            let start = &office.memory.start;
-            let shown = start.read_offer(What::Codes.name(), &ticket, &offer);
+            let shown = shown(What::Codes)?;
             let account = named(store, &name)?;
             let key = account.as_ref().map(key).transpose()?.flatten();
             let is_on = key.is_some_and(|key| shown.is_some_and(|bits| bits.starts_with(&key)));
@@ -534,7 +544,6 @@ fn count(
     let app = office.app();
     let store = app.store();
     store.set_account_password_to(&who.account, &new, keep, unix_micros())?;
-    codes::forget(office, &who.account);
     // What stood for the old one stands for nothing any more.
     let Ok(anew) = by_password(office, store, &who.account.did, &new, None)? else {
         return Err(Stop::ours());
@@ -555,7 +564,7 @@ fn count(
 fn switch_on(office: Office<'_>, who: &Let) -> Result<Came, Stop> {
     let did = who.account.did.as_str();
     let origin = &office.memory.origin;
-    let is_empty = {
+    let (is_empty, has_come) = {
         let app = office.app();
         let store = app.store();
         let is_active = store.account_status(&who.account)?.is_none();
@@ -563,19 +572,26 @@ fn switch_on(office: Office<'_>, who: &Let) -> Result<Came, Stop> {
         if !can_switch {
             return Ok(Came::Not(how));
         }
-        !has_repo(store, &who.account)?
+        // Whether the repo that is here is one that was brought and is as it was then.
+        let has_come = store.known(did)?.import == Some(who.account.commit);
+        (!has_repo(store, &who.account)?, has_come)
     };
     let done = settling_in(office.app, office.memory, |s| {
+        // A new handle that the directory has not had yet. No other could be asked for while the
+        // account is off.
+        ready_after(s, did, None)?.map_err(Halt::Unfit)?;
         // One that is on its way here has its records elsewhere.
         if is_empty {
-            s.ask_anew();
             let now = s.seen(did)?;
             if !identity::has_repo(office.app().store(), &now)? {
                 return Err(Halt::Unfit(
                     "The records of this account have not come here yet, so it stays off".into(),
                 ));
             }
-            if let Some(there) = identity::was_at(&now) {
+            // If it is still there, that is said below.
+            if now.before.is_named_by(&now.seen)
+                && let Some(there) = identity::was_at(&now)
+            {
                 return Err(Halt::Unfit(format!(
                     "The account was at {there} in the meantime, and no records have come from \
                      there, so it stays off. Whoever runs this server can switch it on all the \
@@ -583,33 +599,29 @@ fn switch_on(office: Office<'_>, who: &Let) -> Result<Came, Stop> {
                 )));
             }
         }
-        match s.activate(did, origin) {
-            // A new handle that the directory has not had yet. Nobody else sends it again, and
-            // no other could be asked for while the account is off.
-            Err(Halt::Store(Error::OnItsWay(Maker::PlcChange))) => match s.go_on(did)? {
-                End::Stays(why) => Err(Halt::Unfit(format!(
-                    "The handle that was asked for before is still on its way to the PLC \
-                     directory, and has to be over first ({}). Do this again in a minute",
-                    unended(&why)
-                ))),
-                _ => s.activate(did, origin),
-            },
-            done => done,
-        }
+        s.activate(did, origin)
     });
     office.app().events().poke();
-    match done {
-        Ok(_) => Ok(Came::Made(
-            "The account is switched on. Relays have been told, and records can be written again."
-                .into(),
-        )),
-        Err(why) => halted(why),
+    let now = match done {
+        Ok(now) => now,
+        Err(why) => return halted(why),
+    };
+    let mut says = String::from(
+        "The account is switched on. Relays have been told, and records can be written again.",
+    );
+    if let Some(there) = identity::was_at(&now).filter(|_| !has_come) {
+        says.push_str(&format!(
+            " It was at {there} in the meantime. If what you wrote there is not here, whoever runs \
+             this server can bring your public posts with `solarpds bring-posts`."
+        ));
     }
+    Ok(Came::Made(says))
 }
 
 /// Gives the account another handle.
-fn rename(office: Office<'_>, who: &Let, typed: &str) -> Result<Came, Stop> {
-    let did = who.account.did.as_str();
+fn rename(office: Office<'_>, who: &mut Let, typed: &str) -> Result<Came, Stop> {
+    let did = who.account.did.clone();
+    let did = did.as_str();
     let origin = &office.memory.origin;
     let handle = tidy(typed);
     if Handle::new(&handle).is_err() {
@@ -640,8 +652,17 @@ fn rename(office: Office<'_>, who: &Let, typed: &str) -> Result<Came, Stop> {
     let done = settling_in(office.app, office.memory, |s| {
         renamed(s, did, &handle, origin)
     });
-    office.app().events().poke();
-    Ok(match done {
+    // What was asked for before goes first, and may have come to something by itself.
+    let (is_other, is_kept) = {
+        let app = office.app();
+        app.events().poke();
+        let was = who.account.handle.take();
+        who.account = app.store().account(did)?.ok_or(Error::NoSuchAccount)?;
+        let kept = app.store().before(did)?.operation;
+        let is_kept = kept.is_some_and(|kept| kept.maker == Maker::PlcChange);
+        (who.account.handle != was, is_kept)
+    };
+    let came = match done {
         Ok(End::Nothing) => Came::Made(format!("Your handle is {handle} already.")),
         Ok(End::Settled(ending)) => match ending.settled {
             Settled::Landed(Done {
@@ -667,14 +688,35 @@ fn rename(office: Office<'_>, who: &Let, typed: &str) -> Result<Came, Stop> {
             log(format_args!(
                 "the new handle of {did} stays on its way: {why}"
             ));
-            Came::Begun(
-                "The new handle is on its way to the PLC directory, which does not show it yet. \
-                 Press the same again in a minute: that goes on with it"
-                    .into(),
-            )
+            // What is said of an operation that is only on its way is for the machine.
+            let why = match why.contains("solarpds") {
+                true => String::new(),
+                false => format!(" (its last answer: {})", unended(&why)),
+            };
+            Came::Begun(format!(
+                "The new handle is on its way to the PLC directory, which does not show it \
+                 yet{why}. Press the same again in a minute: that goes on with it"
+            ))
         }
         Ok(End::LetGo(_)) => Came::Not("Nothing is on its way any more. Try again".into()),
-        Err(why) => return halted(why),
+        Err(Halt::Unread(why)) if is_kept => Came::Begun(format!(
+            "A handle that was asked for before is on its way still, and the PLC directory cannot \
+             be asked what became of it: {}. Press the same again in a minute",
+            unended(&why)
+        )),
+        Err(why) => halted(why)?,
+    };
+    Ok(match (came, &who.account.handle) {
+        (Came::Not(why), Some(is)) if is_other => {
+            log(format_args!(
+                "{did} is {is} now, by a change from before that was still on its way"
+            ));
+            Came::Begun(format!(
+                "Your handle is {is} now, by a change from before that was still on its way. The \
+                 new one was not taken: {why}"
+            ))
+        }
+        (came, _) => came,
     })
 }
 

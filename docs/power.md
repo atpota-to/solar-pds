@@ -300,9 +300,10 @@ try it, `--draw 4` does.
 of [this server's own pages](oauth.md#the-places): what comes in and what is drawn, what the
 battery holds, the hours and the days, and the time zone. The first account that
 `create-account` or `move-in` brings into an empty store is named by itself, and the command
-says so. After `move-out`, `let-in` or `recover` it is named with `solarpds owner`. As long as
-nobody is, nobody sees that. Everybody else who has an account here is told that these pages
-are not for them.
+says so. After `move-out`, `let-in` or `recover` it is named with `solarpds owner`. The same
+goes for a `move-in` that was cut off and that the server or a second run brought to its end;
+that run says so. As long as nobody is named, nobody sees those pages. Everybody else who has
+an account here is told that they are not for them.
 
 ```sh
 solarpds owner store.db alice.example.com
@@ -342,13 +343,15 @@ have the newer copy in its list, and that one is left as it is: it may be the on
 what was written since still is. The server says so and makes none until that file is moved
 away, or it is given another folder. The same goes for a copy with a `-wal` or `-journal` file
 beside it, as one has that a server was started on, and for a folder where only
-`store.db.blobs` is left, if there are pictures in it that this store does not have.
+`store.db.blobs` is left, if there are pictures in it that this store does not have. Move all
+of it together, `-wal` and `-journal` with the file: what was written last may be only there.
 
 - **When.** A day after the last one, beside the first request from then on, and once a week
   while power is `thrifty`. None is begun while the store is asleep, and one that is under way
   is given up when `wind-down` closes writes. If one fails it is tried again in an hour.
-- **A picture that is missing or damaged here** does not keep the rest from being copied, and
-  is named in the log and on The box. If the copy has it whole from before, that one stays.
+- **A picture that is missing or damaged here** and that the copy does not have yet does not
+  keep the rest from being copied, and is named in the log and on The box. One that the copy
+  has already is not looked at here again, so nothing says if it is lost here later.
 - **One at a time.** The folder is locked while a copy is made in it, and a second one is
   refused meanwhile. A network share that knows no locks is used without.
 - **One copy, and not one for each day.** What somebody deleted yesterday is not in today's.
@@ -363,7 +366,9 @@ beside it, as one has that a server was started on, and for a folder where only
 - **A stick with FAT32 or exFAT** keeps no word of who may read a file. Mount it for the server
   alone, with `uid=solarpds,gid=solarpds,umask=077`. The box says so if others can read the copy.
   FAT32 also has no file of 4 GiB or more, which is a matter for the store's own file once an
-  account is very large. Whether the store is on such a file system is another question, and it
+  account is very large, and its folders have room for about 10,900 pictures and videos of
+  one account: with more than that no copy is made, and the reason given is that no space is
+  left. exFAT and ext4 have neither limit. Whether the store is on such a file system is another question, and it
   should not be.
 
 `solarpds copy store.db /mnt/copies` makes the same copy at once, whether a server runs or

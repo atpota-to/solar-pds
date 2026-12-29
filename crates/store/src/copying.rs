@@ -22,12 +22,15 @@
 //! which FAT and exFAT take none, and most sticks have one of those. Where such a copy is put to
 //! use, the folders get their names back as the store is opened: see [`name_folders`].
 
-use crate::blob::{folder_name, hashed_name, not_led_away, still_named};
+use crate::blob::{folder_name, hashed_name, name_of_hash, not_led_away, still_named};
 use crate::delete::folder_goes;
 use crate::power::PowerState;
 use crate::{Error, Store, blob, cid_column, row, schema};
-use rusqlite::{Connection, InterruptHandle, OpenFlags, OptionalExtension};
+use rusqlite::{
+    Connection, InterruptHandle, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
 use solarpds_drisl::{Cid, CidHasher, Codec};
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read, Write};
@@ -42,8 +45,9 @@ const ID: &str = "copies";
 /// for each, as microseconds since 1970.
 const MADE: &str = "copies made";
 
-/// Of how many copies that is kept: of a year and more, at one a day.
-const MOST_MADE: usize = 500;
+/// Of how many copies that is kept: of a year and more at one an hour, and of 27 at one a day. A
+/// stick that comes out of a drawer after more than that is not known any more.
+const MOST_MADE: usize = 10_000;
 
 /// How much memory each of the two files gets for its pages, in KiB.
 const CACHE_KIB: i64 = 512;
@@ -60,8 +64,9 @@ pub struct CopyMade {
     pub bytes: u64,
     /// How many files of blobs were brought. Those that were there already are not counted.
     pub files: u64,
-    /// The files that should be here and are not, are not what their names say or cannot be
-    /// read. A copy that has such a one from before keeps it.
+    /// The files that the copy did not have yet, and that are not here although they should be,
+    /// are not what their names say or cannot be read. One that the copy has from before is not
+    /// looked at here.
     pub damaged: Vec<PathBuf>,
     /// Whether the copy is on the same file system as the store, and lost along with it.
     pub is_beside: bool,
@@ -345,25 +350,29 @@ impl Copying {
     /// what has come of blobs since the copy before.
     ///
     /// `now_micros` is what the copy is said to be from.
-    pub fn run(self, now_micros: u64) -> Result<CopyMade, Error> {
+    pub fn run(mut self, now_micros: u64) -> Result<CopyMade, Error> {
         i64::try_from(now_micros).map_err(|_| Error::Corrupt("a time out of range"))?;
         let folder = self.to.parent().ok_or(Error::Path)?;
         // For as long as this takes.
         let _held = hold(folder)?;
+        // Another program may have made one here since.
+        self.of.made = row::value(&self.from, MADE)?.unwrap_or_default();
         let blobs = with(&self.to, ".blobs");
         self.is_apart(&blobs)?;
-        if self.of.made_at(&self.to)?.is_none() {
+        if self.of.made_at(&self.to)?.is_none() && is_none(&blobs.join(self.of.mark())) {
             self.is_free(&blobs)?;
         }
         let partial = with(&self.to, ".partial");
         let file = private(&partial)
             .map_err(|why| refused(format!("{} cannot be made: {why}", partial.display())))?;
-        let made = self.copy((&file, &partial), &blobs, now_micros);
+        let is_there = Cell::new(false);
+        let made = self.copy((&file, &partial), &blobs, now_micros, &is_there);
         if made.is_err() {
             let _ = fs::remove_file(&partial);
             let _ = fs::remove_file(with(&partial, "-journal"));
-            // There is none from then. A store that is about to sleep is left alone.
-            if self.stop.check().is_ok() {
+            // There is none from then. A store that is about to sleep is left alone, and so is
+            // what is known of one that may be in its place: a share can lose the answer.
+            if !is_there.get() && self.stop.check().is_ok() {
                 let _ = self.note(now_micros, false);
             }
         }
@@ -376,7 +385,9 @@ impl Copying {
 
     /// Keeps in the store that a copy is made at this time, or that none was after all.
     fn note(&self, at: u64, is_made: bool) -> Result<(), Error> {
-        let mut made = row::value(&self.from, MADE)?.unwrap_or_default();
+        // One into another folder may be noted at the same moment.
+        let write = Transaction::new_unchecked(&self.from, TransactionBehavior::Immediate)?;
+        let mut made = row::value(&write, MADE)?.unwrap_or_default();
         let found = made.chunks_exact(8).position(|one| one == at.to_be_bytes());
         match (found, is_made) {
             (None, true) => {
@@ -390,14 +401,17 @@ impl Copying {
             }
             _ => return Ok(()),
         }
-        row::put_value(&self.from, MADE, &made)
+        row::put_value(&write, MADE, &made)?;
+        Ok(write.commit()?)
     }
 
+    /// `is_there` is set once the new one may be in the place of the one before.
     fn copy(
         &self,
         (held, partial): (&File, &Path),
         blobs: &Path,
         now: u64,
+        is_there: &Cell<bool>,
     ) -> Result<CopyMade, Error> {
         // One that was cut off may have left a journal, which would be taken for this one's.
         let _ = fs::remove_file(with(partial, "-journal"));
@@ -406,10 +420,10 @@ impl Copying {
         // Before the copy is made, so that it knows of itself, and of those before it.
         let since = match (self.note(now, true), self.of.last_made()) {
             (Ok(()), _) => now,
-            // The disk is full, say, which is when a copy is wanted most. It passes for the one
-            // before, or the next would be refused.
-            (Err(_), Some(last)) => last,
-            (Err(why), None) => return Err(why),
+            // The disk is full or takes no writes any more, say, which is when a copy is wanted
+            // most. It passes for the one before, or the next would be refused.
+            (Err(why), Some(last)) if !why.is_busy() => last,
+            (Err(why), _) => return Err(why),
         };
         let name = partial.to_str().ok_or(Error::Path)?;
         self.stop.check()?;
@@ -435,14 +449,16 @@ impl Copying {
                 partial.display()
             )));
         }
+        let meta = held.metadata()?;
+        let (is_beside, is_open) = seen(&meta, &self.of.store)?;
+        is_there.set(true);
         fs::rename(partial, &self.to)?;
         if let Some(folder) = self.to.parent() {
             sync_folder(folder);
         }
         // It counts from here on. What is left over goes the next time, if it does not now.
+        let _ = fs::remove_file(blobs.join(self.of.mark()));
         let _ = self.tidy(&copy, blobs);
-        let meta = held.metadata()?;
-        let (is_beside, is_open) = seen(&meta, &self.of.store)?;
         Ok(CopyMade {
             path: self.to.clone(),
             bytes: meta.len(),
@@ -453,9 +469,20 @@ impl Copying {
         })
     }
 
-    /// Refuses a folder for the copy's blobs that is the store's own, by whatever way: what the
+    /// Refuses a folder for the copy's blobs that is the store's own, by whatever way, and one
+    /// with links in it, as another program leaves them that copies links as they are: what the
     /// copy has no need of goes from there.
     fn is_apart(&self, blobs: &Path) -> Result<(), Error> {
+        for folder in fs::read_dir(blobs).into_iter().flatten() {
+            let folder = folder?;
+            if folder.file_type()?.is_symlink() {
+                return Err(refused(format!(
+                    "{} is a link, and may lead to where the store has its own files. A copy has \
+                     none: take it away",
+                    folder.path().display()
+                )));
+            }
+        }
         let real = |path: &Path| path.canonicalize().ok();
         match (real(blobs), real(&self.of.blobs)) {
             (Some(copy), Some(own)) if copy.starts_with(&own) || own.starts_with(&copy) => {
@@ -470,7 +497,8 @@ impl Copying {
 
     /// Refuses a folder for the first copy's blobs that has others in it: those of another
     /// store's copy, whose file somebody has moved away. What the copy has no need of goes from
-    /// there.
+    /// there. Those of a first copy of this store that was cut off are known by its
+    /// [mark](Copies::mark).
     fn is_free(&self, blobs: &Path) -> Result<(), Error> {
         left_over(&self.from, blobs, &mut |path, is_folder| {
             let is_blob = |name: &OsString| name.to_str().is_some_and(|n| Cid::parse(n).is_ok());
@@ -516,6 +544,10 @@ impl Copying {
                 }
                 blob::make_dir(blobs, &self.of.store)?;
                 not_led_away(blobs, &self.of.store)?;
+                if folder.is_none() && is_none(&self.to) {
+                    private(&blobs.join(self.of.mark()))?;
+                    sync_folder(blobs);
+                }
                 let to = blobs.join(hashed_name(&did));
                 // Whoever has looked into the copy where it is has given it this name.
                 into_one(&blobs.join(folder_name(&did)), &to)?;
@@ -674,6 +706,11 @@ impl Copies {
         is_with(&self.store) || is_with(Path::new("/"))
     }
 
+    /// The name of an empty file among the blobs of a first copy that is not done yet.
+    fn mark(&self) -> String {
+        name_of_hash("begun-", &self.id)
+    }
+
     /// Whether this store knows of a copy that it has made at this time.
     fn has_made(&self, at: u64) -> bool {
         self.made.chunks_exact(8).any(|one| one == at.to_be_bytes())
@@ -713,22 +750,19 @@ impl Copies {
             )));
         }
         let to = real.join(name);
-        self.made_at(&to)?;
         // Not by a way that opens the file for a look when this fails: that would take the locks
         // away that the rest of this program has on it.
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let from = Connection::open_with_flags(&self.store, flags)?;
         settings(&from)?;
+        let mut of = self.clone();
+        of.made = row::value(&from, MADE)?.unwrap_or_default();
+        of.made_at(&to)?;
         let stop = Arc::new(Stop {
             is_so: AtomicBool::new(false),
             statement: from.get_interrupt_handle(),
         });
-        Ok(Copying {
-            from,
-            of: self.clone(),
-            to,
-            stop,
-        })
+        Ok(Copying { from, of, to, stop })
     }
 
     /// The same for the path of the file. `None` if there is nothing. Anything else than a copy of
@@ -740,7 +774,9 @@ impl Copies {
     fn made_at(&self, path: &Path) -> Result<Option<u64>, Error> {
         let blobs = with(path, ".blobs");
         let away = format!(
-            "It is left as it is: give another folder, or move it away, and {} with it",
+            "It is left as it is: give another folder, or move {} away with the -wal, -shm or \
+             -journal file that it may have, since they belong together, and {} with it",
+            path.display(),
             blobs.display()
         );
         let not_ours = || {

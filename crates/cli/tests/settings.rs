@@ -15,7 +15,7 @@ mod common;
 mod upkeep;
 
 use solarpds_repo::plc;
-use solarpds_testkit::plc::How;
+use solarpds_testkit::plc::{Answer, How};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
@@ -225,6 +225,19 @@ fn an_account_is_switched_off_and_on_again_from_the_page() {
         says.starts_with("The account was at https://there.test in the meantime"),
         "{says}"
     );
+    scene.moves_away(&fresh);
+    let says = their.refused("on", "");
+    assert!(says.contains("names https://there.test, and"), "{says}");
+    // One that has records here may have more of them there, and is told so.
+    visitor.made("off", "");
+    let state = scene.plc.state(&did);
+    scene.moves_away(&did);
+    scene.owner_does(&did, |now| *now = state);
+    let says = visitor.made("on", "");
+    assert!(
+        says.contains("It was at https://there.test in the meantime. If what"),
+        "{says}"
+    );
 
     // It lives elsewhere by now, and nobody has noticed here yet.
     visitor.made("off", "");
@@ -296,9 +309,10 @@ fn a_handle_that_never_got_there_goes_first_when_another_is_asked_for() {
     // Nobody else is given it meanwhile.
     let says = their.refused("handle", "Ada.example.org");
     assert!(
-        says.starts_with("another account already has the handle"),
+        says.starts_with("another account here has asked for ada.example.org"),
         "{says}"
     );
+    server.says(&format!("an operation of {did} that names it is still on"));
     let says = visitor.refused("handle", "eve.example.org");
     assert!(says.contains("has to be over first"), "{says}");
     scene.posts(How::Usual);
@@ -320,6 +334,83 @@ fn a_handle_that_never_got_there_is_sent_again_by_the_same_button() {
     let says = visitor.made("handle", "ada.example.org");
     assert_eq!(says, "Your handle is ada.example.org already.");
     is_now(&scene, &did, "ada.example.org");
+}
+
+/// What the page says goes by what is so then: the first is there by now, or it is kept still.
+#[test]
+fn a_handle_on_its_way_is_not_nothing() {
+    let scene = Scene::new("settings-not-nothing");
+    let [did, other] = scene.accounts(2).try_into().unwrap();
+    let server = scene.serve();
+    let visitor = Visitor::new(&scene, &server, &did);
+    let not_done = |name: &str| {
+        let (status, page) = visitor.change("handle", name);
+        assert_eq!(status, 400, "{page}");
+        between(&page, "<strong>It is not done yet.</strong> ")
+    };
+    stuck(&scene, &visitor, "ada.example.org");
+    let too_many = "Too many operations within last hour";
+    scene.posts(How::Says(Answer::refusal(400, too_many)));
+    let says = not_done("ada.example.org");
+    assert!(says.contains(too_many), "{says}");
+    scene.reads(How::HangsUp);
+    let says = not_done("ada.example.org");
+    assert!(says.contains("is on its way still"), "{says}");
+    scene.reads(How::Usual);
+
+    let their = Visitor::new(&scene, &server, &other);
+    stuck(&scene, &their, "eve.example.org");
+    scene.posts(How::Usual);
+    let says = not_done("eve.example.org");
+    assert!(
+        says.starts_with("Your handle is ada.example.org now,"),
+        "{says}"
+    );
+    assert!(says.contains("has asked for eve.example.org"), "{says}");
+    is_now(&scene, &did, "ada.example.org");
+}
+
+/// An operation of this server's outranks one by a key below its own, and would undo that.
+#[test]
+fn a_handle_on_its_way_undoes_nothing_that_was_done_since() {
+    let scene = Scene::new("settings-undoes");
+    let server = scene.serve();
+    for is_off in [false, true] {
+        let did = scene.account(&format!("ann.{is_off}.example.org"));
+        scene.owner_does(&did, |state| state.rotation_keys.push(upkeep::did_key(9)));
+        let (path, eve) = ("s.db", format!("eve.{is_off}.example.org"));
+        let args = ["plc", "change", path, &did, "--handle", &eve, "--yes"];
+        scene.run(&args).done();
+        let visitor = Visitor::new(&scene, &server, &did);
+        stuck(&scene, &visitor, "ada.example.org");
+        if is_off {
+            visitor.made("off", "");
+        }
+        // Its owner has moved it with that key.
+        let mut state = scene.plc.state(&did);
+        state.services[0].1.endpoint = "https://there.test".into();
+        let prev = plc::cid(scene.plc.log(&did).last().unwrap()).unwrap();
+        let op = plc::sign(&state.operation(Some(&prev)), &upkeep::key(9)).unwrap();
+        scene.plc.take(&did, &op);
+        scene.posts(How::Usual);
+
+        let refused = |what: &str, new: &str| {
+            let says = visitor.refused(what, new);
+            assert!(says.starts_with("somebody has changed did:plc:"), "{says}");
+            assert_eq!(scene.plc.state(&did).pds(), Some("https://there.test"));
+        };
+        match is_off {
+            true => refused("on", ""),
+            false => {
+                refused("handle", "ada.example.org");
+                refused("handle", "cat.example.org");
+            }
+        }
+        // It is taken back at the machine, and what the owner did stays.
+        scene.run(&["plc", "change", path, &did, "--close"]).done();
+        assert_eq!(scene.plc.state(&did).pds(), Some("https://there.test"));
+        assert!(scene.store().before(&did).unwrap().operation.is_none());
+    }
 }
 
 /// No other handle can be asked for while the account is off, so switching it on goes on with
@@ -383,6 +474,7 @@ fn of_two_accounts_that_ask_for_one_handle_at_once_one_is_told_that_it_has_it() 
             let says = [
                 "another account already has the handle",
                 "another account here was given that name",
+                "another account here has asked for",
             ];
             let is_said = says.iter().any(|says| page.contains(says));
             assert!(has_it || is_said, "{n}: {page}");

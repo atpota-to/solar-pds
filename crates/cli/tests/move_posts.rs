@@ -1013,6 +1013,7 @@ fn a_move_that_is_run_again_for_its_last_step_names_no_owner_again() {
     scene.other.straight();
     let ran = scene.finish().done();
     assert!(!ran.contains(first), "{ran}");
+    assert!(ran.contains("nobody is the owner of this box"), "{ran}");
     assert_eq!(owner(), None);
 }
 

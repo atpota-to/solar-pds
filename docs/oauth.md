@@ -109,8 +109,8 @@ when you sign in there, and once more only to switch codes off.
   pictures are not given out, and relays are told that it is deactivated. Nothing is deleted.
   It is what `solarpds deactivate` and `activate` do, with the same questions asked first: an
   account whose DID names another server, or a key that is not here, is not switched on. Nor
-  is one that was at another server in the meantime and whose records from there have not come:
-  for that there is only the command, which says where it was.
+  is one that has no records here and was at another server in the meantime: for that there is
+  only the command. One that has some is switched on, and the page says where it was.
 - **Another handle.** The server looks whom the new name leads to before it changes anything,
   and refuses one that does not lead to this account. For a `did:plc` it then signs the
   change and sends it to the directory, for which the store has to hold a rotation key of the
