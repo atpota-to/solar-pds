@@ -1,0 +1,19 @@
+# What the firmware is built with. `run.py setup` gets exactly these and refuses others.
+# Rust's version is the repository's own, in `rust-toolchain.toml`, and what Rust uses is
+# in `app/Cargo.lock`.
+
+[esp-idf]
+url = "https://github.com/espressif/esp-idf"
+tag = "v6.1.1"
+commit = "051e4c4eb20346e043cdd47bc388fde75ff8af63"
+# Which versions of these it is, and their hashes, are in ESP-IDF's `tools/tools.json`.
+tools = ["riscv32-esp-elf", "esp-rom-elfs"]
+
+[emulator]
+url = "https://github.com/espressif/esp-emulator/releases/download/v1.6.0"
+version = "1.6.0"
+
+# The SHA-256 of each file, from the release's own list.
+[emulator.files]
+x86_64 = ["esp-emu-1.6.0-x86_64-unknown-linux-gnu.tar.gz", "702c6b3e10eeca2634c4a760cb7f03997a47cbf30c58fc155c95f7b610402dec"]
+aarch64 = ["esp-emu-1.6.0-aarch64-unknown-linux-gnu.tar.gz", "c13ae18cf8733aa95242a3c232b281b597ab5bc36b80d0fdf0bdf66149217f3f"]

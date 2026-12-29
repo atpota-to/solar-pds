@@ -1,0 +1,36 @@
+# The part of the firmware that is in Rust, built as a library that ESP-IDF's program is
+# linked with. Not a member of the main workspace: it only builds for the ESP32-C5, with
+# the standard library made from source, so it has a lock file of its own.
+[package]
+name = "solarpds-esp32-c5"
+description = "Solar PDS on an ESP32-C5, as a library for ESP-IDF to start"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[lib]
+name = "solarpds_app"
+crate-type = ["staticlib"]
+
+[dependencies]
+solarpds-drisl = { path = "../../../crates/drisl" }
+solarpds-fetch = { path = "../../../crates/fetch" }
+solarpds-repo = { path = "../../../crates/repo" }
+solarpds-server = { path = "../../../crates/server" }
+solarpds-store = { path = "../../../crates/store" }
+solarpds-syntax = { path = "../../../crates/syntax" }
+# The same as the store has: this only tells SQLite which kind of system it is on.
+rusqlite = { version = "0.43", default-features = false }
+# Not used here by name. The random numbers of `ring` come from ESP-IDF with this.
+ring = { version = "0.17", default-features = false, features = ["less-safe-getrandom-espidf"] }
+
+# Keep in step with the main workspace's release profile. `strip` is left out: what is
+# not used goes when ESP-IDF links the program, and that needs the symbols.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

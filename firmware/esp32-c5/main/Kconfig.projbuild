@@ -1,0 +1,10 @@
+# Which board it is. `run.py --board` sets this.
+choice SOLARPDS_BOARD
+    prompt "Board"
+    default SOLARPDS_BOARD_T_DONGLE
+
+    config SOLARPDS_BOARD_T_DONGLE
+        bool "LilyGO T-Dongle-C5"
+    config SOLARPDS_BOARD_XIAO
+        bool "Seeed Studio XIAO ESP32-C5"
+endchoice

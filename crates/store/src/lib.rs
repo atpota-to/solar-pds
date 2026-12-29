@@ -161,6 +161,10 @@ fn rev_value(rev: Tid) -> Option<i64> {
     i64::try_from(rev.as_u64()).ok()
 }
 
+/// Whether there can be no other program than this one, as on a microcontroller: nobody else
+/// has the store open, and no files can be locked and nobody told of anything.
+pub(crate) const LONE: bool = cfg!(target_os = "espidf");
+
 /// Makes the store's file, if it is not there, its owner's alone to read and
 /// write. A store can hold signing keys, and SQLite gives the `-wal` and
 /// `-shm` files it makes the database file's mode.
@@ -403,7 +407,8 @@ impl Store {
     /// store. It is lost if the queue is full.
     pub(crate) fn say(&self, what: u8) {
         #[cfg(unix)]
-        if let Ok(socket) = std::os::unix::net::UnixDatagram::unbound()
+        if !LONE
+            && let Ok(socket) = std::os::unix::net::UnixDatagram::unbound()
             && socket.set_nonblocking(true).is_ok()
         {
             let _ = socket.send_to(&[what], self.poke_path());

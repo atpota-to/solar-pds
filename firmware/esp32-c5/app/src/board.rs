@@ -1,0 +1,136 @@
+//! What Rust asks of the C parts of the firmware (`main/solarpds.h`): keep the two alike.
+//! All the `unsafe` in the firmware is in this file.
+
+use std::ffi::{CString, c_char, c_int};
+use std::net::Ipv4Addr;
+use std::time::Duration;
+
+/// Free heap, in bytes.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Heap {
+    /// Now.
+    pub free: u32,
+    /// At its lowest since the start. Each region's own lowest, added up, so it can be
+    /// less than was ever true at one moment, and never more.
+    pub lowest: u32,
+    /// The largest piece of what is free now.
+    pub largest: u32,
+}
+
+/// What has gone to and from the card since the start.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct CardUse {
+    /// Times the card was asked for something.
+    pub reads: u32,
+    /// Sectors read, of 512 bytes.
+    pub sectors_read: u32,
+    /// Times it was given something.
+    pub writes: u32,
+    /// Sectors written.
+    pub sectors_written: u32,
+}
+
+/// ESP-IDF's `ESP_ERR_TIMEOUT`.
+const TIMEOUT: c_int = 0x107;
+
+unsafe extern "C" {
+    fn solarpds_card_use(out: *mut CardUse);
+    fn solarpds_card_cut_after(sectors: u32, noise: bool);
+    fn solarpds_card_fail(one_in: u32, times: u32);
+    fn solarpds_restart();
+    fn solarpds_wifi_join(
+        ssid: *const c_char,
+        password: *const c_char,
+        wait_ms: u32,
+        ip: *mut [u8; 4],
+    ) -> c_int;
+    fn solarpds_heap(on_chip: *mut Heap, outside: *mut Heap);
+    fn solarpds_stack_left() -> u32;
+    fn solarpds_set_clock(unix_seconds: i64) -> c_int;
+    fn solarpds_ask_time(server: *const c_char, wait_ms: u32) -> c_int;
+}
+
+/// The free heap on the chip, and in the RAM outside it.
+pub fn heap() -> (Heap, Heap) {
+    let (mut on_chip, mut outside) = (Heap::default(), Heap::default());
+    // SAFETY: both are places for what it writes, laid out as it expects.
+    unsafe { solarpds_heap(&mut on_chip, &mut outside) };
+    (on_chip, outside)
+}
+
+/// What has gone to and from the card.
+pub fn card_use() -> CardUse {
+    let mut used = CardUse::default();
+    // SAFETY: as above.
+    unsafe { solarpds_card_use(&mut used) };
+    used
+}
+
+/// For a test: as this many sectors more are written, leaves the last of them as it was, or
+/// as noise, says `CUT` and lets nobody write again.
+pub fn cut_after(sectors: u32, noise: bool) {
+    // SAFETY: it sets two numbers that the card's writes look at.
+    unsafe { solarpds_card_cut_after(sectors, noise) }
+}
+
+/// For a test: has one in so many of the card's commands to read or write fail, and with it
+/// this many in a row.
+pub fn fail(one_in: u32, times: u32) {
+    // SAFETY: it sets two numbers that every command to the card looks at.
+    unsafe { solarpds_card_fail(one_in, times) }
+}
+
+/// Starts the chip again, after ten seconds.
+pub fn restart() {
+    // SAFETY: it takes nothing. The card was written to last by whoever failed.
+    unsafe { solarpds_restart() }
+}
+
+/// How many bytes of this thread's stack have never been used.
+pub fn stack_left() -> u32 {
+    // SAFETY: it takes nothing and looks only at the thread it is called in.
+    unsafe { solarpds_stack_left() }
+}
+
+/// Joins a Wi-Fi network and waits for an address.
+pub fn join_wifi(ssid: &str, password: &str, wait: Duration) -> Result<Ipv4Addr, String> {
+    let ssid = CString::new(ssid).map_err(|_| "a zero in the network's name")?;
+    let password = CString::new(password).map_err(|_| "a zero in the network's password")?;
+    let wait = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
+    let mut ip = [0; 4];
+    // SAFETY: both strings end in a zero and outlive the call; `ip` is four bytes.
+    match unsafe { solarpds_wifi_join(ssid.as_ptr(), password.as_ptr(), wait, &mut ip) } {
+        0 => Ok(Ipv4Addr::from(ip)),
+        error => Err(format!("no Wi-Fi: ESP-IDF's error {error:#x}")),
+    }
+}
+
+/// Sets the time of day.
+pub fn set_clock(unix_seconds: i64) -> Result<(), String> {
+    // SAFETY: it takes a number and keeps nothing.
+    match unsafe { solarpds_set_clock(unix_seconds) } {
+        0 => Ok(()),
+        _ => Err("the clock cannot be set to that".into()),
+    }
+}
+
+/// Sets the clock by what this NTP server says, and has that done again every hour. `false`
+/// if it has not answered yet, and then it is asked again all the same.
+pub fn ask_time(server: &str, wait: Duration) -> Result<bool, String> {
+    let server = CString::new(server).map_err(|_| "a zero in the time server's name")?;
+    let wait = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: the name ends in a zero, outlives the call and is copied in it.
+    match unsafe { solarpds_ask_time(server.as_ptr(), wait) } {
+        0 => Ok(true),
+        TIMEOUT => Ok(false),
+        error => Err(format!("asking for the time: ESP-IDF's error {error:#x}")),
+    }
+}
+
+/// Where C starts Rust, in a thread of its own.
+#[unsafe(no_mangle)]
+extern "C" fn solarpds_main() {
+    crate::main();
+}

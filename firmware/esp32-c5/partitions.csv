@@ -1,0 +1,7 @@
+# How the board's 8 MB of flash are divided: one program and nothing else that is
+# written to. The store, the settings and the Wi-Fi password are on the card.
+# `nvs` is there because Espressif's radio code asks for it by name.
+# name,   type, subtype, offset,  size
+nvs,      data, nvs,     0x9000,  0x6000
+phy_init, data, phy,     0xf000,  0x1000
+factory,  app,  factory, 0x10000, 0x7f0000

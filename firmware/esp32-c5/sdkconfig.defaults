@@ -1,0 +1,52 @@
+# What ESP-IDF is told to build, where that differs from its own defaults.
+# `run.py` makes the full list (`build/sdkconfig`) from this one each time.
+
+# The board: LilyGO's T-Dongle-C5 or Seeed's XIAO ESP32-C5 (`main/Kconfig.projbuild`), both
+# with 8 MB of PSRAM. The first has 16 MB of flash and the second 8, and 8 is what is used.
+CONFIG_IDF_TARGET="esp32c5"
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# The outside RAM. Only the smallest pieces go into the RAM on the chip while there is
+# room, and the last 64 KiB of that are kept for what can be nowhere else: the radio's
+# buffers and what the card is read into. With 256 bytes in place of 32 the server had
+# 25 KB left on the chip at its busiest, and with 32 it had 64 KB.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=32
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=65536
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# The stacks of the program's own threads are in it as well.
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+
+# The card. Names as long as a CID, in UTF-8. The lock is what keeps a file that is
+# open from being deleted, renamed or opened a second time to write: without it FatFs
+# does all three and says nothing, and that ruins the card.
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_API_ENCODING_UTF_8=y
+CONFIG_FATFS_SECTOR_512=y
+CONFIG_FATFS_FS_LOCK=32
+# A file's buffer is a part of it, and on the chip, where the card's hardware can reach.
+CONFIG_FATFS_USE_DYN_BUFFERS=n
+CONFIG_FATFS_ALLOC_PREFER_EXTRAM=n
+# After a power cut the counts kept on the card can be wrong.
+CONFIG_FATFS_DONT_TRUST_FREE_CLUSTER_CNT=1
+CONFIG_FATFS_DONT_TRUST_LAST_ALLOC=1
+
+# The network.
+CONFIG_LWIP_MAX_SOCKETS=24
+# Connections that are ending count among the first, and those that nobody has picked up yet
+# among the second. One more than fits is cut off without a word.
+CONFIG_LWIP_MAX_ACTIVE_TCP=32
+CONFIG_LWIP_TCP_ACCEPTMBOX_SIZE=16
+# Nothing is kept in the flash: neither the network nor how the radio was set.
+CONFIG_ESP_WIFI_NVS_ENABLED=n
+CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n
+
+# The first thread only mounts the card and starts the next.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+CONFIG_FREERTOS_HZ=1000

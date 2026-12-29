@@ -41,6 +41,10 @@ mod looking;
 
 use looking::Looking;
 
+/// The shortest wait a socket is given. ESP-IDF counts in milliseconds and takes less than
+/// one for no limit at all.
+const SHORTEST: Duration = Duration::from_millis(1);
+
 /// The bounds a connection is held to.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -210,9 +214,10 @@ const PATIENCE: Duration = Duration::from_secs(2);
 #[derive(Debug)]
 struct Entry {
     id: u64,
-    /// A second handle on the connection's socket, so that the place can be
-    /// taken back from another thread.
-    socket: TcpStream,
+    /// The connection's socket, so that the place can be taken back from another
+    /// thread. It is shared and not duplicated: a microcontroller's network stack
+    /// has one handle for each.
+    socket: Arc<TcpStream>,
     /// When the connection began waiting for its next request, if it is.
     waiting_since: Option<Instant>,
     /// When the head of the request it is reading began to arrive, if it
@@ -505,8 +510,8 @@ impl Shared {
     /// let its answer wait for longest. While bodies from apps someone signed
     /// in to have no more than a quarter of the places, one goes only when
     /// there is no other to go. `None` if every place is in use.
-    fn admit(self: &Arc<Self>, stream: &TcpStream) -> Option<Place> {
-        let socket = stream.try_clone().ok()?;
+    fn admit(self: &Arc<Self>, stream: &Arc<TcpStream>) -> Option<Place> {
+        let socket = stream.clone();
         let mut places = self.places();
         if places.held() >= self.limits.max_connections {
             // The bodies apps are sending go last only while they have no
@@ -705,8 +710,8 @@ impl Drop for StreamPlace<'_> {
 /// One firehose subscriber's entry in the list of places.
 struct Subscriber {
     id: u64,
-    /// A second handle on its socket, so that the place can be taken back.
-    socket: TcpStream,
+    /// Its socket, so that the place can be taken back.
+    socket: Arc<TcpStream>,
     /// Who it is, as far as can be told: see [`client_key`].
     client: Option<Client>,
     /// When its client last sent a frame, or subscribed.
@@ -832,12 +837,12 @@ impl SubscriberPlace {
     /// Otherwise the reason it is refused.
     fn take(
         shared: &Arc<Shared>,
-        stream: &TcpStream,
+        stream: &Arc<TcpStream>,
         client: Option<Client>,
     ) -> Result<Self, &'static str> {
         const BUSY: &str = "Too many firehose subscribers; try again shortly";
         let limits = &shared.limits;
-        let socket = stream.try_clone().map_err(|_| BUSY)?;
+        let socket = stream.clone();
         let mut subscribers = shared.subscribers();
         let entries = &subscribers.entries;
         // The one of `pick` heard from least recently.
@@ -992,12 +997,13 @@ fn serve_with(
     let mut failures = 0u32;
     loop {
         let stream = match listener.accept() {
-            Ok((stream, _)) => stream,
-            // A connection that went away before it was picked up.
+            Ok((stream, _)) => Arc::new(stream),
+            // A connection that went away before it was picked up. ESP-IDF calls it one
+            // that is not connected.
             Err(e)
                 if matches!(
                     e.kind(),
-                    ErrorKind::ConnectionAborted | ErrorKind::Interrupted
+                    ErrorKind::ConnectionAborted | ErrorKind::Interrupted | ErrorKind::NotConnected
                 ) =>
             {
                 continue;
@@ -1019,7 +1025,7 @@ fn serve_with(
         failures = 0;
         let _ = socket2::SockRef::from(&stream).set_send_buffer_size(shared.limits.send_buffer);
         let Some(place) = shared.admit(&stream) else {
-            busy(stream);
+            busy(&stream);
             continue;
         };
         let spawned = std::thread::Builder::new()
@@ -1111,7 +1117,7 @@ fn listen_for_news(shared: &Arc<Shared>) {
 }
 
 /// Tells a client there is no room, without letting it hold anything up.
-fn busy(mut stream: TcpStream) {
+fn busy(mut stream: &TcpStream) {
     let response = refusal(503, "ServiceUnavailable", "Too many connections");
     let mut out = Vec::new();
     if let Body::Bytes(body) = &response.body
@@ -1263,7 +1269,7 @@ fn asks_for_head(buf: &[u8]) -> bool {
 /// Reads until `buf` holds the head of a request, and answers it.
 ///
 /// `first` says whether this would be the connection's first request.
-fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -> io::Result<Next> {
+fn next(mut stream: &TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -> io::Result<Next> {
     let shared = &place.shared;
     let limits = &shared.limits;
     // Empty lines before a request are allowed, and mean nothing: they do
@@ -1412,7 +1418,7 @@ fn next(stream: &mut TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                 _ => return Ok(late(buf)),
             },
         };
-        stream.set_read_timeout(Some(wait))?;
+        stream.set_read_timeout(Some(wait.max(SHORTEST)))?;
         let mut piece = [0u8; 4096];
         match stream.read(&mut piece) {
             Ok(0) => return Ok(Next::Close),
@@ -1457,7 +1463,7 @@ fn skip_empty_lines(buf: &mut Vec<u8>) {
 /// rate the limits ask for: each 64 KiB within [`Limits::write`]. What is no
 /// answer goes this way: a word to go on, and what a subscriber is sent, whose
 /// place is given up by [rules of its own](SubscriberPlace).
-fn send(stream: &mut TcpStream, data: &[u8], limits: &Limits) -> io::Result<()> {
+fn send(stream: &TcpStream, data: &[u8], limits: &Limits) -> io::Result<()> {
     for slice in data.chunks(SLICE) {
         send_slice(stream, slice, limits.write, None)?;
     }
@@ -1467,7 +1473,7 @@ fn send(stream: &mut TcpStream, data: &[u8], limits: &Limits) -> io::Result<()> 
 /// The same, for an answer or a part of one: whenever the writer waits on
 /// the client, its place says since when, so that a newcomer can take the
 /// place of the one that has waited longest.
-fn answer_with(stream: &mut TcpStream, data: &[u8], place: &Place) -> io::Result<()> {
+fn answer_with(stream: &TcpStream, data: &[u8], place: &Place) -> io::Result<()> {
     let limits = &place.shared.limits;
     for slice in data.chunks(SLICE) {
         send_slice(stream, slice, limits.write, Some(place))?;
@@ -1476,7 +1482,7 @@ fn answer_with(stream: &mut TcpStream, data: &[u8], place: &Place) -> io::Result
 }
 
 fn send_slice(
-    stream: &mut TcpStream,
+    mut stream: &TcpStream,
     mut data: &[u8],
     allowed: Duration,
     place: Option<&Place>,
@@ -1489,7 +1495,7 @@ fn send_slice(
             .checked_sub(began.elapsed())
             .filter(|left| !left.is_zero())
             .ok_or(ErrorKind::TimedOut)?;
-        stream.set_write_timeout(Some(left))?;
+        stream.set_write_timeout(Some(left.max(SHORTEST)))?;
         if let Some(place) = place {
             place.stuck(true);
         }
@@ -1523,7 +1529,7 @@ fn late(buf: &[u8]) -> Next {
 /// client sends for a short while, then close. The while is bounded by
 /// time and not by bytes: a proxy passing on a large body takes a moment
 /// to stop, and closing on it before then loses the answer.
-fn close_gently(stream: &mut TcpStream, place: &Place) {
+fn close_gently(mut stream: &TcpStream, place: &Place) {
     // Nothing more is asked of the connection: it only waits for the client
     // to go, and its place may go to a newcomer meanwhile. A client that
     // sends requests which end their connections, one after another, then
@@ -1544,7 +1550,7 @@ fn close_gently(stream: &mut TcpStream, place: &Place) {
         .checked_duration_since(Instant::now())
         .filter(|d| !d.is_zero())
     {
-        if stream.set_read_timeout(Some(left)).is_err() {
+        if stream.set_read_timeout(Some(left.max(SHORTEST))).is_err() {
             break;
         }
         match stream.read(&mut scrap) {
@@ -1575,7 +1581,7 @@ fn unread(stream: &TcpStream) -> Option<bool> {
     }
 }
 
-fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
+fn connection(stream: Arc<TcpStream>, place: &Place) -> io::Result<()> {
     let shared = &place.shared;
     // Responses are written whole, so there is nothing to gain from the
     // kernel holding a small one back in the hope of more.
@@ -1596,7 +1602,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
         // Until a long answer has been sent: the end of this turn of the loop.
         let _turn;
         let (response, used, head_only, keep_alive, http11, dpop) =
-            match next(&mut stream, &mut buf, place, first)? {
+            match next(&stream, &mut buf, place, first)? {
                 Next::Respond {
                     response,
                     turn,
@@ -1619,9 +1625,9 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 Next::Refuse(response, head_only) => {
                     if let Body::Bytes(body) = &response.body {
                         whole(&mut out, &response, body, false, head_only)?;
-                        answer_with(&mut stream, &out, place)?;
+                        answer_with(&stream, &out, place)?;
                     }
-                    close_gently(&mut stream, place);
+                    close_gently(&stream, place);
                     return Ok(());
                 }
                 Next::Close => return Ok(()),
@@ -1639,7 +1645,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     first = false;
                     buf.drain(..used.min(buf.len()));
                     let (mut response, whole_body) = run_procedure(
-                        &mut stream,
+                        &stream,
                         &mut buf,
                         place,
                         &call,
@@ -1660,7 +1666,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         http11,
                         dpop,
                     };
-                    if !finish(&mut stream, &mut out, place, answer, how)? {
+                    if !finish(&stream, &mut out, place, answer, how)? {
                         return Ok(());
                     }
                     continue;
@@ -1677,14 +1683,8 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 } => {
                     first = false;
                     buf.drain(..used.min(buf.len()));
-                    let (response, whole_body) = run_oauth(
-                        &mut stream,
-                        &mut buf,
-                        place,
-                        &call,
-                        framing,
-                        expect_continue,
-                    )?;
+                    let (response, whole_body) =
+                        run_oauth(&stream, &mut buf, place, &call, framing, expect_continue)?;
                     let keep_alive = keep_alive && whole_body;
                     let answer = (shared.marked(response, dpop), ());
                     let how = How {
@@ -1693,7 +1693,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         http11,
                         dpop,
                     };
-                    if !finish(&mut stream, &mut out, place, answer, how)? {
+                    if !finish(&stream, &mut out, place, answer, how)? {
                         return Ok(());
                     }
                     continue;
@@ -1711,7 +1711,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                     first = false;
                     buf.drain(..used.min(buf.len()));
                     let (response, whole_body, long) = run_space(
-                        &mut stream,
+                        &stream,
                         &mut buf,
                         place,
                         &call,
@@ -1726,7 +1726,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         http11,
                         dpop,
                     };
-                    if !finish(&mut stream, &mut out, place, answer, how)? {
+                    if !finish(&stream, &mut out, place, answer, how)? {
                         return Ok(());
                     }
                     continue;
@@ -1743,13 +1743,8 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 } => {
                     first = false;
                     buf.drain(..used.min(buf.len()));
-                    let (mut response, whole_body) = run_moving(
-                        &mut stream,
-                        &mut buf,
-                        place,
-                        &call,
-                        (framing, expect_continue),
-                    )?;
+                    let (mut response, whole_body) =
+                        run_moving(&stream, &mut buf, place, &call, (framing, expect_continue))?;
                     // A new account's tokens are among them.
                     private(&mut response);
                     let keep_alive = keep_alive && whole_body;
@@ -1760,7 +1755,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         http11,
                         dpop,
                     };
-                    if !finish(&mut stream, &mut out, place, answer, how)? {
+                    if !finish(&stream, &mut out, place, answer, how)? {
                         return Ok(());
                     }
                     continue;
@@ -1777,14 +1772,8 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                 } => {
                     first = false;
                     buf.drain(..used.min(buf.len()));
-                    let (mut response, whole_body, turn) = run_proxy(
-                        &mut stream,
-                        &mut buf,
-                        place,
-                        &call,
-                        framing,
-                        expect_continue,
-                    )?;
+                    let (mut response, whole_body, turn) =
+                        run_proxy(&stream, &mut buf, place, &call, framing, expect_continue)?;
                     private(&mut response);
                     let keep_alive = keep_alive && whole_body;
                     let answer = (shared.marked(response, dpop), turn);
@@ -1794,7 +1783,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         http11,
                         dpop,
                     };
-                    if !finish(&mut stream, &mut out, place, answer, how)? {
+                    if !finish(&stream, &mut out, place, answer, how)? {
                         return Ok(());
                     }
                     continue;
@@ -1827,7 +1816,7 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         "a subscription is asked for with GET",
                     );
                     let refused = shared.marked(refused, dpop);
-                    send_refusal(&mut stream, &mut out, &refused, false, true, place)?;
+                    send_refusal(&stream, &mut out, &refused, false, true, place)?;
                     false
                 } else {
                     match SubscriberPlace::take(shared, &stream, client) {
@@ -1843,12 +1832,15 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                             // answers them; there it is the proxy that has
                             // to notice, and the quiet rule that frees the
                             // place when it is wanted.
-                            let _ = socket2::SockRef::from(&stream).set_tcp_keepalive(
-                                &socket2::TcpKeepalive::new()
-                                    .with_time(Duration::from_secs(120))
-                                    .with_interval(Duration::from_secs(30))
-                                    .with_retries(4),
-                            );
+                            let probes =
+                                socket2::TcpKeepalive::new().with_time(Duration::from_secs(120));
+                            // `socket2` cannot set these two on ESP-IDF, which has
+                            // its own: nine probes, 75 s apart.
+                            #[cfg(not(target_os = "espidf"))]
+                            let probes = probes
+                                .with_interval(Duration::from_secs(30))
+                                .with_retries(4);
+                            let _ = socket2::SockRef::from(&*stream).set_tcp_keepalive(&probes);
                             head(&mut out, &response, Length::Absent, true)?;
                             let reader = Reader {
                                 cursor: *cursor,
@@ -1869,23 +1861,16 @@ fn connection(mut stream: TcpStream, place: &Place) -> io::Result<()> {
                         Err(why) => {
                             let refused =
                                 shared.marked(refusal(503, "ServiceUnavailable", why), dpop);
-                            send_refusal(
-                                &mut stream,
-                                &mut out,
-                                &refused,
-                                keep_alive,
-                                false,
-                                place,
-                            )?;
+                            send_refusal(&stream, &mut out, &refused, keep_alive, false, place)?;
                             keep_alive
                         }
                     }
                 }
             }
-            _ => send_answer(&mut stream, &mut out, place, response, how)?,
+            _ => send_answer(&stream, &mut out, place, response, how)?,
         };
         if !keep_alive {
-            close_gently(&mut stream, place);
+            close_gently(&stream, place);
             return Ok(());
         }
     }
@@ -1911,7 +1896,7 @@ struct How {
 /// Kept out of [`connection`], as [`run_oauth`] is.
 #[inline(never)]
 fn send_answer(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     out: &mut Vec<u8>,
     place: &Place,
     response: Response,
@@ -2012,12 +1997,7 @@ fn take_long(place: &Place) -> Option<StreamPlace<'_>> {
 
 /// Tells a client that every place for long answers is taken. Returns
 /// whether the connection goes on.
-fn refuse_long(
-    stream: &mut TcpStream,
-    out: &mut Vec<u8>,
-    place: &Place,
-    how: How,
-) -> io::Result<bool> {
+fn refuse_long(stream: &TcpStream, out: &mut Vec<u8>, place: &Place, how: How) -> io::Result<bool> {
     let refused = place.shared.marked(too_many(), how.dpop);
     send_refusal(stream, out, &refused, how.keep_alive, false, place)?;
     Ok(how.keep_alive)
@@ -2026,7 +2006,7 @@ fn refuse_long(
 /// Sends an answer whose body is a file: a blob, or an archive made for this
 /// answer. Returns whether the connection goes on.
 fn send_stored(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     out: &mut Vec<u8>,
     place: &Place,
     (response, file, size): (&Response, Result<&std::fs::File, &io::Error>, u64),
@@ -2083,7 +2063,7 @@ fn send_stored(
 /// memory of one passed on is counted until then, and the place of a long
 /// one is taken.
 fn finish<T>(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     out: &mut Vec<u8>,
     place: &Place,
     (response, held): (Response, T),
@@ -2102,7 +2082,7 @@ fn finish<T>(
 /// head in one write. A large one is written from where it is, so that it
 /// is never held twice.
 fn send_bytes(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     out: &mut Vec<u8>,
     response: &Response,
     body: &[u8],
@@ -2129,7 +2109,7 @@ const BETWEEN_QUESTIONS: Duration = Duration::from_millis(250);
 
 /// Locks a socket that two threads write to, so that their frames do not
 /// interleave.
-fn lock(writer: &Mutex<TcpStream>) -> MutexGuard<'_, TcpStream> {
+fn lock(writer: &Mutex<Arc<TcpStream>>) -> MutexGuard<'_, Arc<TcpStream>> {
     writer.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -2142,7 +2122,7 @@ fn lock(writer: &Mutex<TcpStream>) -> MutexGuard<'_, TcpStream> {
 /// sends events, the ones after the cursor first and then each as it comes,
 /// and between them waits without a timeout. Either ending ends both.
 fn subscription(
-    mut stream: TcpStream,
+    stream: Arc<TcpStream>,
     upgraded: &[u8],
     mut buf: Vec<u8>,
     reader: Reader<'_>,
@@ -2151,7 +2131,7 @@ fn subscription(
 ) -> io::Result<()> {
     let shared = place.shared.clone();
     let limits = shared.limits;
-    let writer = Arc::new(Mutex::new(stream.try_clone()?));
+    let writer = Arc::new(Mutex::new(stream.clone()));
     let (events, newest, expected) = {
         let app = shared.app();
         let expected = crawl::expected(&app, crawl::clock(&shared.oauth));
@@ -2160,7 +2140,7 @@ fn subscription(
     let newest = newest.map_err(io::Error::other)?;
     // Only once it is settled where now is. A subscriber that has been told
     // it is one hears of everything written from then on.
-    send(&mut stream, upgraded, &limits)?;
+    send(&stream, upgraded, &limits)?;
     let mut out = Vec::new();
     let cursor = reader.cursor.or(expected);
     let after = match cursor::start(cursor, newest, oauth::unix_micros()) {
@@ -2178,8 +2158,8 @@ fn subscription(
             encode_error_frame(&mut out, "FutureCursor", "Cursor in the future.");
             websocket::write_close(&mut out, 1000, "FutureCursor");
             held.give_back();
-            let _ = send(&mut lock(&writer), &out, &limits);
-            close_gently(&mut stream, place);
+            let _ = send(&lock(&writer), &out, &limits);
+            close_gently(&stream, place);
             return Ok(());
         }
     };
@@ -2226,7 +2206,7 @@ fn subscription(
                             websocket::write_frame(&mut out, websocket::BINARY, &info);
                         }
                         websocket::write_frame(&mut out, websocket::BINARY, &frame);
-                        if send(&mut lock(&writer), &out, &shared.limits).is_err() {
+                        if send(&lock(&writer), &out, &shared.limits).is_err() {
                             break 'serving;
                         }
                         after = seq;
@@ -2264,7 +2244,7 @@ fn subscription(
                             websocket::write_frame(&mut out, websocket::PONG, &frame.payload);
                             // A client that cannot be answered has gone,
                             // whatever it left unread behind it.
-                            if send(&mut lock(&writer), &out, &limits).is_err() {
+                            if send(&lock(&writer), &out, &limits).is_err() {
                                 break 'reading;
                             }
                         }
@@ -2286,7 +2266,7 @@ fn subscription(
                 }
             }
         }
-        match stream.read(&mut piece) {
+        match (&*stream).read(&mut piece) {
             Ok(0) => break,
             Ok(n) => buf.extend_from_slice(piece.get(..n).unwrap_or_default()),
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
@@ -2303,17 +2283,17 @@ fn subscription(
 /// Sends a close frame, and ends the sending side there while no other
 /// frame can be part way out: nothing may follow a close. A frame the other
 /// thread was about to send fails instead.
-fn send_close(writer: &Mutex<TcpStream>, out: &[u8], limits: &Limits, stop: &AtomicBool) {
-    let mut socket = lock(writer);
+fn send_close(writer: &Mutex<Arc<TcpStream>>, out: &[u8], limits: &Limits, stop: &AtomicBool) {
+    let socket = lock(writer);
     stop.store(true, Ordering::Relaxed);
-    let _ = send(&mut socket, out, limits);
+    let _ = send(&socket, out, limits);
     let _ = socket.shutdown(Shutdown::Write);
 }
 
 /// Reads a procedure's body and answers it. Returns the answer, and whether
 /// the body was read to its end.
 fn run_procedure(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     buf: &mut Vec<u8>,
     place: &Place,
     call: &Call,
@@ -2448,7 +2428,7 @@ fn run_procedure(
 /// be held by every connection for as long as it waits.
 #[inline(never)]
 fn run_oauth(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     buf: &mut Vec<u8>,
     place: &Place,
     call: &oauth::Call,
@@ -2500,7 +2480,7 @@ fn run_oauth(
 /// Kept out of [`connection`], as [`run_oauth`] is.
 #[inline(never)]
 fn run_moving(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     buf: &mut Vec<u8>,
     place: &Place,
     call: &moving::Call,
@@ -2580,7 +2560,7 @@ type SpaceAnswer<'a> = (Response, bool, HeldForSpace<'a>);
 /// Kept out of [`connection`], as [`run_oauth`] is.
 #[inline(never)]
 fn run_space<'a>(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     buf: &mut Vec<u8>,
     place: &'a Place,
     call: &space::Call,
@@ -2777,7 +2757,7 @@ impl Read for Coming<'_> {
 /// Reads a body of at most `max` bytes whole, first telling a client that
 /// waits for it to go on. A body said to be larger is refused unread.
 fn read_small_body(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     buf: &mut Vec<u8>,
     framing: solarpds_http::Body,
     expect_continue: bool,
@@ -2824,7 +2804,7 @@ fn read_small_body(
 /// Kept out of [`connection`], as [`run_oauth`] is.
 #[inline(never)]
 fn run_proxy<'a>(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     buf: &mut Vec<u8>,
     place: &'a Place,
     call: &ProxyCall,
@@ -2983,7 +2963,7 @@ enum Framing {
 /// [`Limits::write`], the same rate a response must be taken at. What
 /// follows the body stays in `buf`.
 struct BodyReader<'a> {
-    stream: &'a mut TcpStream,
+    stream: &'a TcpStream,
     buf: &'a mut Vec<u8>,
     framing: Framing,
     limits: &'a Limits,
@@ -3003,7 +2983,7 @@ struct BodyReader<'a> {
 
 impl<'a> BodyReader<'a> {
     fn new(
-        stream: &'a mut TcpStream,
+        stream: &'a TcpStream,
         buf: &'a mut Vec<u8>,
         framing: solarpds_http::Body,
         limits: &'a Limits,
@@ -3048,7 +3028,7 @@ impl<'a> BodyReader<'a> {
         let left = left
             .filter(|left| !left.is_zero())
             .ok_or_else(|| body_error("the body came too slowly"))?;
-        self.stream.set_read_timeout(Some(left))?;
+        self.stream.set_read_timeout(Some(left.max(SHORTEST)))?;
         let mut piece = [0u8; 16 * 1024];
         loop {
             match self.stream.read(&mut piece) {
@@ -3177,7 +3157,7 @@ fn encode_error_frame(out: &mut Vec<u8>, error: &str, message: &str) {
 
 /// Sends a refusal made by the listener itself, whose body is all there.
 fn send_refusal(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     out: &mut Vec<u8>,
     refused: &Response,
     keep_alive: bool,
@@ -3201,7 +3181,7 @@ fn too_many() -> Response {
 /// Sends the first `size` bytes of a file, a slice at a time. Others may be
 /// sent the same file meanwhile, so it is read by place.
 fn send_file(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     out: &mut Vec<u8>,
     file: &std::fs::File,
     size: u64,
@@ -3222,7 +3202,7 @@ fn send_file(
 /// Sends a repo export a piece at a time, each piece one chunk, after the
 /// head already in `out`.
 fn send_export(
-    stream: &mut TcpStream,
+    stream: &TcpStream,
     out: &mut Vec<u8>,
     export: &mut solarpds_store::Export,
     place: &Place,

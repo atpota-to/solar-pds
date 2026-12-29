@@ -13,7 +13,7 @@ use solarpds_syntax::RepoPath;
 use std::fs::File;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The largest block an import accepts, in bytes. The atproto guidance is a
 /// megabyte for a record; tree nodes and commits are far smaller.
@@ -118,7 +118,7 @@ pub(crate) fn clear_stale(store: &Path) {
 /// for as long as it is there: what [`staging_prefix`] says, and what is there by
 /// it is nothing anyone needs. A file that needs none is [`Store::scratch`]'s.
 fn scratch_path(store: &Path) -> Result<PathBuf, Error> {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
     let name = format!(
         "{}-{}-{}",
         staging_prefix(store).ok_or(Error::Path)?,
