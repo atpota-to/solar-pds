@@ -398,7 +398,7 @@ With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | 3,958,816 bytes, 48% of the 8,323,072 there is room for |
+| program in flash | 3,960,416 bytes, 48% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |
@@ -409,12 +409,12 @@ With the store and the server, as built for the T-Dongle (run):
 | the least that was ever free, in bytes | on the chip | outside |
 | --- | --- | --- |
 | the store's trial, without Wi-Fi | 144,592 | 4,423,228 |
-| reading, one request at a time | 63,256 | 5,567,320 |
+| reading, one request at a time | 63,256 | 5,567,112 |
 | reading, 10 connections and 2 firehose readers | 55,368 | 4,140,288 |
-| reading, after 400 connections in quick succession | 55,368 | 3,053,332 |
-| writing with an app password | 55,900 | 5,102,220 |
-| after an app has signed in with OAuth, with TLS to its back end | 54,452 | 4,779,316 |
-| posts, timelines and exports from seven connections at once | 49,644 | 3,451,868 |
+| reading, after 400 connections in quick succession | 55,368 | 3,049,884 |
+| writing with an app password | 55,884 | 5,102,220 |
+| after an app has signed in with OAuth, with TLS to its back end | 54,436 | 4,778,376 |
+| posts, timelines and exports from seven connections at once | 49,244 | 3,451,868 |
 
 These include the 64 KB on the chip that ESP-IDF is told to keep for the radio and for
 what the card's hardware reads into, and which the program's ordinary memory does not come
