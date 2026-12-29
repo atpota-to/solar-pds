@@ -13,6 +13,7 @@ is in [docs/esp32-c5.md](../../docs/esp32-c5.md).
 | `card.py` | moves a store from a computer to a card and back, and writes the settings |
 | `test_card.py` | tests of `card.py`, with folders in place of cards |
 | `test_files.c`, `test_files.h` | tests of the files on the card and the journal, on a computer, with errors and power cuts by chance: `trials.py files` |
+| `test_sqlite.c` | the same with SQLite on top, and posts that must not be lost; `trials.py files` runs it too |
 | `on_a_board.py` | tries a real board: how long writes take, and what is left when the plug is pulled |
 | `world.py` | the small internet: a time server, name servers, a PLC directory, a relay, an app |
 | `versions.toml`, `python.txt` | the exact versions of ESP-IDF, the emulator and their tools |

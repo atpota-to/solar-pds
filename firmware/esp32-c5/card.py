@@ -485,14 +485,20 @@ def take(card, store, anywhere=False):
                       "no more", file=sys.stderr)
                 raise
             if whole and isinstance(error, OSError):
-                # The card may not give all of it once more.
-                with alone(here) as database:
+                # The card may not give all of it once more. This is said first, since what comes
+                # after it can fail as well.
+                print("card.py: the card gave the store, and then did not let it be put aside. So it is "
+                      f"on the card still, and all of it is in {folder} as well. Only one of the two may "
+                      "ever be used. The card may be worn out: go on with the one here, and use the card "
+                      "no more", file=sys.stderr)
+                with contextlib.closing(sqlite3.connect(here, isolation_level=None)) as database:
                     put_to_sleep(database)
-                stop(f"the card gave the store, and then did not let it be put aside: {error}. So it is on "
-                     f"the card still, and all of it is in {folder} as well, asleep. The card may be "
-                     "worn out: go on with the one here, and use the card no more. `solarpds wake "
-                     f"{here}` has it take writes")
+                stop(f"{error}. The one here is asleep, and `solarpds wake {here}` has it take writes")
             shutil.rmtree(folder, ignore_errors=True)
+            if whole and os.path.exists(here):
+                print(f"card.py: the store is still on the card, and a copy of it is in {folder}, which "
+                      "could not be deleted. Delete it: only one of the two may ever be used",
+                      file=sys.stderr)
             if isinstance(error, Damaged):
                 stop(f"{there} is damaged, and is still on the card. `copy` brings what there is of it "
                      "to this computer. If the power went while the board was writing, start the board "
@@ -595,6 +601,11 @@ def settings(card, given, anywhere=False):
         value = value.strip()
         if name not in KNOWN:
             print(f"note: `{name}` is not among the settings that are usual: {', '.join(KNOWN)}")
+        # The board would not start with these, and only its log would say why.
+        if name == "hostname" and value and not re.fullmatch(r"[A-Za-z0-9.-]+", value):
+            stop("`hostname` is a name like pds.example.com, without https:// and with nothing after it")
+        if name == "power" and value not in ("", "full", "slower", "sleep"):
+            stop("`power` is full, slower or sleep")
         if "\n" in value or "\r" in value or not name or name.startswith("#"):
             stop(f"`{name}` cannot be set like that")
         old = [line for line in lines if line.split("=")[0].strip() == name]

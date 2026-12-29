@@ -57,7 +57,7 @@ pub use power::{Power, PowerState, hold_writes};
 pub use served::Served;
 pub use session::{AppPassword, MAX_APP_PASSWORDS, PasswordSessions, Refreshed, random};
 pub use settle::{Done, Settled};
-pub use spare::SPARE_BYTES;
+pub use spare::{SPARE_BYTES, give_up as give_up_room};
 pub use status::DEACTIVATED;
 pub use still::{NoWrites, RUN_MICROS, Why};
 pub use write::{

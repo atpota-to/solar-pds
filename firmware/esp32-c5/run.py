@@ -21,8 +21,8 @@ in the pins that the card is on. The emulator looks at the one that selects the 
 no other, so whether the rest are right only a board can say.
 
 The emulator is run in a network of its own, in which there is only this program: nothing
-that the firmware does can reach the internet. Needs Linux, git, cmake, ninja, rustup, and
-mkfs.fat and mcopy (Debian's dosfstools and mtools).
+that the firmware does can reach the internet. Needs Linux, Python 3.11, git, cmake, ninja,
+rustup, a C compiler, and mkfs.fat and mcopy (Debian's dosfstools and mtools).
 """
 
 import argparse
@@ -30,6 +30,7 @@ import contextlib
 import ctypes
 import fcntl
 import hashlib
+import importlib.util
 import json
 import os
 import platform
@@ -42,6 +43,9 @@ import sys
 import tarfile
 import tomllib
 import urllib.request
+
+# Debian has mkfs.fat and fsck.fat where only root looks.
+os.environ["PATH"] = os.environ.get("PATH", os.defpath) + ":/usr/sbin:/sbin"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -125,6 +129,17 @@ def environment():
 
 def setup():
     wanted = versions()
+    # What would otherwise be missed only after the download.
+    if platform.system() != "Linux" or platform.machine() not in wanted["emulator"]["files"]:
+        sys.exit(f"this needs Linux, on one of {', '.join(wanted['emulator']['files'])}")
+    needed = {"git": "git", "cmake": "cmake", "ninja": "ninja-build", "cc": "gcc",
+              "mkfs.fat": "dosfstools", "mcopy": "mtools"}
+    lacks = [package for program, package in needed.items() if not shutil.which(program)]
+    lacks += [] if importlib.util.find_spec("ensurepip") else ["python3-venv"]
+    if lacks:
+        sys.exit(f"first, on Debian or Ubuntu: sudo apt install {' '.join(lacks)}")
+    if not shutil.which("rustup"):
+        sys.exit("rustup is not there: https://rustup.rs says how to get it")
     os.makedirs(TOOLS, exist_ok=True)
     idf = wanted["esp-idf"]
     if not os.path.isdir(IDF):

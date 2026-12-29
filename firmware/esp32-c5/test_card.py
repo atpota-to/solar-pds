@@ -233,8 +233,11 @@ class Cards(unittest.TestCase):
         with mock.patch("os.mkdir", side_effect=OSError(30, "read-only file system")):
             self.refuses("takes no writes", card.take, self.card, self.store)
         self.assertEqual(os.listdir(self.home), before)
-        with mock.patch("os.rename", not_the_images), self.assertRaises(SystemExit) as stopped:
+        said = io.StringIO()
+        with mock.patch("os.rename", not_the_images), self.assertRaises(SystemExit) as stopped, \
+             contextlib.redirect_stderr(said):
             card.take(self.card, self.store, anywhere=True)
+        self.assertIn("Only one of the two may ever be used", said.getvalue())
         self.assertEqual(sorted(os.listdir(self.card)), ["solar.db", "solar.db.blobs"])
         # What the card gave is kept, since it may not give it again, and asleep.
         self.assertFalse(os.path.exists(self.store))
@@ -245,6 +248,21 @@ class Cards(unittest.TestCase):
         program("wake", here)
         self.post("the second", here)
         self.assertEqual(self.posts(here), 2)
+
+    def test_a_card_and_a_computer_that_fail(self):
+        """Whoever has the store twice is told, whatever else goes wrong."""
+        self.put()
+        refuses = mock.patch.object(card, "move", side_effect=OSError(5, "input/output error"))
+        stopped = mock.patch.object(card, "move", side_effect=KeyboardInterrupt)
+        for first, then in ((refuses, mock.patch.object(card, "put_to_sleep", side_effect=KeyboardInterrupt)),
+                            (stopped, mock.patch("shutil.rmtree"))):
+            said = io.StringIO()
+            with first, then, contextlib.redirect_stderr(said), self.assertRaises(KeyboardInterrupt):
+                card.take(self.card, self.store, anywhere=True)
+            self.assertIn("nly one of the two may ever be used", said.getvalue())
+            folder = re.search(r"(/\S*-from-a-card-\w+)", said.getvalue())[1]
+            self.assertEqual(self.posts(os.path.join(folder, "solar.db")), 1)
+            self.assertEqual(self.posts(self.on_card("solar.db")), 1)
 
     def test_a_card_that_fails_half_way(self):
         """The store on it is in two parts by then, so the copy at home is kept."""
@@ -505,6 +523,8 @@ class Cards(unittest.TestCase):
         self.assertIn("ssid = other", said.getvalue())
         self.assertNotIn("typed", said.getvalue())
         self.refuses("cannot be set", card.settings, self.card, ["ssid=a\nb"])
+        self.refuses("without https://", card.settings, self.card, ["hostname=https://pds.example.com"])
+        self.refuses("full, slower or sleep", card.settings, self.card, ["power=slow"])
 
 
 def passes(program_there):

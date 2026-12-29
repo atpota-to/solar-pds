@@ -24,6 +24,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -42,6 +43,11 @@ def make(folder, program):
         return subprocess.run([program, *words], check=True, text=True, stdout=subprocess.PIPE,
                               **more).stdout
 
+    if not shutil.which(program):
+        sys.exit(f"there is no {program}: build it first, with `cargo build --release -p solarpds`")
+    if os.path.lexists(folder):
+        sys.exit(f"there is a {folder} already. Name another, or delete it if there is nothing in it "
+                 "that you want to keep")
     os.mkdir(folder, 0o700)
     store = os.path.join(folder, "solar.db")
     key = re.search(r"^signing key did:key:(\S+)", command("create-account", store, DID), re.M)[1]

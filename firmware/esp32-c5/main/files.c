@@ -366,6 +366,10 @@ static FRESULT settle(FIL *file)
     if (res == FR_OK) {
         res = sync_entry(file);
     }
+    // What the card refused of this file may wait since before it was opened.
+    if (res == FR_OK && disk_ioctl(file->obj.fs->pdrv, CTRL_SYNC, NULL) != RES_OK) {
+        res = FR_DISK_ERR;
+    }
     if (res != FR_OK) {
         put_aside(file);
     }
@@ -1038,7 +1042,10 @@ static int set_length(struct handle *handle, off_t length)
     if (length > size) {
         res = lengthen(node, length);
         if (res == FR_DENIED) {
-            return ENOSPC;
+            if (f_size(node->file) < wanted) {
+                return ENOSPC;
+            }
+            res = FR_OK; // there was no room for more than what was asked for
         }
         if (res != FR_OK) {
             put_aside(node->file);

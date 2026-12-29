@@ -398,6 +398,62 @@ static int lose_each(size_t size)
     return bad;
 }
 
+// Takes all the room on the card but this much.
+static void fill_all_but(int bytes)
+{
+    int fd = fs->open_p(0, "/rest", O_RDWR | O_CREAT, 0), size = 0;
+    for (int step = 1 << 20; step >= 1 << 15; step /= 2) {
+        while (fs->dir->ftruncate_p(0, fd, size + step) == 0) {
+            size += step;
+        }
+        fs->dir->ftruncate_p(0, fd, size);
+    }
+    if (size < bytes || fs->dir->ftruncate_p(0, fd, size - bytes) || fs->close_p(0, fd)) {
+        wrong("the card cannot be filled");
+    }
+}
+
+// A store that came from a computer is no longer than it has to be. If the card has less free
+// than the megabyte by which such a file grows, its log can be emptied all the same.
+static void empty_on_a_full_card(void)
+{
+    static uint8_t page[4096];
+    start();
+    use_the_card();
+    doing("empty the log on a full card");
+    sqlite3 *db = open_posts(), *other;
+    for (int post = 0; post < 100; post++) {
+        post_one(db);
+    }
+    sqlite3_stmt *pages;
+    sqlite3_prepare_v2(db, "PRAGMA page_count", -1, &pages, NULL);
+    int count = sqlite3_step(pages) == SQLITE_ROW ? sqlite3_column_int(pages, 0) : 0;
+    sqlite3_finalize(pages);
+    sqlite3_close(db);
+    int from = fs->open_p(0, "/pds.db", O_RDONLY, 0), to = fs->open_p(0, "/copy", O_RDWR | O_CREAT, 0);
+    for (int n = 0; n < count; n++) {
+        fs->pread_p(0, from, page, sizeof page, n * (int)sizeof page);
+        fs->pwrite_p(0, to, page, sizeof page, n * (int)sizeof page);
+    }
+    fs->fsync_p(0, to);
+    fs->close_p(0, from);
+    fs->close_p(0, to);
+    if (count < 10 || fs->dir->rename_p(0, "/copy", "/pds.db")) {
+        wrong("there is no store of %d pages", count);
+    }
+    db = open_posts();
+    other = open_posts();
+    ask(db, "PRAGMA wal_autocheckpoint=0");
+    bool grows = by_chance(2);
+    for (int post = 0; post < (grows ? 60 : 2); post++) {
+        post_one(db);
+    }
+    fill_all_but(500000);
+    empty_log(db, other);
+    read_posts(db, false);
+    check(db);
+}
+
 int main(int count, char **given)
 {
     int image = count == 4 ? open(given[1], O_RDWR) : -1;
@@ -425,6 +481,12 @@ int main(int count, char **given)
         posts->last = 0;
         memset(posts->maybe, 0xff, sizeof posts->maybe);
         model->dead = 0;
+        number = card * TURNS;
+        srand(number);
+        if (card % 10 == 0) {
+            bad += in_a_child(empty_on_a_full_card) != 0;
+            continue;
+        }
         for (int turn = 0; turn <= STARTS; turn++) {
             number = card * TURNS + turn;
             int ended = in_a_child(turn < STARTS ? post_for_a_while : start_and_look);

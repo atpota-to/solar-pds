@@ -75,6 +75,10 @@ static uint8_t *there; // one sector, to look at what the card has
 // their own, and they are written in the order that FatFs made them in. A sector that changes
 // again waits again, unless it is in the last of those changes. Otherwise a file could lead to
 // a cluster in the first that is only taken in the second.
+//
+// With more than ENOUGH of them FatFs is told that it failed, so that it stops. The rest is for
+// what it still has in its hands then.
+#define ENOUGH (8 * ROOM)
 #define MANY (10 * ROOM)
 static uint8_t (*wait)[SECTOR];
 static uint32_t sectors[MANY]; // 0 for one that nobody needs any more
@@ -92,7 +96,8 @@ static uint32_t whole;           // how many they are, if the change is whole
 static uint32_t placed;          // and how many of them are there already
 
 // Sectors of files that somebody was told are written, and that the card has not taken. They
-// are read from here, and go to the card before anything else does. There are never more than
+// are read from here. They go to the card after the changes that wait by then, and before
+// anything new does. There are never more than
 // there are files open: as long as there is one, nothing is written to any file.
 static struct owed {
     struct owed *next;
@@ -186,8 +191,8 @@ static void leave_to_file(uint32_t sector, unsigned count)
 
 // Finishes the change that is in the journal, if there is one, and empties the journal. Until
 // it is in place it is read from here. If a write fails, the next call goes on with the same
-// sector, so that never more than that one is spoilt. After that comes what is owed.
-static esp_err_t complete(void)
+// sector, so that never more than that one is spoilt.
+static esp_err_t finish_change(void)
 {
     if (on_card == WHOLE) {
         for (; placed < whole; placed++) {
@@ -200,6 +205,20 @@ static esp_err_t complete(void)
         ESP_RETURN_ON_ERROR(write_card(block[0], volume->volbase + JOURNAL_AT, 1), TAG, "the head");
         on_card = EMPTY;
     }
+    return ESP_OK;
+}
+
+static esp_err_t commit(void);
+
+// The same, and after that comes what is owed. If other changes wait they go before that: the
+// card may still have another file where it belongs. They also go if there are so many that
+// there is no room for new ones. Until the card takes them nothing else is begun then.
+static esp_err_t complete(void)
+{
+    if (waiting && !held && (owed || waiting >= ENOUGH)) {
+        ESP_RETURN_ON_ERROR(commit(), TAG, "what was before that");
+    }
+    ESP_RETURN_ON_ERROR(finish_change(), TAG, "a change");
     while (owed) {
         struct owed *first = owed;
         leave_to_file(first->sector, 1);
@@ -444,18 +463,18 @@ static esp_err_t write_first(uint32_t size)
 static esp_err_t commit(void)
 {
     while (waiting) {
-        ESP_RETURN_ON_ERROR(complete(), TAG, "the change before this one");
+        ESP_RETURN_ON_ERROR(finish_change(), TAG, "the change before this one");
         uint32_t size = waiting < ROOM ? waiting : ROOM;
         ESP_RETURN_ON_ERROR(write_first(size), TAG, "a change");
         waiting -= size;
         memmove(sectors, sectors + size, waiting * sizeof *sectors);
         memmove(wait, wait + size, waiting * SECTOR);
         if (!waiting) {
-            complete(); // which can as well be done later
+            finish_change(); // which can as well be done later
             return ESP_OK;
         }
     }
-    return complete();
+    return finish_change();
 }
 
 // Where in this list a sector is for the last time, or -1.
@@ -513,8 +532,9 @@ static DRESULT volume_read(BYTE drive, BYTE *to, uint32_t sector, UINT count)
 static esp_err_t wait_with(const uint8_t *from, uint32_t sector)
 {
     int at = in(sectors, waiting, sector), last = waiting ? (waiting - 1) / ROOM * ROOM : 0;
-    if (at < last) {
-        if (waiting && waiting % ROOM == 0) {
+    bool more = at < last;
+    if (more) {
+        if (waiting && (waiting % ROOM == 0 || waiting >= ENOUGH)) {
             // A change that is larger than the journal goes in parts, unless it may not.
             too_large = held;
             if (held) {
@@ -530,7 +550,7 @@ static esp_err_t wait_with(const uint8_t *from, uint32_t sector)
         sectors[at] = sector;
     }
     memcpy(wait[at], from, SECTOR);
-    return ESP_OK;
+    return more && at >= ENOUGH ? ESP_ERR_NO_MEM : ESP_OK;
 }
 
 static esp_err_t write_data(const uint8_t *from, uint32_t sector, unsigned count)
@@ -562,7 +582,8 @@ static DRESULT volume_ioctl(BYTE drive, BYTE what, void *out)
     switch (what) {
     case CTRL_SYNC:
         // A write returns when the card says it is done with it, so there is no more to wait for.
-        return held ? RES_OK : told(commit());
+        // If no change waits, the last one is in the journal at least.
+        return held || !waiting ? RES_OK : told(commit());
     case GET_SECTOR_COUNT:
         *(LBA_t *)out = solarpds_card_sectors();
         return RES_OK;

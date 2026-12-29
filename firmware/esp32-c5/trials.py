@@ -64,6 +64,7 @@ import filecmp
 import functools
 import glob
 import html
+import io
 import itertools
 import json
 import os
@@ -411,6 +412,7 @@ def written_elsewhere(card):
     tell(other, {"job": "files"})
     said = emulate(other, 60)
     wrong = fell(said) + ([] if "DONE: well" in said else ["it did not start again"])
+    ELSEWHERE.append(card)
     with open(mine, "rb") as file:
         if text_of(other, "mine.txt") != file.read():
             wrong.append("what the computer wrote is not there any more")
@@ -425,7 +427,8 @@ def written_elsewhere(card):
     return [f"after a computer: {line}" for line in wrong]
 
 
-GIVEN_UP = []
+ELSEWHERE = []  # the cards that a computer wrote to while there was a change in the journal
+GIVEN_UP = []   # those of them on which that change was given up
 MENDED = []  # what the firmware said of sectors of the store that it had to write anew
 # How the sector is left that was being written when the power went: `noise` in the settings.
 NOISE = {"": "as it was", "yes": "noise", "torn": "partly written"}
@@ -489,8 +492,8 @@ def rename():
                 if sectors == 9 and not some[0][0]:
                     wrong.append(f"{kind}: it was not cut off at all")
     print(f"rename: cut off at {count} places, in {time.monotonic() - begun:.0f} s: "
-          f"{len(wrong)} wrong; a change was given up {len(GIVEN_UP)} times, since a computer had "
-          "written to the card before the next start")
+          f"{len(wrong)} wrong; a computer wrote to {len(ELSEWHERE)} cards that had a change in their "
+          f"journal, and {len(GIVEN_UP)} of the changes were given up")
     print("\n".join(wrong), end="\n" if wrong else "")
     return not wrong and bool(GIVEN_UP)
 
@@ -1443,14 +1446,22 @@ def live():
 
 def home_and_back(card, settings, firmware, port, account, made, blobs):
     """What whoever has a board does for want of a command line there. The card comes to this
-    computer, `solarpds` does something with the store, and the card goes back."""
+    computer, a copy is made of it, `solarpds` does something with the store, and the card goes
+    back with new settings."""
     mounted, home = os.path.join(WORK, "mounted"), os.path.join(WORK, "home")
     store, wrong = os.path.join(home, "solar.db"), []
     os.mkdir(mounted)
     os.mkdir(home)
     names = run.run(["mdir", "-b", "-i", card, "::"], stdout=subprocess.PIPE, text=True).stdout
     run.run(["mcopy", "-s", "-n", "-i", card, *(name.rstrip("/") for name in names.split()), mounted])
+    copied, cars = os.path.join(WORK, "copied"), []
+    card_tool.copy(mounted, copied, anywhere=True)
     card_tool.take(mounted, store, anywhere=True)
+    for number, one in enumerate((os.path.join(copied, "solar.db"), store)):
+        cars.append(os.path.join(home, f"{number}.car"))
+        command("export", one, account.did, cars[-1])
+    if not filecmp.cmp(*cars, shallow=False):
+        wrong.append("the copy of the store does not have what the store has")
     command("wake", store)
     record = os.path.join(WORK, "record.json")
     with open(record, "w") as file:
@@ -1462,8 +1473,12 @@ def home_and_back(card, settings, firmware, port, account, made, blobs):
     command("owner", store, account.did)
     command("wind-down", store)
     card_tool.put(store, mounted, anywhere=True)
-    run.make_card(card, settings)
     os.remove(os.path.join(mounted, "solarpds.txt"))
+    with contextlib.redirect_stdout(io.StringIO()):  # not all of them are usual
+        card_tool.settings(mounted, [f"{name}={value}" for name, value in settings.items()],
+                           anywhere=True)
+    run.make_card(card, {})
+    run.run(["mdel", "-i", card, "::solarpds.txt"])
     fill(card, mounted)
 
     with Served(firmware, "writes are open", os.path.join(WORK, "live-again.log")) as board:

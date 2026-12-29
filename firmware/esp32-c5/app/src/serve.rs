@@ -7,7 +7,6 @@ use rusqlite::{Connection, OpenFlags};
 use solarpds_server::identity::{Place, Settling, at_its_host, everybody, is_asked};
 use solarpds_server::{App, Config, Crawl, Failed, Limits};
 use solarpds_store::{Error, PowerState, Store};
-use std::fs::OpenOptions;
 use std::net::TcpListener;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -167,20 +166,23 @@ fn say_each_minute(who: String) -> Result<(), String> {
         .map_err(said("a thread to say how things are"))
 }
 
+/// Whether there was no room on the card for something. Where the store's file cannot be made
+/// longer SQLite does not say why. If the card takes no writes at all, no room can be given up
+/// either, so nothing is lost by taking that for the same.
+fn is_full(error: &Error) -> bool {
+    let code = match error {
+        Error::Sqlite(error) => error.sqlite_error().map(|error| error.extended_code),
+        _ => None,
+    };
+    error.is_full() || code == Some(rusqlite::ffi::SQLITE_IOERR_TRUNCATE)
+}
+
 /// Does something to a store that needs room on the card. If there is none, some of what the
 /// store keeps for that is given up, 2 MB at a time, for as long as there is any.
 fn with_room<T>(path: &str, does: impl Fn() -> Result<T, Error>) -> Result<T, Error> {
-    let give_up = || -> std::io::Result<bool> {
-        let room = OpenOptions::new()
-            .write(true)
-            .open(format!("{path}.spare"))?;
-        let bytes = room.metadata()?.len();
-        room.set_len(bytes.saturating_sub(2 * 1024 * 1024))?;
-        Ok(bytes > 0)
-    };
     loop {
         match does() {
-            Err(error) if error.is_full() && give_up().unwrap_or(false) => {
+            Err(error) if is_full(&error) && solarpds_store::give_up_room(path.as_ref()) => {
                 println!("the card is full: some of the room that is kept for that is given up");
             }
             done => return done,

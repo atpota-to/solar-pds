@@ -53,6 +53,8 @@ TaskHandle_t task;
 // after so many sectors.
 static int journal_works = -1, journal_fails, cut_then;
 static int in_a_row;        // and how many of the next do
+static int most_in_a_row = 4;
+static double refused;      // how probable it is that a change does not get into the journal
 static bool refuses;        // whether it takes no writes at all
 static long refuse_after = -1; // writes that it still takes before that; -1 for never
 
@@ -63,6 +65,9 @@ static bool by_chance(int one_in) { return rand() % one_in == 0; }
 
 static bool journal_failing(void)
 {
+    if (fails > 0 && rand() < refused * RAND_MAX) {
+        return true;
+    }
     if (fails > 0 && journal_works >= 0 && --journal_works < 0) {
         cut_after = cut_then;
         journal_works = --journal_fails > 0 ? 0 : -1;
@@ -78,7 +83,7 @@ static bool failing(void)
         return true;
     }
     if (fails > 0 && rand() < fails * RAND_MAX) {
-        in_a_row = rand() % 4;
+        in_a_row = rand() % most_in_a_row;
         return true;
     }
     return false;
@@ -654,14 +659,42 @@ static void grow_and_be_cut(int slot)
     pause_faults(false);
     if (model->files[opened[slot].file].size == size) {
         journal_works = rand() % 3;
-        journal_fails = 1 + rand() % 6;
-        cut_then = rand() % 200;
+        journal_fails = 1 + rand() % 3;
+        cut_then = rand() % 80;
         double before = fails;
         fails = 1e-12; // nothing else does, or it would not come so far
         write_at(slot, size, 1 + rand() % 5000);
         fails = before;
         journal_works = -1;
     }
+}
+
+// A file grows, the card refuses what goes into its folder, and the file is closed. Whoever
+// opens it after that has written nothing. If a sync says all the same that all is written it
+// has to be: the power goes then.
+static void sync_and_be_cut(int slot, int name)
+{
+    pause_faults(true);
+    sync_one(slot);
+    pause_faults(false);
+    double before = fails;
+    fails = 1e-12;
+    journal_works = 0;
+    journal_fails = 1000;
+    cut_then = -1;
+    int which = opened[slot].file;
+    write_at(slot, model->files[which].size, 1 + rand() % 5000);
+    close_one(slot);
+    journal_works = -1;
+    doing("open %s again", names[name]);
+    opened[slot].fd = fs->open_p(0, names[name], O_RDWR, 0);
+    if (opened[slot].fd < 0) {
+        wrong("%s", strerror(errno));
+    }
+    model->files[which].open++;
+    sync_one(slot);
+    fails = before;
+    cut_after = 0;
 }
 
 // A name that something was taken from can go on as an empty file, if the card fails.
@@ -843,12 +876,56 @@ static void step(int most)
     }
 }
 
+// The card takes everything but the journal, while a file that has most of the card is emptied
+// and others grow. All of them can be read all the same, and at the first try.
+static void no_journal(void)
+{
+    pause_faults(true);
+    int rest = fs->open_p(0, "/rest", O_RDWR, 0);
+    if (rest < 0) {
+        wrong("%s", strerror(errno));
+    }
+    journal_works = rand() % 5;
+    journal_fails = 1 << 30;
+    cut_then = -1;
+    fails = 1e-12; // nothing else does
+    doing("empty a very large file without a journal");
+    if (fs->dir->ftruncate_p(0, rest, 0) && errno != EIO) {
+        wrong("%s", strerror(errno));
+    }
+    fs->close_p(0, rest);
+    for (int slot = 0; slot < 8; slot++) {
+        if (opened[slot].fd != NONE && opened[slot].writes) {
+            write_at(slot, model->files[opened[slot].file].size, 1 + rand() % 5000);
+            doing("read without a journal");
+            for (int name = 0; name < NAMES; name++) {
+                if (!has(name, model->file[name])) {
+                    wrong("%s is not file %d as it should be", names[name], model->file[name]);
+                }
+            }
+        }
+    }
+    journal_works = -1;
+    pause_faults(false);
+    catch_up();
+}
+
 // From some write on the card takes no more, and people go on for a while. Whoever has written
 // something is told so. All that there is can be read, whatever was being done just then.
 static void only_reads(void)
 {
     pause_faults(true);
     refuse_after = rand() % 60;
+    bool empties = number % TURNS >= TURNS - 4 && by_chance(2);
+    int rest = empties ? fs->open_p(0, "/rest", O_RDWR, 0) : NONE;
+    if (rest >= 0) {
+        // It has most of the card. FatFs is to stop where it can still read all the others.
+        doing("empty a very large file");
+        if (fs->dir->ftruncate_p(0, rest, 0) && errno != EIO) {
+            wrong("%s", strerror(errno));
+        }
+        fs->close_p(0, rest);
+    }
     for (int more = rand() % 60; more > 0; more--) {
         step(99);
     }
@@ -912,6 +989,13 @@ static void work(void)
     }
     static const double often[] = {0.002, 0.01, 0.03};
     fails = number % 2 ? often[rand() % 3] : 0;
+    if (number % 2 && by_chance(3)) {
+        most_in_a_row = 60;
+        fails /= 10;
+    } else if (number % 2 && by_chance(2)) {
+        refused = (1 + rand() % 9) / 10.0;
+        fails = 1e-9;
+    }
     if (number % 4 >= 2) {
         left = rand() % 3;
         model->spoils = left != LEFT_AS_IT_WAS;
@@ -926,7 +1010,12 @@ static void work(void)
         if (number % 4 == 3 && name != NONE && strstr(names[name], ".db") && opened[slot].writes
             && by_chance(3)) {
             grow_and_be_cut(slot);
+        } else if (number % 4 == 3 && name != NONE && opened[slot].writes && by_chance(300)) {
+            sync_and_be_cut(slot, name);
         }
+    }
+    if (number % TURNS >= TURNS - 4 && by_chance(4)) {
+        no_journal();
     }
     if (by_chance(2)) {
         only_reads();
