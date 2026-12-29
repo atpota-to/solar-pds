@@ -1,11 +1,12 @@
 //! The `owner` command: names the account whose pages show how the box is, or says
 //! which one that is.
 //!
-//! Nobody is until this has been run. How full the battery is, everybody is told. The other
-//! figures say more: see [`solarpds_store::readings`].
+//! The first account that is made in an empty store, or moved to one, is named without it.
+//! How full the battery is, everybody is told. The other figures say more: see
+//! [`solarpds_store::readings`].
 
 use crate::{USAGE, open};
-use solarpds_store::Account;
+use solarpds_store::{Account, Store};
 
 /// The `owner` command.
 pub fn owner(args: &[String]) -> Result<(), String> {
@@ -41,6 +42,29 @@ pub fn owner(args: &[String]) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+/// Names an account that has just come as the owner, if it is the only one there is and
+/// nobody is named. Whoever has the machine has just brought it, and has it to themselves.
+///
+/// The account is there whatever comes of this, so it is said and no more.
+pub fn name_first(store: &Store, did: &str) {
+    let name = || {
+        let mut accounts = store.accounts_page(None, 2)?;
+        let only = accounts.pop().filter(|_| accounts.is_empty());
+        match only.filter(|only| only.did == did) {
+            Some(only) if store.owner()?.is_none() => store.set_owner(Some(&only)).map(|()| true),
+            _ => Ok(false),
+        }
+    };
+    match name() {
+        Ok(true) => println!(
+            "it is the first here, so it is the owner of this box, and is shown Power and The box \
+             beside its own pages; `solarpds owner` names another, or nobody"
+        ),
+        Ok(false) => {}
+        Err(why) => println!("nobody could be named as the owner of this box: {why}"),
+    }
 }
 
 /// An account by its handle and its DID.

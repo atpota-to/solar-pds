@@ -11,6 +11,8 @@
 //!   [`account`], [`apps`], the list of the apps they let in, [`passwords`], for the
 //!   apps that ask for a password themselves, and [`settings`], where the account is
 //!   changed.
+//! - [`codes`] is what a sign-in takes besides the password, for whoever has switched that
+//!   on, and [`qr`] draws the key for it.
 //! - [`power`] is what is shown of the battery and the panel, and [`the_box`] of the
 //!   machine and the server, to the owner of the box. How full the battery is, is in the
 //!   bar for everybody.
@@ -24,17 +26,20 @@
 mod account;
 mod apps;
 mod asking;
+mod codes;
 mod door;
 mod html;
 mod passwords;
 mod places;
 mod power;
+mod qr;
 mod settings;
 mod the_box;
 
 pub(super) use account::account;
 pub(super) use apps::sessions;
 pub(super) use asking::{ask, decide};
+pub(super) use codes::Tries;
 pub(crate) use door::{front_door, not_found};
 pub(super) use passwords::passwords;
 pub(super) use places::{Place, ask_who};
@@ -335,6 +340,8 @@ enum Field {
     Handle,
     /// The password.
     Password,
+    /// The code from an authenticator app.
+    Code,
 }
 
 /// What was wrong with what someone typed, for them to put right.
@@ -408,11 +415,17 @@ fn check(
     })
 }
 
-/// Writes the two fields that say who someone is. `fixed` is for an account
-/// that was settled before they came here, and what there is to say of that.
+/// Writes the fields that say who someone is, with one for a code if `codes`. `fixed` is for
+/// an account that was settled before they came here, and what there is to say of that.
 /// The handle is there to be seen all the same, before the password: it is what
 /// a password manager goes by.
-fn who_fields(html: &mut Html, name: &str, fixed: Option<&'static str>, wrong: Option<&Wrong>) {
+fn who_fields(
+    html: &mut Html,
+    name: &str,
+    fixed: Option<&'static str>,
+    codes: bool,
+    wrong: Option<&Wrong>,
+) {
     html.put("<label for=\"handle\">Your handle</label>");
     let wrong_handle = say_wrong(html, Field::Handle, wrong);
     html.put("<input id=\"handle\" name=\"handle\" autocomplete=\"username\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" required value=\"")
@@ -430,7 +443,10 @@ fn who_fields(html: &mut Html, name: &str, fixed: Option<&'static str>, wrong: O
         } else {
             wrong_password
         })
-        .put("><p class=\"soft\" id=\"which\">The one from whoever runs this server, who makes it with <code>solarpds password</code>. Not an app password.</p>");
+        .put("><p class=\"soft\" id=\"which\">Four groups of five letters and numbers. Whoever runs this server makes the first one, with <code>solarpds password</code>. Not an app password.</p>");
+    if codes {
+        codes::code_field(html, wrong);
+    }
 }
 
 /// Writes what is wrong with a field, before the field itself, and returns
@@ -447,6 +463,7 @@ fn say_wrong(html: &mut Html, field: Field, wrong: Option<&Wrong>) -> &'static s
     match field {
         Field::New | Field::Handle => " aria-invalid=\"true\" aria-describedby=\"wrong\" autofocus",
         Field::Password => " aria-invalid=\"true\" aria-describedby=\"wrong which\" autofocus",
+        Field::Code => " aria-invalid=\"true\" aria-describedby=\"wrong codes\" autofocus",
     }
 }
 
@@ -462,6 +479,7 @@ fn wrong_first(html: &mut Html, nothing_done: Option<&'static str>, wrong: Optio
             Field::New => " <a href=\"#new\">Go to the name</a></p>",
             Field::Handle => " <a href=\"#handle\">Go to the handle</a></p>",
             Field::Password => " <a href=\"#password\">Go to the password</a></p>",
+            Field::Code => " <a href=\"#code\">Go to the code</a></p>",
         });
     }
 }

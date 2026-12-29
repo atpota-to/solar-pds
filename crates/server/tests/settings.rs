@@ -69,12 +69,12 @@ fn value(text: &str, name: &str) -> String {
     tag[from..from + tag[from..].find('"').unwrap()].to_owned()
 }
 
-/// The password that a page shows, and its ticket.
-fn shown(page: &Reply) -> (String, String) {
+/// The password that a page shows, its ticket, and what says that it showed it.
+fn shown(page: &Reply) -> (String, String, String) {
     let text = body(page);
     let (_, rest) = text.split_once("<b class=\"n\">").expect("a password");
     let password = rest.split_once('<').unwrap().0.to_owned();
-    (password, value(&text, "ticket"))
+    (password, value(&text, "ticket"), value(&text, "offer"))
 }
 
 /// What was said of a change that was made.
@@ -116,27 +116,39 @@ fn a_new_password_is_shown_first_and_counts_once_it_is_typed_back() {
     let tokens = app.sign_in(&server, "atproto");
     let page = change(&server, "password", &[]);
     assert_eq!(page.status, 200, "{}", page.text());
-    let (new, ticket) = shown(&page);
+    let (new, ticket, offer) = shown(&page);
     assert_eq!(new.len(), 23, "{new}");
     assert_ne!(new, server.password);
     // Its answer may be lost: nothing has changed until it is typed back.
     assert!(is_password(&server, &server.password) && !is_password(&server, &new));
 
     let who = [("handle", DID), ("ticket", &*ticket), ("do", "count")];
-    let seen = value(&body(&page), "seen");
     for wrong in ["", "aaaaa-aaaaa-aaaaa-aaaaa", &server.password[1..]] {
-        for (seen, shows_it) in [(&*seen, true), ("", false), (&*ticket, false)] {
-            let more = [("new", wrong), ("seen", seen)];
-            let page = send(&server, &[&who[..], &more].concat());
-            assert!(refused(&page).starts_with("That is not the new password"));
-            // Whoever has the ticket and was not shown it does not see it now.
-            assert_eq!(page.text().contains(&new), shows_it);
+        let page = send(
+            &server,
+            &[&who[..], &[("new", wrong), ("offer", &offer)]].concat(),
+        );
+        assert!(refused(&page).starts_with("That is not the new password"));
+        assert!(page.text().contains(&new));
+        assert!(is_password(&server, &server.password));
+        // Whoever has the ticket and was not shown it does not see it now, and cannot have
+        // it count either.
+        for (offer, typed) in [("", wrong), (&*ticket, wrong), ("", &*new)] {
+            let page = send(
+                &server,
+                &[&who[..], &[("new", typed), ("offer", offer)]].concat(),
+            );
+            assert_eq!(page.status, 400);
+            assert!(!page.text().contains(&new));
             assert!(is_password(&server, &server.password));
         }
     }
 
     let typed = format!("  {} ", new.to_uppercase());
-    let page = send(&server, &[&who[..], &[("new", &typed)]].concat());
+    let page = send(
+        &server,
+        &[&who[..], &[("new", &typed), ("offer", &offer)]].concat(),
+    );
     assert!(made(&page).starts_with("The new password counts from now on"));
     assert!(is_password(&server, &new) && !is_password(&server, &server.password));
     // The page goes on with a ticket for the new one, and the old one's is worth nothing.
@@ -162,13 +174,39 @@ fn a_new_password_is_shown_first_and_counts_once_it_is_typed_back() {
     assert!(!text.contains("name=\"ticket\""), "{text}");
 }
 
+/// Somebody changes their password because another has the old one, who can open the same
+/// page in the same second.
+#[test]
+fn no_two_pages_show_the_same_new_password() {
+    let server = start("settings-twice");
+    let pages: Vec<_> = (0..20)
+        .map(|_| shown(&change(&server, "password", &[])))
+        .collect();
+    let same = |a: usize, b: usize| pages[a].0 == pages[b].0;
+    assert!((0..20).all(|a| (0..a).all(|b| !same(a, b))));
+    // Some were made in one second, and have the same ticket.
+    let pair = (1..20).find(|&n| pages[n].1 == pages[n - 1].1).unwrap();
+    // What one page showed does not count with the offer of another.
+    let (new, ticket, _) = &pages[pair];
+    let fields = [
+        ("handle", DID),
+        ("ticket", ticket),
+        ("do", "count"),
+        ("new", new),
+        ("offer", &pages[pair - 1].2),
+    ];
+    let says = refused(&send(&server, &fields));
+    assert!(says.starts_with("That is not the new password"), "{says}");
+    assert!(is_password(&server, &server.password));
+}
+
 #[test]
 fn the_apps_stay_signed_in_if_that_is_asked_for() {
     let server = start("settings-keep");
     let app = Client::public(1);
     let tokens = app.sign_in(&server, "atproto");
     let page = change(&server, "password", &[("keep", "yes")]);
-    let (new, ticket) = shown(&page);
+    let (new, ticket, offer) = shown(&page);
     assert_eq!(value(&body(&page), "keep"), "yes");
     let page = send(
         &server,
@@ -177,6 +215,7 @@ fn the_apps_stay_signed_in_if_that_is_asked_for() {
             ("ticket", &ticket),
             ("do", "count"),
             ("new", &new),
+            ("offer", &offer),
             ("keep", "yes"),
         ],
     );
@@ -401,12 +440,13 @@ fn nothing_that_is_a_write_is_done_while_writes_are_closed_and_a_password_is() {
             "{says}"
         );
     }
-    let (new, ticket) = shown(&change(&server, "password", &[]));
+    let (new, ticket, offer) = shown(&change(&server, "password", &[]));
     let fields = [
         ("handle", DID),
         ("ticket", &*ticket),
         ("do", "count"),
         ("new", &*new),
+        ("offer", &*offer),
     ];
     made(&send(&server, &fields));
     assert!(is_password(&server, &new));

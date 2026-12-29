@@ -12,6 +12,7 @@ use super::clients::{self, Documents};
 use super::desk;
 use super::directory::Directory;
 use super::outside::{FOR_SERVICES, Network, Outside, Said, SpaceTurns, Turns};
+use super::pages::Tries;
 use super::sets::{self, Sets};
 use super::types::Types;
 use super::{hold, unix_micros};
@@ -73,6 +74,8 @@ pub(crate) struct Memory {
     pub(super) service_turns: Turns,
     /// What is remembered about spaces.
     pub(crate) spaces: SpaceMemory,
+    /// The codes of authenticator apps that were typed.
+    pub(super) codes: Mutex<Tries>,
     /// What the log has been told of servers that could not be reached.
     pub(super) said: Mutex<Said>,
     /// Held while a JSON body is parsed, or a long proof or assertion.
@@ -118,6 +121,7 @@ impl Memory {
             space_turns: SpaceTurns::new(),
             service_turns: Turns::within(FOR_SERVICES),
             spaces: SpaceMemory::new(),
+            codes: Mutex::default(),
             said: Mutex::new(Said::new()),
             parsing: Mutex::new(()),
             outside: Box::new(Network),

@@ -279,7 +279,7 @@ pub fn did_for_genesis(signed: &Value) -> Option<String> {
 }
 
 /// Lowercase base32, RFC 4648, with no padding.
-fn base32(bytes: &[u8]) -> String {
+pub fn base32(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
     let mut out = String::with_capacity(bytes.len().div_ceil(5) * 8);
     let (mut acc, mut have) = (0u32, 0u32);

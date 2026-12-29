@@ -1,5 +1,6 @@
 //! What somebody can change of their account by themselves: its password, whether it is on,
-//! its handle, the birth date, and for the owner of the box the line on the front page.
+//! its handle, the birth date, sign-in codes, and for the owner of the box the line on the
+//! front page.
 //!
 //! Each change takes the account password again. The ticket that stands for it on the other
 //! pages is not enough: whoever finds one of them open could take the account over.
@@ -10,8 +11,10 @@
 //!
 //! A new password is shown before it counts, and counts once it has been typed back. An
 //! answer that is lost on its way then locks nobody out. Nothing is kept of it meanwhile:
-//! it is worked out from the ticket of the page that shows it.
+//! it is worked out from the ticket of the page that shows it, and from something random in
+//! its form. The key for an authenticator app is shown in the same way.
 
+use super::codes::{self, check_code};
 use super::html::{Html, crumbs};
 use super::places::{Age, Let, Place, by_password, enter, go, sign_in};
 use super::{
@@ -26,7 +29,7 @@ use crate::moving::{has_repo, settling_in};
 use crate::oauth::{Call, Office, unix_micros};
 use crate::respond::{Response, log};
 use solarpds_repo::plc;
-use solarpds_store::{Error, Settled, Store, USUAL_LINE, account_password};
+use solarpds_store::{Codes, Error, Settled, Store, USUAL_LINE, account_password, random};
 use solarpds_syntax::Handle;
 use std::time::{Duration, Instant};
 
@@ -35,6 +38,13 @@ const HERE: &str = "/account/settings";
 
 /// For how long others are asked whom a handle leads to, all in all.
 const LOOKUP: Duration = Duration::from_secs(10);
+
+/// What the field for a code has where one is needed.
+const CODE_REQUIRED: &str = "inputmode=\"numeric\" autocomplete=\"one-time-code\" required";
+
+/// What is said to whoever has an authenticator app here and shows another.
+const HAS_CODES: &str =
+    "Codes are on already. To use another app for them, switch them off first and on again";
 
 /// What can be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,10 +63,16 @@ enum What {
     Born,
     /// The line on the front page.
     Line,
+    /// A key for an authenticator app is made and shown.
+    Key,
+    /// The app has shown a code made with it, and codes are asked for from now on.
+    Codes,
+    /// None are any more.
+    NoCodes,
 }
 
 impl What {
-    const ALL: [What; 7] = [
+    const ALL: [What; 10] = [
         What::Password,
         What::Count,
         What::Off,
@@ -64,6 +80,9 @@ impl What {
         What::Handle,
         What::Born,
         What::Line,
+        What::Key,
+        What::Codes,
+        What::NoCodes,
     ];
 
     /// What a form calls it.
@@ -76,6 +95,9 @@ impl What {
             What::Handle => "handle",
             What::Born => "born",
             What::Line => "line",
+            What::Key => "key",
+            What::Codes => "codes",
+            What::NoCodes => "no-codes",
         }
     }
 
@@ -89,6 +111,9 @@ impl What {
             What::Handle => "has its handle as it was asked for",
             What::Born => "has another birth date, or none",
             What::Line => "changed the line on the front page",
+            What::Key => "was shown a key for sign-in codes",
+            What::Codes => "signs in with codes as well from now on",
+            What::NoCodes => "signs in without codes from now on",
         }
     }
 }
@@ -138,11 +163,11 @@ pub(in crate::oauth) fn settings(office: Office<'_>, call: &Call, body: &[u8]) -
         let Some(what) = what else {
             return all(office, &who, 200, Html::new(), None);
         };
-        // Whoever types back a new password was shown it for the old one.
-        if what != What::Count {
+        // Whoever types something back was shown it for the password.
+        if !matches!(what, What::Count | What::Codes) {
             let password = field(form, "password")?;
             let app = office.app();
-            match by_password(office, app.store(), &who.account.did, &password)? {
+            match by_password(office, app.store(), &who.account.did, &password, None)? {
                 Ok(shown) => who = shown,
                 Err(wrong) => {
                     drop(app);
@@ -151,9 +176,8 @@ pub(in crate::oauth) fn settings(office: Office<'_>, call: &Call, body: &[u8]) -
             }
         }
         let keep = !field(form, "keep")?.is_empty();
-        let start = &office.memory.start;
-        let is_seen = start.was_shown(&field(form, "seen")?, &who.ticket, what.name());
-        match change(office, &mut who, what, (typed, is_seen), keep)? {
+        let offer = field(form, "offer")?;
+        match change(office, &mut who, (what, &offer), typed, keep)? {
             Came::Shown(page) => Ok(page),
             Came::Made(says) => {
                 let mut top = Html::new();
@@ -162,6 +186,8 @@ pub(in crate::oauth) fn settings(office: Office<'_>, call: &Call, body: &[u8]) -
             }
             Came::Not(why) => {
                 let wrong = Wrong::new(Field::New, format!("{}.", unended(&why)));
+                // A code is of no use a second time, or half a minute later.
+                let typed = if what == What::NoCodes { "" } else { typed };
                 not_done(office, &who, Refused { what, wrong, typed })
             }
         }
@@ -199,14 +225,40 @@ fn counts_already(office: Office<'_>, store: &Store, handle: &str) -> Response {
 fn change(
     office: Office<'_>,
     who: &mut Box<Let>,
-    what: What,
-    (typed, is_seen): (&str, bool),
+    (what, sent): (What, &str),
+    typed: &str,
     keep: bool,
 ) -> Result<Came, Stop> {
     let did = who.account.did.clone();
     let came = match what {
-        What::Password => return Ok(Came::Shown(proposed(office, who, keep, None)?)),
-        What::Count => count(office, who, (typed, is_seen), keep)?,
+        What::Password => {
+            let what = What::Count;
+            let offer = offer(office, who, what)?;
+            return Ok(Came::Shown(proposed(
+                office,
+                who,
+                (what, &offer),
+                keep,
+                None,
+            )?));
+        }
+        What::Key => {
+            if office.app().store().codes(&who.account)?.is_some() {
+                return Ok(Came::Not(HAS_CODES.into()));
+            }
+            let what = What::Codes;
+            let offer = offer(office, who, what)?;
+            return Ok(Came::Shown(proposed(
+                office,
+                who,
+                (what, &offer),
+                false,
+                None,
+            )?));
+        }
+        What::Codes => codes_on(office, who, sent, typed)?,
+        What::NoCodes => codes_off(office, who, typed)?,
+        What::Count => count(office, who, sent, typed, keep)?,
         What::Off => {
             let app = office.app();
             let done = app.store().deactivate(&did, unix_micros());
@@ -277,85 +329,162 @@ fn halted(why: Halt) -> Result<Came, Stop> {
     }
 }
 
-/// The password that whoever has this ticket is shown.
-fn proposal(office: Office<'_>, who: &Let) -> String {
-    let bits = office
-        .memory
-        .start
-        .proposed(What::Count.name(), &who.ticket);
-    account_password(bits.first_chunk().unwrap_or(&[0; 13]))
+/// The bits of what a page showed that had this offer in its form.
+fn bits<const N: usize>(
+    office: Office<'_>,
+    who: &Let,
+    what: What,
+    offer: &str,
+) -> Result<[u8; N], Stop> {
+    let start = &office.memory.start;
+    let bits = start.read_offer(what.name(), &who.ticket, offer);
+    // No page of this server's has one that it does not know, for the ticket beside it.
+    let bits = bits.and_then(|bits| bits.first_chunk().copied());
+    bits.ok_or_else(garbled)
 }
 
-/// Writes the beginning of the form in which somebody types something back that they are
-/// shown here. It has in it that they were: a ticket alone does not have it shown again.
-fn begin_seen(html: &mut Html, office: Office<'_>, who: &Let, what: What) {
-    begin(html, who, what);
-    html.fill(
-        "<input type=\"hidden\" name=\"seen\" value=\"\u{1}\">",
-        &[&office.memory.start.shown(&who.ticket, what.name())],
-    );
+/// An offer for a page that shows something new.
+fn offer(office: Office<'_>, who: &Let, what: What) -> Result<String, Stop> {
+    let start = &office.memory.start;
+    Ok(start.offer(what.name(), &who.ticket, &random()?))
 }
 
-/// The page with a new password, which does not count yet. `wrong` is what is wrong with what
+/// The page with something new that does not count yet: a password for [`What::Count`], or a
+/// key for [`What::Codes`]. `offer` says which it is, and `wrong` is what is wrong with what
 /// was typed back.
 fn proposed(
     office: Office<'_>,
     who: &Let,
+    (what, offer): (What, &str),
     keep: bool,
     wrong: Option<&Wrong>,
 ) -> Result<Response, Stop> {
+    let is_key = what == What::Codes;
+    let origin = &office.memory.origin;
     let mut html = Html::new();
     if let Some(wrong) = wrong {
         nothing_changed(&mut html, wrong);
     }
-    crumbs(&mut html, &office.memory.origin, "settings");
+    crumbs(&mut html, origin, "settings");
+    let title = if is_key {
+        "Sign-in codes"
+    } else {
+        "A new account password"
+    };
+    html.put("<h1>").put(title).put("</h1>");
+    let (label, kind, button) = if is_key {
+        let name = name_of(&who.account);
+        let key = bits(office, who, what, offer)?;
+        codes::key(&mut html, &key, name, host_of(origin));
+        html.put("<p><strong>Codes are not on yet.</strong> They are once you have typed the one that the app shows now. You have ten minutes for that.</p>");
+        ("The code in the app", codes::CODE_INPUT, "Switch codes on")
+    } else {
+        let bits = bits(office, who, what, offer)?;
+        html.fill(
+            "<p>Write this down, or have your password manager keep it:</p><p class=\"care\"><b class=\"n\">\u{1}</b></p><p><strong>It does not count yet.</strong> The old one does until you have typed the new one here. You have ten minutes for that.</p>",
+            &[&account_password(&bits)],
+        );
+        (
+            "The new password",
+            "autocomplete=\"new-password\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\"",
+            "Use the new password",
+        )
+    };
+    begin(&mut html, who, what);
+    // Whoever has the ticket alone does not have it, and is shown nothing for it.
     html.fill(
-        "<h1>A new account password</h1><p>Write this down, or have your password manager keep it:</p><p class=\"care\"><b class=\"n\">\u{1}</b></p><p><strong>It does not count yet.</strong> The old one does until you have typed the new one here.</p>",
-        &[&proposal(office, who)],
+        "<input type=\"hidden\" name=\"offer\" value=\"\u{1}\">",
+        &[offer],
     );
-    begin_seen(&mut html, office, who, What::Count);
     if keep {
         html.put("<input type=\"hidden\" name=\"keep\" value=\"yes\">");
     }
-    html.put("<label for=\"new\">The new password</label>");
+    html.put("<label for=\"new\">").put(label).put("</label>");
     let marked = say_wrong(&mut html, Field::New, wrong);
-    html.put("<input id=\"new\" name=\"new\" autocomplete=\"new-password\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" required")
+    html.put("<input id=\"new\" name=\"new\" required ")
+        .put(kind)
         .put(marked)
-        .put("><p><button class=\"go\">Use the new password</button></p></form>");
+        .put("><p><button class=\"go\">")
+        .put(button)
+        .put("</button></p></form>");
     go(&mut html, HERE, who, |html| {
         html.put("<p><button class=\"b\">Leave it as it was</button></p>");
     });
     let (status, title) = match wrong {
-        None => (200, "A new account password"),
-        Some(_) => (400, "Problem: A new account password"),
+        None => (200, title.to_owned()),
+        Some(_) => (400, format!("Problem: {title}")),
     };
     let app = office.app();
-    theirs(office, app.store(), who, status, title, HERE, html)
+    theirs(office, app.store(), who, status, &title, HERE, html)
 }
 
-/// Has the new password count, if it is what the page showed. `is_seen`: whether it is known
-/// that whoever sent this was shown it.
+/// Has the account sign in with codes from now on, if what was typed is one of the key that
+/// the page showed.
+fn codes_on(office: Office<'_>, who: &Let, offer: &str, typed: &str) -> Result<Came, Stop> {
+    let key = bits(office, who, What::Codes, offer)?;
+    {
+        let app = office.app();
+        if let Some(codes) = app.store().codes(&who.account)? {
+            return Ok(if codes.key == key {
+                Came::Made("Codes are on already.".into())
+            } else {
+                Came::Not(HAS_CODES.into())
+            });
+        }
+    }
+    let used = match codes::has_key(&key, typed) {
+        Ok(step) => step,
+        Err(why) => {
+            let wrong = Wrong::new(Field::New, why);
+            let page = proposed(office, who, (What::Codes, offer), false, Some(&wrong))?;
+            return Ok(Came::Shown(page));
+        }
+    };
+    let app = office.app();
+    let codes = Codes { key, used };
+    app.store().set_codes(&who.account, Some(&codes))?;
+    Ok(Came::Made(
+        "Codes are on. Whoever signs in here, or lets an app in, has to type one besides the \
+         account password. If you lose the phone, whoever runs this server can make you a new \
+         password, which switches codes off."
+            .into(),
+    ))
+}
+
+/// Has the account sign in without codes, if what was typed is one.
+fn codes_off(office: Office<'_>, who: &Let, typed: &str) -> Result<Came, Stop> {
+    let app = office.app();
+    let store = app.store();
+    // There is nothing else in this form that says which press of a button it is.
+    if let Err(wrong) = check_code(office, store, &who.account, typed, typed)? {
+        return Ok(Came::Not(wrong.says.into_owned()));
+    }
+    store.set_codes(&who.account, None)?;
+    Ok(Came::Made(
+        "Codes are off. The account password is enough again to sign in here.".into(),
+    ))
+}
+
+/// Has the new password count, if it is what the page showed that had this offer.
 fn count(
     office: Office<'_>,
     who: &mut Box<Let>,
-    (typed, is_seen): (&str, bool),
+    offer: &str,
+    typed: &str,
     keep: bool,
 ) -> Result<Came, Stop> {
-    let new = proposal(office, who);
+    let new = account_password(&bits(office, who, What::Count, offer)?);
     if !typed.eq_ignore_ascii_case(&new) {
         let says = "That is not the new password, and the old one still counts.";
-        return Ok(if is_seen {
-            let wrong = Wrong::new(Field::New, says);
-            Came::Shown(proposed(office, who, keep, Some(&wrong))?)
-        } else {
-            Came::Not(says.into())
-        });
+        let wrong = Wrong::new(Field::New, says);
+        let page = proposed(office, who, (What::Count, offer), keep, Some(&wrong))?;
+        return Ok(Came::Shown(page));
     }
     let app = office.app();
     let store = app.store();
     store.set_account_password_to(&who.account, &new, keep, unix_micros())?;
     // What stood for the old one stands for nothing any more.
-    let Ok(anew) = by_password(office, store, &who.account.did, &new)? else {
+    let Ok(anew) = by_password(office, store, &who.account.did, &new, None)? else {
         return Err(Stop::ours());
     };
     *who = anew;
@@ -609,6 +738,26 @@ fn all(
             html.put("<p>This server makes it. You see it first, and it counts once you have typed it.</p><label class=\"k\"><input type=\"checkbox\" name=\"keep\" value=\"yes\">Leave the apps I let in signed in</label>");
         },
     );
+    if store.codes(account)?.is_some() {
+        let field = ("Code from the app", CODE_REQUIRED, "");
+        change(What::NoCodes, "Sign-in codes", "Switch codes off", Some(field)).write(
+            &mut html,
+            who,
+            refused,
+            |html| {
+                html.put("<p>They are on: signing in here and letting an app in take a code from your authenticator app. To use another app or phone, switch them off and on again. If you have lost the phone, whoever runs this server can make you a new password, which switches codes off.</p>");
+            },
+        );
+    } else {
+        change(What::Key, "Sign-in codes", "Show me the key", None).write(
+            &mut html,
+            who,
+            refused,
+            |html| {
+                html.put("<p>With codes on, signing in here and letting an app in take six digits from an authenticator app on your phone besides the account password. Apps that ask for a password themselves go on with their app passwords, and never ask for a code.</p>");
+            },
+        );
+    }
     if !is_off && can_switch {
         let is_now = |html: &mut Html| {
             match account.handle.as_deref() {

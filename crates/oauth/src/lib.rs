@@ -9,6 +9,7 @@
 //! - [`params`] reads what a client asks for, and [`request`] seals it.
 //! - [`tokens`] makes and reads codes and tokens, and [`session`] says what
 //!   becomes of a session when one is brought.
+//! - [`codes`] reads the codes of an authenticator app.
 //! - [`metadata`] writes what this server says of itself.
 //! - [`scope`] reads scopes and says what they allow, and
 //!   [`include`](mod@include) turns a permission set into the scopes it
@@ -23,6 +24,7 @@ extern crate alloc;
 
 pub mod assertion;
 pub mod client;
+pub mod codes;
 pub mod dpop;
 pub mod include;
 pub mod jwk;

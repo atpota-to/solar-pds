@@ -413,6 +413,38 @@ fn an_account_with_a_strange_did_and_no_handle_has_its_records_all_the_same() {
 }
 
 #[test]
+fn an_app_password_reads_private_messages_only_if_that_was_ticked() {
+    let server = start("places-messages");
+    let password = &*server.password;
+    let fields = [("new", "chat"), ("messages", "yes"), ("handle", HANDLE)];
+    let send = |password| {
+        send(
+            &server,
+            PASSWORDS,
+            &[&fields[..], &[("password", password)]].concat(),
+        )
+    };
+    // It is still ticked on the page that asks for the password again.
+    let page = send("aaaaa-aaaaa-aaaaa-aaaaa");
+    assert_eq!(page.status, 400);
+    let ticked = "name=\"messages\" value=\"yes\" checked>";
+    assert!(body(&page).contains(ticked), "{}", body(&page));
+    let page = send(password);
+    let text = body(&page);
+    assert_eq!(page.status, 200, "{text}");
+    assert!(text.contains("can read your private messages and send some in your name"));
+    let (_, made) = text.split_once("<b class=\"n\">").unwrap();
+    let opened = session(&server, made.split('<').next().unwrap());
+    let access = opened.json()["accessJwt"].as_str().unwrap().to_owned();
+    assert_eq!(claims(&access)["scope"], "com.atproto.appPassPrivileged");
+    let page = send(password);
+    let text = body(&page);
+    assert_eq!(page.status, 400);
+    assert!(text.contains("It can read private messages."), "{text}");
+    assert!(text.contains(ticked), "{text}");
+}
+
+#[test]
 fn an_app_password_is_made_shown_once_used_and_revoked() {
     let server = start("places-password");
     let page = make(&server, "  my watch ", &server.password);
@@ -422,7 +454,8 @@ fn an_app_password_is_made_shown_once_used_and_revoked() {
     let (_, password) = text.split_once("<b class=\"n\">").unwrap();
     let password = password.split('<').next().unwrap();
 
-    // It signs in as any other does, and not to private messages.
+    // It signs in as any other does, and not to private messages, which nobody asked for.
+    assert!(text.contains("cannot read private messages"), "{text}");
     let opened = session(&server, password);
     assert_eq!(opened.status, 200);
     let access = opened.json()["accessJwt"].as_str().unwrap().to_owned();

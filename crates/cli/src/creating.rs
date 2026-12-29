@@ -32,6 +32,7 @@
 mod tests;
 
 use crate::moving::{say, typed, writes_open};
+use crate::owner::name_first;
 use crate::{USAGE, check_hostname, new_kem_key, new_signing_key, now_micros, open};
 use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, State};
@@ -769,7 +770,9 @@ impl<'a> Going<'a> {
         let first = solarpds_store::Seen::checked(&begun.did, slice::from_ref(&self.op));
         let first = first.map_err(|e| e.to_string())?;
         let heard = self.store.heard(&begun.did, &first.0);
-        heard.map_err(|e| e.to_string())
+        heard.map_err(|e| e.to_string())?;
+        name_first(self.store, &begun.did);
+        Ok(())
     }
 
     /// Says that the account is made, and what is still to be done for its handle.

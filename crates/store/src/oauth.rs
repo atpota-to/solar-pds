@@ -13,6 +13,8 @@
 //! signing in with an app password is not, so that apps stay signed in
 //! through a night.
 
+use crate::codes::CODES;
+use crate::row::Row;
 use crate::session::{base32_groups, micros, password_hash, random};
 use crate::{Account, Error, Store, account_row};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -376,6 +378,9 @@ impl Store {
     /// one, and returns it: the only time it is ever seen. The apps approved
     /// with the one before are signed out, unless `keep_sessions`.
     ///
+    /// The codes it signed in with are gone after it, if it had them. This is for whoever has
+    /// the machine, and is what helps somebody who has lost their phone.
+    ///
     /// Refused if the store's files can be read by other users.
     pub fn set_account_password(
         &self,
@@ -384,12 +389,12 @@ impl Store {
         now_micros: u64,
     ) -> Result<String, Error> {
         let password = account_password(&random()?);
-        self.set_account_password_to(account, &password, keep_sessions, now_micros)?;
+        self.replace_password(account, &password, [keep_sessions, false], now_micros)?;
         Ok(password)
     }
 
     /// The same with a password that [`account_password`] has made, for whoever has to have
-    /// seen it before it counts. Refused if it is of another shape.
+    /// seen it before it counts. The codes stay as they are. Refused if it is of another shape.
     pub fn set_account_password_to(
         &self,
         account: &Account,
@@ -397,10 +402,20 @@ impl Store {
         keep_sessions: bool,
         now_micros: u64,
     ) -> Result<(), Error> {
-        self.check_private()?;
         if password_shape(password) != Some(PasswordShape::Account) {
             return Err(Error::BadKey);
         }
+        self.replace_password(account, password, [keep_sessions, true], now_micros)
+    }
+
+    fn replace_password(
+        &self,
+        account: &Account,
+        password: &str,
+        [keep_sessions, keep_codes]: [bool; 2],
+        now_micros: u64,
+    ) -> Result<(), Error> {
+        self.check_private()?;
         let hash = password_hash(&account.did, password);
         self.ending(|tx| {
             tx.prepare_cached(
@@ -408,6 +423,9 @@ impl Store {
                  VALUES (?1, ?2, ?3)",
             )?
             .execute((account.id, hash.as_slice(), micros(now_micros)?))?;
+            if !keep_codes {
+                Row::remove(tx, CODES, &account.did)?;
+            }
             if !keep_sessions {
                 end_all(tx, account.id)?;
             }

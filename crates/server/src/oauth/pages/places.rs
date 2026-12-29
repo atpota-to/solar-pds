@@ -8,6 +8,7 @@
 //! worth nothing once the password is changed. How old it may be is for the place to
 //! say: see [`Age`].
 
+use super::codes::check_code;
 use super::html::{Frame, Html, Who, closed, crumbs, page, typed};
 use super::{
     Field, Stop, Wrong, anybodys, check, field, form, name_of, named, only_account, power, theirs,
@@ -237,34 +238,20 @@ pub(super) fn enter(
     let name = tidy(&field(form, "handle")?);
     let ticket = field(form, "ticket")?;
     if ticket.is_empty() {
-        let who = by_password(office, store, &name, &field(form, "password")?)?;
+        let who = by_password(office, store, &name, &field(form, "password")?, Some(form))?;
         return Ok(who.map_err(|wrong| {
             let mut top = Html::new();
             wrong_first(&mut top, None, Some(&wrong));
             sign_in(office, store, place, &name, top, Some(&wrong))
         }));
     }
-    // By a clock that nobody sets, since the ticket is of no use to the
-    // next start of this server and need mean nothing to it.
-    let now_secs = office.memory.now_ms() / 1000;
-    // It says when it was made, and is read as if it were so much earlier now.
-    let by = match age {
-        Age::TenMinutes => now_secs,
-        Age::Week => now_secs.saturating_sub(WEEK_SECS - TICKET_SECS),
-    };
     let account = named(store, &name)?;
-    let good = match &account {
-        Some(account) => office.memory.start.read_ticket(&ticket, by, |id| {
-            if id == account.id {
-                store.account_password_hash(account)
-            } else {
-                Ok(None)
-            }
-        })?,
-        None => None,
+    let is_good = match &account {
+        Some(account) => is_theirs(office, store, account, &ticket, age)?,
+        None => false,
     };
     match account {
-        Some(account) if good.is_some() => Ok(Ok(Box::new(Let {
+        Some(account) if is_good => Ok(Ok(Box::new(Let {
             owner: is_owner(store, &account)?,
             account,
             ticket: ticket.into_owned(),
@@ -299,18 +286,53 @@ pub(super) fn enter(
     }
 }
 
+/// Whether a ticket is good, and stands for the password of this account.
+pub(super) fn is_theirs(
+    office: Office<'_>,
+    store: &Store,
+    account: &Account,
+    ticket: &str,
+    age: Age,
+) -> Result<bool, Stop> {
+    // By a clock that nobody sets, since the ticket is of no use to the
+    // next start of this server and need mean nothing to it.
+    let now_secs = office.memory.now_ms() / 1000;
+    // It says when it was made, and is read as if it were so much earlier now.
+    let by = match age {
+        Age::TenMinutes => now_secs,
+        Age::Week => now_secs.saturating_sub(WEEK_SECS - TICKET_SECS),
+    };
+    let good = office.memory.start.read_ticket(ticket, by, |id| {
+        if id == account.id {
+            store.account_password_hash(account)
+        } else {
+            Ok(None)
+        }
+    })?;
+    Ok(good.is_some())
+}
+
 /// Who has this handle and this account password, or what is wrong with the two. A ticket
 /// that stands for the password is made on the way.
+///
+/// `form` is where the code of their authenticator app is, if they have one. It is left out
+/// for somebody who has shown a good ticket already, for which they had to have a code.
 pub(super) fn by_password(
     office: Office<'_>,
     store: &Store,
     name: &str,
     password: &str,
+    form: Option<&str>,
 ) -> Result<Result<Box<Let>, Wrong>, Stop> {
     let (account, hash) = match check(store, name, password)? {
         Ok(found) => found,
         Err(wrong) => return Ok(Err(wrong)),
     };
+    if let Some(form) = form
+        && let Err(wrong) = check_code(office, store, &account, &field(form, "code")?, form)?
+    {
+        return Ok(Err(wrong));
+    }
     let now_secs = office.memory.now_ms() / 1000;
     Ok(Ok(Box::new(Let {
         owner: is_owner(store, &account)?,
@@ -341,7 +363,8 @@ pub(super) fn sign_in(
         .put("</p><form method=\"post\" action=\"")
         .put(place.at())
         .put("\">");
-    who_fields(&mut html, name, None, wrong);
+    let codes = store.any_codes().unwrap_or(true);
+    who_fields(&mut html, name, None, codes, wrong);
     html.put("<p><button class=\"go\">Sign in</button></p></form><p class=\"soft\">Accounts are made by whoever runs this server. They can make you a new password as well if you have lost yours. This server sends no e-mail.</p>");
     let (status, title) = match wrong {
         Some(_) => (400, "Problem: Sign in"),
@@ -520,6 +543,61 @@ mod tests {
                     .unwrap();
             }
             assert!(come(office, &form, Age::Week).is_err());
+        });
+    }
+
+    #[test]
+    fn wrong_codes_shut_an_account_for_an_hour_and_a_form_is_one_press_for_ten_seconds() {
+        use solarpds_oauth::codes::{STEP_SECS, code};
+        const DID: &str = "did:web:ada.test";
+        const KEY: [u8; 20] = [7; 20];
+        with("places-codes", &[DID], |office, passwords| {
+            let anew = || {
+                let app = office.app();
+                let account = app.store().account(DID).unwrap().unwrap();
+                let codes = solarpds_store::Codes { key: KEY, used: 0 };
+                app.store().set_codes(&account, Some(&codes)).unwrap();
+            };
+            let step = || unix_micros() / 1_000_000 / STEP_SECS;
+            let near: Vec<u32> = (0..6)
+                .map(|n| code(&KEY, step() + n - 2).unwrap())
+                .collect();
+            let wrong = (0..9).find(|n| !near.contains(n)).unwrap();
+            let password = passwords.first().unwrap();
+            let try_it = |code: u32| {
+                let form = format!("handle={DID}&password={password}&code={code:06}");
+                let came = come(office, &form, Age::TenMinutes);
+                came.map(|_| ()).map_err(|(_, page)| page)
+            };
+            let shut = "There were 5 wrong codes, so none is looked at for another ";
+            anew();
+            let first = code(&KEY, step()).unwrap();
+            assert!(try_it(first).is_ok());
+            // The clock is not the one that codes go by, so it is the same code all along.
+            office.memory.skip_ms(9_000);
+            assert!(try_it(first).is_ok());
+            office.memory.skip_ms(1_000);
+            assert!(try_it(first).unwrap_err().contains("used already"));
+
+            for _ in 0..5 {
+                let page = try_it(wrong).unwrap_err();
+                assert!(page.contains("not the code for now"), "{page}");
+            }
+            for (left, wait) in [("60 min.", 30), ("30 min.", 29), ("1 min.", 1)] {
+                anew();
+                let page = try_it(code(&KEY, step()).unwrap()).unwrap_err();
+                assert!(page.contains(&format!("{shut}{left}")), "{left}: {page}");
+                // What is typed meanwhile makes it no longer.
+                assert!(try_it(wrong).unwrap_err().contains(shut));
+                office.memory.skip_ms(wait * 60_000);
+            }
+            for _ in 0..4 {
+                assert!(try_it(wrong).unwrap_err().contains("not the code for now"));
+            }
+            anew();
+            assert!(try_it(code(&KEY, step()).unwrap()).is_ok());
+            assert!(try_it(wrong).unwrap_err().contains("not the code for now"));
+            assert!(try_it(wrong).unwrap_err().contains(shut));
         });
     }
 

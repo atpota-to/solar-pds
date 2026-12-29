@@ -983,6 +983,7 @@ fn create_account(args: &[String]) -> Result<(), String> {
         "its DID document has to name the first as #atproto, and the second as #atproto_kem for \
          its spaces to be on; give the store the document with `solarpds identity`"
     );
+    owner::name_first(&store, did);
     Ok(())
 }
 
@@ -1260,6 +1261,8 @@ fn password(args: &[String]) -> Result<(), String> {
         [store, did] => {
             let store = open_to_end(store)?;
             let account = account_of(&store, did)?;
+            // What does not read is codes as well, and goes like them.
+            let had_codes = !matches!(store.codes(&account), Ok(None));
             let password = store
                 .set_account_password(&account, keep_sessions, now_micros()?)
                 .map_err(|e| e.to_string())?;
@@ -1272,6 +1275,12 @@ fn password(args: &[String]) -> Result<(), String> {
                 println!("apps approved before stay signed in");
             } else {
                 println!("apps approved before are signed out");
+            }
+            if had_codes {
+                println!(
+                    "sign-in codes are switched off; the page /account/settings switches them on \
+                     again"
+                );
             }
             // They are made with it as well, on this server's own page.
             if !store

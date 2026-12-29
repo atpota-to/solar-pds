@@ -14,7 +14,7 @@ mod common;
 use common::TempDir;
 use solarpds_repo::token::base64url;
 use solarpds_repo::{Curve, SigningKey};
-use solarpds_store::{Account, Approved, Change, NewSession, SessionId, Store};
+use solarpds_store::{Account, Approved, Change, Codes, NewSession, SessionId, Store};
 use std::process::{Command, Output};
 
 const DID: &str = "did:plc:oooooooooooooooooooooooo";
@@ -162,6 +162,21 @@ fn a_password_is_shown_once_and_a_new_one_signs_the_apps_out() {
     assert_eq!(store.oauth_session(&app).unwrap(), None);
     let said = refused(&dir, &["password", "s.db", DID, "remove"]);
     assert!(said.contains("has no account password"), "{said}");
+
+    // Somebody who has lost the phone that shows their codes is helped by a new password.
+    assert!(!said.contains("codes"), "{said}");
+    let codes = Codes {
+        key: [1; 20],
+        used: 0,
+    };
+    store.set_codes(&account, Some(&codes)).unwrap();
+    let said = done(&dir, &["password", "s.db", DID, "--keep-sessions"]);
+    assert!(said.contains("sign-in codes are switched off"), "{said}");
+    assert!(store.codes(&account).unwrap().is_none());
+    let said = done(&dir, &["password", "s.db", DID]);
+    assert!(!said.contains("codes"), "{said}");
+    done(&dir, &["password", "s.db", DID, "remove"]);
+
     // App passwords have nothing to do with it.
     assert!(
         store

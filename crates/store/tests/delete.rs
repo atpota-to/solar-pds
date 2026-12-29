@@ -213,8 +213,8 @@ fn fill(w: &World, who: &Account, other: &str) {
             (spare, mine.as_bytes()),
         )
         .unwrap();
-    // What is known of its identity.
-    for kind in ["door:", "still:", "known:", "next:"] {
+    // What is known of its identity, and the authenticator app it signs in with.
+    for kind in ["door:", "still:", "known:", "next:", "codes:"] {
         // An empty map: nothing is said in it.
         w.conn
             .execute(

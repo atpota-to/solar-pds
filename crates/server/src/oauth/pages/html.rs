@@ -311,7 +311,7 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
     }
     html.put("</header><main>").0.push_str(&main.0);
     if frame.places {
-        html.put("<footer>Solar PDS. This page: one request, no script, no pictures, no cookies.</footer>");
+        html.put("<footer>Solar PDS. This page: one request, no script, no cookies.</footer>");
     }
     html.put("</main>");
     if owners {

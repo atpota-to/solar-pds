@@ -13,6 +13,7 @@ mod aside;
 mod begun;
 mod blob;
 mod chain;
+mod codes;
 mod copying;
 mod delete;
 mod door;
@@ -41,6 +42,7 @@ mod write;
 pub use begun::Begun;
 pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_BLOB_LEN, Upload};
 pub use chain::{Chain, Known, Link, Order, Seen, Signed};
+pub use codes::Codes;
 pub use copying::{Copies, CopyMade, Copying, Stop};
 pub use door::{
     DOOR_BYTES, DOOR_HOURS, Destination, Door, DoorId, MAX_DOOR_HOURS, SPACES_AFTER_MICROS, Terms,

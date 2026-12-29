@@ -31,8 +31,9 @@ fn moved(scene: &Scene, handle: &str) -> String {
 #[test]
 fn an_account_that_moved_away_is_deleted_and_the_rest_stays() {
     let scene = Scene::new("delete");
-    let gone = moved(&scene, "ann.example.org");
+    // The first one is the owner of the box.
     let stays = scene.account("bob.example.org");
+    let gone = moved(&scene, "ann.example.org");
     let said = scene
         .run(&["delete-account", "s.db", &gone, "--yes"])
         .done();

@@ -499,6 +499,7 @@ version = "0.0.0"
 dependencies = [
  "hmac",
  "p256",
+ "sha1",
  "sha2",
  "solarpds-drisl",
  "solarpds-http",
