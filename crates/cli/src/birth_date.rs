@@ -9,10 +9,6 @@ use crate::{USAGE, account_of, now_micros, open};
 use solarpds_drisl::Value;
 use solarpds_server::age::{self, Day};
 
-/// The oldest that anybody is taken to be, in years. The longest that a person
-/// is known to have lived is 122.
-const OLDEST: u16 = 130;
-
 /// The `birth-date` command.
 pub fn birth_date(args: &[String]) -> Result<(), String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -25,54 +21,19 @@ pub fn birth_date(args: &[String]) -> Result<(), String> {
     let change = match change {
         None => None,
         Some("remove") => Some(None),
-        Some(text) => Some(Some(read(text, today)?)),
+        Some(text) => Some(Some(age::typed(text, today)?)),
     };
     let store = open(store, false)?;
     let account = account_of(&store, did)?;
     if let Some(born) = change {
-        store
-            .change_preferences::<Box<dyn std::error::Error>>(&account, |kept| {
-                let before = list(kept)?;
-                let count = before.len();
-                let after = age::with_birth_date(before, born);
-                if born.is_none() && after.len() == count {
-                    return Err(format!("{did} has no birth date").into());
-                }
-                let mut bytes = Vec::new();
-                if !Value::Array(after).encode(&mut bytes) {
-                    return Err("the preferences kept cannot be written".into());
-                }
-                Ok(bytes)
-            })
-            .map_err(|e| e.to_string())?;
+        let is_new = age::keep(&store, &account, born).map_err(|e| e.to_string())?;
+        if !is_new {
+            return Err(format!("{did} has no birth date"));
+        }
     }
     let kept = store.preferences(&account).map_err(|e| e.to_string())?;
-    show(did, &list(kept.as_deref())?, today);
+    show(did, &age::list(kept.as_deref())?, today);
     Ok(())
-}
-
-/// The preferences kept, as a list.
-fn list(kept: Option<&[u8]>) -> Result<Vec<Value>, String> {
-    match kept.map(Value::decode).transpose() {
-        Ok(None) => Ok(Vec::new()),
-        Ok(Some(Value::Array(items))) => Ok(items),
-        Ok(Some(_)) => Err("the preferences kept are not a list".into()),
-        Err(e) => Err(format!("the preferences kept: {e}")),
-    }
-}
-
-/// The birth date somebody typed, if it can be one.
-fn read(text: &str, today: Day) -> Result<Day, String> {
-    let born = Day::parse(text).ok_or_else(|| {
-        format!("{text:?} is not a day: give the birth date as yyyy-mm-dd, such as 1990-05-17")
-    })?;
-    match born.age_on(today) {
-        None => Err(format!(
-            "{born} has not come yet: by this machine's clock it is {today}"
-        )),
-        Some(years) if years > OLDEST => Err(format!("{born} is {years} years ago")),
-        Some(_) => Ok(born),
-    }
 }
 
 /// Says what is kept, and what apps are told.

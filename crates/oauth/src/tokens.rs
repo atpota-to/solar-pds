@@ -300,6 +300,7 @@ pub struct Start {
     pub(crate) request: [u8; 32],
     shown: [u8; 32],
     ticket: [u8; 32],
+    proposed: [u8; 32],
     used: [u8; 32],
 }
 
@@ -312,6 +313,7 @@ impl Start {
             request: derive(secret, "request"),
             shown: derive(secret, "shown"),
             ticket: derive(secret, "ticket"),
+            proposed: derive(secret, "proposed"),
             used: derive(secret, "used"),
         }
     }
@@ -356,6 +358,15 @@ impl Start {
         let until = now_secs.saturating_add(TICKET_SECS);
         let said = [account.to_be_bytes(), until.to_be_bytes()].concat();
         stamped(&said, mac_over(&self.ticket, &[&said, password_hash]))
+    }
+
+    /// The bits of a new secret for whoever has this ticket, such as a password in the place of
+    /// the one they have. `what` is what they are for. They are the same each time, so that
+    /// nothing is kept of them before somebody has shown that they have it, and say nothing to
+    /// whoever has the ticket alone.
+    pub fn proposed(&self, what: &str, ticket: &str) -> [u8; 32] {
+        let mac = mac_over(&self.proposed, &[what.as_bytes(), ticket.as_bytes()]);
+        mac.finalize().into_bytes().into()
     }
 
     /// The account a ticket is for, if it is good.

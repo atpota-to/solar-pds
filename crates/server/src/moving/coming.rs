@@ -241,7 +241,7 @@ fn may_come(
 
 /// Whether the account has a repo that was brought, now or before, and not only the empty one
 /// that it was made with here.
-fn has_repo(store: &Store, account: &Account) -> Result<bool, Error> {
+pub(crate) fn has_repo(store: &Store, account: &Account) -> Result<bool, Error> {
     Ok(account.data != empty_tree().0 || store.known(&account.did)?.import.is_some())
 }
 

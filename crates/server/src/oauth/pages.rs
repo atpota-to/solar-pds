@@ -8,8 +8,9 @@
 //!
 //! - [`asking`] is the page that asks.
 //! - [`places`] is how someone gets in and goes about, and the places are
-//!   [`account`], [`apps`], the list of the apps they let in, and [`passwords`],
-//!   for the apps that ask for a password themselves.
+//!   [`account`], [`apps`], the list of the apps they let in, [`passwords`], for the
+//!   apps that ask for a password themselves, and [`settings`], where the account is
+//!   changed.
 //! - [`power`] is what is shown of the battery and the panel, and [`the_box`] of the
 //!   machine and the server, to the owner of the box. How full the battery is, is in the
 //!   bar for everybody.
@@ -28,6 +29,7 @@ mod html;
 mod passwords;
 mod places;
 mod power;
+mod settings;
 mod the_box;
 
 pub(super) use account::account;
@@ -37,6 +39,7 @@ pub(crate) use door::{front_door, not_found};
 pub(super) use passwords::passwords;
 pub(super) use places::{Place, ask_who};
 pub(super) use power::power;
+pub(super) use settings::settings;
 pub(super) use the_box::the_box;
 
 use super::{Call, Fault, Office, unix_micros};

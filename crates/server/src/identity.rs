@@ -19,7 +19,9 @@
 mod activating;
 mod answers;
 mod follow;
+mod led;
 mod look;
+mod naming;
 mod round;
 mod settling;
 mod standing;
@@ -30,7 +32,9 @@ pub use activating::{
 };
 pub use answers::Answers;
 pub use follow::{Follow, to_follow};
+pub use led::{Internet, Led, Names, is_below, led};
 pub use look::{Look, changed_by_others, finding, has_other_keys};
+pub(crate) use naming::{Asked, may_be_named, renamed};
 pub use round::{EACH, everybody, is_asked, say_standing};
 pub use settling::{End, Ending, Halt, Place, Present, Settling, key_of_ours, told};
 pub use standing::standing;

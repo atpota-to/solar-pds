@@ -22,7 +22,6 @@
 //! is somebody else's would be in the DID's history for good. A directory other than
 //! the public one knows nothing of public names, so there nothing is looked up.
 
-mod led;
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -34,10 +33,10 @@ mod tests;
 
 use crate::moving::{say, typed, writes_open};
 use crate::{USAGE, check_hostname, new_kem_key, new_signing_key, now_micros, open};
-pub(crate) use led::{Internet, Led, Names, led};
 use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{PublicKey, SigningKey};
+pub(crate) use solarpds_server::identity::{Internet, Led, Names, led};
 use solarpds_server::identity::{document, read_back, unended};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Begun, Error as StoreError, Store};

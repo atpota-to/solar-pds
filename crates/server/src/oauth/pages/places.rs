@@ -30,6 +30,8 @@ pub(in crate::oauth) enum Place {
     Apps,
     /// Its app passwords.
     Passwords,
+    /// What can be changed of it.
+    Settings,
     /// The battery and the panel, for the owner of the box.
     Power,
     /// The server itself, for the owner of the box.
@@ -43,6 +45,7 @@ impl Place {
             Place::Account => "/account",
             Place::Apps => "/account/apps",
             Place::Passwords => "/account/passwords",
+            Place::Settings => "/account/settings",
             Place::Power => "/power",
             Place::TheBox => "/box",
         }
@@ -54,6 +57,7 @@ impl Place {
             Place::Account => "To see your account on this server.",
             Place::Apps => "To see the apps signed in to your account.",
             Place::Passwords => "To see the app passwords of your account.",
+            Place::Settings => "To change your account on this server.",
             Place::Power => "To see the power of this server. That is for its owner.",
             Place::TheBox => "To see how this server is. That is for its owner.",
         }
@@ -87,7 +91,7 @@ pub(in crate::oauth) fn ask_who(office: Office<'_>, place: Place) -> Response {
         let store = app.store();
         let only = only_account(store)?;
         let name = only.as_ref().map_or("", name_of);
-        Ok(sign_in(office, store, place, name, None, None))
+        Ok(sign_in(office, store, place, name, Html::new(), None))
     };
     asked().unwrap_or_else(|stop| stop.page(office))
 }
@@ -234,7 +238,11 @@ pub(super) fn enter(
     let ticket = field(form, "ticket")?;
     if ticket.is_empty() {
         let who = by_password(office, store, &name, &field(form, "password")?)?;
-        return Ok(who.map_err(|wrong| sign_in(office, store, place, &name, None, Some(&wrong))));
+        return Ok(who.map_err(|wrong| {
+            let mut top = Html::new();
+            wrong_first(&mut top, None, Some(&wrong));
+            sign_in(office, store, place, &name, top, Some(&wrong))
+        }));
     }
     // By a clock that nobody sets, since the ticket is of no use to the
     // next start of this server and need mean nothing to it.
@@ -276,19 +284,17 @@ pub(super) fn enter(
                 },
             );
             // Whoever pressed a button that ends something has to know that it did not.
-            let pressed = !field(form, "end")?.is_empty() || !field(form, "revoke")?.is_empty();
+            let mut pressed = false;
+            for button in ["end", "revoke", "do"] {
+                pressed |= !field(form, button)?.is_empty();
+            }
             let nothing_done = pressed.then_some("Nothing was changed.");
+            let mut top = Html::new();
+            wrong_first(&mut top, nothing_done, Some(&wrong));
             // A page's own form has the DID, which few would know
             // for theirs in a field that asks for a handle.
             let name = account.as_ref().map_or(&*name, name_of);
-            Ok(Err(sign_in(
-                office,
-                store,
-                place,
-                name,
-                nothing_done,
-                Some(&wrong),
-            )))
+            Ok(Err(sign_in(office, store, place, name, top, Some(&wrong))))
         }
     }
 }
@@ -318,19 +324,17 @@ fn is_owner(store: &Store, account: &Account) -> Result<bool, Stop> {
     Ok(store.owner()?.is_some_and(|owner| owner.id == account.id))
 }
 
-/// The page that asks for the password, on the way to a place. `nothing_done` is what is
-/// said of a button that did nothing, if one was pressed.
-fn sign_in(
+/// The page that asks for the password, on the way to a place. `html` has what is said at
+/// its head.
+pub(super) fn sign_in(
     office: Office<'_>,
     store: &Store,
     place: Place,
     name: &str,
-    nothing_done: Option<&'static str>,
+    mut html: Html,
     wrong: Option<&Wrong>,
 ) -> Response {
     let origin = &office.memory.origin;
-    let mut html = Html::new();
-    wrong_first(&mut html, nothing_done, wrong);
     crumbs(&mut html, origin, "sign in");
     html.put("<h1>Sign in</h1><p>")
         .put(place.what_for())
@@ -338,7 +342,7 @@ fn sign_in(
         .put(place.at())
         .put("\">");
     who_fields(&mut html, name, None, wrong);
-    html.put("<p><button class=\"go\">Sign in</button></p></form><p class=\"soft\">Accounts are made by whoever runs this server, and so are new passwords. This server sends no e-mail.</p>");
+    html.put("<p><button class=\"go\">Sign in</button></p></form><p class=\"soft\">Accounts are made by whoever runs this server. They can make you a new password as well if you have lost yours. This server sends no e-mail.</p>");
     let (status, title) = match wrong {
         Some(_) => (400, "Problem: Sign in"),
         None => (200, "Sign in"),
@@ -381,10 +385,11 @@ mod tests {
     use solarpds_repo::{Curve, SigningKey};
     use std::sync::Mutex;
 
-    const PLACES: [Place; 5] = [
+    const PLACES: [Place; 6] = [
         Place::Account,
         Place::Apps,
         Place::Passwords,
+        Place::Settings,
         Place::Power,
         Place::TheBox,
     ];
@@ -525,7 +530,12 @@ mod tests {
     fn the_places_of_an_account_ask_for_the_password_again_after_ten_minutes() {
         const DID: &str = "did:web:ada.test";
         with("places-ten", &[DID], |office, passwords| {
-            for route in [Route::Account, Route::Apps, Route::Passwords] {
+            for route in [
+                Route::Account,
+                Route::Apps,
+                Route::Passwords,
+                Route::Settings,
+            ] {
                 let send = |with: &str| send(office, route, with);
                 let password = passwords.first().unwrap();
                 let (status, page) = send(&format!("password={password}"));

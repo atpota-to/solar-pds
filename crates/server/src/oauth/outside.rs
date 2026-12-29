@@ -25,6 +25,8 @@ pub enum Wanted {
     Keys,
     /// The document of a DID.
     Identity,
+    /// The page of a handle's host that says whose the handle is.
+    Handle,
     /// A record from a repo with the proof that it is there, as a CAR file.
     Record,
 }
@@ -33,7 +35,7 @@ impl Wanted {
     /// The most bytes of it that are read.
     pub fn most(self) -> usize {
         match self {
-            Wanted::Document | Wanted::Keys => 32 * 1024,
+            Wanted::Document | Wanted::Keys | Wanted::Handle => 32 * 1024,
             Wanted::Identity => 64 * 1024,
             Wanted::Record => 256 * 1024,
         }
@@ -232,6 +234,7 @@ fn read(request: Request, url: &str, wanted: Wanted, until: Instant) -> Result<V
     let accept = match wanted {
         Wanted::Document | Wanted::Keys => "application/json",
         Wanted::Identity => "application/did+ld+json, application/json",
+        Wanted::Handle => "text/plain",
         Wanted::Record => "application/vnd.ipld.car",
     };
     let limits = solarpds_fetch::Limits {

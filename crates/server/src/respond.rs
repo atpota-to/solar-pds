@@ -1466,12 +1466,12 @@ fn route(
     }
     match request.path {
         "/.well-known/atproto-did" => atproto_did(app, request),
-        // Where a password manager sends whoever is to change a password. The page says how a
-        // new one is made. By the server's own name, as the address of a handle leads here
+        // Where a password manager sends whoever is to change a password. It is done on that
+        // page. By the server's own name, as the address of a handle leads here
         // too, and nobody has a password there.
         "/.well-known/change-password" => {
             let mut leads = with(302, TEXT, Vec::new());
-            let to = format!("{}/account", app.oauth.origin);
+            let to = format!("{}/account/settings", app.oauth.origin);
             leads.headers.push(("location", to.into()));
             Ok(leads)
         }

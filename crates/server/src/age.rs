@@ -5,7 +5,8 @@
 //! 18. That is worked out each time it is asked, as the reference does it: an
 //! answer that was kept would be wrong from the next birthday on. No session
 //! here may see the birth date or set it, since every one is an app password's
-//! or an OAuth app's. `solarpds birth-date` does both.
+//! or an OAuth app's. `solarpds birth-date` does both, and the page of an
+//! account's settings sets it.
 //!
 //! What another server worked out can come here with an account that moves. It
 //! is kept, and given out where no birth date is kept: an app that is told
@@ -16,6 +17,7 @@
 
 use solarpds_drisl::{Key, Value};
 use solarpds_lexicon::formats;
+use solarpds_store::{Account, Store};
 use std::fmt;
 
 /// The kind of preference that holds the birth date. The reference shows it
@@ -36,6 +38,10 @@ const AGES: [(u16, &str); 3] = [
     (16, "isOverAge16"),
     (18, "isOverAge18"),
 ];
+
+/// The oldest that anybody is taken to be, in years. The longest that a person
+/// is known to have lived is 122.
+const OLDEST: u16 = 130;
 
 /// A day of the calendar. Of two, the later is the greater.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -180,6 +186,54 @@ pub fn with_birth_date(preferences: Vec<Value>, born: Option<Day>) -> Vec<Value>
         ));
     }
     kept
+}
+
+/// The preferences that are kept, as a list.
+pub fn list(kept: Option<&[u8]>) -> Result<Vec<Value>, String> {
+    match kept.map(Value::decode).transpose() {
+        Ok(None) => Ok(Vec::new()),
+        Ok(Some(Value::Array(items))) => Ok(items),
+        Ok(Some(_)) => Err("the preferences kept are not a list".into()),
+        Err(e) => Err(format!("the preferences kept: {e}")),
+    }
+}
+
+/// The birth date somebody typed, if it can be one.
+pub fn typed(text: &str, today: Day) -> Result<Day, String> {
+    let born = Day::parse(text).ok_or_else(|| {
+        format!("{text:?} is not a day: give the birth date as yyyy-mm-dd, such as 1990-05-17")
+    })?;
+    match born.age_on(today) {
+        None => Err(format!(
+            "{born} has not come yet: by this machine's clock it is {today}"
+        )),
+        Some(years) if years > OLDEST => Err(format!("{born} is {years} years ago")),
+        Some(_) => Ok(born),
+    }
+}
+
+/// Keeps this birth date with an account's preferences, in the place of the one there is, or
+/// none. Says whether anything was changed: to take out what is not there changes nothing.
+pub fn keep(
+    store: &Store,
+    account: &Account,
+    born: Option<Day>,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let mut is_new = true;
+    store.change_preferences(account, |kept| {
+        let before = list(kept)?;
+        let count = before.len();
+        let after = with_birth_date(before, born);
+        is_new = born.is_some() || after.len() != count;
+        let mut bytes = Vec::new();
+        if !Value::Array(after).encode(&mut bytes) {
+            return Err(Box::<dyn std::error::Error>::from(
+                "the preferences kept cannot be written",
+            ));
+        }
+        Ok(bytes)
+    })?;
+    Ok(is_new)
 }
 
 #[cfg(test)]

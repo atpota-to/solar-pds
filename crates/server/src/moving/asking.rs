@@ -2,9 +2,10 @@
 //! runs does it, and what a tool is told if that stops.
 
 use crate::identity::{Halt, Place, Present, Settling, read_by};
-use crate::oauth::unix_micros;
-use crate::respond::{Failure, invalid, log};
+use crate::oauth::{Memory, hold, unix_micros};
+use crate::respond::{App, Failure, invalid, log};
 use crate::space::Office;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// For how long the directory is asked for one request, all in all. A tool that waits for
@@ -20,11 +21,19 @@ const SOON: u64 = 30;
 /// What the directory said less than a minute ago is good enough, but for a tool that may
 /// have sent something to it by itself: [`Settling::ask_anew`] is for that.
 pub(super) fn settling<T>(office: Office<'_>, act: impl FnOnce(&Settling<'_>) -> T) -> T {
-    let doors = office.app().doors.clone();
-    let memory = office.memory;
+    settling_in(office.mutex(), office.memory, act)
+}
+
+/// The same for whoever has the server and its memory.
+pub(crate) fn settling_in<T>(
+    app: &Mutex<App>,
+    memory: &Memory,
+    act: impl FnOnce(&Settling<'_>) -> T,
+) -> T {
+    let doors = hold(app).doors.clone();
     let until = Instant::now() + MOST;
     act(&Settling {
-        place: Place::Server(office.mutex()),
+        place: Place::Server(app),
         directory: memory.directory.base(),
         read: &|url| read_by(&*memory.outside, url, until),
         now: &unix_micros,

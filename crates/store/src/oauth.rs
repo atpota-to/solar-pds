@@ -70,6 +70,12 @@ pub enum PasswordShape {
     MoveCode,
 }
 
+/// The password for an account that these bits make, of which nobody may know any: twenty
+/// letters, which take 100 of them.
+pub fn account_password(bits: &[u8; 13]) -> String {
+    base32_groups(bits, 5)
+}
+
 /// Which kind of password a text looks like, whether or not it is anybody's:
 /// so that someone who gives one where the other is meant can be told so.
 /// Nothing is looked up.
@@ -377,10 +383,25 @@ impl Store {
         keep_sessions: bool,
         now_micros: u64,
     ) -> Result<String, Error> {
+        let password = account_password(&random()?);
+        self.set_account_password_to(account, &password, keep_sessions, now_micros)?;
+        Ok(password)
+    }
+
+    /// The same with a password that [`account_password`] has made, for whoever has to have
+    /// seen it before it counts. Refused if it is of another shape.
+    pub fn set_account_password_to(
+        &self,
+        account: &Account,
+        password: &str,
+        keep_sessions: bool,
+        now_micros: u64,
+    ) -> Result<(), Error> {
         self.check_private()?;
-        // 104 random bits, of which twenty letters take 100.
-        let password = base32_groups(&random::<13>()?, 5);
-        let hash = password_hash(&account.did, &password);
+        if password_shape(password) != Some(PasswordShape::Account) {
+            return Err(Error::BadKey);
+        }
+        let hash = password_hash(&account.did, password);
         self.ending(|tx| {
             tx.prepare_cached(
                 "INSERT OR REPLACE INTO account_password (account, hash, made)
@@ -391,8 +412,7 @@ impl Store {
                 end_all(tx, account.id)?;
             }
             Ok(())
-        })?;
-        Ok(password)
+        })
     }
 
     /// Takes the account's password away, so that no app can be approved,

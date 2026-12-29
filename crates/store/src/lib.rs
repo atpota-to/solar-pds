@@ -54,7 +54,7 @@ pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
 pub use keys::Keys;
 pub use oauth::{
     Approved, CODE_MICROS, Change, ClientKey, KEYED_IDLE, MAX_OAUTH_SESSIONS, NewSession,
-    OauthSession, PasswordShape, SessionId, password_shape,
+    OauthSession, PasswordShape, SessionId, account_password, password_shape,
 };
 pub use operation::{Before, By, Copied, Here, Maker, Operation, Then};
 pub use power::{Power, PowerState, hold_writes};

@@ -120,8 +120,8 @@ fn instead(nsid: &str) -> Option<&'static str> {
         "com.atproto.server.activateaccount"
         | "com.atproto.server.deactivateaccount"
         | "com.atproto.admin.updatesubjectstatus" => {
-            "Accounts are activated and deactivated on the machine this server runs on, with \
-             `solarpds activate` and `solarpds deactivate`"
+            "Accounts are switched on and off on this server's own page /account/settings, or on \
+             the machine it runs on with `solarpds activate` and `solarpds deactivate`"
         }
         "com.atproto.server.requestaccountdelete"
         | "com.atproto.server.deleteaccount"
@@ -130,8 +130,9 @@ fn instead(nsid: &str) -> Option<&'static str> {
              delete-account`, once they have moved away or been stopped with `solarpds deactivate`"
         }
         "com.atproto.identity.updatehandle" | "com.atproto.admin.updateaccounthandle" => {
-            "Handles are changed on the machine this server runs on, with `solarpds plc change`, \
-             or for a did:web with `solarpds identity` once its document has another"
+            "Handles are changed on this server's own page /account/settings, or on the machine \
+             it runs on with `solarpds plc change`, or for a did:web with `solarpds identity` \
+             once its document has another"
         }
         "com.atproto.server.createaccount" => {
             "Accounts are made on the machine this server runs on, with `solarpds \

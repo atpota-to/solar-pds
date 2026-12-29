@@ -36,6 +36,8 @@ use std::io::ErrorKind;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+pub(crate) use asking::settling_in;
+pub(crate) use coming::has_repo;
 pub(crate) use going::may_have_token;
 
 /// Which way a door leads.
