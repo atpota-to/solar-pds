@@ -680,6 +680,38 @@ fn a_look_does_not_take_what_was_done_here_meanwhile_for_a_strangers() {
     }
 }
 
+/// What somebody else did beside one that is on its way is told of whether that one is dead by
+/// it or stays, and by each look after that.
+#[test]
+fn a_look_tells_of_what_was_done_beside_what_is_on_its_way() {
+    for what in ["nothing", "equal", "below"] {
+        let home = Home::new(&format!("settling-look-beside-{what}"));
+        let low = a_key(60);
+        home.by_others(&home.owner, |state| {
+            state.rotation_keys.push(did_key(&low));
+        });
+        // That one is known, and nothing that anybody is told of again.
+        home.with(|s| s.ready(&home.did)).unwrap();
+        home.store
+            .keys_are_right(&home.did, &home.state_now().rotation_keys)
+            .unwrap();
+        no(&home);
+        stays(change_keys(&home));
+        home.plc.usual();
+        match what {
+            "nothing" => {}
+            "equal" => home.by_others(&home.ours, |state| call(state, NAME)),
+            _ => home.by_others(&low, |state| call(state, NAME)),
+        }
+        for _ in 0..3 {
+            let look = home.with(|s| s.look(&home.did, HERE)).unwrap();
+            assert_eq!(look.found.is_some(), what != "nothing", "{what}");
+            assert_eq!(home.store.known(&home.did).unwrap().found, look.found);
+        }
+        assert_eq!(home.is_out(), what != "equal", "{what}");
+    }
+}
+
 /// A command that asks nothing can go on top of what somebody else did, and is no yes to it: a
 /// key that nobody here put in does not pass for agreed to by that.
 #[test]
