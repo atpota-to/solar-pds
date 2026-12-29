@@ -58,7 +58,7 @@ command gives it one. Everything else it has to say goes to standard error.
 | `/oauth/…`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
 | `/account`, `/account/apps`, `/account/passwords`, `/power`, `/box` | pages for whoever has an account here; see [the places](oauth.md#the-places) |
 | `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
-| `/xrpc/_status` | the power state, whether writes are taken, since when; see [power](power.md#the-status-endpoint) |
+| `/xrpc/_status` | the power state, whether writes are taken, since when, and how full the battery is if something reports that; see [power](power.md#the-status-endpoint) |
 | `OPTIONS` anything | permission for a web page to ask |
 | any other `/xrpc/` name | [passed on](#passing-requests-on) to another service, for somebody who is signed in, unless it is [about an account or its server](#what-is-never-passed-on). That, and what is no method's name at all, is a 501 `MethodNotImplemented` |
 
@@ -218,8 +218,8 @@ line when an app revoked one: which, of which account, and what the one is calle
 that the app signed in with. If that was not you, revoke the one that the app signed in
 with. The page and the command leave no such line.
 
-While [writes are closed](power.md) for want of power, revoking goes on, as on
-the page: whoever is after a thief cannot wait for the sun. On [a full
+While [writes are closed](power.md), revoking goes on, as on
+the page: whoever is after a thief cannot wait until they are open. On [a full
 disk](store.md#what-is-there) only the command is sure to do it. A tool that moves
 an account, with a [door](identity.md#an-account-that-a-tool-brings), may neither
 list nor revoke.
@@ -1124,7 +1124,7 @@ as long as the kernel keeps them, and has allocated no more.
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 6.6 MiB (6,716 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 8 KiB | |
-| the static binary for 64-bit ARM | 3,738,568 bytes | 6 MB |
+| the static binary for 64-bit ARM | 3,740,872 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how

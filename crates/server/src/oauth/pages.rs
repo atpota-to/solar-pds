@@ -11,7 +11,8 @@
 //!   [`account`], [`apps`], the list of the apps they let in, and [`passwords`],
 //!   for the apps that ask for a password themselves.
 //! - [`power`] is what is shown of the battery and the panel, and [`the_box`] of the
-//!   machine and the server, to the owner of the box.
+//!   machine and the server, to the owner of the box. How full the battery is, is in the
+//!   bar for everybody.
 //! - [`door`] is what anybody sees who opens the server's address.
 //! - [`html`] is what all of them are made of.
 //!
@@ -140,7 +141,8 @@ impl From<solarpds_store::Error> for Stop {
 }
 
 /// A page that anybody may see, in its frame: nothing on it is of an account, and nothing
-/// of the box but its state. `power` is that, as the store has it, if it could be read.
+/// of the box but its state and how full its battery is. `power` is both, as the store has
+/// them, if they could be read.
 /// `here` is the address of the place that the page is, if it is one.
 ///
 /// It takes the server's address and not the [`Office`], since the front door is drawn

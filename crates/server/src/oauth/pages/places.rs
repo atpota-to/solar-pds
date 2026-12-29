@@ -194,7 +194,7 @@ fn not_yours(html: &mut Html, place: Place, who: &Let, is_named: bool) {
     let me = name_of(&who.account);
     html.put("<h1>This page is for the owner</h1><p>")
         .put(if place == Place::Power {
-            "How full the battery is and when the sun shines on the panel say where this server stands, so they are"
+            "The power this server draws and gets, hour by hour, is"
         } else {
             "What this server runs on and who has an account here is"
         })

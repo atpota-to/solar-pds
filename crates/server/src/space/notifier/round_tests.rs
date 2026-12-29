@@ -84,8 +84,12 @@ pub(in crate::space) fn note(text: &str) -> Json {
 pub(in crate::space) fn settle(here: &Here) {
     let notifier = here.notifier();
     notifier.poke();
-    let poke = notifier.state().pokes;
-    until("the round does not end", || notifier.state().seen >= poke);
+    // A server that has just started pokes once by itself. If that comes after this
+    // poke, another round follows, and the thread is there until that is over too.
+    until("the round does not end", || {
+        let state = notifier.state();
+        state.seen == state.pokes
+    });
 }
 
 /// The same after so long.

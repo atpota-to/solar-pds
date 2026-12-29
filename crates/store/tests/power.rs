@@ -46,6 +46,7 @@ fn a_store_never_told_is_awake() {
             retry_after: None,
             since_micros: 0,
             set_this_boot: false,
+            battery: None,
         }
     );
     assert!(store.power().unwrap().state.writes_open());
@@ -74,6 +75,7 @@ fn the_state_and_the_battery_are_kept_apart() {
             // Set by this process, so in this boot, where the kernel names
             // its boots.
             set_this_boot: std::path::Path::new("/proc/sys/kernel/random/boot_id").exists(),
+            battery: Some((14, NOW)),
         }
     );
     assert!(!power.state.writes_open());
@@ -89,6 +91,58 @@ fn the_state_and_the_battery_are_kept_apart() {
     // A charge past full is kept as full.
     read(&again, 250);
     assert_eq!(charge(&again), Some(100));
+    // One of what is drawn alone takes the charge away.
+    let plug = Reading {
+        draw: Some(4_000),
+        ..Reading::default()
+    };
+    again.keep_reading(&plug, NOW + 3).unwrap();
+    assert_eq!(again.power().unwrap().battery, None);
+}
+
+#[test]
+fn everybody_is_told_a_charge_for_a_day_and_none_that_is_later_than_now() {
+    const SECOND: u64 = 1_000_000;
+    const DAY: u64 = 86_400 * SECOND;
+    let dir = TempDir::new("power-charge");
+    let store = Store::open(&dir.file("s.db")).unwrap();
+    assert_eq!(store.power().unwrap().charge(NOW), None);
+    read(&store, 0);
+    let power = store.power().unwrap();
+    for (now, is_told) in [
+        (NOW, true),
+        (NOW + DAY - 1, true),
+        (NOW + DAY, false),
+        (u64::MAX, false),
+        // Clocks are put right by a little at a time.
+        (NOW - 60 * SECOND, true),
+        (NOW - 60 * SECOND - 1, false),
+        (0, false),
+    ] {
+        assert_eq!(power.charge(now), is_told.then_some((0, NOW)), "{now}");
+    }
+}
+
+/// Everything that is written asks for the state, and must not be stopped by a charge that
+/// makes no sense.
+#[test]
+fn a_charge_that_is_none_leaves_the_state_as_it_is() {
+    let dir = TempDir::new("power-odd");
+    let path = dir.file("s.db");
+    let store = Store::open(&path).unwrap();
+    read(&store, 64);
+    store.set_power(PowerState::Thrifty, None, NOW).unwrap();
+    drop(store);
+    for odd in ["battery = -1", "battery = 1000", "read = -1", "read = NULL"] {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(&format!("UPDATE power SET battery = 64, read = {NOW};"))
+            .unwrap();
+        conn.execute_batch(&format!("UPDATE power SET {odd};"))
+            .unwrap();
+        drop(conn);
+        let power = Store::open_existing(&path).unwrap().power().unwrap();
+        assert_eq!((power.state, power.battery), (PowerState::Thrifty, None));
+    }
 }
 
 #[test]

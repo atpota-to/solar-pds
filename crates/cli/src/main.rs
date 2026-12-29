@@ -37,6 +37,7 @@
 //!                [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
 //! solarpds power <store> -
 //! solarpds owner <store> [<handle or DID> | --nobody]
+//! solarpds front-page <store> ['<line>' | --default]
 //! solarpds wind-down <store> [--retry-after <seconds>]
 //! solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
 //! solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
@@ -335,7 +336,12 @@
 //! Nothing acts on a reading. See docs/power.md.
 //!
 //! `owner` names the account whose pages show those figures and how the box is, or with
-//! `--nobody` takes the name off. Nobody has them until then.
+//! `--nobody` takes the name off. Nobody has them until then, but for how full the battery
+//! is, which everybody is told.
+//!
+//! `front-page` puts a line of up to 300 characters under the server's name on its front
+//! page, in the place of the usual one, which `--default` brings back. A running server shows
+//! it from the next page on. Alone it says what stands there.
 //!
 //! `request-crawl` asks a relay, by its host name, to read this server's
 //! firehose: one HTTPS request, after which the relay keeps coming back of
@@ -403,6 +409,7 @@ mod activating;
 mod birth_date;
 mod creating;
 mod deleting;
+mod front_page;
 mod letting;
 mod moving;
 mod number_past;
@@ -465,6 +472,7 @@ const USAGE: &str = "usage:
                  [--for <seconds>] [--capacity <watt-hours>] [--zone <+0100>]
   solarpds power <store> -
   solarpds owner <store> [<handle or DID> | --nobody]
+  solarpds front-page <store> ['<line>' | --default]
   solarpds wind-down <store> [--retry-after <seconds>]
   solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
   solarpds move-in <store> --from <pds url> --handle <handle> --password <password|->
@@ -1573,6 +1581,7 @@ fn run() -> ExitCode {
                 "delete-account" => deleting::delete_account,
                 "power" => power::power,
                 "owner" => owner::owner,
+                "front-page" => front_page::front_page,
                 "wind-down" => power::wind_down,
                 "wake" => power::wake,
                 _ => |_| Err(USAGE.into()),

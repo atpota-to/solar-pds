@@ -9,6 +9,7 @@
 //! been told is awake, so a server with no supervisor behaves as it always
 //! has.
 
+use crate::readings::fit;
 use crate::{Error, Store, rev_column};
 use rusqlite::{Connection, OptionalExtension};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,8 +48,15 @@ pub(crate) fn open_for_writes(conn: &Connection) -> Result<(), Error> {
     }
 }
 
-/// The power table's row as it is read: state, retry_after, since and boot.
-type PowerRow = (String, Option<i64>, i64, Option<String>);
+/// The power table's row as it is read: state, retry_after, since, boot, battery and read.
+type PowerRow = (
+    String,
+    Option<i64>,
+    i64,
+    Option<String>,
+    Option<i64>,
+    Option<i64>,
+);
 
 /// This boot of the machine, as the kernel names it, where it does: a state
 /// set since the machine last started is told from one left from before.
@@ -108,8 +116,8 @@ impl PowerState {
     }
 }
 
-/// The power state with what came with it. How the battery is, [`Store::last_reading`]
-/// says, which not everybody is told.
+/// The power state with what came with it, and how full the battery is: what everybody may
+/// be told. The rest of the reading is the owner's, and [`Store::last_reading`] has it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Power {
     /// The state.
@@ -125,6 +133,21 @@ pub struct Power {
     /// between awake and thrifty does not count: for those, it says whether
     /// `wake` opened writes in this boot.
     pub set_this_boot: bool,
+    /// How full the battery was when it was last read, in percent, and when that was, in
+    /// microseconds since the Unix epoch. For whoever is to be told, see [`Power::charge`].
+    pub battery: Option<(u8, u64)>,
+}
+
+impl Power {
+    /// How full the battery is, in percent, and when that was read, as everybody is told it.
+    /// Nothing a day after it was read: a figure that was typed once to try it would stand
+    /// there for ever. And nothing for a reading that is over a minute later than now.
+    pub fn charge(&self, now_micros: u64) -> Option<(u8, u64)> {
+        self.battery.filter(|&(_, read)| {
+            read <= now_micros.saturating_add(60_000_000)
+                && now_micros.saturating_sub(read) < 86_400_000_000
+        })
+    }
 }
 
 /// [`Store::newest_revision_micros`], for whoever has only the connection.
@@ -155,17 +178,27 @@ impl Store {
     fn power_kept(&self) -> Result<Power, Error> {
         let row: Option<PowerRow> = self
             .conn
-            .prepare_cached("SELECT state, retry_after, since, boot FROM power WHERE id = 1")?
+            .prepare_cached(
+                "SELECT state, retry_after, since, boot, battery, read FROM power WHERE id = 1",
+            )?
             .query_row([], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
             })
             .optional()?;
-        let Some((state, retry_after, since, boot)) = row else {
+        let Some((state, retry_after, since, boot, battery, read)) = row else {
             return Ok(Power {
                 state: PowerState::Awake,
                 retry_after: None,
                 since_micros: 0,
                 set_this_boot: false,
+                battery: None,
             });
         };
         Ok(Power {
@@ -173,6 +206,8 @@ impl Store {
             retry_after: retry_after.and_then(|r| u32::try_from(r).ok()),
             since_micros: u64::try_from(since).unwrap_or(0),
             set_this_boot: boot.is_some() && boot == boot_id(),
+            // A charge from before it was kept when it was read is no reading.
+            battery: fit(battery).zip(fit(read)),
         })
     }
 

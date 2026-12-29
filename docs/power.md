@@ -10,6 +10,10 @@ sleeps; both need hardware or an account this work has not had. What is
 built is what the supervisor, or a script standing in for it, tells the
 server, and what the server does about it.
 
+A server on the wall needs none of that, and says awake unless somebody closes writes by
+hand, as for a copy. What it needs from this page is [making a copy](#making-a-copy), and
+what to do [after one is put back](#after-a-copy-is-put-back).
+
 ## the states
 
 | state | writes | what else |
@@ -31,7 +35,7 @@ the kernel's name for the boot of the machine it was set in
 (`/proc/sys/kernel/random/boot_id`), so that a state left from before the
 machine last started is told from one set since.
 
-A write refused for want of power is turned away before anything of it is
+A write refused while writes are closed is turned away before anything of it is
 read: no token checked, no body taken in. Writes are `createRecord`,
 `putRecord`, `deleteRecord`, `applyWrites`, `uploadBlob`, `putPreferences` and
 those of [spaces](#spaces-while-a-box-sleeps). Signing in, refreshing and
@@ -73,8 +77,8 @@ they are open and the same command has run again.
 
 How full the battery is, what comes in from the panel and what is drawn can be kept
 beside the state, as something else [read it](#readings-of-the-battery-and-the-panel).
-That is shown to the owner, and changes nothing by itself: the thresholds are the
-supervisor's to hold.
+How full it is, everybody can see, and the rest [the owner](#who-sees-them). It changes
+nothing by itself: the thresholds are the supervisor's to hold.
 
 ## the commands
 
@@ -208,7 +212,7 @@ battery 72%, sun 7.7 W, draw 4.1 W, read 2 min ago (2026-12-26T13:40:05.210Z)
 
 | flag | what |
 | --- | --- |
-| `--battery` | how full it is, a whole percentage |
+| `--battery` | how full it is, a whole percentage. [Everybody sees this one](#who-sees-them) |
 | `--sun`, `--draw` | what comes in from the panel and what goes out, in watts, with up to three places after the point |
 | `--for` | over how many seconds the two are the mean, an hour at most |
 | `--zone` | how far the clock on the wall is from UTC, as `date +%z` writes it, for the hours and days. Kept until another is given |
@@ -263,9 +267,37 @@ the last is refused before anything is written. It says nothing when all is well
 
 ### who sees them
 
-One account, that `solarpds owner` names, on the pages Power and The box of [this
-server's own pages](oauth.md#the-places). Until one is named nobody does. Everybody
-else who has an account here is told that these are not for them.
+**How full the battery is, everybody can see**, for a day after it was read: in the bar at
+the top of the server's own pages, but for the one that asks whether an app may be let in, on
+its front page and at [the status endpoint](#the-status-endpoint).
+
+Whoever looks every few minutes for some weeks can work out about where the panel stands.
+When the battery begins to fill in the morning and when it stops says the time zone, and the
+place to some hundreds of kilometres. How fast it fills from one hour to the next says when
+clouds went over, and weather records say where they did. In 2017 two researchers [found
+where solar panels stood that way](https://par.nsf.gov/biblio/10062543), from the power that
+came out of them in each hour, to within some 5 km on average, as their abstract has it. The
+charge of a small battery in whole percentages says less than that. In a simulation of four
+weeks half of the guesses were within 25 to 105 km of the panel, by the size of the clouds and
+how good the weather records were, and within 75 to 135 km where the battery was full by noon.
+The clouds in it were made up, so that is a rough size and no more. It has not been tried with
+a real battery here.
+
+It shows as well when the battery is nearly empty, and so when the server may be about to go.
+If other things hang on the same battery, it shows when they are switched on, and so when
+somebody is at home. A battery that the wall keeps full, as a laptop's is, shows when the
+power was cut, and many power companies publish when and where that was.
+
+There is no switch for it. Whoever wants none of that known leaves `--battery` out of the
+readings, and then the Power page has no charge either, nor how long it would last. The
+[helper for Anker stations](battery.md) always says it, so whoever wants that cannot use the
+helper as it is. A reading without a charge takes the last one away: after `--battery 50` to
+try it, `--draw 4` does.
+
+**The rest is for one account**, that `solarpds owner` names, on the pages Power and The box
+of [this server's own pages](oauth.md#the-places): what comes in and what is drawn, what the
+battery holds, the hours and the days, and the time zone. Until one is named nobody sees
+that. Everybody else who has an account here is told that these pages are not for them.
 
 ```sh
 solarpds owner store.db alice.example.com
@@ -277,11 +309,10 @@ The second says who it is. An account that moves away stays the owner, but its p
 ends with the move, so the two pages open for nobody until `solarpds password` gives it
 another or another account is named. If it is deleted here, the box has no owner any more.
 
-When the sun begins to shine on a panel and when it ends says where the panel stands, to
-some hundreds of kilometres, and so does a battery that is full on most days. That is why
-it is one account's, and why [the status endpoint](#the-status-endpoint) no longer says
-how full it is. It is no more of a secret than the address of the server: if the name
-leads to a line at home, that alone tells the town, more or less.
+What comes in from the sun, in watts, says more closely than the charge where the panel
+stands, which is why it stays one account's. If the name of the server leads to a line at
+home, the address alone tells the town, more or less. Behind a tunnel or a proxy it does not,
+and then the charge is the better clue.
 
 ## making a copy
 
@@ -541,19 +572,28 @@ does not do that: it leaves a copy as [it is](#making-a-copy).
 the e-ink screen:
 
 ```json
-{"state":"winding-down","writes":false,"since":"2027-01-15T08:00:00.000Z"}
+{"state":"winding-down","writes":false,"since":"2027-01-15T08:00:00.000Z","battery":14,"batteryReadAt":"2027-01-15T07:56:12.000Z"}
 ```
 
 `since` is there once a state has been set, and says since when it has been so: a
-supervisor that says `awake` every quarter of an hour does not move it. How full the
-battery is was here until 26 December 2026, and is not any more. It told strangers
-[where the box stands](#who-sees-them), and when it was nearly empty. A screen in the
-house, or whatever else went by it, can run `solarpds power store.db`.
+supervisor that says `awake` every quarter of an hour does not move it.
 
-Where a supervisor goes [by the battery](#how-a-supervisor-would-use-it), the state still
-tells a little of that: on which side of its marks the battery is, and in `since` when it
-came there. The server's front page says the same to whoever opens it. Where nobody sets
-the state it is awake, and there is nothing to read in it.
+`battery` is how full the battery is, in whole percent, and `batteryReadAt` when that was
+read, by this server's clock. Both are there if something [reports a
+charge](#readings-of-the-battery-and-the-panel), and neither once that is a day old, or if it
+is more than a minute later than the clock. So look at the time as well: a box that has just
+woken gives the charge of last night until something reads it again. The page of another site
+can ask for all of this too.
+
+The charge was here until 26 December 2026, without its time. It was taken out for [what it
+tells strangers](#who-sees-them), and has been back since 29 December 2026, because the
+person who runs this project wants it to be public.
+
+The state tells a little of the same: where a supervisor goes [by the
+battery](#how-a-supervisor-would-use-it), on which side of its marks it is, and in `since` when
+it came there. And whoever sends a write while they are closed, signed in or not, is told in
+`Retry-After` the seconds that were given when it closed them, which with `since` says when it
+means to be back.
 
 ## how a supervisor would use it
 
@@ -662,8 +702,8 @@ them.
 - [`crates/server/tests/power.rs`](../crates/server/tests/power.rs):
   writes, uploads and preferences refused with 503 and `Retry-After` while
   winding down and waking, signing in, revoking an app password and reading
-  still answered, and `_status` in each state, which has nothing of the battery
-  in it.
+  still answered, and `_status` in each state, which has how full the battery is and
+  nothing else of a reading.
 - `one_export_at_a_time_while_thrifty` in
   [`crates/server/tests/serve.rs`](../crates/server/tests/serve.rs): a
   second export refused while thrifty, taken when awake again.

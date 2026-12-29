@@ -2,7 +2,8 @@
 //! address where nothing is kept.
 //!
 //! Anybody may see both, so they say nothing of who has an account here and nothing of the
-//! box but whether it takes writes, which `/xrpc/_status` tells anybody as well. Programs
+//! box but whether it takes writes and how full its battery is, if it has one, which
+//! `/xrpc/_status` tells anybody as well. Programs
 //! that ask for the same addresses get what they always got: see
 //! [`respond`](mod@crate::respond).
 //!
@@ -10,32 +11,35 @@
 //! [`Office`](crate::oauth::Office), which would wait for it for ever.
 
 use super::html::{Html, closed, day};
-use super::power::{Said, tell};
+use super::power::{Said, charge, tell};
 use super::{anybodys, host_of};
+use crate::oauth::unix_micros;
 use crate::respond::{App, Response};
-use solarpds_store::Power;
-
-/// What this is, in one sentence.
-const WHAT_THIS_IS: &str = "A personal data server for atproto.";
+use solarpds_store::{Power, USUAL_LINE};
 
 /// The page at the server's own address.
 pub(crate) fn front_door(app: &App) -> Response {
     let origin = &app.oauth().origin;
-    // A store that cannot say how it is does not keep the door shut.
+    // A store that cannot say how it is, or what its line is, does not keep the door shut.
     let power = app.store().power().ok();
-    let main = said(origin, power.as_ref(), crate::clock::is_ahead());
+    let line = app.store().front_line();
+    let line = line.as_deref().unwrap_or(USUAL_LINE);
+    let ahead = crate::clock::is_ahead();
+    let main = said(origin, line, power.as_ref(), ahead, unix_micros());
     anybodys(origin, power.as_ref(), 200, "Solar PDS", "/", main)
 }
 
-/// All that is on it.
-fn said(origin: &str, power: Option<&Power>, ahead: bool) -> Html {
+/// All that is on it. `line` is what whoever runs the server says of it, or the usual
+/// line, and `micros` is the time.
+fn said(origin: &str, line: &str, power: Option<&Power>, ahead: bool, micros: u64) -> Html {
     let mut html = Html::new();
     if let Some(power) = power {
         closed(&mut html, power, ahead);
     }
+    // The line may be in a script that is read from the right.
     html.fill(
-        "<h1>\u{1}</h1><p>\u{1}</p>",
-        &[host_of(origin), WHAT_THIS_IS],
+        "<h1>\u{1}</h1><p dir=\"auto\">\u{1}</p>",
+        &[host_of(origin), line],
     );
     if let Some(power) = power {
         let state = power.state.name().replace('-', " ");
@@ -60,8 +64,12 @@ fn said(origin: &str, power: Option<&Power>, ahead: bool) -> Html {
             ". Writes are open."
         } else {
             ". Writes are closed."
-        })
-        .put("</p><p>Programs can ask <code><a href=\"/xrpc/_status\">/xrpc/_status</a></code> for the same.</p>");
+        });
+        if let Some((battery, age)) = charge(power, micros) {
+            let figures = [Said::Number(battery.into()), Said::Ago(age)];
+            tell(&mut html, " Battery \u{1}%, read \u{1}.", &figures);
+        }
+        html.put("</p><p>Programs can ask <code><a href=\"/xrpc/_status\">/xrpc/_status</a></code> for the same.</p>");
     }
     // With the server's own name: the page is there at the address of a handle too, and a
     // form that is sent from that is refused.
@@ -88,9 +96,10 @@ mod tests {
     use super::*;
     use solarpds_store::PowerState;
 
+    const SINCE: u64 = 1_797_240_000_000_000;
+
     #[test]
     fn it_says_how_the_server_is_and_since_when_if_that_is_known() {
-        const SINCE: u64 = 1_797_240_000_000_000;
         for (state, since, ahead, says) in [
             (
                 PowerState::Awake,
@@ -130,8 +139,9 @@ mod tests {
                 retry_after: None,
                 since_micros: since,
                 set_this_boot: false,
+                battery: None,
             };
-            let html = said("https://pds.test", Some(&power), ahead);
+            let html = said("https://pds.test", USUAL_LINE, Some(&power), ahead, SINCE);
             let html = html.text();
             assert!(html.contains(says), "{html}");
             // How it is comes first where there is more to say of that.
@@ -139,8 +149,38 @@ mod tests {
             assert_eq!(html.starts_with("<h1>pds.test</h1>"), open, "{html}");
             assert!(!html.contains('%'), "{html}");
         }
-        let unread = said("https://pds.test", None, false);
+        let unread = said("https://pds.test", USUAL_LINE, None, false, SINCE);
         assert!(!unread.text().contains("Right now"));
-        assert!(unread.text().contains(WHAT_THIS_IS));
+        assert!(unread.text().contains(USUAL_LINE));
+    }
+
+    #[test]
+    fn it_says_how_full_the_battery_was_and_when_for_a_day() {
+        const HOUR: u64 = 3_600_000_000;
+        let page = |battery, micros| {
+            let power = Power {
+                state: PowerState::WindingDown,
+                retry_after: None,
+                since_micros: SINCE,
+                set_this_boot: false,
+                battery: Some((battery, SINCE)),
+            };
+            said("https://pds.test", "", Some(&power), false, micros)
+                .text()
+                .to_owned()
+        };
+        for (battery, micros, says) in [
+            (100, SINCE - 60_000_000, "100%, read just now"),
+            (0, SINCE + HOUR / 20, "0%, read 3 minutes ago"),
+            (14, SINCE + 5 * HOUR, "14%, read 5 hours ago"),
+            (14, SINCE + 24 * HOUR - 1, "14%, read 23 hours ago"),
+        ] {
+            let says = format!(" UTC. Writes are closed. Battery {says}.</p><p>");
+            let page = page(battery, micros);
+            assert!(page.contains(&says), "{says}: {page}");
+        }
+        for micros in [SINCE + 24 * HOUR, SINCE - 60_000_001] {
+            assert!(!page(14, micros).contains("Battery"), "{micros}");
+        }
     }
 }

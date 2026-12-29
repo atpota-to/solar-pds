@@ -2,7 +2,8 @@
 
 `solarpds power` takes [what a battery, a panel or a plug
 says](power.md#readings-of-the-battery-and-the-panel), and the Power page shows it to
-the owner. This page is about what does the reading: a helper for Anker SOLIX power
+the owner. How full the battery is, [everybody sees](power.md#who-sees-them), from the
+first reading on. This page is about what does the reading: a helper for Anker SOLIX power
 stations, and a script of one line for anything else. Both are beside the server and
 optional: whoever has no battery installs neither, and the server knows nothing of
 them.
@@ -50,8 +51,8 @@ USB-C ports and not on a socket: the library knows how to switch the sockets, an
 of nothing for the ports.
 
 As far as the library shows, anybody within some ten metres can open a session with the
-station too, and could pass for it. A false figure is all they would get in here. Nothing
-acts on one, and [nothing should](power.md#how-a-supervisor-would-use-it).
+station too, and could pass for it. A false figure is all they would get in here, and on
+the front page. Nothing acts on one, and [nothing should](power.md#how-a-supervisor-would-use-it).
 
 ## installing
 
@@ -121,7 +122,7 @@ python3-venv` first: a small one has neither.
    ```
 
    The last but one says how much the battery holds, 288 Wh for a C300, once. The last
-   names [the account that sees it](power.md#who-sees-them). After five minutes `sudo
+   names [the account that sees all of it](power.md#who-sees-them). After five minutes `sudo
    journalctl -u solarpds-battery` has "connected to the station" and "readings are
    taken", and `solarpds power` shows a reading.
 
@@ -209,6 +210,9 @@ after a minute. It runs as the user that has the keys of every account, so it is
 that you can read in full. Leave the quotes: without them what a plug answers would become
 words of the command. If you put the line into a unit instead of a script, `date +%z` has
 to be `date +%%z` there.
+
+A script that leaves `--battery` out tells nobody how full it is, and the Power page does not
+have it then either. The helper above always says it.
 
 A plug does well for a small PC of 10 W or more. For a Raspberry Pi it is coarse: people
 who measured theirs report that the figure wanders by 0.2 W and that the plug draws up to
