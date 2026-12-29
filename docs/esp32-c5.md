@@ -201,7 +201,7 @@ in the log: writes opened, and a post was taken (run).
 
 That sector may also be one that the card gives an error for until it is written again, and SQLite
 then refuses to open the store. [`main/mend.c`](../firmware/esp32-c5/main/mend.c) writes zeros
-there, and only if nothing of a commit comes after it in the log. In @@shut@@ such cases it
+there, and only if nothing of a commit comes after it in the log. In 15 of 456 such cases it
 left the store as it was, because it could not tell: an earlier write that the card refused, or a log
 that was being written over from its beginning, had left whole commits there. The board
 then says so and starts again every ten seconds. `card.py copy` brings such a store to a computer.
@@ -277,21 +277,21 @@ board starts again every ten seconds and serves nobody.
 
 | how it was stopped | rounds | steps written | store wrong | file system wrong |
 | --- | --- | --- | --- | --- |
-| the emulator is killed | 100 | @@kill@@ | 0 | 0 |
-| the card stops between two sectors | 100 | @@cut@@ | 0 | 0 |
-| the same, and the sector it was at is noise, or partly new and the rest noise or erased; in some rounds it cannot be read until it is written again | 100 | @@noise@@ | 0 | 0 |
-| the card fails now and then, and the firmware goes on | 100 | @@fail@@ | 0 | 0 |
+| the emulator is killed | 100 | 278 | 0 | 0 |
+| the card stops between two sectors | 100 | 476 | 0 | 0 |
+| the same, and the sector it was at is noise, or partly new and the rest noise or erased; in some rounds it cannot be read until it is written again | 100 | 365 | 0 | 0 |
+| the card fails now and then, and the firmware goes on | 100 | 590 | 0 | 0 |
 
 `trials.py rename` goes through the operations that change a folder (renaming, deleting,
-shortening) and stops each after its first sector, its second, and so on to its end: @@rename@@
+shortening) and stops each after its first sector, its second, and so on to its end: 288
 stops, a third of them with the last sector as it was, a third with noise in it and a third with a
 part of it written. A name always had what it had before or what it was to have. Where a stop of
 the first kind left a whole change in the journal, a computer also wrote a file to a copy of the card
-before the next start, and the file was there afterwards. Of these @@elsewhere@@ changes the board
-gave up @@given@@.
+before the next start, and the file was there afterwards. Of these 48 changes the board
+gave up 45.
 
 `trials.py posts` does the same to the running server while somebody posts over Wi-Fi. In
-@@postcuts@@ cuts, a third of each kind, every one of the @@posts@@ posts and images that had been
+50 cuts, a third of each kind, every one of the 540 posts and images that had been
 answered was in the store.
 
 **The file system by itself** (x86-64). The emulator is too slow for the rarer combinations,
@@ -345,8 +345,8 @@ same things. Both have writes closed.
 | 120 requests, one at a time: `describeServer`, `getRecord`, `listRecords`, `getRepo`, blobs, and wrong ones | every answer the same as Linux's |
 | the firehose from the beginning | 205 frames, 843,717 bytes, the same as Linux's |
 | 87 requests over 10 connections with 2 firehose readers, four times | every answer right |
-| 36 connections at once, for the 12 that there is room for | @@flood@@; the next one is answered |
-| 200 connections one after another, after 200 others | all answered; @@leak@@ |
+| 36 connections at once, for the 12 that there is room for | 16 were answered, one was told to come back later, and 19 were cut off; the next one is answered |
+| 200 connections one after another, after 200 others | all answered; 0 bytes on the chip and 3,604 outside did not come back |
 
 On the chip it allows 12 connections, 4 firehose readers, 2 exports and 2 answers from
 other services at once, 96 KB of stack for each connection's thread, and 512 KB for
@@ -358,8 +358,8 @@ own: a time server, name servers, a PLC directory, a relay, an app and an app's 
 on this computer and reached over TLS with certificates of the repository's tests (run):
 
 - it asks for the time, and answers nobody until it has it;
-- the relay is asked to read the server, reads the firehose, and gets a commit for each
-  change, @@commits@@ of them;
+- the relay is asked to read the server and reads the firehose from the beginning: 261 commits, those
+  that were there before and one for each change;
 - 30 posts of text with an app password. Each has the chip read 44 KB from the card and write
   about 80 KB. Then two with images, of 20 KB and 900 KB;
 - an app signs in with OAuth, with PAR, PKCE and DPoP, posts, refreshes its session, and has
@@ -390,23 +390,23 @@ With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | @@program@@ bytes, 48% of the 8,323,072 there is room for |
+| program in flash | 3,958,816 bytes, 48% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |
-| at the start | @@start@@ |
-| with Wi-Fi connected | @@wifi@@ |
-| with the store open | @@open@@ |
+| at the start | 222,251 | 131,072 | 6,982,912 |
+| with Wi-Fi connected | 143,187 | 63,488 | 6,912,768 |
+| with the store open | 133,859 | 63,488 | 6,721,976 |
 
 | the least that was ever free, in bytes | on the chip | outside |
 | --- | --- | --- |
-| the store's trial, without Wi-Fi | @@same@@ |
-| reading, one request at a time | @@one@@ |
-| reading, 10 connections and 2 firehose readers | @@ten@@ |
-| reading, after 400 connections in quick succession | @@many@@ |
-| writing with an app password | @@write@@ |
-| after an app has signed in with OAuth, with TLS to its back end | @@oauth@@ |
-| posts, timelines and exports from seven connections at once | @@busy@@ |
+| the store's trial, without Wi-Fi | 144,592 | 4,423,228 |
+| reading, one request at a time | 63,256 | 5,567,320 |
+| reading, 10 connections and 2 firehose readers | 55,368 | 4,140,288 |
+| reading, after 400 connections in quick succession | 55,368 | 3,053,332 |
+| writing with an app password | 55,900 | 5,102,220 |
+| after an app has signed in with OAuth, with TLS to its back end | 54,452 | 4,779,316 |
+| posts, timelines and exports from seven connections at once | 49,644 | 3,451,868 |
 
 These include the 64 KB on the chip that ESP-IDF is told to keep for the radio and for
 what the card's hardware reads into, and which the program's ordinary memory does not come
