@@ -89,7 +89,9 @@ solarpds power <store> -
 solarpds owner <store> [<handle or DID> | --nobody]
 solarpds wind-down <store> [--retry-after <seconds>]
 solarpds wake <store> [--crawl <relay>]... [--hostname <name>] [--trust-clock]
+solarpds copy <store> <folder>
 solarpds serve <store> --hostname <name> --waking ...
+solarpds serve <store> --hostname <name> --copy-to <folder> ...
 ```
 
 `serve --waking` starts the server with writes closed, in the waking
@@ -296,8 +298,10 @@ try it, `--draw 4` does.
 
 **The rest is for one account**, that `solarpds owner` names, on the pages Power and The box
 of [this server's own pages](oauth.md#the-places): what comes in and what is drawn, what the
-battery holds, the hours and the days, and the time zone. Until one is named nobody sees
-that. Everybody else who has an account here is told that these pages are not for them.
+battery holds, the hours and the days, and the time zone. The first account that is made in
+an empty store, or moved to one, is named by itself, and the command says so. As long as
+nobody is, nobody sees that. Everybody else who has an account here is told that these pages
+are not for them.
 
 ```sh
 solarpds owner store.db alice.example.com
@@ -317,9 +321,61 @@ and then the charge is the better clue.
 ## making a copy
 
 A copy of the store is its file and, once somebody here has a picture or another
-file, the folder `<store>.blobs`. Both are copied while the store is asleep. The
-server can go on running: it answers whoever reads, and tells whoever writes to
-come back later.
+file, the folder `<store>.blobs`. The server can make one a day by itself, and go on
+reading and writing meanwhile:
+
+```sh
+solarpds serve store.db --hostname pds.example.com --copy-to /mnt/copies
+```
+
+`/mnt/copies` is a folder on another disk or a USB stick. It then has `store.db` and
+`store.db.blobs`. A picture that is there already is not copied again. The new file takes the
+place of the one from before only once all of it is written, so the folder has a whole copy
+at any moment, whatever is unplugged or cut off, except before the first is done.
+[The box](#who-sees-them) says when the last was made, and what kept the next from being
+made if something did. The same goes to the log once.
+
+- **When.** A day after the last one, beside the first request from then on, and once a week
+  while power is `thrifty`. None is begun while the store is asleep, and one that is under way
+  is given up when `wind-down` closes writes. If one fails it is tried again in an hour.
+- **One copy, and not one for each day.** What somebody deleted yesterday is not in today's.
+  Two sticks that take turns give an older one: the server makes a new copy on whichever is
+  there, if that one's is a day old.
+- **The first copy is not made on the store's own disk**, since that is what a stick that is not
+  mounted looks like, and the copies would fill the disk they are to guard against. If it is
+  meant all the same, `solarpds copy` makes the first, and the server goes on from there.
+- **Anybody who has the copy has the accounts.** Nothing in it is encrypted: it has the keys
+  of all of them. Keep the stick where nobody else can read it.
+- **A stick with FAT32 or exFAT** keeps no word of who may read a file. Mount it for the server
+  alone, with `uid=solarpds,gid=solarpds,umask=077`. The box says so if others can read the copy.
+  FAT32 also has no file of 4 GiB or more, which is a matter for the store's own file once an
+  account is very large. Whether the store is on such a file system is another question, and it
+  should not be.
+
+`solarpds copy store.db /mnt/copies` makes the same copy at once, whether a server runs or
+not. Do that after every `create-account` and every `move-in`: the account is in no copy from
+before, and neither is the key that signs for it.
+
+Under systemd, as in [trying it](trying-it.md#keeping-it-running), the server may write in its own
+folder only. With `sudo systemctl edit solarpds` it is given the other one. Take the line
+`ExecStart=/usr/local/bin/…` from `systemctl cat solarpds` and put `--copy-to` behind it:
+
+```ini
+[Service]
+ReadWritePaths=-/mnt/copies
+ExecStart=
+ExecStart=/usr/local/bin/solarpds serve /var/lib/solarpds/store.db --hostname pds.example.com --listen 127.0.0.1:583 --crawl bsky.network --copy-to /mnt/copies
+```
+
+The hyphen lets the server start when the folder is not there. Mount the stick before the server
+starts. It was not tried what the server sees of one that is mounted later under these rules, nor
+were they tried with a real stick: `sudo systemctl restart solarpds` after mounting it leaves no doubt.
+
+### by hand
+
+What follows needs nothing but `cp`, and makes a copy for each day. Both parts are copied while
+the store is asleep. The server can go on running: it answers whoever reads, and tells whoever
+writes to come back later.
 
 ```sh
 solarpds wind-down store.db
@@ -355,8 +411,8 @@ in none from before, and neither is the key that signs for it.
 
 ## after a copy is put back
 
-A copy is asleep, as the store was when it was taken, and older than what others
-have read from the box since. Put back the latest there is.
+A copy is asleep, however it was made, and older than what others have read from the box
+since. Put back the latest there is.
 
 An account that has come here since, and was never here before, is not in it,
 though its identity names this server, and is active nowhere. The server it came
@@ -370,7 +426,9 @@ ones to look for, with `sudo ls` where the folder is closed to you, since a `*` 
 yours finds nothing there. An older file with a newer `-wal` beside it is read as a
 mix of the two times, and nothing need notice. Both have to belong to whoever the
 server runs as, and the file has to be closed to everybody else (`chmod 600`).
-Then:
+In a copy that `--copy-to` or `copy` made, the folders in `<store>.blobs` are called by
+letters and digits and not by DIDs, whose colons a FAT stick does not take. They get their
+names back when the store is opened. Then:
 
 1. `wake`, once the machine has the right time.
 2. `solarpds spaces check`, which says whether everything in spaces came
@@ -681,8 +739,8 @@ them.
   Tunnel in front, a sleeping box gives Cloudflare's own error; a reply of
   our own needs a Worker in front of the tunnel.
 - What thrifty does outside the server: one CPU core at a low clock and
-  Wi-Fi power saving are the operating system's to set. Backups, which it
-  would defer, are made by hand: there is no command for one.
+  Wi-Fi power saving are the operating system's to set. Of the server's own work it puts
+  off the [daily copy](#making-a-copy).
 - A request already under way when winding down begins is not waited for
   as a request: if it writes, the store refuses it, and its client is told
   503.

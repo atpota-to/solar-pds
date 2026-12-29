@@ -495,8 +495,9 @@ places, so do not use that card any more.
 | to do this | where |
 | --- | --- |
 | see who is signed in, sign an app out, make and revoke app passwords, download the posts | in a browser, at the server's `/account` |
-| see the machine, its memory and everybody's last write | in a browser, at `/box`, for the account that `solarpds owner` names |
-| make an account, bring one here, delete one, a new password, another handle or key, `renew` | with the card in a computer |
+| a new password, another handle, the birth date, sign-in codes, the account off and on | in a browser, at [`/account/settings`](oauth.md#settings). On the chip none of it has been run, in the emulator either |
+| see the machine, its memory and everybody's last write | in a browser, at `/box`, for the owner of the box: the first account in the store, or the one that `solarpds owner` names |
+| make an account, bring one here, delete one, the first password or one for whoever lost theirs, another key, `renew` | with the card in a computer |
 | move an account to another server that fetches it by itself | not tried; with the card in a computer and `solarpds serve` there it is as in [moving.md](moving.md) |
 | receive an account from another Solar PDS with `move-out` | the same |
 | another Wi-Fi network | `card.py set`, with the card in a computer |

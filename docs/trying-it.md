@@ -194,10 +194,16 @@ with the DID written beside it, and delete it there.
 Without `--recovery-key` the store's key is the only one, and the store is then
 all there is to have the account by.
 
+Being the first here, it is the owner of the box as well, which the command says too: [two
+more pages](#an-app-that-uses-oauth) are for that account.
+
 Then what the app will need: app passwords, an ordinary one and a privileged
 one, which direct messages take, and the date of birth, in the last line. Each
 password is printed once. The first command puts the DID into `$did`, which is
-used further down as well, and has to be typed again in a new terminal.
+used further down as well, and has to be typed again in a new terminal. The other three
+can wait for a browser: once the server runs, and with [the account's own
+password](#an-app-that-uses-oauth), app passwords are made at `/account/passwords` and the
+date is given at `/account/settings`.
 
 ```sh
 did="$(sudo -u solarpds solarpds accounts /var/lib/solarpds/store.db \
@@ -346,8 +352,9 @@ Give the app the handle. It should open a page at
 it asks for; the password and Allow bring the browser back to the app.
 `https://pds.example.com/account`, with the same password, has [what else there
 is](oauth.md#the-places): the apps let in, each with a button that signs it out, and
-the app passwords, which can be made there too. [OAuth](oauth.md) says what is known
-to be missing.
+the app passwords, which can be made there too. Under Settings there are another password,
+another handle, [codes from an authenticator app](oauth.md#sign-in-codes) and the way to
+switch the account off and on. [OAuth](oauth.md) says what is known to be missing.
 
 If the app keeps things in [spaces](spaces.md), such as an album for a few or
 a room for members, the same page says which and what it may do there. An
@@ -360,11 +367,9 @@ again. To see what is there afterwards:
 sudo -u solarpds solarpds spaces list /var/lib/solarpds/store.db "$did"
 ```
 
-Two more pages, Power and The box, are for one account: the one that you name.
-
-```sh
-sudo -u solarpds solarpds owner /var/lib/solarpds/store.db pds.example.com
-```
+Two more pages, Power and The box, are for the owner of the box alone. That is the first
+account that was made here, unless [`solarpds owner`](power.md#who-sees-them) has named
+another. In a store from before 29 December 2026 it names the first as well.
 
 The box has how the machine and the server are, and who has an account here. Power says
 that nothing has been read yet, until something [reads a battery](battery.md).
@@ -384,7 +389,28 @@ an address in it is no link. It cannot begin with a hyphen. With an apostrophe i
 double quotation marks, and leave out `"`, `$`, `` ` ``, `\` and `!`, which a shell takes for
 more than themselves there. The command says back what stands. Without the line it only says
 that, and with `--default` in its place the usual one is back. The box shows it too, in the
-command that changes it.
+command that changes it. The owner of the box can change it at `/account/settings` too.
+
+## a handle below the server's name
+
+Somebody else in the house can be `alice.pds.example.com` without a domain of their own. The
+server answers for every handle below its own name that an account here has. What it takes is
+that the name leads to the machine and that Caddy has a certificate for it:
+
+- **The DNS** has a record for `alice.pds.example.com` like the one for `pds.example.com`: the
+  same address, or a CNAME that names `pds.example.com`.
+- **Caddy's file** has the name beside the first, in the line that begins the block:
+  `pds.example.com, alice.pds.example.com {`. Then `sudo systemctl restart caddy`.
+
+`curl -i https://alice.pds.example.com/.well-known/atproto-did` then says 404 from the server, and
+not an error about the certificate. After `solarpds create-account` with `--handle
+alice.pds.example.com --hostname pds.example.com` it says the DID. An account that is here already
+takes such a name at `/account/settings`.
+
+One line per name is enough for a household. A record and a certificate for `*.pds.example.com`
+would do for all of them, but a certificate like that is only given to whoever can change the DNS
+by a program, which takes a build of Caddy with a part for your DNS provider. None of this was
+tried on the internet. That the server answers by the name it is asked for, the tests check.
 
 ## keeping it running
 
@@ -556,11 +582,10 @@ All of it on one machine, on 25 December 2026:
 
 Every block of commands on this page was run, in this order, by a script that
 reads them from the page. The three which are not for everybody, putting the
-owner right, an update and going back from it, were run by hand. The one that names
-whose box it is came a day later, and was run on [another machine like
-it](battery.md#how-it-is-checked). Two came later still: the one with `announce`, on 28
-December 2026, and the one with `front-page`, on 29 December. Both commands have been run, but
-not on such a machine and not beside a server that systemd had started.
+owner right, an update and going back from it, were run by hand. Two came later: the one with
+`announce`, on 28 December 2026, and the one with `front-page`, on 29 December. Both commands
+have been run, but not on such a machine and not beside a server that systemd had started. The
+pages for settings and the handle below the server's name came on 29 December as well.
 
 What can go wrong was brought about as well:
 
