@@ -10,9 +10,6 @@
 > TLS, and is asked by a relay. The store comes to the same CIDs and commits as on x86-64,
 > and has come through every stop in the middle of a write that was tried. What to do with
 > a real board is under [trying it on a board](#trying-it-on-a-board).
->
-> **Unfinished:** a word between two `@@` stands for a number from the last full run of the
-> trials, which is still going.
 
 The Linux version stays the main one. This is a second program around the same crates, in
 [`firmware/esp32-c5`](../firmware/esp32-c5), for boards with an ESP32-C5: one RISC-V core of
@@ -331,7 +328,12 @@ refused writes, to empty a very large file could keep every other file from bein
 wrong with each has been put right. Each of these versions had a fault that its tests at the time did
 not show, so this one may have another.
 
-@@mutations@@
+To see what these tests would notice, 36 protections in the two files were taken away, one at a
+time, and both tests run without each, on 300 cards by itself and 300 with SQLite (x86-64). Without 23
+of them something went wrong, for one of them on 3 cards only. Without the other 13 nothing did. Two
+of those cover for each other: without both, 3 of 300 cards had a file that led to a free part of the
+card. For the rest, either another part covers for them as well, or their case did not come up, and
+only reading the code speaks for them.
 
 None of this is a power cut. When the emulator is killed, everything that the firmware gave
 the card is on it, in order. A real card has a memory and a processor of its own. It may
