@@ -16,20 +16,19 @@
 
 use super::codes::{self, check_code};
 use super::html::{Html, crumbs};
-use super::places::{Age, Let, Place, by_password, enter, go, sign_in};
+use super::places::{Age, Let, Place, by_password, enter, go, sign_in, ticket};
 use super::{
-    Field, Stop, Wrong, check, field, form, garbled, host_of, how_it_is, name_of, say_wrong,
+    Field, Stop, Wrong, check, field, form, garbled, host_of, how_it_is, name_of, named, say_wrong,
     theirs, tidy,
 };
 use crate::age::{self, Day};
-use crate::identity::{
-    Asked, End, Halt, Present, may_be_named, names, renamed, told, unended, web_address,
-};
+use crate::identity::{self, Asked, End, Halt, may_be_named, renamed, told, unended, web_address};
 use crate::moving::{has_repo, settling_in};
 use crate::oauth::{Call, Office, unix_micros};
 use crate::respond::{Response, log};
-use solarpds_repo::plc;
-use solarpds_store::{Codes, Error, Settled, Store, USUAL_LINE, account_password, random};
+use solarpds_store::{
+    Account, Codes, Done, Error, Maker, Settled, Store, USUAL_LINE, account_password, random,
+};
 use solarpds_syntax::Handle;
 use std::time::{Duration, Instant};
 
@@ -118,9 +117,17 @@ impl What {
     }
 }
 
+/// What is said first of what was refused.
+const NOTHING: &str = "Nothing was changed.";
+
+/// And of what was begun, and is not as it was asked for.
+const NOT_YET: &str = "It is not done yet.";
+
 /// Why something was not done, where that is said, and what had been typed there.
 struct Refused<'a> {
     what: What,
+    /// What is said first.
+    head: &'static str,
     wrong: Wrong,
     typed: &'a str,
 }
@@ -132,6 +139,8 @@ enum Came {
     /// Nothing was changed, for this reason. It is about what was typed, unless the store or
     /// another server said no.
     Not(String),
+    /// It was begun, and this is left to do.
+    Begun(String),
     /// There is something else to show.
     Shown(Response),
 }
@@ -150,10 +159,11 @@ pub(in crate::oauth) fn settings(office: Office<'_>, call: &Call, body: &[u8]) -
         let mut who = {
             let app = office.app();
             let store = app.store();
-            if what == Some(What::Count)
-                && check(store, &tidy(&field(form, "handle")?), typed)?.is_ok()
-            {
-                return Ok(counts_already(office, store, &field(form, "handle")?));
+            if let Some(says) = is_so_already(office, store, (what, form), typed)? {
+                let mut top = Html::new();
+                top.fill("<p class=\"care\" role=\"status\">\u{1}</p>", &[says]);
+                let name = tidy(&field(form, "handle")?);
+                return Ok(sign_in(office, store, Place::Settings, &name, top, None));
             }
             match enter(office, store, form, Place::Settings, Age::TenMinutes)? {
                 Ok(who) => who,
@@ -171,54 +181,88 @@ pub(in crate::oauth) fn settings(office: Office<'_>, call: &Call, body: &[u8]) -
                 Ok(shown) => who = shown,
                 Err(wrong) => {
                     drop(app);
-                    return not_done(office, &who, Refused { what, wrong, typed });
+                    let head = NOTHING;
+                    let refused = Refused {
+                        what,
+                        head,
+                        wrong,
+                        typed,
+                    };
+                    return not_done(office, &who, refused);
                 }
             }
         }
         let keep = !field(form, "keep")?.is_empty();
         let offer = field(form, "offer")?;
-        match change(office, &mut who, (what, &offer), typed, keep)? {
-            Came::Shown(page) => Ok(page),
+        let (head, why) = match change(office, &mut who, (what, &offer), typed, keep)? {
+            Came::Shown(page) => return Ok(page),
             Came::Made(says) => {
                 let mut top = Html::new();
                 top.fill("<p class=\"care\" role=\"status\">\u{1}</p>", &[&says]);
-                all(office, &who, 200, top, None)
+                return all(office, &who, 200, top, None);
             }
-            Came::Not(why) => {
-                let wrong = Wrong::new(Field::New, format!("{}.", unended(&why)));
-                // A code is of no use a second time, or half a minute later.
-                let typed = if what == What::NoCodes { "" } else { typed };
-                not_done(office, &who, Refused { what, wrong, typed })
-            }
-        }
+            Came::Not(why) => (NOTHING, why),
+            Came::Begun(why) => (NOT_YET, why),
+        };
+        let refused = Refused {
+            what,
+            head,
+            wrong: Wrong::new(Field::New, format!("{}.", unended(&why))),
+            // A code is of no use a second time, or half a minute later.
+            typed: if what == What::NoCodes { "" } else { typed },
+        };
+        not_done(office, &who, refused)
     };
     answered().unwrap_or_else(|stop: Stop| stop.page(office))
 }
 
-/// Writes that nothing was done, and why, for the head of a page.
-fn nothing_changed(html: &mut Html, wrong: &Wrong) {
+/// Writes what was not done, and why, for the head of a page.
+fn refusal(html: &mut Html, head: &str, wrong: &Wrong) {
     html.fill(
-        "<p class=\"bad\" role=\"alert\"><strong>Nothing was changed.</strong> \u{1}</p>",
-        &[&wrong.says],
+        "<p class=\"bad\" role=\"alert\"><strong>\u{1}</strong> \u{1}</p>",
+        &[head, &wrong.says],
     );
 }
 
 /// The page with why something was not done at its head and where it belongs.
 fn not_done(office: Office<'_>, who: &Let, refused: Refused<'_>) -> Result<Response, Stop> {
     let mut top = Html::new();
-    nothing_changed(&mut top, &refused.wrong);
+    refusal(&mut top, refused.head, &refused.wrong);
     all(office, who, 400, top, Some(&refused))
 }
 
-/// What is said to whoever types a new password back that counts already: the button was
-/// pressed twice, or the first answer was lost. They have shown no more than a password, so
-/// they sign in with it as anywhere else.
-fn counts_already(office: Office<'_>, store: &Store, handle: &str) -> Response {
-    let mut top = Html::new();
-    top.put(
-        "<p class=\"care\" role=\"status\">The new password counts already. Sign in with it.</p>",
-    );
-    sign_in(office, store, Place::Settings, &tidy(handle), top, None)
+/// What is said to whoever has done something already that ended the ticket of the page it was
+/// done on: the button was pressed twice, or the first answer was lost. They show that they are
+/// the same with what they send, but no more than that, so they sign in as anywhere else.
+fn is_so_already(
+    office: Office<'_>,
+    store: &Store,
+    (what, form): (Option<What>, &str),
+    typed: &str,
+) -> Result<Option<&'static str>, Stop> {
+    let name = tidy(&field(form, "handle")?);
+    let key = |account: &Account| Ok::<_, Error>(store.codes(account)?.map(|codes| codes.key));
+    Ok(match what {
+        Some(What::Count) if check(store, &name, typed)?.is_ok() => {
+            Some("The new password counts already. Sign in with it.")
+        }
+        Some(What::Codes) => {
+            let (ticket, offer) = (field(form, "ticket")?, field(form, "offer")?);
+            let start = &office.memory.start;
+            let shown = start.read_offer(What::Codes.name(), &ticket, &offer);
+            let account = named(store, &name)?;
+            let key = account.as_ref().map(key).transpose()?.flatten();
+            let is_on = key.is_some_and(|key| shown.is_some_and(|bits| bits.starts_with(&key)));
+            is_on.then_some("Codes are on already. Sign in with the next one that the app shows.")
+        }
+        Some(What::NoCodes) => match check(store, &name, &field(form, "password")?)? {
+            Ok((account, _)) if key(&account)?.is_none() => {
+                Some("Codes are off already. The account password is enough to sign in here.")
+            }
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 /// Makes one change, or says why not. Whoever asked for it has shown that they may.
@@ -363,7 +407,7 @@ fn proposed(
     let origin = &office.memory.origin;
     let mut html = Html::new();
     if let Some(wrong) = wrong {
-        nothing_changed(&mut html, wrong);
+        refusal(&mut html, NOTHING, wrong);
     }
     crumbs(&mut html, origin, "settings");
     let title = if is_key {
@@ -420,16 +464,19 @@ fn proposed(
 
 /// Has the account sign in with codes from now on, if what was typed is one of the key that
 /// the page showed.
-fn codes_on(office: Office<'_>, who: &Let, offer: &str, typed: &str) -> Result<Came, Stop> {
+fn codes_on(office: Office<'_>, who: &mut Let, offer: &str, typed: &str) -> Result<Came, Stop> {
     let key = bits(office, who, What::Codes, offer)?;
     {
         let app = office.app();
-        if let Some(codes) = app.store().codes(&who.account)? {
-            return Ok(if codes.key == key {
-                Came::Made("Codes are on already.".into())
-            } else {
-                Came::Not(HAS_CODES.into())
-            });
+        let store = app.store();
+        match store.codes(&who.account)? {
+            // By the first of two presses that came at once.
+            Some(codes) if codes.key == key => {
+                who.ticket = ticket(office, store, &who.account)?;
+                return Ok(Came::Made("Codes are on already.".into()));
+            }
+            Some(_) => return Ok(Came::Not(HAS_CODES.into())),
+            None => {}
         }
     }
     let used = match codes::has_key(&key, typed) {
@@ -441,8 +488,11 @@ fn codes_on(office: Office<'_>, who: &Let, offer: &str, typed: &str) -> Result<C
         }
     };
     let app = office.app();
+    let store = app.store();
     let codes = Codes { key, used };
-    app.store().set_codes(&who.account, Some(&codes))?;
+    store.set_codes(&who.account, Some(&codes))?;
+    codes::forget(office, &who.account);
+    who.ticket = ticket(office, store, &who.account)?;
     Ok(Came::Made(
         "Codes are on. Whoever signs in here, or lets an app in, has to type one besides the \
          account password. If you lose the phone, whoever runs this server can make you a new \
@@ -452,7 +502,7 @@ fn codes_on(office: Office<'_>, who: &Let, offer: &str, typed: &str) -> Result<C
 }
 
 /// Has the account sign in without codes, if what was typed is one.
-fn codes_off(office: Office<'_>, who: &Let, typed: &str) -> Result<Came, Stop> {
+fn codes_off(office: Office<'_>, who: &mut Let, typed: &str) -> Result<Came, Stop> {
     let app = office.app();
     let store = app.store();
     // There is nothing else in this form that says which press of a button it is.
@@ -460,6 +510,7 @@ fn codes_off(office: Office<'_>, who: &Let, typed: &str) -> Result<Came, Stop> {
         return Ok(Came::Not(wrong.says.into_owned()));
     }
     store.set_codes(&who.account, None)?;
+    who.ticket = ticket(office, store, &who.account)?;
     Ok(Came::Made(
         "Codes are off. The account password is enough again to sign in here.".into(),
     ))
@@ -483,6 +534,7 @@ fn count(
     let app = office.app();
     let store = app.store();
     store.set_account_password_to(&who.account, &new, keep, unix_micros())?;
+    codes::forget(office, &who.account);
     // What stood for the old one stands for nothing any more.
     let Ok(anew) = by_password(office, store, &who.account.did, &new, None)? else {
         return Err(Stop::ours());
@@ -514,17 +566,36 @@ fn switch_on(office: Office<'_>, who: &Let) -> Result<Came, Stop> {
         !has_repo(store, &who.account)?
     };
     let done = settling_in(office.app, office.memory, |s| {
-        // One that is on its way here has its records elsewhere, and relays would take the
-        // empty repo for all that there is.
+        // One that is on its way here has its records elsewhere.
         if is_empty {
             s.ask_anew();
-            if !always_at(&*s.seen(did)?, origin) {
+            let now = s.seen(did)?;
+            if !identity::has_repo(&office.app().store(), &now)? {
                 return Err(Halt::Unfit(
                     "The records of this account have not come here yet, so it stays off".into(),
                 ));
             }
+            if let Some(there) = identity::was_at(&now) {
+                return Err(Halt::Unfit(format!(
+                    "The account was at {there} in the meantime, and no records have come from \
+                     there, so it stays off. Whoever runs this server can switch it on all the \
+                     same, with `solarpds activate`"
+                )));
+            }
         }
-        s.activate(did, origin)
+        match s.activate(did, origin) {
+            // A new handle that the directory has not had yet. Nobody else sends it again, and
+            // no other could be asked for while the account is off.
+            Err(Halt::Store(Error::OnItsWay(Maker::PlcChange))) => match s.go_on(did)? {
+                End::Stays(why) => Err(Halt::Unfit(format!(
+                    "The handle that was asked for before is still on its way to the PLC \
+                     directory, and has to be over first ({}). Do this again in a minute",
+                    unended(&why)
+                ))),
+                _ => s.activate(did, origin),
+            },
+            done => done,
+        }
     });
     office.app().events().poke();
     match done {
@@ -534,13 +605,6 @@ fn switch_on(office: Office<'_>, who: &Let) -> Result<Came, Stop> {
         )),
         Err(why) => halted(why),
     }
-}
-
-/// Whether a DID has never been at another server than the one at this address, as far as its
-/// operations say.
-fn always_at(now: &Present, address: &str) -> bool {
-    let is_here = |op| plc::state_of(op).is_ok_and(|state| names(&state, address));
-    !now.log.is_empty() && now.log.iter().all(is_here)
 }
 
 /// Gives the account another handle.
@@ -580,18 +644,35 @@ fn rename(office: Office<'_>, who: &Let, typed: &str) -> Result<Came, Stop> {
     Ok(match done {
         Ok(End::Nothing) => Came::Made(format!("Your handle is {handle} already.")),
         Ok(End::Settled(ending)) => match ending.settled {
+            Settled::Landed(Done {
+                handle_left_out: Some(_),
+            }) => Came::Begun(format!(
+                "Your identity says {handle} now, but another account here was given that name \
+                 at the same moment. Ask for another handle: until then nobody finds you by one"
+            )),
             Settled::Landed(_) => Came::Made(format!(
                 "Your handle is {handle} from now on. An app may show the old one until it has \
                  looked again."
             )),
-            settled => Came::Not(told(did, &ending.operation, &settled, &ending.now.seen)),
+            settled => {
+                let told = told(did, &ending.operation, &settled, &ending.now.seen);
+                match settled {
+                    Settled::Dead { .. } => Came::Not(told),
+                    _ => Came::Begun(told),
+                }
+            }
         },
         Ok(End::Refused(why)) => Came::Not(format!("The PLC directory said no: {why}")),
-        Ok(End::Stays(why)) => Came::Not(format!(
-            "The new handle was sent to the PLC directory, which does not show it yet: {}. This \
-             server looks again once a day, and the same again here goes on with it",
-            unended(&why)
-        )),
+        Ok(End::Stays(why)) => {
+            log(format_args!(
+                "the new handle of {did} stays on its way: {why}"
+            ));
+            Came::Begun(
+                "The new handle is on its way to the PLC directory, which does not show it yet. \
+                 Press the same again in a minute: that goes on with it"
+                    .into(),
+            )
+        }
         Ok(End::LetGo(_)) => Came::Not("Nothing is on its way any more. Try again".into()),
         Err(why) => return halted(why),
     })

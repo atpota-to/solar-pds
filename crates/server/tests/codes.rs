@@ -161,9 +161,28 @@ fn codes_are_switched_on_with_the_first_one_and_off_with_another() {
     assert_eq!(page.status, 200, "{text}");
     assert!(text.contains("role=\"status\">Codes are on."), "{text}");
     assert!(codes(&server).unwrap().key == key);
-    // Pressed twice, it is on all the same.
+    let after = value(&text, "ticket");
+    // Pressed twice, it is on all the same. What stood for the password alone is worth nothing.
     let page = press(&ticket, "codes", &[("new", &good), ("offer", &offer)]);
-    assert!(body(&page).contains("role=\"status\">Codes are on already."));
+    let text = body(&page);
+    assert!(text.contains("role=\"status\">Codes are on already. Sign in with the next one"));
+    assert!(!text.contains("name=\"ticket\""), "{text}");
+    let password = ("password", &*server.password);
+    for (what, more) in [
+        ("", &[][..]),
+        ("key", &[password]),
+        ("password", &[password]),
+    ] {
+        let page = press(&ticket, what, more);
+        let text = body(&page);
+        assert_eq!(page.status, 400, "{text}");
+        assert!(text.contains("Type the password again."), "{text}");
+        assert!(!text.contains("name=\"ticket\""), "{text}");
+    }
+    // Not for whoever has another key, or none, and says so of somebody.
+    let page = press(&ticket, "codes", &[("new", &good), ("offer", &ticket)]);
+    assert!(!body(&page).contains("Codes are on already."));
+    let ticket = after;
     // Another app does not take its place.
     let page = press(&ticket, "key", &[("password", &server.password)]);
     assert_eq!(page.status, 400);
@@ -176,7 +195,10 @@ fn codes_are_switched_on_with_the_first_one_and_off_with_another() {
 
     // Off again takes the password and a code.
     with_codes(&server, DID);
-    let password = ("password", &*server.password);
+    // The key is another one now, as after a new password and a new app.
+    assert_eq!(press(&ticket, "", &[]).status, 400);
+    let page = sign_in(&server, "/account/settings", &shows(&KEY, -1));
+    let ticket = value(&body(&page), "ticket");
     for (typed, says) in [
         ("", "Type the code that your authenticator app shows"),
         (&*wrong_code(), "That is not the code for now."),
@@ -203,6 +225,16 @@ fn codes_are_switched_on_with_the_first_one_and_off_with_another() {
     );
     assert!(codes(&server).is_none());
     assert_eq!(sign_in(&server, "/account", "").status, 200);
+    // The page goes on, and the one before does not. The second press of that button says so.
+    let after = value(&body(&page), "ticket");
+    assert_eq!(press(&after, "", &[]).status, 200);
+    assert_eq!(press(&ticket, "", &[]).status, 400);
+    let page = press(&ticket, "no-codes", &[password, ("new", &new)]);
+    let text = body(&page);
+    assert!(
+        text.contains("role=\"status\">Codes are off already."),
+        "{text}"
+    );
 }
 
 #[test]
@@ -331,7 +363,54 @@ fn five_wrong_codes_shut_that_account_and_no_other() {
             .unwrap()
     };
     let new = [("handle", HANDLE), ("password", &*password)];
-    assert_eq!(send(&server, "/account", &new).status, 200);
+    let page = send(&server, "/account", &new);
+    assert_eq!(page.status, 200);
+    // What was wrong before is of no account for a new key.
+    let who = [("handle", DID), ("ticket", &value(&body(&page), "ticket"))];
+    let more = [("do", "key"), new[1]];
+    let page = send(&server, "/account/settings", &[&who[..], &more].concat());
+    let text = body(&page);
+    let (_, typed) = text.split_once("<pre>").unwrap();
+    let key = read_key(typed.split_once("</pre>").unwrap().0);
+    let (ticket, offer) = (value(&text, "ticket"), value(&text, "offer"));
+    let first = [
+        ("handle", DID),
+        ("ticket", &*ticket),
+        ("do", "codes"),
+        ("offer", &offer),
+        ("new", &shows(&key, 0)),
+    ];
+    let page = send(&server, "/account/settings", &first);
+    assert!(body(&page).contains("Codes are on."), "{}", page.text());
+    let code = shows(&key, 1);
+    let page = send(
+        &server,
+        "/account",
+        &[&new[..], &[("code", &code)]].concat(),
+    );
+    assert_eq!(page.status, 200, "{}", page.text());
+}
+
+/// A code is kept as used, for which the store has to be written. A page that only shows
+/// something waits for it as those do on which something is changed.
+#[test]
+fn a_code_waits_while_another_program_writes() {
+    early_in_a_step();
+    let server = start("codes-wait");
+    with_codes(&server, DID);
+    let other = rusqlite::Connection::open(&server.path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let good = shows(&KEY, 0);
+    std::thread::scope(|scope| {
+        let page = scope.spawn(|| sign_in(&server, "/account", &good));
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        assert!(!page.is_finished());
+        // Nor does it hold up those that write nothing.
+        assert_eq!(request(&server, "GET", "/account", "", "").status, 200);
+        other.execute_batch("COMMIT").unwrap();
+        let page = page.join().unwrap();
+        assert_eq!(page.status, 200, "{}", page.text());
+    });
 }
 
 #[test]

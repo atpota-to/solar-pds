@@ -94,10 +94,7 @@ pub(super) fn check_code(
             ));
         }
         match read(&codes.key, typed, now_secs, codes.used) {
-            Code::Good(step) => {
-                tries.good = (sent, now_ms);
-                step
-            }
+            Code::Good(step) => step,
             Code::Used => {
                 return wrong(
                     "That code was used already. The app shows another within half a minute."
@@ -119,7 +116,14 @@ pub(super) fn check_code(
     };
     // Before anything is done with it, so that it is not good again whatever comes.
     store.code_used(account, step)?;
+    hold(&office.memory.codes).of(account.id).good = (sent, now_ms);
     Ok(Ok(()))
+}
+
+/// Forgets what was typed for an account, whose password or key is another from now on.
+pub(super) fn forget(office: Office<'_>, account: &Account) {
+    let mut tries = hold(&office.memory.codes);
+    tries.0.retain(|one| one.account != account.id);
 }
 
 /// What is said of a code that is not one for now. The time is there because a clock that is

@@ -19,7 +19,7 @@ use solarpds_drisl::{Cid, Value};
 use solarpds_repo::SigningKey;
 use solarpds_repo::plc::{self, State};
 use solarpds_store::{
-    Before, By, Done, Error, Here, Maker, Operation, Seen, Settled, Signed, Store, Then,
+    Before, By, Done, Error, Here, Known, Maker, Operation, Seen, Settled, Signed, Store, Then,
 };
 use std::fmt;
 use std::ops::Deref;
@@ -392,15 +392,20 @@ impl Settling<'_> {
 
     /// Has the store settle what is on its way by this answer. How old an operation is that is
     /// in the way is asked only where all hangs on that.
-    fn settle_by(&self, now: &Present) -> Result<Settled, Halt> {
+    ///
+    /// With what was known of the DID until then: the answer is known from this on.
+    fn settle_by(&self, now: &Present) -> Result<(Settled, Known), Halt> {
         let settle = |is_past| {
             let time = (self.now)();
-            self.place
-                .write(&mut |store| Ok(store.settle(&now.before, &now.seen, is_past, time)?))
+            self.place.write(&mut |store| {
+                let known = store.known(&now.before.did)?;
+                let settled = store.settle(&now.before, &now.seen, is_past, time)?;
+                Ok((settled, known))
+            })
         };
-        let settled = settle(false)?;
+        let (settled, known) = settle(false)?;
         let Settled::InTheWay(cid) = &settled else {
-            return Ok(settled);
+            return Ok((settled, known));
         };
         // Without an answer it stays as it is: that says no more than that nobody knows.
         let did = &now.before.did;
@@ -408,9 +413,9 @@ impl Settling<'_> {
         let ages = ages.and_then(|()| plc_directory::ages(&now.directory, did, self.until));
         let is_past = |(one, age): &(Cid, Duration)| one == cid && *age > WINDOW + TO_SPARE;
         if ages.is_ok_and(|ages| ages.iter().any(is_past)) {
-            return settle(true);
+            return Ok((settle(true)?.0, known));
         }
-        Ok(settled)
+        Ok((settled, known))
     }
 
     /// Looks at what is on its way for a DID, and does what follows if it landed or never can.
@@ -418,12 +423,18 @@ impl Settling<'_> {
     ///
     /// Refused while writes are closed.
     pub fn settle(&self, did: &str) -> Result<(Settled, Box<Present>), Halt> {
-        let mut settled = Settled::Nothing;
+        self.settle_knowing(did)
+            .map(|(settled, now, _)| (settled, now))
+    }
+
+    /// The same, with what was known of the DID right before.
+    fn settle_knowing(&self, did: &str) -> Result<(Settled, Box<Present>, Known), Halt> {
+        let mut settled = (Settled::Nothing, Known::default());
         let now = self.acting(did, &mut |now| {
             settled = self.settle_by(now)?;
             Ok(())
         })?;
-        Ok((settled, now))
+        Ok((settled.0, now, settled.1))
     }
 
     /// The same for whoever is about to do something else with the account, and wants nothing
@@ -433,12 +444,12 @@ impl Settling<'_> {
     ///
     /// Refused if something is on its way still ([`Error::OnItsWay`]).
     pub fn ready(&self, did: &str) -> Result<Box<Present>, Halt> {
-        let (known, kept) = {
-            let store = self.place.store();
-            (store.known(did)?, store.before(did)?.operation)
-        };
-        let by_others = |now: Box<Present>| {
-            if let Some(found) = changed_by_others(&now, &known, kept.as_deref()) {
+        // Each answer is held against what was known right before it. What was known at the
+        // beginning would not do: another command, or the same button pressed twice, may have
+        // had something land since, which is not somebody else's.
+        let by_others = |now: Box<Present>, known: &Known| {
+            let kept = now.before.operation.as_deref();
+            if let Some(found) = changed_by_others(&now, known, kept) {
                 let time = (self.now)();
                 self.place.write(&mut |store| {
                     Ok(store.looked(&now.before, &now.seen, Some(&found), time)?)
@@ -448,18 +459,22 @@ impl Settling<'_> {
             Ok(now)
         };
         for _ in 0..=TRIES {
-            let (settled, now) = self.settle(did)?;
+            let (settled, now, known) = self.settle_knowing(did)?;
             match &now.before.operation {
                 Some(kept) if stays(&settled) => {
                     let maker = kept.maker;
-                    by_others(now)?;
+                    by_others(now, &known)?;
                     return Err(Halt::Store(Error::OnItsWay(maker)));
                 }
-                Some(kept) => (self.say)(&told(did, kept, &settled, &now.seen)),
+                Some(kept) => {
+                    (self.say)(&told(did, kept, &settled, &now.seen));
+                    // The next answer finds that written down, and it is said then.
+                    self.others_since(kept, &now)?;
+                }
                 // Keys that had waited may be in use since.
                 None => {
                     if self.place.store().before(did)? == now.before {
-                        return by_others(now);
+                        return by_others(now, &known);
                     }
                 }
             }
@@ -509,7 +524,7 @@ impl Settling<'_> {
         let mut kept = None;
         let now = self.acting(did, &mut |now| {
             if let Some(there) = &now.before.operation {
-                let settled = self.settle_by(now)?;
+                let (settled, _) = self.settle_by(now)?;
                 if !stays(&settled) {
                     (self.say)(&told(did, there, &settled, &now.seen));
                     self.others_since(there, now)?;

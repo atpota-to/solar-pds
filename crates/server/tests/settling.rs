@@ -528,6 +528,69 @@ fn what_was_agreed_to_holds_over_what_was_done_here_and_over_nothing_else() {
     }
 }
 
+/// The same button pressed twice, or a page and a command at once: what one of them has land
+/// while the other asks the directory is not somebody else's. What is somebody else's is found
+/// all the same.
+#[test]
+fn what_another_command_here_has_land_meanwhile_is_not_taken_for_a_strangers() {
+    // While the first is asked, or once it has read what is on its way.
+    for (at, by_stranger) in [(1, false), (1, true), (2, false), (2, true)] {
+        let home = Home::new("settling-meanwhile");
+        let (did, ours) = (home.did.clone(), home.ours.clone());
+        let (beside, now) = (home.beside(), home.now.get());
+        let agreed = home.with(|s| s.ready(&home.did)).unwrap();
+        if at == 2 {
+            // One is on its way already, and lands now.
+            let mut state = home.state_now();
+            call(&mut state, "first.example.org");
+            let op = after(&agreed.log, &home.ours, &state);
+            home.with(|s| s.keep(&agreed, &op, By::PlcChange)).unwrap();
+            home.plc.directory.take(&home.did, &op);
+        }
+        let mut times = 0;
+        home.plc.twist(move |there, asked| {
+            times += usize::from(!asked.is_post());
+            // Only the first one's question, and not those that this makes by itself.
+            if times == at && !asked.is_post() {
+                times = 100;
+                let settling = Settling {
+                    place: Place::Store(&beside),
+                    directory: &there.url,
+                    read: &|url| panic!("{url} was read"),
+                    now: &|| now,
+                    say: &|_| {},
+                    pause: &|_| {},
+                    until: None,
+                    answers: None,
+                };
+                let end = settling.carry_out(&did, By::PlcChange, &mut |now| {
+                    let mut state = now.state.clone().ok_or("it was ended")?;
+                    call(&mut state, NAME);
+                    Ok(Some(after(&now.log, &ours, &state)))
+                });
+                has_landed(end);
+                if by_stranger {
+                    let op = next(there, &did, &ours, |state| {
+                        state.also_known_as.push("https://else.example.com".into());
+                    });
+                    there.take(&did, &op);
+                }
+            }
+            How::Usual
+        });
+        let there = home.with(|s| s.ready(&home.did)).unwrap();
+        assert_eq!(there.log.len(), home.log().len());
+        let found = home.store.known(&home.did).unwrap().found;
+        let said = home.said.borrow();
+        let alarm = said.iter().any(|line| line.contains("knows nothing of"));
+        assert_eq!(
+            (found.is_some(), alarm),
+            (by_stranger, by_stranger),
+            "{said:?}"
+        );
+    }
+}
+
 /// A command that asks nothing can go on top of what somebody else did, and is no yes to it: a
 /// key that nobody here put in does not pass for agreed to by that.
 #[test]

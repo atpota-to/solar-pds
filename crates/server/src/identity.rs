@@ -28,7 +28,8 @@ mod standing;
 mod wanted;
 
 pub use activating::{
-    KEYS_BEFORE, is_at, keys_before, left_to_do, our_keys, to_change, without_handle,
+    KEYS_BEFORE, has_repo, is_at, keys_before, left_to_do, our_keys, to_change, was_at,
+    without_handle,
 };
 pub use answers::Answers;
 pub use follow::{Follow, to_follow};

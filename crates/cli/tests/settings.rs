@@ -14,8 +14,11 @@
 mod common;
 mod upkeep;
 
+use solarpds_repo::plc;
+use solarpds_testkit::plc::How;
 use std::io::{Read, Write};
 use std::net::TcpStream;
+use std::time::Duration;
 use upkeep::{Scene, Server, app_password, nobody, now, until};
 
 /// Somebody at the page, with a password for it.
@@ -219,7 +222,7 @@ fn an_account_is_switched_off_and_on_again_from_the_page() {
     scene.owner_does(&fresh, |now| *now = state);
     let says = their.refused("on", "");
     assert!(
-        says.starts_with("The records of this account have not come here yet"),
+        says.starts_with("The account was at https://there.test in the meantime"),
         "{says}"
     );
 
@@ -231,4 +234,174 @@ fn an_account_is_switched_off_and_on_again_from_the_page() {
     until("the account is known to be away", || {
         status() == Some(false)
     });
+}
+
+/// A form that was sent twice, as by a double click: nobody is told that a key was stolen, and
+/// the next change is made as ever.
+#[test]
+fn a_handle_that_is_asked_for_twice_at_once_raises_no_alarm() {
+    let scene = Scene::new("settings-twice");
+    let all = scene.accounts(16);
+    let server = scene.serve();
+    for (n, did) in (0_u64..).zip(&all) {
+        let visitor = Visitor::new(&scene, &server, did);
+        visitor.made("handle", "before.example.org");
+        scene.slow(Duration::from_millis(15));
+        let press = || visitor.change("handle", "after.example.org");
+        let answers = std::thread::scope(|scope| {
+            let first = scope.spawn(press);
+            std::thread::sleep(Duration::from_millis(6 * n));
+            let second = scope.spawn(press);
+            [first.join().unwrap(), second.join().unwrap()]
+        });
+        for (status, page) in answers {
+            assert_eq!(status, 200, "{n}: {page}");
+        }
+        assert_eq!(scene.store().known(did).unwrap().found, None, "{n}");
+        assert_eq!(scene.plc.log(did).len(), 3, "{n}");
+        scene.slow(Duration::ZERO);
+        visitor.made("handle", &format!("n{n}.example.org"));
+    }
+}
+
+/// Has the directory not take what it is sent, and asks for a handle.
+fn stuck(scene: &Scene, visitor: &Visitor, name: &str) {
+    scene.posts(How::HangsUp);
+    let (status, page) = visitor.change("handle", name);
+    assert_eq!(status, 400);
+    let says = between(&page, "<strong>It is not done yet.</strong> ");
+    assert!(says.contains("Press the same again in a minute"), "{says}");
+    assert!(!says.contains("solarpds"), "{says}");
+    let before = scene.store().before(visitor.did).unwrap();
+    assert!(before.operation.is_some());
+}
+
+/// That an account has this handle here and at the directory, with nothing on its way.
+#[track_caller]
+fn is_now(scene: &Scene, did: &str, name: &str) {
+    assert_eq!(handle(scene, did).as_deref(), Some(name));
+    assert_eq!(scene.plc.state(did).handle(), Some(name));
+    assert!(scene.store().before(did).unwrap().operation.is_none());
+}
+
+/// Nobody but this server sends it again, so whatever is pressed next does.
+#[test]
+fn a_handle_that_never_got_there_goes_first_when_another_is_asked_for() {
+    let scene = Scene::new("settings-stuck");
+    let [did, other] = scene.accounts(2).try_into().unwrap();
+    let server = scene.serve();
+    let visitor = Visitor::new(&scene, &server, &did);
+    let their = Visitor::new(&scene, &server, &other);
+    stuck(&scene, &visitor, "ada.example.org");
+    // Nobody else is given it meanwhile.
+    let says = their.refused("handle", "Ada.example.org");
+    assert!(
+        says.starts_with("another account already has the handle"),
+        "{says}"
+    );
+    let says = visitor.refused("handle", "eve.example.org");
+    assert!(says.contains("has to be over first"), "{says}");
+    scene.posts(How::Usual);
+    visitor.made("handle", "eve.example.org");
+    is_now(&scene, &did, "eve.example.org");
+    assert_eq!(scene.plc.log(&did).len(), 3);
+    their.made("handle", "ada.example.org");
+    is_now(&scene, &other, "ada.example.org");
+}
+
+#[test]
+fn a_handle_that_never_got_there_is_sent_again_by_the_same_button() {
+    let scene = Scene::new("settings-again");
+    let did = scene.accounts(1).remove(0);
+    let server = scene.serve();
+    let visitor = Visitor::new(&scene, &server, &did);
+    stuck(&scene, &visitor, "ada.example.org");
+    scene.posts(How::Usual);
+    let says = visitor.made("handle", "ada.example.org");
+    assert_eq!(says, "Your handle is ada.example.org already.");
+    is_now(&scene, &did, "ada.example.org");
+}
+
+/// No other handle can be asked for while the account is off, so switching it on goes on with
+/// what is on its way.
+#[test]
+fn an_account_is_switched_on_again_with_a_handle_on_its_way() {
+    let scene = Scene::new("settings-off-stuck");
+    let did = scene.accounts(1).remove(0);
+    let server = scene.serve();
+    let visitor = Visitor::new(&scene, &server, &did);
+    stuck(&scene, &visitor, "ada.example.org");
+    visitor.made("off", "");
+    let says = visitor.refused("on", "");
+    assert!(says.contains("has to be over first"), "{says}");
+    scene.posts(How::Usual);
+    visitor.made("on", "");
+    is_now(&scene, &did, "ada.example.org");
+}
+
+/// What the directory said a moment ago is not gone by.
+#[test]
+fn a_handle_is_not_put_on_top_of_what_was_done_since_the_last_one() {
+    let scene = Scene::new("settings-since");
+    let did = scene.account("ann.example.org");
+    let server = scene.serve();
+    let visitor = Visitor::new(&scene, &server, &did);
+    visitor.made("handle", "ada.example.org");
+    let log = scene.plc.log(&did);
+    // By this server's own key, so that the directory would take the next operation.
+    let ours = scene.store().plc_rotation_key().unwrap();
+    let mut state = scene.plc.state(&did);
+    state.also_known_as.push("https://else.example.org".into());
+    let prev = plc::cid(log.last().unwrap()).unwrap();
+    let op = plc::sign(&state.operation(Some(&prev)), &ours).unwrap();
+    scene.plc.take(&did, &op);
+    let says = visitor.refused("handle", "eve.example.org");
+    assert!(says.contains("knows nothing of"), "{says}");
+    assert_eq!(scene.plc.log(&did).len(), log.len() + 1);
+}
+
+#[test]
+fn of_two_accounts_that_ask_for_one_handle_at_once_one_is_told_that_it_has_it() {
+    let scene = Scene::new("settings-both");
+    let all = scene.accounts(24);
+    let server = scene.serve();
+    scene.slow(Duration::from_millis(15));
+    for (n, two) in (0_u64..).zip(all.chunks_exact(2)) {
+        let name = format!("both{n}.example.org");
+        let [one, other] = [0, 1].map(|n| Visitor::new(&scene, &server, &two[n]));
+        let answers = std::thread::scope(|scope| {
+            let first = scope.spawn(|| one.change("handle", &name));
+            std::thread::sleep(Duration::from_millis(5 * n));
+            let second = scope.spawn(|| other.change("handle", &name));
+            [first.join().unwrap(), second.join().unwrap()]
+        });
+        let made = answers.iter().filter(|(status, _)| *status == 200).count();
+        assert_eq!(made, 1, "{n}");
+        for (did, (status, page)) in two.iter().zip(answers) {
+            let has_it = handle(&scene, did).as_deref() == Some(&*name);
+            assert_eq!(status == 200, has_it, "{n}: {page}");
+            let says = [
+                "another account already has the handle",
+                "another account here was given that name",
+            ];
+            let is_said = says.iter().any(|says| page.contains(says));
+            assert!(has_it || is_said, "{n}: {page}");
+        }
+    }
+}
+
+/// Nothing of it can be missing: it was never anywhere else.
+#[test]
+fn an_empty_account_of_a_server_that_changed_its_name_is_switched_on_again() {
+    let scene = Scene::new("settings-renamed");
+    let did = scene.accounts(1).remove(0);
+    let goes_by = |name: &str| {
+        scene.owner_does(&did, |state| state.services[0].1.endpoint = name.into());
+    };
+    goes_by("https://old.test");
+    goes_by("https://here.test");
+    let server = scene.serve();
+    let visitor = Visitor::new(&scene, &server, &did);
+    visitor.made("off", "");
+    visitor.made("on", "");
 }

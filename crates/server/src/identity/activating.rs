@@ -5,10 +5,11 @@
 //! ask the DID itself, afresh, and both believe nothing else.
 
 use super::{Halt, Present, Settling, handle, key_of_ours, same_address};
+use crate::moving;
 use solarpds_drisl::Value;
 use solarpds_repo::PublicKey;
 use solarpds_repo::plc::{self, State};
-use solarpds_store::{Done, Error, Store};
+use solarpds_store::{Done, Error, Here, Store};
 
 /// How many of the keys that signed an account's repo before may have signed what comes.
 pub const KEYS_BEFORE: usize = 16;
@@ -94,6 +95,46 @@ impl Settling<'_> {
         let may = |store: &Store, now: &Present| is_at(store, now, address)?.map_err(Halt::Unfit);
         Ok(self.take_up(did, &may)?.0)
     }
+}
+
+/// Whether an account has a repo here: one that was brought, or that something was written
+/// to, or an empty one of an account that began here or was never anywhere else. Relays would
+/// take an empty one for all that there is.
+pub fn has_repo(store: &Store, now: &Present) -> Result<bool, Error> {
+    let before = &now.before;
+    let Some(account) = store.account(&before.did)? else {
+        return Ok(false);
+    };
+    let is_waited_for = before.door.as_ref().is_some_and(|door| !door.is_out());
+    if before.account == Here::Active || moving::has_repo(store, &account)? {
+        return Ok(true);
+    }
+    let Some(first) = now.log.first() else {
+        // Of a `did:web` nothing says where it was before.
+        return Ok(!is_waited_for);
+    };
+    let first = plc::state_of(first).ok();
+    let made_with = first.as_ref().and_then(|state| state.signing_key());
+    let signing = before.signing_key();
+    let ours = our_keys(store)?;
+    let mut all = now.log.iter().map(plc::rotation_keys);
+    Ok(
+        signing.as_deref() == made_with
+            || all.all(|keys| keys.iter().any(|key| ours.contains(key))),
+    )
+}
+
+/// The server that an account was at last between two times that its DID named the key it has
+/// here, as it may be shown.
+pub fn was_at(now: &Present) -> Option<String> {
+    let ours = now.before.signing_key()?;
+    let is_ours = |state: &State| state.signing_key() == Some(ours.as_str());
+    let mut states = now.log.iter().filter_map(|op| plc::state_of(op).ok()).rev();
+    let away = states.find(|state| !is_ours(state))?;
+    let server = away.pds()?;
+    states
+        .any(|state| is_ours(&state))
+        .then(|| solarpds_fetch::printable(server.as_bytes(), 200))
 }
 
 /// How somebody changes `what` of a DID, as options of `solarpds plc change`. A `did:web` has no

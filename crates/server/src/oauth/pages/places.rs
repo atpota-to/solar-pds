@@ -5,8 +5,8 @@
 //! they get then carries a ticket that stands for it, and so does whatever they press
 //! there, so that ending four apps does not take the password four times. There is no
 //! cookie. The ticket is made with a secret this server had anew when it started, and is
-//! worth nothing once the password is changed. How old it may be is for the place to
-//! say: see [`Age`].
+//! worth nothing once the password is changed, or sign-in codes are switched on or off. How
+//! old it may be is for the place to say: see [`Age`].
 
 use super::codes::check_code;
 use super::html::{Frame, Html, Who, closed, crumbs, page, typed};
@@ -16,8 +16,9 @@ use super::{
 };
 use crate::oauth::{Call, Office, unix_micros};
 use crate::respond::Response;
+use solarpds_drisl::sha256;
 use solarpds_oauth::tokens::TICKET_SECS;
-use solarpds_store::{Account, Store};
+use solarpds_store::{Account, Error, Store};
 
 /// How long a ticket is good for where [`Age::Week`] is taken, in seconds.
 const WEEK_SECS: u64 = 7 * 24 * 60 * 60;
@@ -304,12 +305,30 @@ pub(super) fn is_theirs(
     };
     let good = office.memory.start.read_ticket(ticket, by, |id| {
         if id == account.id {
-            store.account_password_hash(account)
+            behind(store, account)
         } else {
             Ok(None)
         }
     })?;
     Ok(good.is_some())
+}
+
+/// What a ticket is good with: the account password as the store has it, and the key of the
+/// sign-in codes where there is one. So a ticket ends with a new password, and also when codes
+/// are switched on or off.
+fn behind(store: &Store, account: &Account) -> Result<Option<[u8; 32]>, Error> {
+    let hash = store.account_password_hash(account)?;
+    Ok(match (hash, store.codes(account)?) {
+        (Some(hash), Some(codes)) => Some(sha256(&[&hash[..], &codes.key].concat())),
+        (hash, _) => hash,
+    })
+}
+
+/// A new ticket for whoever has shown that the account is theirs.
+pub(super) fn ticket(office: Office<'_>, store: &Store, account: &Account) -> Result<String, Stop> {
+    let behind = behind(store, account)?.ok_or_else(Stop::ours)?;
+    let now_secs = office.memory.now_ms() / 1000;
+    Ok(office.memory.start.ticket(account.id, &behind, now_secs))
 }
 
 /// Who has this handle and this account password, or what is wrong with the two. A ticket
@@ -324,7 +343,7 @@ pub(super) fn by_password(
     password: &str,
     form: Option<&str>,
 ) -> Result<Result<Box<Let>, Wrong>, Stop> {
-    let (account, hash) = match check(store, name, password)? {
+    let (account, _) = match check(store, name, password)? {
         Ok(found) => found,
         Err(wrong) => return Ok(Err(wrong)),
     };
@@ -333,10 +352,9 @@ pub(super) fn by_password(
     {
         return Ok(Err(wrong));
     }
-    let now_secs = office.memory.now_ms() / 1000;
     Ok(Ok(Box::new(Let {
         owner: is_owner(store, &account)?,
-        ticket: office.memory.start.ticket(account.id, &hash, now_secs),
+        ticket: ticket(office, store, &account)?,
         account,
     })))
 }

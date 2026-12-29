@@ -295,9 +295,12 @@ impl Call {
             && !matches!(self.route, Route::Resource | Route::Server | Route::Keys)
     }
 
-    /// Whether it only has something shown: a page on which nothing can be changed.
-    pub(crate) fn only_looks(&self) -> bool {
-        matches!(self.route, Route::Account | Route::Power | Route::TheBox)
+    /// Whether answering it with this body may write to the store. On some pages nothing can be
+    /// changed. But a sign-in code is kept as used wherever it is typed.
+    pub(crate) fn writes(&self, body: &[u8]) -> bool {
+        let only_looks = matches!(self.route, Route::Account | Route::Power | Route::TheBox);
+        let code = std::str::from_utf8(body).map(|form| solarpds_http::single(form, "code"));
+        !only_looks || matches!(code, Ok(Ok(Some(code))) if !code.trim().is_empty())
     }
 }
 

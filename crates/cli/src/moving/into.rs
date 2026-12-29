@@ -1117,7 +1117,7 @@ impl MoveIn<'_> {
             if !self.replace_space.is_empty() {
                 println!("{}", self.not_replaced());
             }
-            self.say_moved(&store, did);
+            self.say_moved(did);
             return self.let_go(&old, did);
         }
         // If the directory took the operation after all, or somebody else sent one, it names
@@ -1305,7 +1305,8 @@ impl MoveIn<'_> {
         // The old server has taken word of what others wrote until now, and they
         // will not say it again. Nobody is signed in here yet who could write in between.
         self.look_back(old, store, &end.now, is_ours)?;
-        self.say_moved(store, did);
+        self.say_moved(did);
+        name_first(store, did);
         self.say_who_can_undo(end)?;
         if let Settled::Landed(done) = &end.settled {
             without_its_handle(store, self.store, did, done.handle_left_out.as_deref())?;
@@ -1360,7 +1361,8 @@ impl MoveIn<'_> {
         self.look_back(old, store, &now, false)?;
         self.take_up(store, did)?;
         // Whatever the old server says now, that is so.
-        self.say_moved(store, did);
+        self.say_moved(did);
+        name_first(store, did);
         let finished = self.let_go(old, did);
         // An older version of this program left the key for spaces as it
         // was, and a copy of the store may be from before the key was made. The
@@ -1409,7 +1411,7 @@ impl MoveIn<'_> {
         let did = &now.before.did;
         self.say_what_is_so(store, now)?;
         self.look_back(old, store, now, false)?;
-        self.say_moved(store, did);
+        self.say_moved(did);
         self.let_go(old, did)
     }
 
@@ -1555,7 +1557,8 @@ impl MoveIn<'_> {
         // An earlier run's operation goes first.
         self.settled(&store, did)?;
         self.take_up(&store, did)?;
-        self.say_moved(&store, did);
+        self.say_moved(did);
+        name_first(&store, did);
         Err(format!(
             "one thing is left: {did} is not deactivated at {from}, which goes on serving what it has \
              of it once it answers. Run this same command again then"
@@ -1809,14 +1812,15 @@ impl MoveIn<'_> {
         )
     }
 
-    /// Says that the move is made.
-    fn say_moved(&self, store: &Store, did: &str) {
+    /// Says that the move is made. The run in which the account became active names it as the
+    /// owner after that, if it is the first here. No later one does: somebody may have named
+    /// nobody since.
+    fn say_moved(&self, did: &str) {
         println!(
             "{did} has moved here: its DID names {} and this store's key for its repo, and it is \
              active here",
             self.address()
         );
-        name_first(store, did);
     }
 
     /// Has the old server deactivate the account, which is active here by now.
