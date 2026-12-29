@@ -21,6 +21,7 @@ pub(crate) use proxy::{
 use crate::crawl::Crawl;
 use crate::moving::{self, Doors, Turn};
 use crate::oauth::{self, Directory, Memory, Outside};
+use crate::serve::Keeping;
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
@@ -197,6 +198,14 @@ impl App {
         let directory = Directory::given(url)?;
         let memory = Arc::get_mut(&mut self.oauth).ok_or("the server has started already")?;
         memory.directory = directory;
+        Ok(())
+    }
+
+    /// Has the store copied into this folder once a day while the server runs, beside a
+    /// request. To be called before that.
+    pub fn set_copies(&mut self, folder: std::path::PathBuf) -> Result<(), String> {
+        let memory = Arc::get_mut(&mut self.oauth).ok_or("the server has started already")?;
+        memory.keeping = Keeping::new(folder);
         Ok(())
     }
 

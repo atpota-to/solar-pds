@@ -16,6 +16,7 @@ use super::sets::{self, Sets};
 use super::types::Types;
 use super::{hold, unix_micros};
 use crate::respond::{Failure, Proved, Response};
+use crate::serve::Keeping;
 use crate::space::SpaceMemory;
 use solarpds_oauth::dpop::{self, Nonces, Replays, UseError};
 use solarpds_oauth::session::{Hour, Recall, Seen};
@@ -83,6 +84,8 @@ pub(crate) struct Memory {
     pub(crate) outside: Box<dyn Outside>,
     /// The PLC directory, which DIDs are looked up at.
     pub(crate) directory: Directory,
+    /// Where copies of the store go, and what became of the last.
+    pub(crate) keeping: Keeping,
     /// When this server started, by a clock that is never set.
     began: Instant,
     /// How long a test has had go by at once, in milliseconds.
@@ -119,6 +122,7 @@ impl Memory {
             parsing: Mutex::new(()),
             outside: Box::new(Network),
             directory: Directory::usual(),
+            keeping: Keeping::default(),
             began: Instant::now(),
             #[cfg(test)]
             skipped_ms: std::sync::atomic::AtomicU64::new(0),

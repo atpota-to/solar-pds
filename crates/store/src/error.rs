@@ -106,6 +106,10 @@ pub enum Error {
     /// The operation does not name the newest of the store's own keys: another was made
     /// since. See [`Store::new_plc_rotation_key`](crate::Store::new_plc_rotation_key).
     OldStoreKey,
+    /// No copy of the store can be made in that folder, and why.
+    BadFolder(String),
+    /// The making of a copy was ended before it was done.
+    CopyStopped,
 }
 
 impl Error {
@@ -278,6 +282,10 @@ impl fmt::Display for Error {
                 "the operation does not name the newest key that this store signs such operations \
                  with",
             ),
+            Error::BadFolder(why) => f.write_str(why),
+            Error::CopyStopped => {
+                f.write_str("the copy was ended before it was done, and the one from before stays")
+            }
         }
     }
 }

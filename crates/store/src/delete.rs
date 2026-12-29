@@ -143,7 +143,7 @@ fn remove(file: &Path) -> Result<(), Error> {
 /// Removes what is left in the folder of an account's blobs: what an upload or a command
 /// that was cut short left behind. Then the folder goes, unless somebody has put something
 /// of their own in it. Of a link that leads to it only the link goes.
-fn folder_goes(folder: &Path) -> Result<(), Error> {
+pub(crate) fn folder_goes(folder: &Path) -> Result<(), Error> {
     let files = match fs::read_dir(folder) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
         files => files?,

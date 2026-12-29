@@ -14,6 +14,7 @@ use super::places::{Place, owners};
 use super::power::{Said, Span, tell};
 use crate::oauth::{Call, Office};
 use crate::respond::Response;
+use crate::serve::Known;
 use solarpds_fetch::clock::{Wrong, wrong};
 use solarpds_store::{AccountHere, AllHere};
 use std::fs::File;
@@ -42,7 +43,11 @@ pub(in crate::oauth) fn the_box(office: Office<'_>, call: &Call, body: &[u8]) ->
             let up_secs = office.memory.now_ms() / 1_000;
             let here = store.here(now.micros, MOST)?;
             server(html, is_open, now.wall(None), wrong().as_ref(), up_secs);
+            let keeping = &office.memory.keeping;
+            let (folder, copy) = (keeping.folder.as_deref(), keeping.known());
+            copied(html, folder, &copy, now.micros);
             room(html, store.path(), &here);
+            troubles(html, &copy);
             html.put("<p>The front page has this line under the server&#39;s name. To change it, type another in its place:</p>");
             let line = crate::quoted(&store.front_line()?);
             typed(html, "front-page", Some(store.path()))
@@ -162,6 +167,35 @@ fn server(html: &mut Html, is_open: bool, at: i64, wrong: Option<&Wrong>, up_sec
         line(html, "Clock", says, &[at]);
     }
     running(html, up_secs);
+}
+
+/// Writes when the newest copy of the store was made. `now` is in microseconds since 1970.
+fn copied(html: &mut Html, folder: Option<&Path>, copy: &Known, now: u64) {
+    let Some(folder) = folder else {
+        let says = "This server makes none by itself. With <code>--copy-to &lt;folder&gt;</code>, <code>solarpds serve</code> makes one a day.";
+        return line(html, "Copies", says, &[]);
+    };
+    let folder = folder.to_string_lossy();
+    let folder = Said::Text(&folder);
+    match copy.made {
+        None => line(html, "Copy", "None yet in \u{1}", &[folder]),
+        Some(made) => {
+            let secs = now.saturating_sub(made) / 1_000_000;
+            let made = Said::Ago(i64::try_from(secs).unwrap_or(i64::MAX));
+            line(html, "Copy", "Made \u{1}, in \u{1}", &[made, folder]);
+        }
+    }
+}
+
+/// Writes what is not as it should be with the copies.
+fn troubles(html: &mut Html, copy: &Known) {
+    if let Some(why) = &copy.why {
+        let says = "<p class=\"care\"><strong>No new copy could be made.</strong> \u{1}. It is tried again in an hour, beside a request.</p>";
+        html.fill(says, &[why]);
+    }
+    for but in &copy.but {
+        html.fill("<p class=\"care\">Of the copy: \u{1}.</p>", &[but]);
+    }
 }
 
 /// Writes how much room all of it takes, how to see what is left where the store is, and
