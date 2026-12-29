@@ -31,6 +31,16 @@
 # musl come with theirs, and on 32-bit ARM a panic with RUST_BACKTRACE set then
 # went round for ever at the first function that had none.
 #
+# A panic says where in the source it happened, so the files hold the paths of
+# the source, some hundred of them. Those of other people's crates began with
+# the home folder of whoever built the files, and where Rust's own source is
+# installed the standard library's were there twice. The same commit then came
+# out up to 5 KB larger on one machine than on another, which is how it was
+# found: GitHub's file was over its budget and the one built here was not. So
+# the compiler is told to leave the machine's own folders out, and what is built
+# is the same file wherever it is built. Cargo takes these flags apart at the
+# spaces, so where a folder's name has one in it the paths stay as they are.
+#
 # SOLARPDS_STATIC_ALSO is what else Cargo is to build the same way:
 # tools/measure-spaces.sh has it make a program that is only for measuring.
 set -eu
@@ -39,6 +49,14 @@ tools="$(pwd)/tools"
 run=no
 if [ "${1:-}" = "--run" ]; then run=yes; shift; fi
 [ $# -gt 0 ] || set -- aarch64 armv7
+
+crates="${CARGO_HOME:-$HOME/.cargo}/registry/src"
+rust="$(rustc --print sysroot)/lib/rustlib/src/rust"
+commit="$(rustc -vV | sed -n 's/^commit-hash: //p')"
+case "$crates$rust" in
+  *" "*) paths= ;;
+  *) paths="--remap-path-prefix=$crates= --remap-path-prefix=$rust=/rustc/$commit" ;;
+esac
 
 for arch in "$@"; do
   case "$arch" in
@@ -50,7 +68,7 @@ for arch in "$@"; do
   upper="$(echo "$target" | tr 'a-z-' 'A-Z_')"
   lower="$(echo "$target" | tr '-' '_')"
   rustflags="-C link-self-contained=yes"
-  rustflags="$rustflags -C link-arg=--no-eh-frame-hdr -C link-arg=-Ttools/no-unwind.ld"
+  rustflags="$rustflags -C link-arg=--no-eh-frame-hdr -C link-arg=-Ttools/no-unwind.ld $paths"
   env SOLARPDS_ZIG_TARGET="$zig" \
       "CC_${lower}=$tools/zig-cc" \
       "AR_${lower}=$tools/zig-ar" \

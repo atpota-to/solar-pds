@@ -129,7 +129,10 @@ riscv32_with_http_flash_bytes = 183000
 # itself waits for another program (docs/server.md) added 4,608. Measured: 3,738,568.
 # How full the battery is, told to everybody, and a line for the front page that whoever
 # runs the server writes added 2,304, with no crate, no thread and no timer. Measured:
-# 3,740,872. The ceiling went up once for it, from 3,740,000. The plan's ceiling is 6 MB.
+# 3,740,872. The ceiling went up once for it, from 3,740,000. GitHub's file of the same code
+# came to 3,744,968: the paths of the machine it was built on were in it, and theirs are
+# longer. They are left out since (tools/build-static.sh), and the size is the same on
+# both. The plan's ceiling is 6 MB.
 aarch64_static_bytes = 3742000
 
 [walk]
