@@ -82,8 +82,10 @@ selects the card and at no other, so the rest of them have been tried nowhere.
 
 **Cards.** One of 32 GB or less is sold with FAT32 on it, which is what is needed. Larger
 ones come with exFAT, and the firmware refuses it: it says "there is no FAT on it" and
-leaves the card as it was. Formatted as FAT32, with a partition table, cards of 32 and
-64 GB start (both run, with images). What a card is rated for hardly matters here, since
+leaves the card as it was. Formatted as FAT32 they work as well: cards of 32, 64, 128, 256 and
+512 GB start, and the store's trial comes to the same result on one of 256 GB (run, with images). On
+Linux `lsblk` shows which device the card is, and `sudo mkfs.fat -F 32 /dev/sdX1` formats it, once it
+is not mounted. That deletes all that is on it. What a card is rated for hardly matters here, since
 SPI goes at 20 MHz, about 2.5 MB a second at best. What it does when the power goes matters
 more, and no label says that.
 
@@ -584,7 +586,8 @@ TLS, with the certificate checked against Mozilla's list as it was when the firm
 
 ## trying it on a board
 
-For a T-Dongle-C5 and a card of 32 GB or less. Nobody has done any of this yet. Use the
+For a T-Dongle-C5 and a card with FAT32 on it: one of 32 GB or less as it is sold, or a larger one
+that has been [formatted for it](#the-two-boards). Nobody has done any of this yet. Use the
 made-up account of step 3, and none that you want to keep. If a step fails, the log is what
 says why.
 
