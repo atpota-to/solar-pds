@@ -17,7 +17,7 @@ use crate::respond::log;
 use solarpds_store::{Copies, CopyMade, Error, PowerState, Stop, Store};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How old a copy is when the next is made.
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -42,8 +42,10 @@ pub(crate) struct Keeping {
 
 #[derive(Debug, Default)]
 struct Now {
-    /// When it is to be looked at again. Nothing before the start, and while that is done.
-    due: Option<Instant>,
+    /// When it is to be looked at again. Nothing before the start, and while that is done. By
+    /// two clocks, and whichever is there first: one stands still while the machine is suspended,
+    /// and the other can be put back.
+    due: Option<(Instant, SystemTime)>,
     /// What ends the one that is being made.
     stop: Option<Arc<Stop>>,
     known: Known,
@@ -77,13 +79,14 @@ impl Keeping {
 
     /// Has it looked at so long from now.
     fn wait(&self, how_long: Duration) {
-        hold(&self.now).due = Some(Instant::now() + how_long);
+        hold(&self.now).due = Some((Instant::now() + how_long, SystemTime::now() + how_long));
     }
 
     /// Whether it is time to look at it. If so that is under way from now on.
     fn begins(&self) -> bool {
         let mut now = hold(&self.now);
-        now.due.take_if(|due| *due <= Instant::now()).is_some()
+        let is_due = |(at, by): &mut _| *at <= Instant::now() || *by <= SystemTime::now();
+        now.due.take_if(is_due).is_some()
     }
 
     /// Ends the one that is being made, if writes are closed. For whoever hears that something
@@ -140,8 +143,8 @@ pub fn shortcomings(made: &CopyMade) -> Vec<String> {
     }
     if let Some(first) = made.damaged.first() {
         all.push(format!(
-            "the copy is without {} pictures or videos whose files here are damaged, of which one \
-             is {}. `solarpds blobs <store> <did> <file>` puts one back that you have elsewhere",
+            "the copy is without {} pictures or videos whose files here are missing or damaged, of \
+             which one is {}. `solarpds blobs <store> <did> <file>` puts one back that you have elsewhere",
             made.damaged.len(),
             first.display()
         ));
@@ -232,9 +235,9 @@ impl Shared {
             // Power may be back before that.
             return Ok(left.min(if old == DAY { DAY } else { HOUR }));
         }
-        if known.made.is_none() && copies.is_beside(folder) {
+        if known.made.is_none() && copies.is_on_own_disk(folder) {
             return Err(Error::BadFolder(format!(
-                "{} is on the same disk as the store. If another disk is to be there, it is not \
+                "{} is on this machine's own disk. If another disk is to be there, it is not \
                  mounted. If this is meant, make the first with `solarpds copy <store> <folder>`",
                 folder.display()
             )));
@@ -268,6 +271,22 @@ mod tests {
             assert_eq!(until(day, now, DAY), None);
         }
         assert_eq!(until(day, 2 * day, WEEK), Some(DAY * 6));
+    }
+
+    /// One of the two clocks stands still while the machine is suspended.
+    #[test]
+    fn it_is_looked_at_again_once_either_clock_says_so() {
+        let keeping = Keeping::new("/mnt/stick".into());
+        assert!(!keeping.begins());
+        keeping.wait(HOUR);
+        assert!(!keeping.begins());
+        let (now, clock) = (Instant::now(), SystemTime::now());
+        for due in [(now + HOUR, clock), (now, clock + HOUR)] {
+            hold(&keeping.now).due = Some(due);
+            assert!(keeping.begins());
+            // It is under way now.
+            assert!(!keeping.begins());
+        }
     }
 
     #[test]

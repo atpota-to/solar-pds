@@ -27,11 +27,16 @@ fn made(folder: &Path) -> i64 {
     copy.query_row(since, [], |row| row.get(0)).unwrap()
 }
 
-/// Has the copy be so many days older than it is.
-fn age(folder: &Path, days: i64) {
+/// Has the copy be so many days older than it is, and the store know of it as that.
+fn age(scene: &Scene, folder: &Path, days: i64) {
     let copy = rusqlite::Connection::open(folder.join("s.db")).unwrap();
     let older = "UPDATE power SET since = since - ?1";
     copy.execute(older, [days * 86_400_000_000]).unwrap();
+    drop(copy);
+    let store = rusqlite::Connection::open(scene.dir.file("s.db")).unwrap();
+    let made = "UPDATE secret SET value = ?1 WHERE name = 'copies made'";
+    let then = self::made(folder).to_be_bytes();
+    assert_eq!(store.execute(made, [then.as_slice()]).unwrap(), 1);
 }
 
 /// A folder for copies on another file system than the store's, if this machine has one that
@@ -142,7 +147,7 @@ fn a_server_makes_one_a_day_and_none_where_a_disk_is_missing() {
     drop(server);
     std::fs::create_dir(&stick).unwrap();
     let server = serve();
-    server.says("is on the same disk as the store. If another disk is to be there");
+    server.says("is on this machine's own disk. If another disk is to be there");
     drop(server);
     assert_eq!(std::fs::read_dir(&stick).unwrap().count(), 0);
 
@@ -156,7 +161,7 @@ fn a_server_makes_one_a_day_and_none_where_a_disk_is_missing() {
     assert_eq!(made(&stick), first);
     says_not(&server.log(), "copy");
     drop(server);
-    age(&stick, 2);
+    age(&scene, &stick, 2);
     let server = serve();
     until("a new one was made", || made(&stick) > first);
     server.says("is on the same disk as the store, and is lost along with it");
@@ -192,7 +197,7 @@ fn a_copy_that_is_being_made_ends_when_the_box_goes_to_sleep() {
     let stick = scene.dir.file("stick");
     std::fs::create_dir(&stick).unwrap();
     scene.bare(&["copy", "s.db", "stick"]).done();
-    age(&stick, 2);
+    age(&scene, &stick, 2);
     let before = made(&stick);
     // A video of 3 GB, all of it noughts and none of it on the disk, takes some seconds.
     let video = solarpds_drisl::Cid::of_raw(b"not what the file has").to_string();

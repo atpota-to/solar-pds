@@ -585,7 +585,7 @@ mod tests {
             "<header><a href=\"/\">pds.test</a><mark>awake</mark>[meter]<span>battery \
              64%</span><time>Sat\u{a0}26\u{a0}Dec <strong>13:42</strong> UTC</time><a href=\"#places\">Places</a></header><main>\
              <p>All of it.</p><footer>Solar PDS. This page: one request, no script, no \
-             pictures, no cookies.</footer></main><nav id=\"places\"><h2>Places</h2>\
+             cookies.</footer></main><nav id=\"places\"><h2>Places</h2>\
              <a href=\"https://pds.test/\">Front door</a>\
              <a href=\"https://pds.test/account\">Sign in</a>\
              <p class=\"soft\">Not signed in.</p></nav></body></html>"

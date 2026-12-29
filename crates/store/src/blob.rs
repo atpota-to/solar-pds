@@ -268,7 +268,7 @@ pub(crate) fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
 ///
 /// Who this process runs as is what `/proc` says. Where there is none, nothing
 /// is refused. A link that is put there after this look is not seen.
-fn not_led_away(dir: &Path, store: &Path) -> std::io::Result<()> {
+pub(crate) fn not_led_away(dir: &Path, store: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -479,7 +479,7 @@ fn says_what_it_is(mime: &str) -> bool {
 }
 
 /// Whether `path` still names the open `file`, and not a link to it.
-fn still_named(file: &File, path: &Path) -> bool {
+pub(crate) fn still_named(file: &File, path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

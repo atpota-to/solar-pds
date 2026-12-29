@@ -239,7 +239,7 @@ fn only_a_copy_of_the_same_store_is_replaced() {
     fs::create_dir(&theirs).unwrap();
     fs::set_permissions(&theirs, Permissions::from_mode(0o700)).unwrap();
     let another = Store::open(&theirs.join("s.db")).unwrap();
-    assert!(refused(&theirs).contains("no copy of this store"));
+    assert!(refused(&theirs).contains("s.db-wal is there, which a store has while it is in use"));
     copy(&another, &stick, START).unwrap();
     let was = fs::read(stick.join("s.db")).unwrap();
     assert!(refused(&stick).contains("no copy of this store"));
@@ -258,7 +258,13 @@ fn only_a_copy_of_the_same_store_is_replaced() {
     fs::create_dir(&used).unwrap();
     fs::set_permissions(&used, Permissions::from_mode(0o700)).unwrap();
     copy(&store, &used, START).unwrap();
-    drop(Store::open_existing(&used.join("s.db")).unwrap());
+    let woken = Store::open_existing(&used.join("s.db")).unwrap();
+    woken
+        .set_power(PowerState::Awake, None, START + 20)
+        .unwrap();
+    // While it is in use it has more files beside it.
+    assert!(refused(&used).contains("s.db-wal is there"));
+    drop(woken);
     assert!(refused(&used).contains("no copy of this store"));
 
     // A folder for blobs that leads to the store's own would lose what is newer than the copy.
@@ -345,7 +351,7 @@ fn one_is_ended_in_the_middle_of_the_database() {
 #[test]
 fn two_are_not_made_in_one_folder_at_once() {
     let (_dir, store, stick) = begin("twice");
-    let held = fs::File::create(stick.join("s.db.partial")).unwrap();
+    let held = fs::File::open(&stick).unwrap();
     held.lock().unwrap();
     match copy(&store, &stick, START) {
         Err(Error::BadFolder(why)) => assert!(why.contains("another copy is being made"), "{why}"),
@@ -400,4 +406,240 @@ fn a_copy_is_of_one_moment_while_somebody_writes() {
     let mut car = Vec::new();
     let report = again.export_repo(DID, &mut car).unwrap();
     assert!(report.records >= 200);
+}
+
+/// A card that was copied whole and put aside has the same secrets as the one in use, and so has
+/// a store that an older copy was put back as.
+#[test]
+fn an_older_store_does_not_take_the_place_of_a_newer_copy() {
+    let (dir, store, stick) = begin("older");
+    let refused = |store: &Store, to: &Path, now| match copy(store, to, now) {
+        Err(Error::BadFolder(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    copy(&store, &stick, START).unwrap();
+    // The card, as it was then.
+    store.checkpoint().unwrap();
+    let spare = dir.file("spare");
+    fs::create_dir(&spare).unwrap();
+    fs::set_permissions(&spare, Permissions::from_mode(0o700)).unwrap();
+    fs::copy(dir.file("box/s.db"), spare.join("s.db")).unwrap();
+
+    write(&store, "one", "first", START + 1);
+    upload(&store, DID, b"\x89PNG");
+    copy(&store, &stick, START + 1).unwrap();
+    let was = (files(&stick), fs::read(stick.join("s.db")).unwrap());
+    let spare = Store::open(&spare.join("s.db")).unwrap();
+    // Whatever is written there, and whatever the clock says.
+    write(&spare, "two", "second", START + 2);
+    for now in [START - 9, START + 9] {
+        let why = refused(&spare, &stick, now);
+        assert!(why.contains("may be newer than what is here"), "{why}");
+        assert!(why.contains("s.db.blobs with it"), "{why}");
+    }
+    assert!(spare.copies().unwrap().made(&stick).is_err());
+    // Nor once it has made copies of its own.
+    let second = dir.file("second");
+    fs::create_dir(&second).unwrap();
+    copy(&spare, &second, START + 10).unwrap();
+    refused(&spare, &stick, START + 11);
+    refused(&store, &second, START + 11);
+    assert_eq!((files(&stick), fs::read(stick.join("s.db")).unwrap()), was);
+
+    // Two sticks that take turns, and the store that one of them was put back as.
+    let third = dir.file("third");
+    fs::create_dir(&third).unwrap();
+    for (now, to) in [(12, &third), (13, &stick), (14, &third), (15, &stick)] {
+        copy(&store, to, START + now).unwrap();
+    }
+    let again = put_back(&dir, &stick);
+    assert_eq!(read(&again, "one"), read(&store, "one"));
+    copy(&again, &stick, START + 16).unwrap();
+    copy(&again, &third, START + 17).unwrap();
+}
+
+/// Of copies that came to nothing there is nothing to be known: a stick that is full for weeks
+/// would else take the place of all that were made.
+#[test]
+fn a_copy_that_came_to_nothing_is_not_kept_in_mind() {
+    let (dir, store, stick) = begin("nothing");
+    let count = || {
+        let db = rusqlite::Connection::open(dir.file("box/s.db")).unwrap();
+        let sql = "SELECT length(value) / 8 FROM secret WHERE name = 'copies made'";
+        db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap()
+    };
+    copy(&store, &stick, START).unwrap();
+    assert_eq!(count(), 1);
+    upload(&store, DID, b"\x89PNG");
+    fs::write(stick.join("s.db.blobs"), b"in the way").unwrap();
+    for now in 1..5 {
+        assert!(copy(&store, &stick, START + now).is_err());
+    }
+    assert_eq!(count(), 1);
+    assert_eq!(store.copies().unwrap().made(&stick).unwrap(), Some(START));
+    fs::remove_file(stick.join("s.db.blobs")).unwrap();
+    for now in 5..508 {
+        store
+            .copies()
+            .unwrap()
+            .begin(&stick)
+            .unwrap()
+            .run(START + now)
+            .unwrap();
+    }
+    assert_eq!(count(), 500);
+}
+
+/// Whoever is told to move the file of another copy away may leave its pictures where they are.
+#[test]
+fn the_pictures_of_another_copy_are_left_alone() {
+    let (dir, store, stick) = begin("pictures");
+    let theirs = dir.file("theirs");
+    fs::create_dir(&theirs).unwrap();
+    fs::set_permissions(&theirs, Permissions::from_mode(0o700)).unwrap();
+    let another = Store::open(&theirs.join("s.db")).unwrap();
+    another.create_account(DID, &key(), START).unwrap();
+    another
+        .create_account("did:web:third.example", &key(), START)
+        .unwrap();
+    // Of an account that is in both, and of one that is not.
+    for did in [DID, "did:web:third.example"] {
+        fs::remove_dir_all(stick.join("s.db.blobs")).ok();
+        fs::remove_file(stick.join("s.db")).ok();
+        let old = upload(&another, did, did.as_bytes());
+        copy(&another, &stick, START).unwrap();
+        fs::remove_file(stick.join("s.db")).unwrap();
+        let was = files(&stick);
+        assert!(was.iter().any(|name| name.ends_with(&old)));
+        match copy(&store, &stick, START) {
+            Err(Error::BadFolder(why)) => {
+                assert!(why.contains("s.db.blobs has pictures or videos"), "{why}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(files(&stick), was);
+    }
+    // The first copy of this one, cut off before it had its file, is gone on with.
+    fs::remove_dir_all(stick.join("s.db.blobs")).unwrap();
+    upload(&store, DID, b"\x89PNG one");
+    copy(&store, &stick, START).unwrap();
+    fs::remove_file(stick.join("s.db")).unwrap();
+    upload(&store, DID, b"\x89PNG two");
+    assert_eq!(copy(&store, &stick, START + 1).unwrap().files, 1);
+}
+
+/// The command may be run as root, in a folder that belongs to somebody else.
+#[test]
+fn a_link_that_is_put_in_the_way_is_not_followed() {
+    let (dir, store, stick) = begin("links");
+    let name = upload(&store, DID, b"\x89PNG");
+    let folder = stick.join("s.db.blobs").join(hashed(DID));
+    fs::create_dir_all(&folder).unwrap();
+    let kept = dir.file("kept");
+    fs::write(&kept, b"somebody's letters").unwrap();
+    symlink(&kept, stick.join("s.db.partial")).unwrap();
+    symlink(&kept, folder.join(".incoming-copy")).unwrap();
+    copy(&store, &stick, START).unwrap();
+    assert_eq!(fs::read(&kept).unwrap(), b"somebody's letters");
+    for made in [stick.join("s.db"), folder.join(name)] {
+        assert!(fs::symlink_metadata(made).unwrap().is_file());
+    }
+}
+
+/// A disk with the pictures that is not mounted, or a file that a repair has taken.
+#[test]
+fn a_picture_that_should_be_here_and_is_not_is_named() {
+    let (dir, store, stick) = begin("missing");
+    let bytes = b"\x89PNG";
+    let used = upload(&store, DID, bytes);
+    let post = common::post_with_image("look", &Cid::of_raw(bytes), "image/png", bytes.len());
+    let create = RecordWrite::Create {
+        collection: POST,
+        rkey: "one",
+        record: &post,
+    };
+    store.write(DID, &[create], START).unwrap();
+    // Nothing shows this one, and it may be on its way out.
+    let unused = upload(&store, DID, b"\x89PNG unused");
+    let folder = dir.file(&format!("box/s.db.blobs/{DID}"));
+    for name in [&used, &unused] {
+        fs::remove_file(folder.join(name)).unwrap();
+    }
+    let made = copy(&store, &stick, START).unwrap();
+    assert_eq!((made.files, made.damaged), (0, vec![folder.join(&used)]));
+    // Once it is back it is brought.
+    fs::write(folder.join(&used), bytes).unwrap();
+    let made = copy(&store, &stick, START + 1).unwrap();
+    assert_eq!((made.files, made.damaged.len()), (1, 0));
+}
+
+/// Any command that looks into a copy gives the folders in it their names back, and changes how
+/// the file is kept.
+#[test]
+fn a_copy_that_somebody_has_looked_into_is_still_one() {
+    let (_dir, store, stick) = begin("looked");
+    fs::set_permissions(&stick, Permissions::from_mode(0o700)).unwrap();
+    let first = upload(&store, DID, b"\x89PNG one");
+    copy(&store, &stick, START).unwrap();
+    let was = files(&stick);
+    let looked = Store::open_existing(&stick.join("s.db")).unwrap();
+    assert_eq!(looked.power().unwrap().state, PowerState::Asleep);
+    drop(looked);
+    assert!(stick.join(format!("s.db.blobs/{DID}/{first}")).exists());
+    let made = copy(&store, &stick, START + 1).unwrap();
+    assert_eq!(made.files, 0);
+    assert_eq!(files(&stick), was);
+}
+
+/// What is beside a file is not looked at once the file is gone, and SQLite takes it for the
+/// next one's.
+#[test]
+fn no_copy_is_put_beside_the_log_of_another() {
+    let (_dir, store, stick) = begin("log");
+    for more in ["-wal", "-journal"] {
+        let log = stick.join(format!("s.db{more}"));
+        fs::write(&log, b"of another").unwrap();
+        match copy(&store, &stick, START) {
+            Err(Error::BadFolder(why)) => assert!(why.contains(&format!("s.db{more} is there"))),
+            other => panic!("{other:?}"),
+        }
+        fs::remove_file(&log).unwrap();
+    }
+    copy(&store, &stick, START).unwrap();
+}
+
+/// The pictures are put back after the store was already in use.
+#[test]
+fn pictures_that_are_put_back_late_are_found() {
+    let (dir, store, stick) = begin("late");
+    let first = upload(&store, DID, b"\x89PNG one");
+    let second = upload(&store, DID, b"\x89PNG two");
+    copy(&store, &stick, START).unwrap();
+    let again = put_back(&dir, &stick);
+    drop(again);
+    let own = dir.file(&format!("again/s.db.blobs/{DID}"));
+    let late = dir.file(&format!("again/s.db.blobs/{}", hashed(DID)));
+    // Only one of them was there, and all come beside it.
+    fs::create_dir(&late).unwrap();
+    fs::copy(own.join(&second), late.join(&second)).unwrap();
+    fs::rename(own.join(&first), late.join(&first)).unwrap();
+    fs::remove_file(own.join(&second)).unwrap();
+    fs::write(own.join("a letter"), b"mine").unwrap();
+    drop(Store::open_existing(&dir.file("again/s.db")).unwrap());
+    let kept = files(&dir.file("again/s.db.blobs"));
+    let expected = [first, second, "a letter".to_owned()].map(|name| format!("{DID}/{name}"));
+    assert_eq!(kept, BTreeSet::from(expected));
+}
+
+/// A folder that a disk is to be mounted on, and is not, is on the disk of the root folder, also
+/// where the store has another one to itself.
+#[test]
+fn a_folder_on_the_machines_own_disk_is_known() {
+    let (_dir, store, stick) = begin("own");
+    let copies = store.copies().unwrap();
+    assert!(copies.is_on_own_disk(&stick));
+    assert!(copies.is_on_own_disk(Path::new("/")));
+    assert!(!copies.is_on_own_disk(&stick.join("none")));
+    // Of another file system on every Linux.
+    assert!(!copies.is_on_own_disk(Path::new("/proc")));
 }
