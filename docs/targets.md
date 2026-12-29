@@ -49,7 +49,7 @@ check the export.
 
 | | 64-bit ARM | 32-bit ARM | 64-bit x86 |
 | --- | --- | --- | --- |
-| `solarpds`: the command line, the store, SQLite and the server | 3,813,192 bytes | 4,334,624 bytes | 4,757,760 bytes |
+| `solarpds`: the command line, the store, SQLite and the server | 3,816,136 bytes | 4,338,720 bytes | 4,765,440 bytes |
 | `repocheck`: the core and no SQLite | 577,160 bytes | 687,876 bytes | 684,840 bytes |
 
 The build plan's ceiling for the finished server is 6 MB. What each step added

@@ -99,7 +99,9 @@ with a password manager. One that has a button for changing a password asks
 
 Each change on `/account/settings` takes the account password again, so nobody who does not
 have it can change anything there with a tab that was left open. A sign-in code is asked for
-when you sign in there, and once more only to switch codes off.
+when you sign in there, and once more only to switch codes off. Two pages are the exception,
+the one that shows a new password and the one that shows the key for sign-in codes: for ten
+minutes, whoever finds one of them open can have that count. Do not leave them open.
 
 - **A new password.** The page makes it and shows it, and it counts once it has been typed
   back. If the answer is lost on its way, the old one is still good. The apps that were let in

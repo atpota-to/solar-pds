@@ -55,6 +55,9 @@ const CACHE_KIB: i64 = 512;
 /// What a file is called that a blob is being copied to.
 const COMING: &str = ".incoming-copy";
 
+/// What the name begins with of an empty file among the blobs of a first copy that is not done yet.
+const MARK: &str = "begun-";
+
 /// What came of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CopyMade {
@@ -240,6 +243,15 @@ fn is_none(path: &Path) -> bool {
     fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound)
 }
 
+/// The [marks](Copies::mark) in a folder of blobs, whosever they are.
+fn marks(blobs: &Path) -> impl Iterator<Item = OsString> {
+    fs::read_dir(blobs)
+        .into_iter()
+        .flatten()
+        .filter_map(|file| Some(file.ok()?.file_name()))
+        .filter(|name| name.as_encoded_bytes().starts_with(MARK.as_bytes()))
+}
+
 /// Has the blobs in one folder be in another, which may be there already and have some of them.
 /// What is in both stays in both.
 fn into_one(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -359,7 +371,7 @@ impl Copying {
         self.of.made = row::value(&self.from, MADE)?.unwrap_or_default();
         let blobs = with(&self.to, ".blobs");
         self.is_apart(&blobs)?;
-        if self.of.made_at(&self.to)?.is_none() && is_none(&blobs.join(self.of.mark())) {
+        if self.of.made_at(&self.to)?.is_none() && !self.of.has_begun(&blobs) {
             self.is_free(&blobs)?;
         }
         let partial = with(&self.to, ".partial");
@@ -371,8 +383,10 @@ impl Copying {
             let _ = fs::remove_file(&partial);
             let _ = fs::remove_file(with(&partial, "-journal"));
             // There is none from then. A store that is about to sleep is left alone, and so is
-            // what is known of one that may be in its place: a share can lose the answer.
-            if !is_there.get() && self.stop.check().is_ok() {
+            // what is known of one that may be in its place: a share can lose the answer. A first
+            // one that was begun is known by its time as well.
+            let is_begun = blobs.join(self.of.mark(now_micros)).exists();
+            if !is_there.get() && !is_begun && self.stop.check().is_ok() {
                 let _ = self.note(now_micros, false);
             }
         }
@@ -440,7 +454,9 @@ impl Copying {
             (PowerState::Asleep.name(), i64::try_from(since).unwrap_or(i64::MAX)),
         )?;
 
-        let (files, damaged) = self.bring(&copy, blobs)?;
+        // One that goes by the time of another is not to be told from it.
+        let mark = (since == now).then(|| self.of.mark(now));
+        let (files, damaged) = self.bring(&copy, blobs, mark)?;
         self.stop.check()?;
         held.sync_all()?;
         if !still_named(held, partial) {
@@ -456,9 +472,14 @@ impl Copying {
         if let Some(folder) = self.to.parent() {
             sync_folder(folder);
         }
-        // It counts from here on. What is left over goes the next time, if it does not now.
-        let _ = fs::remove_file(blobs.join(self.of.mark()));
+        // It counts from here on. What is left over goes the next time, if it does not now. The
+        // marks have to be gone for good before the stick is: also another store's, which had
+        // nothing here yet.
+        for mark in marks(blobs) {
+            let _ = fs::remove_file(blobs.join(mark));
+        }
         let _ = self.tidy(&copy, blobs);
+        sync_folder(blobs);
         Ok(CopyMade {
             path: self.to.clone(),
             bytes: meta.len(),
@@ -522,8 +543,14 @@ impl Copying {
         })
     }
 
-    /// Brings the files of the blobs that the copy names: how many, and which could not be.
-    fn bring(&self, copy: &Connection, blobs: &Path) -> Result<(u64, Vec<PathBuf>), Error> {
+    /// Brings the files of the blobs that the copy names: how many, and which could not be. A first
+    /// copy gets this `mark` before.
+    fn bring(
+        &self,
+        copy: &Connection,
+        blobs: &Path,
+        mark: Option<String>,
+    ) -> Result<(u64, Vec<PathBuf>), Error> {
         let (mut files, mut damaged) = (0, Vec::new());
         // Not on the stack.
         let mut room = vec![0; 64 * 1024];
@@ -545,7 +572,16 @@ impl Copying {
                 blob::make_dir(blobs, &self.of.store)?;
                 not_led_away(blobs, &self.of.store)?;
                 if folder.is_none() && is_none(&self.to) {
-                    private(&blobs.join(self.of.mark()))?;
+                    if let Some(mark) = &mark {
+                        private(&blobs.join(mark))?;
+                        sync_folder(blobs);
+                    }
+                    // Of what comes now, nobody knows who knows only of those.
+                    let is_new =
+                        |name: &OsString| mark.as_ref().is_some_and(|mark| name == &**mark);
+                    for old in marks(blobs).filter(|name| !is_new(name)) {
+                        fs::remove_file(blobs.join(old))?;
+                    }
                     sync_folder(blobs);
                 }
                 let to = blobs.join(hashed_name(&did));
@@ -706,9 +742,23 @@ impl Copies {
         is_with(&self.store) || is_with(Path::new("/"))
     }
 
-    /// The name of an empty file among the blobs of a first copy that is not done yet.
-    fn mark(&self) -> String {
-        name_of_hash("begun-", &self.id)
+    /// The name of an empty file among the blobs of a first copy that is not done yet, and that
+    /// was begun at this time.
+    fn mark(&self, at: u64) -> String {
+        format!("{}-{at}", name_of_hash(MARK, &self.id))
+    }
+
+    /// Whether all that is in this folder of blobs is known to be of a first copy of this store that
+    /// was cut off. Not if this is the store as it was before that, from an older copy or on a spare
+    /// card: what was brought may be nowhere else by now.
+    fn has_begun(&self, blobs: &Path) -> bool {
+        let is_known = |mark: OsString| {
+            let at = mark.to_str().and_then(|mark| mark.rsplit_once('-'));
+            let at = at.and_then(|(_, at)| at.parse().ok());
+            at.is_some_and(|at| self.has_made(at) && mark == *self.mark(at))
+        };
+        let mut marks = marks(blobs).peekable();
+        marks.peek().is_some() && marks.all(is_known)
     }
 
     /// Whether this store knows of a copy that it has made at this time.

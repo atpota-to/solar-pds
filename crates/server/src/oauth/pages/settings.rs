@@ -611,8 +611,22 @@ fn switch_on(office: Office<'_>, who: &Let) -> Result<Came, Stop> {
     );
     if let Some(there) = identity::was_at(&now).filter(|_| !has_come) {
         says.push_str(&format!(
-            " It was at {there} in the meantime. If what you wrote there is not here, whoever runs \
-             this server can bring your public posts with `solarpds bring-posts`."
+            " It was at {there} for a time, by what its identity says. If what you wrote there is \
+             not here, whoever runs this server can bring your public posts with `solarpds \
+             bring-posts`."
+        ));
+    }
+    // A handle that was on its way has come with it, and somebody else may have that by now.
+    if let Some(named) = &now.seen.handle
+        && let app = office.app()
+        && app
+            .store()
+            .account_by_handle(named)?
+            .is_some_and(|other| other.did != did)
+    {
+        says.push_str(&format!(
+            " Your identity says {named}, and another account here has that name. Ask for another \
+             handle: until then nobody finds you by one."
         ));
     }
     Ok(Came::Made(says))

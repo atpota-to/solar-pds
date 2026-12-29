@@ -165,7 +165,16 @@ pub(crate) fn renamed(
         Ok(now) => now,
         Err(why) => return Ok(End::Stays(why)),
     };
-    is_free(settling, did, handle)?;
+    let has_it = {
+        let account = settling.place.store().account(did)?;
+        let here = account.and_then(|account| account.handle);
+        let there = now.state.as_ref().and_then(|state| state.handle());
+        [here.as_deref(), there].map(|name| name == Some(handle)) == [true; 2]
+    };
+    // It is not in the way of an account that has it that another asks for it as well.
+    if !has_it {
+        is_free(settling, did, handle)?;
+    }
     {
         let store = settling.place.store();
         is_at(&store, &now, address)?.map_err(Halt::Unfit)?;

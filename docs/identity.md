@@ -293,11 +293,13 @@ The page says which it is. If somebody else changed the DID, it also says how th
 typed. For a handle that leads nowhere yet it says which record is missing, where the command
 prints that and goes on.
 
-If the directory cannot be read, nothing is changed. If it was read, and then does not take the
-operation or does not show it yet, the page says that it is not done yet. The operation is kept,
-and pressing the same button again goes on with it. Another handle, or switching the account on,
-goes on with that one first, and is refused as long as it is on its way. So is the same handle
-for another account here. The log names the account and the command that takes it back.
+If the directory cannot be read, or says no to the operation when it is first sent, nothing is
+changed and nothing is kept, and the page says why. If its answer is lost, or it does not show
+the operation yet, or says no to one that was sent before, the page says that it is not done
+yet. The operation is then kept, and pressing the same button again goes on with it. Another
+handle, or switching the account on, goes on with that one first, and is refused as long as it
+is on its way. So is the same handle for another account here. The log names the account and the
+command that takes it back.
 
 ## a new DID
 

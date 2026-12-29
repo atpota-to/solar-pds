@@ -5,6 +5,7 @@
 //! How full the battery is, everybody is told. The other figures say more: see
 //! [`solarpds_store::readings`].
 
+use crate::moving::typed;
 use crate::{USAGE, open};
 use solarpds_store::{Account, Store};
 
@@ -79,7 +80,8 @@ pub fn say_if_nobody(store: &Store, path: &str, did: &str) {
     if is_only().unwrap_or(false) {
         println!(
             "nobody is the owner of this box, so Power and The box are shown to nobody. This names \
-             this account: solarpds owner {path} {did}"
+             this account: solarpds owner {} {did}",
+            typed(path)
         );
     }
 }

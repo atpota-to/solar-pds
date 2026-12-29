@@ -387,7 +387,14 @@ more about those with an operation on its way. Whoever reads is served meanwhile
 look grows with the database: at 1 to 2 MB a second, one of 100 MB takes one to two minutes on a
 card (estimated). The first start also writes the 16 MB file that is kept for a full card.
 
-The emulator's times say nothing about the board's.
+The card then goes back to the chip, and its account is changed in a browser, at
+[`/account/settings`](oauth.md#settings) (run): off and on, with the directory asked over TLS;
+another handle, whose operation the chip signs and the directory gets; another password, after
+which the old one is refused; and sign-in codes, each good once.
+
+The emulator's times say nothing about the board's. It has the chip's time go by at a pace of its
+own, and after two minutes of `live` the chip's clock was 46 seconds behind this computer's (run).
+Whether a board keeps time is for a board to say.
 
 When a name does not exist, the log says only that the lookup failed, since ESP-IDF gives no
 reason.
@@ -398,7 +405,7 @@ With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | 3,960,416 bytes, 48% of the 8,323,072 there is room for |
+| program in flash | 4,063,312 bytes, 49% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |
@@ -495,7 +502,7 @@ places, so do not use that card any more.
 | to do this | where |
 | --- | --- |
 | see who is signed in, sign an app out, make and revoke app passwords, download the posts | in a browser, at the server's `/account` |
-| a new password, another handle, the birth date, sign-in codes, the account off and on | in a browser, at [`/account/settings`](oauth.md#settings). On the chip none of it has been run, in the emulator either |
+| a new password, another handle, the birth date, sign-in codes, the account off and on | in a browser, at [`/account/settings`](oauth.md#settings). |
 | see the machine, its memory and everybody's last write | in a browser, at `/box`, for the owner of the box: the first account in the store, or the one that `solarpds owner` names |
 | make an account, bring one here, delete one, the first password or one for whoever lost theirs, another key, `renew` | with the card in a computer |
 | move an account to another server that fetches it by itself | not tried; with the card in a computer and `solarpds serve` there it is as in [moving.md](moving.md) |
@@ -653,6 +660,9 @@ The bar: under 60 mA, most writes under 2 seconds, and no damaged store after tw
    ./on_a_board.py time http://192.168.1.20 try
    ```
 
+   Its last line says how far the board's clock is from the computer's, at the beginning and at the
+   end. Have the computer ask a time server for its own.
+
 6. **Measure the current**, with a USB meter between the board and a plain charger. A computer's
    USB port keeps the chip awake, so `sleep` shows nothing there. Wait two minutes after the
    start and take the average of five, with nobody asking for anything. Do that for each of
@@ -687,4 +697,6 @@ step 7 say, the make of the card, and what `fsck.fat` says.
 - Whether Wi-Fi, the card and the outside RAM get in each other's way, and whether the card
   bears the chip's sleep.
 - Whether the card's clock and data pins are right.
+- Whether the chip keeps time between two answers of the time server. If it does not, sign-in codes
+  are refused and posts are dated wrongly. `on_a_board.py time` says how far it is off.
 

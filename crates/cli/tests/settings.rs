@@ -14,7 +14,8 @@
 mod common;
 mod upkeep;
 
-use solarpds_repo::plc;
+use solarpds_repo::plc::{self, State};
+use solarpds_store::{By, Seen, Signed};
 use solarpds_testkit::plc::{Answer, How};
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -235,7 +236,7 @@ fn an_account_is_switched_off_and_on_again_from_the_page() {
     scene.owner_does(&did, |now| *now = state);
     let says = visitor.made("on", "");
     assert!(
-        says.contains("It was at https://there.test in the meantime. If what"),
+        says.contains("It was at https://there.test for a time, by what its identity says."),
         "{says}"
     );
 
@@ -367,6 +368,66 @@ fn a_handle_on_its_way_is_not_nothing() {
         "{says}"
     );
     assert!(says.contains("has asked for eve.example.org"), "{says}");
+    is_now(&scene, &did, "ada.example.org");
+}
+
+/// Whoever has the machine can still give the name to another account by a program of their own,
+/// or the directory can have taken it before. The page says who is left without one.
+#[test]
+fn whoever_is_switched_on_without_a_handle_is_told() {
+    let scene = Scene::new("settings-without");
+    let [did, other] = scene.accounts(2).try_into().unwrap();
+    let server = scene.serve();
+    let visitor = Visitor::new(&scene, &server, &did);
+    stuck(&scene, &visitor, "ada.example.org");
+    let args = |did| ["plc", "change", "s.db", did, "--handle", "ada.example.org"];
+    scene.run(&args(&other)).stopped(&[
+        "has asked for the handle ada.example.org",
+        "`solarpds plc change` with `--close`",
+    ]);
+    let names = |state: &mut State| state.also_known_as = vec!["at://ada.example.org".into()];
+    scene.owner_does(&other, names);
+    scene.posts(How::Usual);
+    let their = Visitor::new(&scene, &server, &other);
+    their.made("off", "");
+    their.made("on", "");
+    is_now(&scene, &other, "ada.example.org");
+    visitor.made("off", "");
+    let says = visitor.made("on", "");
+    assert!(
+        says.contains("says ada.example.org, and another account here has that name"),
+        "{says}"
+    );
+    assert_eq!(handle(&scene, &did), None);
+}
+
+/// Two have asked for one name, and the first of them has it: that is what it hears, however
+/// long the other's operation stays where it is.
+#[test]
+fn whoever_has_the_handle_hears_so_while_another_still_asks_for_it() {
+    let scene = Scene::new("settings-has-it");
+    let [did, other] = scene.accounts(2).try_into().unwrap();
+    let server = scene.serve();
+    let visitor = Visitor::new(&scene, &server, &did);
+    stuck(&scene, &visitor, "ada.example.org");
+    // It was kept before anybody looked at what others had asked for.
+    let (store, log) = (scene.store(), scene.plc.log(&other));
+    let (seen, state) = Seen::checked(&other, &log).unwrap();
+    let mut state = state.unwrap();
+    state.also_known_as = vec!["at://ada.example.org".into()];
+    let prev = plc::cid(log.last().unwrap()).unwrap();
+    let ours = store.plc_rotation_key().unwrap();
+    let theirs = plc::sign(&state.operation(Some(&prev)), &ours).unwrap();
+    let theirs = Signed::checked(&log, &theirs).unwrap();
+    let before = store.before(&other).unwrap();
+    let by = By::PlcChange;
+    let kept = store.keep(&before, &seen, &theirs, by, &scene.plc.url, now());
+    kept.unwrap();
+    scene.posts(How::Usual);
+    for _ in 0..2 {
+        let says = visitor.made("handle", "ada.example.org");
+        assert_eq!(says, "Your handle is ada.example.org already.");
+    }
     is_now(&scene, &did, "ada.example.org");
 }
 

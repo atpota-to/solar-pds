@@ -561,6 +561,62 @@ fn a_first_copy_that_was_cut_off_is_gone_on_with() {
     assert_eq!(files(&stick), BTreeSet::from(has));
 }
 
+/// Those pictures may be nowhere else by now, if the store was lost along with that copy.
+#[test]
+fn a_first_copy_that_was_cut_off_is_not_gone_on_with_by_an_older_store() {
+    let (dir, store, stick) = begin("cut-off-older");
+    let other_stick = dir.file("other stick");
+    fs::create_dir(&other_stick).unwrap();
+    let in_the_way = stick.join(format!("s.db.blobs/{}/.incoming-copy", hashed(OTHER)));
+    fs::create_dir_all(&in_the_way).unwrap();
+    upload(&store, OTHER, b"\x89PNG one");
+    copy(&store, &stick, START).unwrap_err();
+    // This one knows of the first time, and not of the second.
+    copy(&store, &other_stick, START + 1).unwrap();
+    let new = upload(&store, DID, b"\x89PNG two");
+    copy(&store, &stick, START + 2).unwrap_err();
+    fs::remove_dir(&in_the_way).unwrap();
+    let has = files(&stick);
+    assert!(has.contains(&format!("s.db.blobs/{}/{new}", hashed(DID))));
+
+    let older = put_back(&dir, &other_stick);
+    match copy(&older, &stick, START + 3) {
+        Err(Error::BadFolder(why)) => assert!(why.contains("not this store's"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(files(&stick), has);
+    copy(&store, &stick, START + 4).unwrap();
+    assert!(!files(&stick).iter().any(|name| name.contains("begun")));
+}
+
+/// Another store that finds nothing yet but the mark has its copy there.
+#[test]
+fn a_mark_goes_with_the_first_copy_that_is_done() {
+    let (dir, store, stick) = begin("mark");
+    upload(&store, DID, b"\x89PNG one");
+    let in_the_way = stick.join(format!("s.db.blobs/{}/.incoming-copy", hashed(DID)));
+    fs::create_dir_all(&in_the_way).unwrap();
+    copy(&store, &stick, START).unwrap_err();
+    fs::remove_dir(&in_the_way).unwrap();
+    assert!(files(&stick).iter().any(|name| name.contains("begun")));
+
+    let theirs = dir.file("theirs");
+    fs::create_dir(&theirs).unwrap();
+    fs::set_permissions(&theirs, Permissions::from_mode(0o700)).unwrap();
+    let another = Store::open(&theirs.join("s.db")).unwrap();
+    another.create_account(OTHER, &key(), START).unwrap();
+    let theirs = upload(&another, OTHER, b"\x89PNG two");
+    copy(&another, &stick, START).unwrap();
+    // Somebody moves the file away, and not what belongs to it.
+    fs::remove_file(stick.join("s.db")).unwrap();
+    match copy(&store, &stick, START + 1) {
+        Err(Error::BadFolder(why)) => assert!(why.contains("not this store's"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    let has = format!("s.db.blobs/{}/{theirs}", hashed(OTHER));
+    assert_eq!(files(&stick), BTreeSet::from([has]));
+}
+
 /// `cp -r` and `rsync -a` leave links as they are, and one can lead from the copy into the store.
 #[test]
 fn a_copy_with_links_to_the_stores_own_files_is_refused() {

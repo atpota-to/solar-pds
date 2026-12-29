@@ -167,6 +167,15 @@ class Board:
         return wrong
 
 
+def ahead(tid):
+    """By how many seconds a server's clock is ahead of this computer's, by the name that it has
+    just given a record: the time in microseconds, with ten bits after it that say nothing."""
+    number = 0
+    for letter in tid:
+        number = number * 32 + "234567abcdefghijklmnopqrstuvwxyz".index(letter)
+    return (number >> 10) / 1e6 - time.time()
+
+
 def took(what, times):
     times = sorted(times)
     print(f"{what}: {len(times)}, half of them within {statistics.median(times):.2f} s, nine in "
@@ -182,11 +191,16 @@ def time_it(board, count):
         return time.monotonic() - begun
 
     board.sign_in()
+    board.write()
+    begun, first = time.time(), ahead(board.answered[-1]["rev"])
     took("posts", [measured(board.write) for _ in range(count)])
     took("posts with an image of 50 KB", [measured(lambda: board.write(50_000)) for _ in range(5)])
     took("posts with an image of 1 MB", [measured(lambda: board.write(1_000_000))])
     took("exports of the repo", [measured(
         lambda: board.ask(f"/xrpc/com.atproto.sync.getRepo?did={DID}"))])
+    board.write()
+    print(f"the board's clock is ahead of this computer's by {first:.1f} s after the first post, "
+          f"and by {ahead(board.answered[-1]['rev']):.1f} s {time.time() - begun:.0f} s later")
 
 
 def cuts(board, count):

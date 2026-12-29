@@ -37,8 +37,10 @@ Needs `run.py setup` and `run.py build` first, and builds what it compares with 
             for the time, has a relay read it, and an account that was made on this computer
             writes, with an app password and through an app that signs in with OAuth. What it
             asks of others goes over TLS. Then the card goes back to this computer as with
-            `card.py`, something is written there, and it returns to the chip. For this a
-            firmware is built that trusts the authority of the repository's tests as well.
+            `card.py`, something is written there, and it returns to the chip. There the account
+            is switched off and on in a browser, and given another handle, another password and
+            sign-in codes. For this a firmware is built that trusts the authority of the
+            repository's tests as well.
     clock   the server starts with a time server that does not know the time, then has one that
             is an hour behind, and then the right time. Nothing may be written before that.
     damaged the store on the card is damaged. Whoever reads is to be served all the same, and
@@ -58,11 +60,13 @@ Nothing here can reach the internet: see `run.py`.
 """
 
 import argparse
+import base64
 import concurrent.futures
 import contextlib
 import filecmp
 import functools
 import glob
+import hmac
 import html
 import io
 import itertools
@@ -1441,10 +1445,81 @@ def live():
             wrong.append("the repo is not what the chip sent of it")
     print("\n".join(wrong) or f"live: all {len(made)} records and {len(blobs)} blobs are in the "
           "store on the card, and it and the card's file system are whole")
-    return not wrong and home_and_back(card, settings, firmware, port, account, made, blobs)
+    return not wrong and home_and_back(card, settings, firmware, port, account, made, blobs, world)
 
 
-def home_and_back(card, settings, firmware, port, account, made, blobs):
+def code_at(key, step):
+    """What an authenticator app shows for a key in one of its steps of 30 seconds: RFC 6238."""
+    made = hmac.digest(base64.b32decode(key), struct.pack(">Q", step), "sha1")
+    from_there = struct.unpack_from(">I", made, made[-1] & 15)[0] & 0x7FFF_FFFF
+    return f"{from_there % 1_000_000:06}"
+
+
+def on_the_settings_page(page, account, connection, world, made):
+    """Changes all that whoever has an account can change in a browser. What is wrong is given
+    back, and `account` is as it is afterwards. `page` opens one with the password."""
+    path, wrong = "/account/settings", []
+
+    def value(said, name):
+        return re.search(rf'name="{name}"[^>]* value="([^"]*)"', said)[1]
+
+    def change(what, new="", **more):
+        said = page(path, ticket=value(page(path), "ticket"), do=what, new=new, **more)
+        if 'role="alert"' in said:
+            wrong.append(f"{what}: {re.sub('<[^>]*>', '', said.split('role="alert"')[1])[:300]}")
+        return said
+
+    def is_active():
+        return json.loads(connection.ask(
+            f"/xrpc/com.atproto.sync.getRepoStatus?did={account.did}")[2])["active"]
+
+    change("off")
+    if is_active():
+        wrong.append("the account is not off")
+    change("on")
+    if not is_active():
+        wrong.append("the account is not on again")
+    handle, before = f"alice.{HOSTNAME}", len(world.operations[account.did])
+    change("handle", handle)
+    operations = [one["operation"] for one in world.operations[account.did][before:]]
+    if [one["alsoKnownAs"] for one in operations] != [[f"at://{handle}"]]:
+        wrong.append(f"the directory was sent {operations}")
+    account.handle = handle
+    old, shown = account.password, change("password")
+    new = re.search(r'<b class="n">([^<]+)</b>', shown)[1]
+    page(path, ticket=value(shown, "ticket"), offer=value(shown, "offer"), do="count", new=new)
+    account.password = new
+
+    def is_let_in(**fields):
+        body = urllib.parse.urlencode({"handle": account.did, **fields}).encode()
+        return connection.ask("/account", f"Origin: https://{HOSTNAME}", method="POST", body=body,
+                              kind="application/x-www-form-urlencoded")[0] == 200
+
+    if is_let_in(password=old) or not is_let_in(password=new):
+        wrong.append("the new password does not count, or the old one still does")
+    shown = change("key")
+    key = re.search(r"<pre>([A-Z2-7 ]+)</pre>", shown)[1].replace(" ", "")
+    # The emulator has the chip's time go by at a pace of its own, so these go by what the chip has
+    # for the time, as the name of a new record says it.
+    session = Session(connection, account)
+    session.sign_in()
+    while True:
+        made.append(session.create(text="to know the time"))
+        there = time.time() + on_a_board.ahead(made[-1][0].rsplit("/", 1)[1])
+        if there % 30 < 15:
+            break
+        time.sleep(30 - there % 30)
+    step = int(there) // 30
+    page(path, ticket=value(shown, "ticket"), offer=value(shown, "offer"), do="codes",
+         new=code_at(key, step))
+    if is_let_in(password=new) or is_let_in(password=new, code=code_at(key, step)):
+        wrong.append("codes are not on, or the same one was good twice")
+    if not is_let_in(password=new, code=code_at(key, step + 1)):
+        wrong.append("the next code was not good")
+    return wrong
+
+
+def home_and_back(card, settings, firmware, port, account, made, blobs, world):
     """What whoever has a board does for want of a command line there. The card comes to this
     computer, a copy is made of it, `solarpds` does something with the store, and the card goes
     back with new settings."""
@@ -1509,14 +1584,20 @@ def home_and_back(card, settings, firmware, port, account, made, blobs):
                 made.append(session.create(text="after the card was at home"))
         else:
             wrong.append("no app password came from the page")
+        print("live: started again, after the pages:", *lows(board.said()))
+        wrong += on_the_settings_page(page, account, connection, world, made)
+        session = Session(connection, account)
+        session.sign_in()
+        made.append(session.create(text="with another handle and another password"))
         said = board.said()
-        print("live: started again, after the pages:", *lows(said))
+        print("live: after the page of the settings:", *lows(said))
     wrong += fell(said) + re.findall("^DONE: .*|^WRITES STAY.*", said, re.M)
     with finished(card):
         wrong += check_card(card, stopped=True)
         wrong += check_store(card, home + "-back", account, made, blobs)
     print("\n".join(wrong) or "live: the card was at home and is back: what was written there and "
-          f"since is on it, {len(made)} records in all")
+          f"since is on it, {len(made)} records in all. On the chip the account was switched off "
+          "and on, and was given another handle, another password and sign-in codes")
     return not wrong
 
 
