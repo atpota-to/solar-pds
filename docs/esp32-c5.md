@@ -305,14 +305,18 @@ written and synced, `fsck.fat` has to find nothing that does harm, and no file m
 the card that is free or another's. A card that takes no
 writes has to start as well, with every file to be read, and one that begins to refuse them while
 files are open has to go on giving all that was written, even if a file that takes most of the card
-is being emptied just then. @@files@@
+is being emptied just then. In the last full run 400 cards, each started up to 20
+times, went through 4,982 cuts, and in a longer one with the same code 2,800 cards went through
+35,413. Nothing was wrong in either.
 
 [`test_sqlite.c`](../firmware/esp32-c5/test_sqlite.c) puts SQLite on top of that, built with the
 chip's options. It writes, deletes and reads back posts under the same failures and cuts. Every
 post that was told to be written has to be there after the next start, and SQLite's longer check
 has to find nothing. After a cut the sector that was being written is sometimes one that cannot be
 read. The test also makes each sector of a store with seven posts unreadable in turn, without a
-cut. The store then has to stay shut, or to have all of the posts but the last. @@sqlite@@
+cut. The store then has to stay shut, or to have all of the posts but the last. In the last full run
+1,200 cards went through 6,864 cuts, and in a longer one 2,400 cards took 1.4 million posts and went
+through 14,268. No answered post was missing and no store was damaged.
 
 The first version of the journal failed the first of these tests within seconds, and so did the
 second once the test had been made harder. A third passed it and still lost posts that had been
