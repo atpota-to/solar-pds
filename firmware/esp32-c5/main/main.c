@@ -1,0 +1,123 @@
+// Starts the board: the card, then Rust, in a thread with a stack in the outside RAM.
+//
+// Nothing here or in Rust writes to the chip's own flash. While that is written the outside
+// RAM cannot be reached, and a thread whose stack is there would crash.
+
+#include <pthread.h>
+#include <stdio.h>
+#include <sys/time.h>
+
+#include "esp_freertos_hooks.h"
+#include "esp_heap_caps.h"
+#include "esp_pm.h"
+#include "esp_private/esp_clk.h"
+#include "esp_pthread.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#include "solarpds.h"
+
+// What the first thread of Rust gets. Every other thread says for itself what it needs.
+#define MAIN_STACK (256 * 1024)
+
+static void *run(void *unused)
+{
+    solarpds_main();
+    return NULL;
+}
+
+// How often the chip has had nothing to do.
+static volatile uint32_t idle;
+
+static bool count_idle(void)
+{
+    idle++;
+    return true;
+}
+
+void app_main(void)
+{
+    // For every thread made from here on: its stack is in the outside RAM.
+    esp_pthread_cfg_t threads = esp_pthread_get_default_config();
+    threads.stack_size = MAIN_STACK;
+    threads.stack_alloc_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    threads.inherit_cfg = true;
+    ESP_ERROR_CHECK(esp_pthread_set_cfg(&threads));
+
+    esp_register_freertos_idle_hook_for_cpu(count_idle, 0);
+
+    pthread_t thread;
+    ESP_ERROR_CHECK(solarpds_system_start());
+    if (solarpds_card_start() != ESP_OK || solarpds_volume_start() != ESP_OK
+        || solarpds_files_start(CARD) != ESP_OK) {
+        printf("DONE: failed, no card\n");
+    } else if (pthread_create(&thread, NULL, run, NULL) != 0) {
+        printf("DONE: failed, no thread\n");
+    } else {
+        return;
+    }
+    solarpds_restart();
+}
+
+void solarpds_restart(void)
+{
+    printf("starting again in ten seconds\n");
+    vTaskDelay(pdMS_TO_TICKS(10000));
+    esp_restart();
+}
+
+int solarpds_save_power(bool sleep)
+{
+    // What reaches the card or the radio keeps it at the speed that this needs.
+    const esp_pm_config_t config = {
+        .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .min_freq_mhz = esp_clk_xtal_freq() / 1000000,
+        .light_sleep_enable = sleep,
+    };
+    return esp_pm_configure(&config);
+}
+
+// The stack of a thread that has ended is given back when the chip has nothing else to do.
+// With a hundred connections a second that is not soon enough, and the stacks of threads
+// that are gone fill the outside RAM. So whoever starts one while little is left waits until
+// the chip has been idle twice, by when they have all been given back, or for a second. The
+// linker puts this in place of Rust's calls (`main/CMakeLists.txt`).
+#define ENOUGH (3 * 1024 * 1024)
+int __real_pthread_create(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+int __wrap_pthread_create(pthread_t *thread, const pthread_attr_t *attr, void *(*start)(void *),
+                          void *arg)
+{
+    uint32_t before = idle;
+    for (int waited = 0; waited < 1000; waited += 5) {
+        if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= ENOUGH || idle - before >= 2) {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    return __real_pthread_create(thread, attr, start, arg);
+}
+
+static void look(struct solarpds_heap *heap, uint32_t caps)
+{
+    heap->free = heap_caps_get_free_size(caps);
+    heap->lowest = heap_caps_get_minimum_free_size(caps);
+    heap->largest = heap_caps_get_largest_free_block(caps);
+}
+
+void solarpds_heap(struct solarpds_heap *on_chip, struct solarpds_heap *outside)
+{
+    look(on_chip, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    look(outside, MALLOC_CAP_SPIRAM);
+}
+
+uint32_t solarpds_stack_left(void)
+{
+    return uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
+}
+
+int solarpds_set_clock(int64_t unix_seconds)
+{
+    struct timeval now = {.tv_sec = unix_seconds};
+    return settimeofday(&now, NULL);
+}

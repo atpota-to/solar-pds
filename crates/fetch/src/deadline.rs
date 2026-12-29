@@ -17,11 +17,13 @@ pub(crate) fn timed_out() -> io::Error {
 }
 
 /// The time left until `deadline`, never nothing: an error once it has
-/// come, since the system takes a wait of nothing to mean for ever.
+/// come, since the system takes a wait of nothing to mean for ever. Nor less
+/// than a millisecond, which is nothing to ESP-IDF.
 pub(crate) fn left(deadline: Instant) -> io::Result<Duration> {
     deadline
         .checked_duration_since(Instant::now())
         .filter(|left| !left.is_zero())
+        .map(|left| left.max(Duration::from_millis(1)))
         .ok_or_else(timed_out)
 }
 

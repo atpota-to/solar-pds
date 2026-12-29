@@ -1,0 +1,689 @@
+<!-- What is known about running Solar PDS on an ESP32-C5, without Linux, and how each thing
+     is known. The firmware itself is in firmware/esp32-c5. -->
+
+# the ESP32-C5: Solar PDS without Linux
+
+> **Status, 29 December 2026.** No board has run any of this. It runs in Espressif's
+> emulator, which says whether the code is right and nothing about power, real speed or
+> what a real card does. There it serves an account: it learns the time, answers over
+> Wi-Fi, takes posts and images, lets an app sign in with OAuth, asks other servers over
+> TLS, and is asked by a relay. The store comes to the same CIDs and commits as on x86-64,
+> and has come through every stop in the middle of a write that was tried. What to do with
+> a real board is under [trying it on a board](#trying-it-on-a-board).
+
+The Linux version stays the main one. This is a second program around the same crates, in
+[`firmware/esp32-c5`](../firmware/esp32-c5), for boards with an ESP32-C5: one RISC-V core of
+240 MHz, 384 KB of RAM on the chip, 8 MB of outside RAM (PSRAM), 8 MB of flash or more,
+Wi-Fi, and a microSD card over SPI. It is meant for one account or a few. Under it is ESP-IDF,
+Espressif's framework, with FreeRTOS, a network stack and a FAT file system. Rust's
+standard library runs on top of that.
+
+Each finding below is marked with how it is known:
+
+- **run**: seen in the emulator, with the firmware in this repository;
+- **trial**: seen in the emulator, in small programs that were not kept;
+- **x86-64**: seen on a computer only;
+- **compiled**: built for the chip and never run;
+- **read**: taken from a document or from somebody else's source or measurement;
+- **estimated**: worked out, not seen.
+
+## building it and starting it
+
+```
+firmware/esp32-c5/run.py            # sets up, builds and boots
+firmware/esp32-c5/trials.py         # the card's file system, the store on it, what kills do to
+                                    # both, the server, a wrong clock, a damaged store, card.py
+firmware/esp32-c5/card.py           # moves a store to a card and back
+firmware/esp32-c5/on_a_board.py     # tries a real board
+```
+
+`run.py setup` gets ESP-IDF, its compiler and the emulator in the versions of
+[`versions.toml`](../firmware/esp32-c5/versions.toml), about 4 GB, and checks their hashes.
+It also has cargo get the crates, and is the only step that uses the internet: after it, a build
+in a network with nothing in it went through (run). If it is cut off, run it again. The emulator
+is started in a network of its own with nothing else in it, so what the firmware sends can reach
+nobody.
+
+The folder is a workspace of its own. Nothing in the root workspace depends on it, and the
+usual build and tests do not see it. CI does not build it.
+
+`trials.py live` builds a second firmware, in `build/tests-only`, which also trusts the
+certificate authority of the repository's tests. Its key is in the repository for all to
+use, so that one must never go on a board. `build/firmware.bin` does not have it.
+
+## the two boards
+
+`run.py --board` takes `t-dongle`, which it also takes if nothing is said, or `xiao`. Only
+the pins differ.
+
+| | LilyGO T-Dongle-C5 | Seeed XIAO ESP32-C5 |
+| --- | --- | --- |
+| chip | ESP32-C5HR8, 8 MB of PSRAM in it | ESP32-C5, 8 MB of PSRAM |
+| flash | 16 MB, of which 8 are used | 8 MB |
+| card: clock, MISO, MOSI, select | GPIO 6, 7, 2, 23 | GPIO 8, 9, 10, 25 |
+| where the card is | in the USB plug | on Seeed's Expansion Base, or wired by hand |
+| power | 5 V from USB-A, through a linear regulator | USB-C, or a battery |
+
+What is said of the T-Dongle is from [LilyGO's
+page](https://wiki.lilygo.cc/products/t-dongle-series/t-dongle-c5/) and its schematic V1.1
+of July 2026 (read). The two agree on the card's pins. The emulator looks at the pin that
+selects the card and at no other, so the rest of them have been tried nowhere.
+
+- The page's settings for Arduino call its PSRAM "OPI", which is octal. Espressif's
+  datasheet says that the one in this chip is quad, and ESP-IDF knows no other for the C5.
+- Its display listens on the card's clock and MOSI. The firmware holds the display's select
+  pin high, so that it takes nothing for its own, and puts out its light. It shows nothing.
+- The page puts the coloured LED on two of the card's pins, and the schematic on GPIO 4 and
+  5. If the page is right the LED will flicker with the card.
+- There is no connector for a battery. A linear regulator draws as much current at 5 V as
+  the board uses at 3.3 V, so the 21.7 mA in the table below would be about 110 mW there
+  (estimated). Many power banks switch themselves off at so little.
+- The card can only be taken out when the board is unplugged.
+
+**Cards.** One of 32 GB or less is sold with FAT32 on it, which is what is needed. Larger
+ones come with exFAT, and the firmware refuses it: it says "there is no FAT on it" and
+leaves the card as it was. Formatted as FAT32 they work as well: cards of 32, 64, 128, 256 and
+512 GB start, and the store's trial comes to the same result on one of 256 GB (run, with images). On
+Linux `lsblk` shows which device the card is, and `sudo mkfs.fat -F 32 /dev/sdX1` formats it, once it
+is not mounted. That deletes all that is on it. What a card is rated for hardly matters here, since
+SPI goes at 20 MHz, about 2.5 MB a second at best. What it does when the power goes matters
+more, and no label says that.
+
+## why this chip
+
+| | C5 | C6 | S3 |
+| --- | --- | --- | --- |
+| cores | one, 240 MHz, RISC-V | one, 160 MHz, RISC-V | two, 240 MHz, Xtensa |
+| outside RAM | yes | no | yes |
+| stock Rust builds for it | yes | yes | no |
+| connected and in light sleep, 2.4 GHz | 21.7 mA at 3.7 V, 80 mW | 22.4 mA at 3.7 V, 83 mW | 39.5 mA at 4.2 V, 166 mW |
+| the same, 5 GHz | 11.9 mA at 3.7 V, 44 mW | has no 5 GHz | has no 5 GHz |
+
+The first two rows are from ESP-IDF 6.1.1's own lists of what each chip has (read). The
+currents are one person's, taken on Seeed's boards with the same program on each, for about
+a minute a setting, with no card, no TLS and no outside RAM in use
+([limengdu/XIAO-Board-Comparison](https://github.com/limengdu/XIAO-Board-Comparison), read
+on 29 December). The milliwatts are current times voltage.
+
+The C6 is out because the store's trial took 2.5 MB of outside RAM at its highest, and the
+C6 can have none. The S3 has what it takes, and a second core. It needs Espressif's fork of
+the Rust compiler, which has not been tried with this code: see
+[targets.md](targets.md#building-for-xtensa-what-was-tried).
+
+## what had to be different
+
+**Which C library the headers belong to** (run). ESP-IDF 6 links picolibc. Its compiler,
+asked plainly, takes the headers of newlib, where `O_CREAT` is `0x200` and not `0x40`.
+SQLite built that way asks to open its journal, does not get one, and says "unable to open
+database file". The C code in Rust's crates therefore has to be built with
+`-specs=picolibc.specs`, as `run.py` does. Rust has the same trap on its side: without
+`--cfg espidf_picolibc` it builds, runs, and appends to files that it should have emptied
+(trial).
+
+**The file layer** (run). ESP-IDF's own layer over FAT gives every file the inode 0 and the
+mode 777, refuses to rename onto a file that is there, and cannot delete a file that is
+open. The store relies on all of those. [`main/files.c`](../firmware/esp32-c5/main/files.c)
+is a layer of ours over the same FAT library that:
+
+- gives each open file a number of its own and says that only its owner can read it;
+- lets several openings share one file, and lets an open file be deleted or replaced;
+- stores the `:` of a DID as another character, since FAT allows none in a name;
+- lengthens the database and its log by a megabyte at a time. FAT has no journal for its
+  tables, so the fewer writes to them the better;
+- says that the card does not answer (`ENODEV`) when a read fails for good. SQLite takes the
+  usual `EIO` for a sign that the database itself is damaged;
+- keeps in memory what it was told to write and the card then refused, reads it from there, and
+  writes it before anything new once the card takes writes again. SQLite counts on what it has
+  written before it asks for a sync, and FatFs by itself would read nothing more of the file.
+
+A file can have 2 GB at most, because ESP-IDF counts places in files in 32 bits. The store's
+database is one file. The pictures and videos are files of their own.
+
+**A journal under the file system** (run). FAT keeps its tables and folders in place and
+writes over them. In an earlier run of 100 rounds the sector that was being written when the
+card stopped was left as noise, and twice that ruined the file system, though never the store:
+once a folder was lost and once the sector that says how much is free. A rename onto a file
+that is there was two such writes, with no file under the name between them.
+[`main/volume.c`](../firmware/esp32-c5/main/volume.c) now holds back what FatFs writes to its
+tables and folders until the whole change is known. It writes the change to 16 sectors that
+FAT32 keeps in reserve before its tables, then where it belongs, and then marks it as done.
+If the power goes meanwhile the next start finishes the change, or finds it incomplete and
+leaves everything as it was. A sector that cannot be read after a cut is written first. If the
+card fails meanwhile, the change is finished before anything else is written, and one that
+failed before it was whole is taken back. A computer sees an ordinary FAT32 card.
+
+- It needs FAT32 with at least 32 reserved sectors, which is what formatting programs make.
+  Without them it says so in the log and goes on without a journal.
+- A computer may have the card between the cut and the next start, and knows nothing of the
+  change. So the journal also has a checksum of what each sector held before. The change is
+  finished if every sector has that or what it was to have. One may have neither, if it is
+  something that no computer would write: the sector that was being written when the power
+  went. If a computer has changed one of them, the board gives the change up, says so, and
+  leaves what the computer wrote. It does the same if the card's note of how much is free has
+  changed, and nothing of the change was in place yet or the odd sector may by now belong to
+  another file. The file system then has the small faults that a cut leaves on any FAT card,
+  for `fsck.fat` to clear up.
+- **After a cut, start the board once more before the card goes into a computer**, above all
+  before a program there repairs the file system. If the change was in place in part, such a
+  repair can give a file's room to another, and the board, which then finishes the change, gives
+  it back as well. That case is known and not solved (read, in the code).
+- FAT32 also notes how many clusters are free, and a cut can leave that wrong. After one the
+  board counts them again when it needs to know.
+
+**Finding a name in a large folder** (run). FatFs reads a folder from its beginning for each
+name that it looks for, and all images of an account are in one folder. With 2,000 of them one
+upload read about 6,800 sectors. 1 MB of the outside RAM now remembers sectors of folders and
+tables:
+
+| images of one account | sectors read for one upload | for one download, before its first byte |
+| --- | --- | --- |
+| 2,000 | 1 | 5 |
+| 5,000 | 58 | 15 |
+| 10,000 | 23,439 | 5,882 |
+
+Up to 5,000 images that is little. The last row would be 10 to 25 seconds for each upload on a
+real card (estimated, at half a millisecond to one for each sector). These were counted with
+the firmware's file system on a computer.
+
+**A log that ends in the middle of a sector** (run). SQLite is built here to take a sector that
+was being written when the power went for lost (`SQLITE_POWERSAFE_OVERWRITE=0`), so it ends each
+commit on a sector of its own. After a cut its log can end in the middle of one all the same, and
+SQLite would go on from there. A second cut just then could take the last answered post with it, which
+happened once in 1,000 cards of the test below. So at each start the board has SQLite put its log
+into the database and empty it before anything is written. If the card refuses that for a while,
+the file layer lets nobody else write to the log until it is done. Whoever signs in meanwhile gets
+an error.
+
+On a full card the database may have no room for what is in its log. The board then gives up some of
+the 16 MB that the store keeps for a full card. `trials.py full` has a card with 300 KB free and 3 MB
+in the log: writes opened, and a post was taken (run).
+
+That sector may also be one that the card gives an error for until it is written again, and SQLite
+then refuses to open the store. [`main/mend.c`](../firmware/esp32-c5/main/mend.c) writes zeros
+there, and only if nothing of a commit comes after it in the log. In 15 of 456 such cases it
+left the store as it was, because it could not tell: an earlier write that the card refused, or a log
+that was being written over from its beginning, had left whole commits there. The board
+then says so and starts again every ten seconds. `card.py copy` brings such a store to a computer.
+
+**The card's errors** (run). A read or write that fails is tried twice more. ESP-IDF's driver
+can report a write of several sectors as good when the card has refused one of them (read, in
+`sdmmc_write_sectors_dma`), so the firmware makes an error of what leads it there.
+
+**SQLite's locks** (run). There is no shared memory and there are no file locks. SQLite's
+own `unix-excl` keeps both inside the program and lets the program open the store several
+times. No other program can use the store meanwhile, and on the chip there is none.
+
+**Shortening a file** (run). FatFs gives a file's clusters back before it corrects the
+file's length in the folder. A cut between the two left the write-ahead log at 5 MB with
+clusters for 4 MB. The store was whole, and the file system was not. The layer now corrects
+the length first.
+
+**Threads** (run). Rust keeps what each thread has for itself in slots that ESP-IDF gives.
+When a thread ends ESP-IDF empties them before Rust has given back what it knows of the
+thread, and 156 bytes were lost each time: 104 on the chip and 52 outside. The server starts
+a thread for each connection, so about a thousand connections would have used up what is
+free on the chip. Built with `-Zhas-thread-local=yes`, Rust uses the compiler's own way of keeping
+such things, and nothing is lost.
+
+ESP-IDF gives back the stack of a thread that has ended when the chip is idle. A hundred
+connections a second left it no time for that, until there was no room for the next stack
+and connections were cut off. Whoever starts a thread now waits for up to a second while
+less than 3 MB of the outside RAM is free.
+
+**The shared crates.** `AtomicU64` became `AtomicU32` in two counters of the store, since
+the chip has no 64-bit atomics. `store::LONE`, true only on the chip, skips locking a blob's
+file, and has the server hear of writes through a queue in the program, since there are no
+Unix sockets. `store::give_up_room` is public, for the board to call at its start where Linux has
+commands that do. `store::hold_writes` is new: while it is on, the store takes no change to a repo.
+Only the board calls it, and it does nothing anywhere else. In `server/src/serve.rs` the threads of a
+connection share one socket through an `Arc`, where each had a copy of it made with
+`try_clone`, which ESP-IDF does not have. There and in `fetch/src/deadline.rs` no wait on a
+socket is shorter than a millisecond, since ESP-IDF rounds less down to nothing, which means
+to wait for ever. The listener also goes on after the error `NotConnected`. The interval and
+number of keepalive probes are not set on the chip, where the socket library cannot: they are
+ESP-IDF's own, nine probes 75 seconds apart.
+
+**What Linux has in files** (run). The crates read a few files that Linux keeps:
+the name servers in `/etc/resolv.conf`, and in `/proc` the time since the start, a number for
+this start, the machine's name and its memory.
+[`main/system.c`](../firmware/esp32-c5/main/system.c) answers those from what ESP-IDF knows.
+
+## the store on the card
+
+**The same result** (run). `trials.py same` imports a repo of 2,000 records, makes a second
+one with 200 commits of posts, changes, deletions and images, exports both and reads every
+record and blob back. It then makes an account with the other kind of signing key, which is one
+commit, opens the store again, has SQLite check it and exports the second repo once more. All ten lines
+that it says, with the revisions, commit CIDs and digests of everything read and exported,
+are what x86-64 says for the same input.
+
+**Stopped in the middle** (run). In each round the firmware is stopped while it writes. This
+computer then checks the card's file system, has SQLite check the database, reads every
+record and blob, and compares the last commit with what x86-64 has at that step. A step that
+the firmware said was written has to be there. The next round goes on from the same card,
+which was full of random bytes before the first.
+
+`trials.py damaged` puts noise into one page of the store, at three places in turn. The server
+says that the store is damaged, takes no writes, and goes on serving whoever reads (run). It
+says so only if SQLite finds the damage twice. If anything else keeps it from opening writes,
+such as a card that fails for a while, it tries again every minute.
+
+A card can come to take no more writes and still be readable. `trials.py refused` has a card that
+was in use refuse every write for 40 seconds from the start. The server answered whoever reads,
+refused every post, and took them once the card did and the store had been looked through (run).
+A store that comes fresh from a computer needs one write before it opens, so with such a card the
+board starts again every ten seconds and serves nobody.
+
+| how it was stopped | rounds | steps written | store wrong | file system wrong |
+| --- | --- | --- | --- | --- |
+| the emulator is killed | 100 | 278 | 0 | 0 |
+| the card stops between two sectors | 100 | 476 | 0 | 0 |
+| the same, and the sector it was at is noise, or partly new and the rest noise or erased; in some rounds it cannot be read until it is written again | 100 | 365 | 0 | 0 |
+| the card fails now and then, and the firmware goes on | 100 | 590 | 0 | 0 |
+
+`trials.py rename` goes through the operations that change a folder (renaming, deleting,
+shortening) and stops each after its first sector, its second, and so on to its end: 288
+stops, a third of them with the last sector as it was, a third with noise in it and a third with a
+part of it written. A name always had what it had before or what it was to have. Where a stop of
+the first kind left a whole change in the journal, a computer also wrote a file to a copy of the card
+before the next start, and the file was there afterwards. Of these 48 changes the board
+gave up 45.
+
+`trials.py posts` does the same to the running server while somebody posts over Wi-Fi. In
+50 cuts, a third of each kind, every one of the 540 posts and images that had been
+answered was in the store.
+
+**The file system by itself** (x86-64). The emulator is too slow for the rarer combinations,
+such as a card that fails once in the middle of a rename and loses its power a little later.
+`trials.py files` builds the firmware's file layer and journal for a computer, with the same
+FatFs, and [`test_files.c`](../firmware/esp32-c5/test_files.c) does things with it by chance: it
+opens, writes, reads, shortens, renames and deletes nine names in three folders, on cards that
+are nearly full or not. Commands to the card fail, and the power goes, as in the table above,
+sometimes again during the next start. After each start every file has to have what was last
+written and synced, `fsck.fat` has to find nothing that does harm, and no file may lead to a part of
+the card that is free or another's. A card that takes no
+writes has to start as well, with every file to be read, and one that begins to refuse them while
+files are open has to go on giving all that was written, even if a file that takes most of the card
+is being emptied just then. In the last full run 400 cards, each started up to 20
+times, went through 4,982 cuts, and in a longer one with the same code 2,800 cards went through
+35,413. Nothing was wrong in either.
+
+[`test_sqlite.c`](../firmware/esp32-c5/test_sqlite.c) puts SQLite on top of that, built with the
+chip's options. It writes, deletes and reads back posts under the same failures and cuts. Every
+post that was told to be written has to be there after the next start, and SQLite's longer check
+has to find nothing. After a cut the sector that was being written is sometimes one that cannot be
+read. The test also makes each sector of a store with seven posts unreadable in turn, without a
+cut. The store then has to stay shut, or to have all of the posts but the last. In the last full run
+1,200 cards went through 6,864 cuts, and in a longer one 2,400 cards took 1.4 million posts and went
+through 14,268. No answered post was missing and no store was damaged.
+
+The first version of the journal failed the first of these tests within seconds, and so did the
+second once the test had been made harder. A third passed it and still lost posts that had been
+answered, if the card had refused a write before: a reviewer's test found that, and the second test
+was written for it. The fourth passed both. If the card refused several writes to the journal in a
+row and the power went soon after, it could leave a file that led to free parts of the card, which
+the next image would then have been given as well. A reviewer found that, and the test looks for it
+since: it found it on 15 of 400 cards (x86-64). Two more reviews of the code found nothing wrong with the
+order in which changes are written, and lesser faults beside it. A file that was closed after an
+error, opened again and synced was called written when it was not yet. And while the card
+refused writes, to empty a very large file could keep every other file from being read. What was
+wrong with each has been put right. Each of these versions had a fault that its tests at the time did
+not show, so this one may have another.
+
+To see what these tests would notice, 36 protections in the two files were taken away, one at a
+time, and both tests run without each, on 300 cards by itself and 300 with SQLite (x86-64). Without 23
+of them something went wrong, for one of them on 3 cards only. Without the other 13 nothing did. Two
+of those cover for each other: without both, 3 of 300 cards had a file that led to a free part of the
+card. For the rest, either another part covers for them as well, or their case did not come up, and
+only reading the code speaks for them.
+
+None of this is a power cut. When the emulator is killed, everything that the firmware gave
+the card is on it, in order. A real card has a memory and a processor of its own. It may
+have said that data was written when it was not, or lose sectors next to the ones it was
+writing, which nothing here imitates. That is what the twenty cuts on a real board are for.
+
+## the server over Wi-Fi
+
+**Reading.** `trials.py serve` puts a store with two accounts on the card, starts the server
+on the chip and another on this computer with a copy of the same store, and asks both the
+same things. Both have writes closed.
+
+| what was asked | result (run) |
+| --- | --- |
+| 120 requests, one at a time: `describeServer`, `getRecord`, `listRecords`, `getRepo`, blobs, and wrong ones | every answer the same as Linux's |
+| the firehose from the beginning | 205 frames, 843,717 bytes, the same as Linux's |
+| 87 requests over 10 connections with 2 firehose readers, four times | every answer right |
+| 36 connections at once, for the 12 that there is room for | 16 were answered, one was told to come back later, and 19 were cut off; the next one is answered |
+| 200 connections one after another, after 200 others | all answered; 0 bytes on the chip and 3,604 outside did not come back |
+
+On the chip it allows 12 connections, 4 firehose readers, 2 exports and 2 answers from
+other services at once, 96 KB of stack for each connection's thread, and 512 KB for
+SQLite to keep pages in. On Linux those are higher. More connections than ESP-IDF has room
+for are cut off without an answer.
+
+**Writing, signing in and asking others.** `trials.py live` gives the chip an internet of its
+own: a time server, name servers, a PLC directory, a relay, an app and an app's back end, all
+on this computer and reached over TLS with certificates of the repository's tests (run):
+
+- it asks for the time, and answers nobody until it has it;
+- the relay is asked to read the server and reads the firehose from the beginning: 261 commits, those
+  that were there before and one for each change;
+- 30 posts of text with an app password. Each has the chip read 44 KB from the card and write
+  about 80 KB. Then two with images, of 20 KB and 900 KB;
+- an app signs in with OAuth, with PAR, PKCE and DPoP, posts, refreshes its session, and has
+  the server ask its back end for a timeline;
+- posts, timelines and exports from seven connections at once.
+
+Afterwards the card is read on this computer: every record and image that was answered is
+there, the export passes the repository's own checker, and the Linux server opens the store
+and gives the same answers.
+
+At each start the chip looks through the whole database, and opens writes only if SQLite finds
+nothing wrong with it. The log says `writes are open`, or `WRITES STAY CLOSED` and why, and
+repeats that every minute with the server's name, its address, the card's size and speed and the
+time. `/xrpc/_status` says whether they are open. The chip asks the directory about the accounts
+as well, for ten seconds at most, in case one has moved away, as `solarpds wake` does, and once
+more about those with an operation on its way. Whoever reads is served meanwhile. The
+look grows with the database: at 1 to 2 MB a second, one of 100 MB takes one to two minutes on a
+card (estimated). The first start also writes the 16 MB file that is kept for a full card.
+
+The emulator's times say nothing about the board's.
+
+When a name does not exist, the log says only that the lookup failed, since ESP-IDF gives no
+reason.
+
+## size and memory
+
+With the store and the server, as built for the T-Dongle (run):
+
+| | |
+| --- | --- |
+| program in flash | 3,960,416 bytes, 48% of the 8,323,072 there is room for |
+
+| free, in bytes | on the chip | largest piece of it | outside |
+| --- | --- | --- | --- |
+| at the start | 222,251 | 131,072 | 6,982,912 |
+| with Wi-Fi connected | 143,187 | 63,488 | 6,912,768 |
+| with the store open | 133,859 | 63,488 | 6,721,976 |
+
+| the least that was ever free, in bytes | on the chip | outside |
+| --- | --- | --- |
+| the store's trial, without Wi-Fi | 144,592 | 4,423,228 |
+| reading, one request at a time | 63,256 | 5,567,112 |
+| reading, 10 connections and 2 firehose readers | 55,368 | 4,140,288 |
+| reading, after 400 connections in quick succession | 55,368 | 3,049,884 |
+| writing with an app password | 55,884 | 5,102,220 |
+| after an app has signed in with OAuth, with TLS to its back end | 54,436 | 4,778,376 |
+| posts, timelines and exports from seven connections at once | 49,244 | 3,451,868 |
+
+These include the 64 KB on the chip that ESP-IDF is told to keep for the radio and for
+what the card's hardware reads into, and which the program's ordinary memory does not come
+from. The outside RAM of the third row is mostly stacks waiting to be given back.
+
+A real radio in a busy place may take more of the chip's memory than the emulator's does.
+Wi-Fi's code is left in the flash for that reason, which gave back 12 KB. That power can be
+saved at all, whether it is or not, costs 13 KB.
+
+The stacks of the program's threads are in the outside RAM. The emulator's outside RAM is
+as fast as the rest, which the real one is not.
+
+## living without a command line
+
+The board has no command line and no buttons that do anything. What `solarpds` does on Linux
+is done on a computer, with the card in it, and everyday things are done on the server's own
+pages. The computer needs `solarpds` from this repository, and Python.
+
+```sh
+solarpds create-account store.db …       # or move-in, as in moving.md
+firmware/esp32-c5/card.py put store.db /media/you/CARD
+firmware/esp32-c5/card.py set /media/you/CARD
+```
+
+`put` looks through the store, copies it and its images, reads all of it back from the card, and
+then moves the store on the computer into a folder with the date in its name. Nobody else can
+use the store meanwhile. `set` asks for the network, its password and the server's name, and
+writes `solarpds.txt`. `take` brings the store back for the next command, and `copy` makes a copy
+while it stays on the card. All of that has been done in turn with the emulator, on Linux (run):
+written on the chip, copied, taken home, written at home, given a new password, put back with
+settings that `set` wrote, and written on the chip again.
+[`test_card.py`](../firmware/esp32-c5/test_card.py) has 29 tests of what can go wrong on the way (run).
+No real card has been mounted for any of it.
+
+**Before you unplug the board to take the card out**, see that nobody is writing, and that the log or
+`/xrpc/_status` says that writes are open, or `WRITES STAY CLOSED`. To unplug it is a power cut like any
+other. If the power went at another moment, or you are not sure, put it back with the card in it, wait
+for that line, and unplug it then. Let no program repair the card before the board has started with it
+once more: it can damage files that were whole, for the reason given
+[above](#what-had-to-be-different).
+
+- Python 3.9 or later will do for `card.py`, if the SQLite in it is 3.37 or later. Debian 11's is
+  not. `run.py` and `trials.py` need Python 3.11.
+- On Linux the card has to be mounted with the option `utf8`. Desktops do that by themselves.
+  Without it the folders of the images, which are named after accounts, come out wrong, and
+  `card.py` stops.
+- An account can have about 10,900 images and videos on the card, which is what one FAT folder
+  has room for. `put` stops if there are more. The server does not count, and refuses the
+  10,921st as if the card were full (seen with the file system on a computer). Uploads get slow
+  before that: see [above](#what-had-to-be-different).
+- `take` leaves the store on the card in a folder `taken`, and the card needs room for both when
+  the store comes back with `put`. If it has none, `put` says so. Delete that folder first, once
+  you are sure of the store on the computer.
+
+**A store may only be in use in one place.** Two that both go on writing are two histories of
+one account, and relays and apps will refuse the second. `put` and `take` leave only one that
+`solarpds` or the board would open. The dated folder is a copy, with the accounts' keys in it:
+delete it, or keep it where nobody else can read it. It is asleep, and so is what `copy` makes:
+`solarpds` writes nothing in it before `solarpds wake`. **A board does not go by that.** It opens
+writes in whatever store is on its card, since nobody is there to type `wake`. So put such a copy
+on a card only if the store that it was made of is never used again; `put` says so when it is
+given one. What to do with a copy that has to be used is in
+[power.md](power.md#after-a-copy-is-put-back).
+
+If the database on the card is damaged, or a part of it cannot be read, `take` leaves it there, and
+`copy` brings what there is of it to the computer and says where it is and what is wrong. What
+could not be read is zeros in that copy. It is as it was on the card, so it is not asleep: go on with
+it only if the board never gets that card again. If the power went while the board was writing, let
+the board start once more with the card after you have made the copy, and try `take` again: it may
+have put right what the cut left.
+
+An image that cannot be read stops neither of the two: they name it, and the copy has zeros for what
+is missing. `take` leaves the card's own in the folder `taken`, where another try at reading it can be
+made until the next `put`. If the card gives all of a store and then refuses to have it moved aside,
+`take` keeps what it has brought, puts it to sleep and says where it is. The store is then in two
+places, so do not use that card any more.
+
+| to do this | where |
+| --- | --- |
+| see who is signed in, sign an app out, make and revoke app passwords, download the posts | in a browser, at the server's `/account` |
+| see the machine, its memory and everybody's last write | in a browser, at `/box`, for the account that `solarpds owner` names |
+| make an account, bring one here, delete one, a new password, another handle or key, `renew` | with the card in a computer |
+| move an account to another server that fetches it by itself | not tried; with the card in a computer and `solarpds serve` there it is as in [moving.md](moving.md) |
+| receive an account from another Solar PDS with `move-out` | the same |
+| another Wi-Fi network | `card.py set`, with the card in a computer |
+| another name for the server | not tried, and more than a setting, since the accounts' DIDs name the old one: see below |
+| a copy | `card.py copy`, with the card in a computer |
+
+While the card is away the server is, too. A relay reads on from where it was when the board
+is back.
+
+**Another name for the server.** `solarpds plc change store.db --hostname <new>` has the directory
+name the new one for each account, and first asks whether this server is to be found there. The board is
+off while its card is in the computer, so `solarpds serve` has to run on the computer for that, with
+whatever holds the public name passing the new one on to it. Then `put` the store back and set the
+name with `card.py set`. [moving.md](moving.md#another-name-or-another-handle) has the rest. None of
+this has been tried with a card.
+
+**The settings** are lines of the form `name = value` in `solarpds.txt`:
+
+| | |
+| --- | --- |
+| `job` | `serve`, which it is if nothing is said |
+| `ssid`, `password` | the Wi-Fi network, with WPA2 or WPA3 |
+| `hostname` | the server's public name, without `https://` |
+| `relays` | relays that are asked to read it, with spaces between; nobody is asked if it is not there |
+| `services` | other services that apps may be passed on to, as `did#service=https://…` |
+| `time_server` | `pool.ntp.org` if it is not there |
+| `trust_clock = yes` | opens writes although something in the store is dated later than now: see below |
+| `power` | `full`, `slower` or `sleep`: see [trying it on a board](#trying-it-on-a-board) |
+| `writes = closed` | takes no writes, whatever state the store is in |
+
+The rest of what `app/src` reads there is for the trials.
+
+**The time.** The chip has no clock that goes on without power. It asks a time server at every
+start, every 30 seconds until it is told, and every hour after that, and answers nobody before.
+The answer has to come from the server that was asked, and to that question. It may not be a time
+before this firmware was written, or the zero that a server sends that does not know. Once
+the clock has been set, a step of more than five minutes is taken only if a second answer says
+the same. None of that is a signature: whoever can change what comes over the network can still
+set the clock.
+
+If the clock is behind the newest commit, writes stay closed and the log says so. The server is
+then asked every minute, and writes open once the time is right. `trials.py clock` has seen that
+(run). A store that was once written with a clock far ahead would stay closed until that day:
+`solarpds renew` helps with the posts, and `trust_clock = yes` opens writes regardless.
+
+**The network.** If it is not there the board starts again every 40 seconds or so until it
+is. If it goes away later, the board joins again by itself. The board asks for an address with
+the name `solarpds`, which most routers show. Give it a fixed one there, for the machine that
+passes requests on.
+
+## what else is known
+
+| finding | how |
+| --- | --- |
+| Rust's files, threads and sockets work, and Wi-Fi connects with WPA2 | run |
+| Eight threads with stacks of 256 KB in the outside RAM run at once. Such a thread must not write to the chip's own flash | run; read |
+| `TcpStream::try_clone` fails with "not implemented" | trial |
+| `shutdown` from another thread ends a blocked read, with the error `NotConnected` | trial; run |
+| Sending to a Unix socket stops the firmware with a failed assertion if the network has not been started | run |
+| The network stack allows 10 sockets unless told otherwise, 16 connections counting those that are ending, and 6 that wait to be picked up. The firmware has 30, 40 and 16 | read; run |
+| It looks up four names at once, and a fifth fails. The server lets strangers have eight looked up, so the firmware has room for 16 | read |
+| lwIP takes any packet for the answer of a time server unless it is built to look, as the firmware is | read; run |
+| Checking an app password is one SHA-256, since the password is 80 random bits, so it needs no large memory | read |
+| The server's socket tests pass with stacks of 40 KB and overflow at 36 KB | x86-64 |
+| A database page of 512 bytes instead of 4,096 cuts what one post writes to the log from about 169 KB to 35 KB | x86-64 |
+| A post takes 60 to 160 ms of the processor. The chip has no hardware for secp256k1, which most accounts sign with | estimated |
+| Random numbers are only as good as they should be while the radio is on, so keys are to be made after Wi-Fi has started | read |
+| On revision 1.0 of the chip the outside RAM is not encrypted, even with flash encryption on. ESP-IDF warns of it at every start | run |
+
+## who can see what
+
+HTTPS stays outside the chip for now. Something that is always on holds the public name on
+port 443 and passes requests on to the board, over plain HTTP on the local network. Whoever
+runs that machine can read everything that goes through it, passwords and session tokens
+included. So can anyone who can listen on the network between the two. How to set one up is
+in [trying-it.md](trying-it.md), with the board's address where that has `127.0.0.1:583`.
+
+Whoever takes the card out has the accounts' signing keys. Nothing on it is encrypted.
+The name and password of the Wi-Fi network are on it as well, in `solarpds.txt`. A card that
+`take` has emptied still has the store in the folder `taken` until the next `put`. A `put` that
+stops half way clears away what it had copied, unless the card or the computer is gone by then: a
+file `solar.db.new` on a card has the keys as well. What is deleted from a card can often be read
+back.
+
+What the chip itself asks of others, the PLC directory, relays and apps' back ends, goes over
+TLS, with the certificate checked against Mozilla's list as it was when the firmware was built.
+
+## trying it on a board
+
+For a T-Dongle-C5 and a card with FAT32 on it: one of 32 GB or less as it is sold, or a larger one
+that has been [formatted for it](#the-two-boards). Nobody has done any of this yet. Use the
+made-up account of step 3, and none that you want to keep. If a step fails, the log is what
+says why.
+
+Steps 1, 3 and 8 need Linux, on a PC or an ARM machine, with about 5 GB of room. On Debian or
+Ubuntu, where Python is 3.11 or later:
+
+```sh
+sudo apt install git gcc cmake ninja-build python3-venv dosfstools mtools
+```
+
+`rustup` comes from [rustup.rs](https://rustup.rs). The four lines that put the finished firmware on
+the board can be run on a Mac or on Windows. Steps 5 and 7 need Python 3.9 and the folder `try` that
+step 3 makes, and have been tried on Linux only.
+
+The bar: under 60 mA, most writes under 2 seconds, and no damaged store after twenty cuts.
+
+1. **Put the firmware on it.** On Linux `firmware/esp32-c5/run.py setup build` makes
+   `firmware/esp32-c5/build/firmware.bin`. Do not use the one in `build/tests-only`. The four lines
+   below can be run on any computer with Python 3.10 or later, which `esptool` needs, in the folder
+   that has `firmware.bin`. The Python that comes with a Mac is older: get one from python.org or
+   Homebrew. PORT is what appears when the board
+   is plugged in: `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem…` on a Mac, `COM3` or so on Windows.
+   The third line keeps what LilyGO has put there, which takes some minutes, and the last writes
+   ours over it. In a new terminal the second line is needed again. On Windows it is
+   `board\Scripts\activate`, and the first is `python -m venv board`, with `pip install esptool
+   pyserial` after the second.
+
+   ```sh
+   python3 -m venv board && board/bin/pip install esptool pyserial
+   . board/bin/activate
+   esptool --port PORT read-flash 0 0x1000000 lilygo.bin
+   esptool --port PORT write-flash 0 firmware.bin
+   ```
+
+   If it does not connect, hold the BOOT button while plugging the board in. If Linux answers
+   `Permission denied`, run `sudo usermod -aG dialout $USER`, sign out and in again.
+2. **See it start without a card**, with `python -m serial.tools.miniterm PORT 115200`. It should
+   say `no card answers`, and start again every ten seconds. That much shows that the chip,
+   its outside RAM and the program get along. The screen stays dark.
+3. **Prepare the card**, on Linux, in this repository:
+
+   ```sh
+   cargo build --release -p solarpds
+   cd firmware/esp32-c5
+   ./on_a_board.py make try
+   ./card.py put try/solar.db /media/you/CARD
+   ./card.py set /media/you/CARD job=serve ssid password hostname=pds.test
+   ```
+
+   Take the card out properly, so that all of it is written.
+4. **Start it with the card**, and open the log as in step 2. What it says in the first seconds
+   is lost, since the port is there only once the board has power. Within two minutes there should
+   be a line with `SERVING`, the board's address, `writes are open`, and the card's size and speed,
+   which should be 20000 kHz. That line comes again every minute. If there is none, the log says why,
+   and in most cases the board starts over and over. If it says that `pool.ntp.org has not answered
+   yet`, the network lets nobody ask for the time: name another server with
+   `card.py set /media/you/CARD time_server=…`, such as the router, if it answers. If it says
+   `no card answers`, the pins in `main/card.c` are the first thing to doubt.
+5. **Time the writes**, with the address from the log:
+
+   ```sh
+   ./on_a_board.py time http://192.168.1.20 try
+   ```
+
+6. **Measure the current**, with a USB meter between the board and a plain charger. A computer's
+   USB port keeps the chip awake, so `sleep` shows nothing there. Wait two minutes after the
+   start and take the average of five, with nobody asking for anything. Do that for each of
+   `power=full`, `power=slower` and `power=sleep` (`card.py set`), and with 5 GHz as well as
+   2.4 GHz if your network has both. For `slower` and `sleep` repeat step 5: they may make writes
+   slower, or Wi-Fi or the card unreliable. That neither has been seen to work on a board is why
+   `full` is what you get if you choose nothing.
+7. **Pull the plug twenty times**, with the setting that you would use:
+
+   ```sh
+   ./on_a_board.py cuts http://192.168.1.20 try
+   ```
+
+   It writes until the board is gone, and when the board is back looks for every post and image
+   that had been answered. Pull at any moment, and put it back after a few seconds. Leave the card
+   in the board between the cuts. If only the network was gone and the board has not started again, it
+   says so and does not count that. If anything is missing it stops and says what.
+8. **Look at the card.** Start the board once more, wait for `writes are open`, unplug it, and with the
+   card in the computer but not mounted run `sudo fsck.fat -n /dev/sdX1`. Then mount it and run
+   `./card.py copy /media/you/CARD after`, which has SQLite look through the store and
+   checks every image.
+
+What is useful to have back: the log of one start, the three to six currents, what step 5 and
+step 7 say, the make of the card, and what `fsck.fat` says.
+
+## what only a board can tell
+
+- The current it draws, asleep and awake, with the card and the outside RAM in use. The
+  emulator does not model the chip's sleep.
+- How long a write takes on a real card, and how long a signature takes.
+- What a power cut does to a real card.
+- Whether Wi-Fi, the card and the outside RAM get in each other's way, and whether the card
+  bears the chip's sleep.
+- Whether the card's clock and data pins are right.
+

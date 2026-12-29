@@ -29,7 +29,9 @@ cuts out.
 > [`docs/spaces.md`](docs/spaces.md) and
 > [`docs/identity.md`](docs/identity.md) say what is built, how it is checked
 > and what it costs; [`docs/targets.md`](docs/targets.md) says where it builds
-> and how far it is from fitting an ESP32-S3.
+> and how far it is from fitting an ESP32-S3, and
+> [`docs/esp32-c5.md`](docs/esp32-c5.md) what runs of it on an ESP32-C5 without
+> Linux, so far in an emulator.
 > [`docs/trying-it.md`](docs/trying-it.md) has the steps for putting it on a
 > machine and trying it with the Bluesky app, followed so far in a closed
 > network and not on the internet.
@@ -57,6 +59,8 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/trying-it.md`](docs/trying-it.md) | The steps from an empty machine to an account in the Bluesky app and in an app that uses OAuth: the name and the certificate, the account, the service, the relay, and how to keep it running |
 | [`docs/moving.md`](docs/moving.md) | What to type to bring an account here, to go from one Solar PDS to another, to leave, and to have an account back after a machine has died or somebody has its key |
 | [`docs/targets.md`](docs/targets.md) | Where it builds and what was checked there: ARM under emulation, the static binaries and their size, the heap and stack the store needs at small cache sizes, and what the measurements say about an ESP32-S3 |
+| [`docs/esp32-c5.md`](docs/esp32-c5.md) | Solar PDS on a microcontroller, the ESP32-C5, without Linux: what has run in an emulator, what had to be different, how much memory it takes, and what only a board can tell |
+| [`firmware/esp32-c5`](firmware/esp32-c5) | That version: a small program in C and one in Rust around the same crates, and the script that sets up, builds and boots it in the emulator. The usual build does not touch it |
 | [`deploy/solarpds.service`](deploy/solarpds.service) | The systemd service that starts the server at boot and keeps it running |
 | [`tools/battery/`](tools/battery) | That helper, in Python, with its units for systemd, the script for others, and the stand-in for a station that it is tested against |
 | [`crates/`](crates) | The core, in four crates that need no operating system: `syntax`, `drisl`, `mst` and `repo`. `http`, which reads requests and writes responses, `lexicon`, which checks records, `oauth`, the rules of signing in to apps, and `space`, those of spaces, need none either. Then `store`, which puts repos in a SQLite file, `fetch`, which asks other servers, `server`, which answers requests, and `cli`, the `solarpds` command |

@@ -26,7 +26,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The largest blob that is taken in, in bytes. The reference PDS allows
 /// videos of 100 MB.
@@ -218,7 +218,7 @@ pub(crate) fn clear_stale(root: &Path, store: &Path) {
             }
             // A file that cannot be opened or locked is left as it is.
             if let Ok(open) = File::open(file.path())
-                && open.try_lock().is_ok()
+                && (crate::LONE || open.try_lock().is_ok())
             {
                 let _ = fs::remove_file(file.path());
             }
@@ -660,7 +660,7 @@ impl Store {
     /// that a slow upload can be read with nothing locked. Then
     /// [`Store::finish_blob`].
     pub fn begin_blob(&self, account: &Account) -> Result<Intake, BlobError> {
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        static COUNTER: AtomicU32 = AtomicU32::new(0);
         let dir = self.blob_dir(account);
         make_dir(&self.blob_root(), &self.path).map_err(Error::from)?;
         make_dir(&dir, &self.path).map_err(Error::from)?;
@@ -695,7 +695,9 @@ impl Store {
                 };
                 let scratch = Scratch { path, keep: false };
                 give(&file, &self.path);
-                file.lock().map_err(Error::from)?;
+                if !crate::LONE {
+                    file.lock().map_err(Error::from)?;
+                }
                 if still_named(&file, &scratch.path) || attempts >= 8 {
                     break (scratch, file);
                 }

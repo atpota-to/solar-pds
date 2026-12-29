@@ -81,7 +81,8 @@ fn ours(path: &Path) -> std::io::Result<Option<(File, u64)>> {
 }
 
 /// Gives up a [`STEP`] of the room, or what is left of it. Says whether there was any.
-fn give_up(store: &Path) -> bool {
+/// Where nobody can run a command, the server's program does this by itself at its start.
+pub fn give_up(store: &Path) -> bool {
     let path = beside(store);
     let Ok(Some((file, bytes @ 1..))) = ours(&path) else {
         return false;

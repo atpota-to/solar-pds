@@ -13,3 +13,7 @@
 /tests/oracles/*/node_modules
 /tests/vectors/*/node_modules
 __pycache__/
+# the firmware's build, and ESP-IDF with its tools
+/firmware/esp32-c5/build
+/firmware/esp32-c5/app/target
+/firmware/esp32-c5/.espressif

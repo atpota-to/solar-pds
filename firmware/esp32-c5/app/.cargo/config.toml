@@ -1,0 +1,21 @@
+# How the firmware's Rust is built. The settings for SQLite in the repository's own
+# `.cargo/config.toml` hold here as well, since cargo reads both.
+
+[build]
+target = "riscv32imac-esp-espidf"
+
+[target.riscv32imac-esp-espidf]
+rustflags = [
+    # ESP-IDF counts time in 64 bits, and its C library is picolibc. Rust cannot tell, and
+    # without the second it uses the wrong numbers for `O_CREAT`, `O_TRUNC` and `O_APPEND`:
+    # writing a file anew then adds to its end, and nothing says so.
+    "--cfg", "espidf_time64",
+    "--cfg", "espidf_picolibc",
+    # Values that each thread has for itself are kept by the compiler and not in the slots
+    # that `pthread_setspecific` gives. ESP-IDF empties those of a thread that ends before
+    # Rust has given back what it knows of the thread, and 156 bytes were lost each time.
+    "-Zhas-thread-local=yes",
+]
+
+[unstable]
+build-std = ["std", "panic_abort"]

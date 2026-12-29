@@ -17,6 +17,7 @@
 | 64-bit ARM Linux (Pi Zero 2 W, Pi 3, 4, 5) | yes | all but the reviewers', under emulation, on every change | static binary size; the core's heap |
 | 32-bit ARM Linux (ARMv7) | yes | all but the reviewers', under emulation, on every change | static binary size; the core's heap |
 | 32-bit RISC-V, no operating system (the ESP32-C3's kind of processor) | the core, the HTTP layer, and the rules of [OAuth](oauth.md) and of [spaces](spaces.md) | none | flash size of the first two |
+| ESP32-C5 (32-bit RISC-V), on ESP-IDF | the store and the server, in a program of their own | its own trials against x86-64, in Espressif's emulator, not in CI: see [esp32-c5.md](esp32-c5.md) | flash size and free memory |
 | ESP32-S3 (Xtensa) | no: tried, see below | none | nothing |
 
 ## ARM Linux
@@ -220,9 +221,10 @@ What is not known, in rough order of how much it could hurt:
 6. **Passwords.** The usual password hashes are built to need megabytes of
    RAM. The settings have to be chosen with the chip in mind.
 
-The RISC-V members of the ESP32 family build with stock Rust today. Whether
-one of them has the RAM for the store is a question per chip, and has not
-been looked at.
+The RISC-V members of the ESP32 family build with stock Rust today. One of
+them, the ESP32-C5, takes 8 MB of PSRAM, and the store and the server have
+since been tried on it in an emulator. [esp32-c5.md](esp32-c5.md) has what came
+of points 3, 5 and 6 there, and why it was taken before the S3.
 
 ### building for Xtensa: what was tried
 

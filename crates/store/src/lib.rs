@@ -55,11 +55,11 @@ pub use oauth::{
     OauthSession, PasswordShape, SessionId, password_shape,
 };
 pub use operation::{Before, By, Copied, Here, Maker, Operation, Then};
-pub use power::{Power, PowerState};
+pub use power::{Power, PowerState, hold_writes};
 pub use served::Served;
 pub use session::{AppPassword, MAX_APP_PASSWORDS, PasswordSessions, Refreshed, random};
 pub use settle::{Done, Settled};
-pub use spare::SPARE_BYTES;
+pub use spare::{SPARE_BYTES, give_up as give_up_room};
 pub use status::DEACTIVATED;
 pub use still::{NoWrites, RUN_MICROS, Why};
 pub use write::{
@@ -72,6 +72,8 @@ use solarpds_drisl::Cid;
 use solarpds_mst::BlockStore;
 use solarpds_syntax::Tid;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::sync::{Mutex, OnceLock};
 
 /// One account's repo, as the store knows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,6 +163,29 @@ fn rev_value(rev: Tid) -> Option<i64> {
     // only stored if some later revision exists to follow it.
     Tid::next(Some(rev), 0, 0)?;
     i64::try_from(rev.as_u64()).ok()
+}
+
+/// Whether there can be no other program than this one, as on a microcontroller: nobody else
+/// has the store open, and there are no locks on files and no Unix sockets.
+pub(crate) const LONE: bool = cfg!(target_os = "espidf");
+
+/// Where there is no other program: the bytes that a store would send to its socket, and the
+/// end at which the server hears them, until it has taken that.
+type Words = (SyncSender<u8>, Mutex<Option<Receiver<u8>>>);
+
+fn words() -> &'static Words {
+    static WORDS: OnceLock<Words> = OnceLock::new();
+    WORDS.get_or_init(|| {
+        // A few wait, as on a socket. Whoever has not heard those looks anyway.
+        let (say, hear) = mpsc::sync_channel(8);
+        (say, Mutex::new(Some(hear)))
+    })
+}
+
+/// Where the server hears of what is written to the store, if this program is the only one and
+/// there is no socket for that. The first who asks gets it.
+pub fn heard_here() -> Option<Receiver<u8>> {
+    LONE.then(|| words().1.lock().ok()?.take()).flatten()
 }
 
 /// Makes the store's file, if it is not there, its owner's alone to read and
@@ -404,6 +429,10 @@ impl Store {
     /// The same with another byte, for word that the server cannot see in the
     /// store. It is lost if the queue is full.
     pub(crate) fn say(&self, what: u8) {
+        if LONE {
+            let _ = words().0.try_send(what);
+            return;
+        }
         #[cfg(unix)]
         if let Ok(socket) = std::os::unix::net::UnixDatagram::unbound()
             && socket.set_nonblocking(true).is_ok()
