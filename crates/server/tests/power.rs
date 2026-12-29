@@ -2,8 +2,9 @@
 //! store as `solarpds wind-down`, `wake` and `power` set it: writes refused
 //! with 503 and when to come back while winding down or waking, before
 //! anything of them is read; signing in, revoking an app password and reading
-//! as ever; and the state told at /xrpc/_status. An account of which a copy is
-//! being taken somewhere else is told the same while the rest goes on.
+//! as ever; and the state and how full the battery is told at /xrpc/_status. An
+//! account of which a copy is being taken somewhere else is told the same while the
+//! rest goes on.
 
 #![allow(
     clippy::unwrap_used,
@@ -154,10 +155,13 @@ impl Server {
     }
 }
 
-/// When a battery stops being full says when the sun sets, and so where the box stands.
+/// What comes in from the sun says where the box stands, and stays the owner's. The time of
+/// a reading is by the clock of this machine, as the server's is.
 #[test]
-fn nobody_is_told_how_the_battery_is() {
+fn everybody_is_told_how_full_the_battery_is_and_nothing_else_of_it() {
     let server = start("power-battery");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let now = u64::try_from(now.as_millis()).unwrap() * 1_000;
     let reading = Reading {
         battery: Some(88),
         sun: Some(27_000),
@@ -166,10 +170,11 @@ fn nobody_is_told_how_the_battery_is() {
         zone: Some(3_600),
         measured_secs: None,
     };
-    server.owner.keep_reading(&reading, NOW).unwrap();
+    server.owner.keep_reading(&reading, now).unwrap();
+    let read_at = solarpds_repo::datetime(now);
     assert_eq!(
         server.get("_status").json,
-        json!({"state": "awake", "writes": true})
+        json!({"state": "awake", "writes": true, "battery": 88, "batteryReadAt": read_at})
     );
     for state in [
         PowerState::Thrifty,
@@ -184,9 +189,22 @@ fn nobody_is_told_how_the_battery_is() {
         assert_eq!(
             server.get("_status").json,
             json!({"state": state.name(), "writes": state.writes_open(),
-                   "since": "2027-01-15T08:00:00.000Z"})
+                   "since": "2027-01-15T08:00:00.000Z",
+                   "battery": 88, "batteryReadAt": read_at})
         );
     }
+    // Nothing of one from the day before yesterday, nor of one without a battery.
+    let status = |reading: &Reading, at| {
+        server.owner.keep_reading(reading, at).unwrap();
+        server.get("_status").json
+    };
+    let none = json!({"state": "awake", "writes": true, "since": "2027-01-15T08:00:00.000Z"});
+    assert_eq!(status(&reading, now - 2 * 86_400_000_000), none);
+    let plug = Reading {
+        battery: None,
+        ..reading
+    };
+    assert_eq!(status(&plug, now), none);
 }
 
 #[test]
@@ -203,11 +221,6 @@ fn writes_close_while_winding_down_and_waking() {
         .owner
         .set_power(PowerState::WindingDown, Some(7200), NOW)
         .unwrap();
-    let reading = Reading {
-        battery: Some(14),
-        ..Reading::default()
-    };
-    server.owner.keep_reading(&reading, NOW).unwrap();
     let refused = server.create("winding down");
     assert_eq!(
         (refused.status, refused.json["error"].as_str()),

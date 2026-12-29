@@ -9,10 +9,10 @@
 //! text given to the first is not a mistake to be found later: it does not
 //! compile. [`Html::fill`] is the two in turn.
 //!
-//! The frame is a bar at the top, with this server's name and how it is, and
-//! the places one can go to. For the owner of the box it has the battery as
-//! well, and a column with more of it. Nobody else is given any of that: see
-//! [`page`].
+//! The frame is a bar at the top, with this server's name, how it is and how full
+//! its battery is, and the places one can go to. For the owner of the box it has a
+//! column with more of that as well, and the time by their own clock. Nobody else is
+//! given either: see [`page`].
 
 use super::places::Let;
 use super::power::Said;
@@ -232,7 +232,8 @@ const HEADERS: [(&str, &str); 9] = [
 
 /// Who looks at a page.
 pub(super) enum Who<'a> {
-    /// Anybody: nothing on it may be of an account, or of the box.
+    /// Anybody: nothing on it may be of an account, or of the box but its state and how
+    /// full its battery is.
     Nobody,
     /// Somebody who has just shown who they are.
     Account(&'a Let),
@@ -247,18 +248,18 @@ pub(super) struct Frame<'a> {
     /// The address of the place that this is, which is marked among the others,
     /// or nothing if it is none of them.
     pub here: &'static str,
-    /// The power state, or `None` if it could not be read just now. The page is
-    /// shown all the same.
+    /// The power state and how full the battery is, or `None` if they could not be read
+    /// just now. The page is shown all the same.
     pub power: Option<&'a Power>,
     /// Whether the clock is known to be ahead, which closes writes too.
     pub ahead: bool,
     /// Who looks at it.
     pub who: Who<'a>,
-    /// The time, and what was read of the battery, for the owner.
+    /// The time, and for the owner what was read of the battery and the panel.
     pub now: &'a power::Now,
-    /// Whether it has the places one can go to, and the line at its foot. The page
-    /// that asks whether an app is let in has neither: nothing there leads away
-    /// from the question.
+    /// Whether it has the places one can go to, the line at its foot and how full the
+    /// battery is. The page that asks whether an app is let in has none of them: nothing
+    /// there leads away from the question.
     pub places: bool,
 }
 
@@ -266,7 +267,8 @@ pub(super) struct Frame<'a> {
 ///
 /// When the sun shines on the panel says where this server stands, and the zone does
 /// so too. So the figures in [`Frame::now`] are looked at here only if the owner of
-/// the box is the one who looks. The time is by UTC for everybody else.
+/// the box is the one who looks. The time is by UTC for everybody else. How full the
+/// battery is comes with [`Frame::power`], and is for all.
 ///
 /// Where there are places, a form can only be sent to this server. Where there are
 /// none, the answer to it sends the browser on to an app.
@@ -291,9 +293,9 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
         if frame.ahead || !power.state.writes_open() {
             html.put("<span>writes closed</span>");
         }
-    }
-    if owners {
-        power::bar(&mut html, frame.now);
+        if frame.places {
+            power::bar(&mut html, power, frame.now.micros);
+        }
     }
     let zone = frame.now.zone().filter(|_| owners);
     let wall = frame.now.wall(zone);
@@ -529,6 +531,9 @@ mod tests {
             retry_after: None,
             since_micros: 0,
             set_this_boot: false,
+            // Another charge than the owner's reading has, which is not to be the one that
+            // stands in the bar.
+            battery: Some((64, 1_798_292_100_000_000)),
         };
         let mut frame = Frame {
             origin: "https://pds.test",
@@ -565,15 +570,17 @@ mod tests {
     }
 
     #[test]
-    fn anybody_gets_a_page_with_ways_in_and_nothing_of_the_box() {
+    fn anybody_gets_a_page_with_ways_in_and_nothing_of_the_box_but_its_charge() {
         let page = drawn(Who::Nobody, &|_| {});
         let page = text(&page);
         assert!(page.contains("<title>A &lt;page&gt; (pds.test)</title>"));
         let (_, body) = page.split_once("</style></head><body>").unwrap();
+        let cells = "<b></b>".repeat(13) + &"<i></i>".repeat(7);
+        let meter = format!("<span class=\"m\" aria-hidden=\"true\">{cells}</span>");
         assert_eq!(
-            body,
-            "<header><a href=\"/\">pds.test</a><mark>awake</mark><time>Sat\u{a0}26\u{a0}Dec \
-             <strong>13:42</strong> UTC</time><a href=\"#places\">Places</a></header><main>\
+            body.replace(&meter, "[meter]"),
+            "<header><a href=\"/\">pds.test</a><mark>awake</mark>[meter]<span>battery \
+             64%</span><time>Sat\u{a0}26\u{a0}Dec <strong>13:42</strong> UTC</time><a href=\"#places\">Places</a></header><main>\
              <p>All of it.</p><footer>Solar PDS. This page: one request, no script, no \
              pictures, no cookies.</footer></main><nav id=\"places\"><h2>Places</h2>\
              <a href=\"https://pds.test/\">Front door</a>\
@@ -614,7 +621,7 @@ mod tests {
         for at in ["\"/power\"", "\"/box\""] {
             assert!(owners.contains(at) && !others.contains(at), "{at}");
         }
-        // The time of the readings is for the owner as well: it says the longitude.
+        // The clock on the wall is for the owner alone: how far it is from UTC says the longitude.
         assert!(owners.contains("<strong>14:42</strong> UTC+1</time>"));
         assert!(others.contains("<strong>13:42</strong> UTC</time>"));
     }
@@ -636,6 +643,7 @@ mod tests {
                 retry_after: None,
                 since_micros: 0,
                 set_this_boot: false,
+                battery: None,
             };
             let now = power::Now::at(0);
             let frame = Frame {
@@ -666,7 +674,7 @@ mod tests {
         assert_eq!(with, [HEADERS[0].1, "form-action 'self'"]);
         let (without, page) = policies(false);
         assert_eq!(without, [HEADERS[0].1]);
-        for part in ["<nav", "#places", "<footer>"] {
+        for part in ["<nav", "#places", "<footer>", "battery", "64%"] {
             assert!(!page.contains(part), "{part}");
         }
     }
@@ -757,6 +765,7 @@ mod tests {
                 retry_after: None,
                 since_micros: 0,
                 set_this_boot: false,
+                battery: None,
             };
             let mut html = Html::new();
             closed(&mut html, &power, ahead);
@@ -780,6 +789,7 @@ mod tests {
             retry_after: None,
             since_micros: 0,
             set_this_boot: false,
+            battery: None,
         };
         let mut html = Html::new();
         closed(&mut html, &power, false);

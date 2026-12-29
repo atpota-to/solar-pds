@@ -481,13 +481,24 @@ fn a_wrong_password_makes_none_and_shows_nothing_of_the_account() {
     store.set_owner(Some(&account)).unwrap();
     let reading = solarpds_store::readings::Reading {
         battery: Some(65),
+        // Three digits in a row are in no time of the day, and there is one on the page.
+        draw: Some(191_000),
+        zone: Some(5_400),
         ..Default::default()
     };
     store.keep_reading(&reading, now() * 1_000_000).unwrap();
     let page = make(&server, "watch", "aaaaa-bbbbb-ccccc-ddddd");
     assert_eq!(page.status, 400);
     let text = body(&page);
-    for said in ["ticket", "phone", DID, "%", "Signed in as", "/power"] {
+    for said in [
+        "ticket",
+        "phone",
+        DID,
+        "Signed in as",
+        "/power",
+        "191",
+        "UTC+",
+    ] {
         assert!(!text.contains(said), "{said}: {text}");
     }
     assert!(text.contains("<strong>No app password was made.</strong> That is not this"));
@@ -597,7 +608,8 @@ fn a_browser_is_shown_the_front_door_and_a_program_the_old_two_lines() {
         Some("text/html; charset=utf-8")
     );
     let page = body(&door);
-    assert!(page.contains("<h1>pds.test</h1><p>A personal data server for atproto.</p>"));
+    let usual = "<h1>pds.test</h1><p dir=\"auto\">A personal data server for atproto.</p>";
+    assert!(page.contains(usual), "{page}");
     // Nobody has said how it is yet, so there is no date.
     assert!(page.contains("This server is <mark>awake</mark>. Writes are open."));
     // Who has an account here is not for the front door to say.
@@ -623,6 +635,42 @@ fn a_browser_is_shown_the_front_door_and_a_program_the_old_two_lines() {
         page.contains(&format!(", {} UTC.", &since[11..16])),
         "{since}"
     );
+}
+
+/// Whoever runs the server says what it is in their own words, and a server that runs shows
+/// them from the next page on.
+#[test]
+fn the_front_door_has_the_line_that_it_is_given_and_no_other_open_page_has() {
+    let server = start("places-line");
+    let store = server.store();
+    let line = "Runs on <b>sun</b> & a \"battery\", in Ada's garden.";
+    let kept = "Runs on &lt;b&gt;sun&lt;/b&gt; &amp; a &quot;battery&quot;, in Ada&#39;s garden.";
+    store.set_front_line(Some(line)).unwrap();
+    let page = body(&open(&server, "/"));
+    let there = format!("<h1>pds.test</h1><p dir=\"auto\">{kept}</p><h2>Right now</h2>");
+    assert!(page.contains(&there), "{page}");
+    assert!(!page.contains("A personal data server"), "{page}");
+    // Nor a program that asks for the same address, nor whoever is asked for a password.
+    let plain = request(&server, "GET", "/", "", "").text().to_owned();
+    assert!(plain.starts_with("This is an atproto personal data server."));
+    for path in ["/account", "/nothing/there"] {
+        assert!(!body(&open(&server, path)).contains("garden"), "{path}");
+    }
+
+    let usual = "\"auto\">A personal data server for atproto.</p>";
+    // A line that cannot be read does not keep the door shut, nor stand there as nothing.
+    let conn = rusqlite::Connection::open(&server.path).unwrap();
+    conn.execute_batch("ALTER TABLE secret RENAME TO elsewhere")
+        .unwrap();
+    let door = open(&server, "/");
+    assert_eq!(door.status, 200);
+    assert!(body(&door).contains(usual), "{}", body(&door));
+    conn.execute_batch("ALTER TABLE elsewhere RENAME TO secret")
+        .unwrap();
+    assert!(body(&open(&server, "/")).contains("garden"));
+
+    store.set_front_line(None).unwrap();
+    assert!(body(&open(&server, "/")).contains(usual));
 }
 
 #[test]

@@ -251,7 +251,10 @@ fn a_store_from_before_comes_up_with_its_state_and_no_reading() {
     old_versions::back_to(&conn, 14);
     drop(conn);
     let store = Store::open_existing(&dir.file("s.db")).unwrap();
-    assert_eq!(store.power().unwrap(), before);
+    let after = store.power().unwrap();
+    assert_eq!((before.battery, after.battery), (Some((64, at(0))), None));
+    let state = |power: solarpds_store::Power| (power.state, power.since_micros);
+    assert_eq!(state(after), state(before));
     // It had how full the battery was, and not when that was read, so it is no reading.
     assert_eq!(store.last_reading().unwrap(), None);
     assert_eq!((all(&store, false), all(&store, true)), (vec![], vec![]));

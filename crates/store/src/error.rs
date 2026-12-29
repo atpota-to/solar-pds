@@ -57,6 +57,9 @@ pub enum Error {
     /// A name that is empty, longer than 64 characters, or holds a control
     /// character.
     BadName,
+    /// A line for the front page that is empty, too long, or has a character in it that
+    /// cannot be seen.
+    BadLine,
     /// What was to be kept is longer than the store keeps.
     TooLong,
     /// The bytes given are not a key of the kind that was to be kept.
@@ -212,6 +215,11 @@ impl fmt::Display for Error {
             Error::BadName => {
                 f.write_str("a name must be 1 to 64 characters, none of them control characters")
             }
+            Error::BadLine => f.write_str(
+                "a line for the front page has 1 to 300 characters, and none that cannot be seen: \
+                 no line break, and not what joins some emoji into one. `solarpds front-page \
+                 <store> --default` brings back the usual one",
+            ),
             Error::TooLong => f.write_str("that is too long to keep"),
             Error::BadKey => f.write_str("the bytes given are not a P-256 key"),
             Error::NameTaken(name) => write!(f, "the account already has one named {name:?}"),
@@ -223,9 +231,9 @@ impl fmt::Display for Error {
             Error::Busy => f.write_str(
                 "the write-ahead log is in use by a reader or writer, and could not be emptied",
             ),
-            Error::WritesClosed => f.write_str(
-                "writes are closed for want of power: `solarpds wake <store>` opens them",
-            ),
+            Error::WritesClosed => {
+                f.write_str("writes are closed: `solarpds wake <store>` opens them")
+            }
             Error::NoWrites(no) => write!(f, "{no}"),
             Error::Behind => f.write_str(
                 "what was read of the DID is older than what this store has seen of it: the PLC \

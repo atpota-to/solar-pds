@@ -1,8 +1,8 @@
 //! The `owner` command: names the account whose pages show how the box is, or says
 //! which one that is.
 //!
-//! Nobody is until this has been run. The figures say more than how full a battery is:
-//! see [`solarpds_store::readings`].
+//! Nobody is until this has been run. How full the battery is, everybody is told. The other
+//! figures say more: see [`solarpds_store::readings`].
 
 use crate::{USAGE, open};
 use solarpds_store::Account;
@@ -36,8 +36,8 @@ pub fn owner(args: &[String]) -> Result<(), String> {
     println!("{} is the owner of this box", named(&owner));
     if change.is_some() {
         println!(
-            "whoever signs in to its account page is shown Power and The box as well. They show \
-             when the sun shines on the panel, and so about where the box stands"
+            "whoever signs in to its account page is shown Power and The box as well: hour by \
+             hour what is drawn and what comes in, how the machine is, and who has an account here"
         );
     }
     Ok(())

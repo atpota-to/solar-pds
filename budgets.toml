@@ -126,9 +126,11 @@ riscv32_with_http_flash_bytes = 183000
 # (research/what-the-reference-has.md) added 12,928, with what the reviews of them
 # had changed, and no crate; no thread and no timer came with them either. Measured:
 # 3,733,960, at f9eb882. That nobody waits any more while what the server writes by
-# itself waits for another program (docs/server.md) added 4,608. Measured: 3,738,568,
-# with 1,432 left under the ceiling. The plan's ceiling is 6 MB.
-aarch64_static_bytes = 3740000
+# itself waits for another program (docs/server.md) added 4,608. Measured: 3,738,568.
+# How full the battery is, told to everybody, and a line for the front page that whoever
+# runs the server writes added 2,304, with no crate, no thread and no timer. Measured:
+# 3,740,872. The ceiling went up once for it, from 3,740,000. The plan's ceiling is 6 MB.
+aarch64_static_bytes = 3742000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of

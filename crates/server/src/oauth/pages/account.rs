@@ -95,7 +95,7 @@ fn shown(office: Office<'_>, store: &Store, who: &Let) -> Result<Response, Stop>
     // Whoever is alone here is most likely whose box it is, and may not know that there
     // is more to see.
     if store.owner()?.is_none() && only_account(store)?.is_some() {
-        html.put("<h2>Power</h2><p>This server can show its owner what it draws, and how full its battery is, if it has one. Nobody is named as the owner. Whoever runs it types:</p>");
+        html.put("<h2>Power</h2><p>This server can show its owner what it draws, hour by hour, and how the machine is. Nobody is named as the owner. Whoever runs it types:</p>");
         named_by(&mut html, me);
     }
     go(&mut html, "/account", who, |_| {});

@@ -369,6 +369,23 @@ sudo -u solarpds solarpds owner /var/lib/solarpds/store.db pds.example.com
 The box has how the machine and the server are, and who has an account here. Power says
 that nothing has been read yet, until something [reads a battery](battery.md).
 
+## the front page
+
+Whoever opens the server's address in a browser sees its name, and under that "A personal
+data server for atproto." That is true whatever it runs on. To say what yours is, give it a
+line of your own:
+
+```sh
+sudo -u solarpds solarpds front-page /var/lib/solarpds/store.db 'In a cupboard under the stairs. It runs on the sun.'
+```
+
+It is there from the next time that the page is loaded. Up to 300 characters, as plain text:
+an address in it is no link. It cannot begin with a hyphen. With an apostrophe in it, put it in
+double quotation marks, and leave out `"`, `$`, `` ` ``, `\` and `!`, which a shell takes for
+more than themselves there. The command says back what stands. Without the line it only says
+that, and with `--default` in its place the usual one is back. The box shows it too, in the
+command that changes it.
+
 ## keeping it running
 
 The comments in [`deploy/solarpds.service`](../deploy/solarpds.service) say what
@@ -446,6 +463,8 @@ opens as little as can be.
   timer, need nothing more in either: both shut and open with the server, so that
   nothing is written while the store is copied. After going back to a program from
   before 26 December 2026, stop the helper as well: that program refuses each reading.
+  Since 29 December 2026 how full the battery is stands on the front page, for everybody:
+  [what that tells](power.md#who-sees-them).
 - **Pictures on another disk.** `/var/lib/solarpds/store.db.blobs` can be a link
   to a folder there. The service may write in its own folder only, so the other
   has to be named: `sudo systemctl edit solarpds`, and under `[Service]`
@@ -539,7 +558,9 @@ Every block of commands on this page was run, in this order, by a script that
 reads them from the page. The three which are not for everybody, putting the
 owner right, an update and going back from it, were run by hand. The one that names
 whose box it is came a day later, and was run on [another machine like
-it](battery.md#how-it-is-checked).
+it](battery.md#how-it-is-checked). Two came later still: the one with `announce`, on 28
+December 2026, and the one with `front-page`, on 29 December. Both commands have been run, but
+not on such a machine and not beside a server that systemd had started.
 
 What can go wrong was brought about as well:
 
