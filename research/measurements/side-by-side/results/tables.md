@@ -23,6 +23,61 @@ After the plus sign is what runs beside the server: MinIO, or PostgreSQL. The ot
 columns have it included: about 490 of vlpds's 1,316 wake-ups are MinIO's, and half
 of Tranquil's 41 are PostgreSQL's. A wake-up is a context switch of any thread.
 
+### Left alone for longer
+
+| server | processor, ms a second | wake-ups a second | processor with four readers that ping, ms a second | its lowest and highest minute | wake-ups a second then |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Solar PDS** | 0.00 | 0.00 | 0.02 | 0.02 to 0.03 | 0.14 |
+| reference 0.7.3 | 0.81 | 1.34 | 1.18 | 0.83 to 3.55 | 1.72 |
+| zds 0.31.12 | 0.10 | 0.40 | 0.11 | 0.10 to 0.14 | 0.94 |
+| Cocoon 0.17.1 | 0.54 | 10.1 | 0.65 | 0.55 to 0.76 | 16.1 |
+| Cocoon, full sync | 0.48 | 8.15 | 0.67 | 0.62 to 0.73 | 15.5 |
+| vlpds 1.5.1 | 20.4 | 838 | 19.9 | 18.2 to 22.4 | 636 |
+| Tranquil 0.10.0, Postgres | 2.26 | 32.5 | 2.63 | 2.14 to 3.36 | 34.8 |
+| Tranquil 0.10.0, own store | 0.74 | 15.2 | 0.82 | 0.78 to 0.87 | 15.3 |
+| rsky 1.16.0 | 0.55 | 8.41 | 0.58 | 0.55 to 0.62 | 8.58 |
+| atproto-crates 0.16.0-rc.2 | 0.34 | 8.57 | 0.39 | 0.36 to 0.44 | 8.66 |
+| Pegasus 95bb2c2 | 0.42 | 20.0 | 0.46 | 0.43 to 0.50 | 20.1 |
+| pds.js 2.5.2 | 0.02 | 0.13 | 0.10 | 0.06 to 0.44 | 0.38 |
+| rustproto 0.4.0 | 0.65 | 2.25 | 2.03 | 1.91 to 2.25 | 6.83 |
+| millipds faf0c36 | 0.00 | 0.00 | 0.02 | 0.02 to 0.03 | 0.13 |
+
+Measured on 29 December, all fourteen at once on the same two processors, once each.
+The first two columns are fifteen minutes with one silent reader of the firehose,
+begun three minutes after the last request. The others are ten minutes with four
+readers that each ping the server every thirty seconds, as Bluesky's relay does, two
+minutes after a fresh start and three seconds of reading, so the pings are not the
+only difference. MinIO and PostgreSQL are included. Ten milliseconds a second would be
+one per cent of a processor. millipds did not answer the pings.
+
+### Processor time for a request that comes by itself, ms
+
+| server | a record | 100 posts | a record with its proof | the session | 1 MB picture | upload of 1 MB | a post | a timeline |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **Solar PDS** | 0.25 | 0.53 | 0.52 | 0.28 | 1.05 | 3.58 | 2.35 | 0.69 |
+| reference 0.7.3 | 4.16 | 14.2 | 14.8 | 2.78 | 13.5 | 13.6 | 28.7 | 8.12 |
+| zds 0.31.12 | 0.57 | 0.79 | 0.48 | 0.57 | 0.67 | 1.89 | 1.61 | 0.88 |
+| Cocoon 0.17.1 | 0.49 | 0.67 | 1.01 | 0.57 | 1.40 | 5.79 | 2.81 | - |
+| Cocoon, full sync | 0.55 | 0.69 | 1.44 | 0.63 | 1.42 | 4.59 | 2.54 | - |
+| vlpds 1.5.1 | lost in the rest | 5.91 | lost in the rest | lost in the rest | 1.00 | 8.51 | 3.57 | 0.60 |
+| Tranquil 0.10.0, Postgres | 1.60 | 2.75 | 3.71 | 2.35 | 2.08 | 8.23 | 21.5 | - |
+| Tranquil 0.10.0, own store | 0.77 | 1.96 | 1.52 | 1.02 | 1.23 | 5.73 | 26.6 | - |
+| rsky 1.16.0 | 0.95 | 40.2 | 2.51 | 0.90 | 11.3 | 9.12 | 13.4 | - |
+| atproto-crates 0.16.0-rc.2 | 1.56 | 13.5 | 6.38 | 1.13 | 2.45 | 5.69 | 11.7 | - |
+| Pegasus 95bb2c2 | 1.62 | 2.83 | 3.14 | 1.58 | 7.64 | 11.9 | 7.79 | - |
+| pds.js 2.5.2 | 1.19 | 3.17 | 139 | 1.43 | 7.87 | 8.99 | 10.6 | 6.83 |
+| rustproto 0.4.0 | 2.05 | 2.16 | 148 | 2.83 | 2.44 | 5.24 | 167 | - |
+| millipds faf0c36 | 1.11 | 2.73 | 2.52 | 1.25 | 3.43 | 7.30 | 5.47 | 2.26 |
+
+From the first of the two runs of 29 December: one client, half a second between two
+requests, and up to three servers busy at a time, but for the first half-minute, when
+Solar PDS, zds and Cocoon were asked while the others were still starting. What the
+server uses at rest in that time is taken out. At vlpds that is ten milliseconds for
+each request, more than some of them cost, so its other figures here can be out by a
+millisecond or two. Most requests cost more by themselves than among many, whose
+figures are in the table of [processor time](#processor-time-for-a-request-ms). A
+dash: not asked.
+
 ### One client at a time, ms at the median
 
 | server | a record | 100 posts | a record with its proof | 1 MB picture | upload of 1 MB | whole account after a post | the same once more |

@@ -3,10 +3,10 @@
 //! Something beside the server, such as a small program that listens to a power
 //! station, gives a reading every few minutes, and `solarpds power` keeps it here:
 //! the newest one, beside the [power state](crate::PowerState), and what all of them
-//! come to by the hour and by the day. Nothing acts on them. They are for the owner
-//! of the box to look at, who is one of the accounts, named by
-//! [`Store::set_owner`]: when the sun shines on a panel says where it stands, so
-//! nobody else is shown them.
+//! come to by the hour and by the day. Nothing acts on them. How full
+//! the battery is, [everybody is told](crate::Power::charge). The rest is for the owner of
+//! the box to look at, who is one of the accounts, named by [`Store::set_owner`]: when the
+//! sun shines on a panel says where it stands, so nobody else is shown it.
 //!
 //! Hours and days are those of the clock on the wall, by the zone that the readings
 //! come with. A time on the wall is written as the seconds since 1970 that a clock in
@@ -352,7 +352,7 @@ const DROP_OLD: &str = "DELETE FROM power_sum WHERE day = ?1 AND at <=
     (SELECT at FROM power_sum WHERE day = ?1 AND at < ?3 ORDER BY at DESC LIMIT 1 OFFSET ?2)";
 
 /// A number that the store has, if it is there and is one of these.
-fn fit<T: TryFrom<i64>>(number: Option<i64>) -> Option<T> {
+pub(crate) fn fit<T: TryFrom<i64>>(number: Option<i64>) -> Option<T> {
     number.and_then(|number| number.try_into().ok())
 }
 

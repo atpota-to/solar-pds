@@ -5,8 +5,9 @@
 //! without a server.
 //!
 //! All of it is for the owner of the box and nobody else: when the sun shines on a panel
-//! says where it stands. Whoever calls anything here has seen to that, but for [`tell`],
-//! which other pages have their figures and their times from too.
+//! says where it stands. Whoever calls anything here has seen to that, but for [`bar`] and
+//! [`charge`], since how full the battery is everybody is told, and for [`tell`], which
+//! other pages have their figures and their times from too.
 //!
 //! Nothing is shown for what is not known. What was never reported is left out with its
 //! heading, an hour without a reading is not one without sun, and an old reading says how
@@ -20,10 +21,10 @@ use Said::{
     Ago, AgoShort, Bytes, Clock, ClockAndSeconds, Day, DayAndClock, For, Hour, Memory, Number,
     Tenths, Text, Watts, Whole, Zone,
 };
-use solarpds_store::Store;
 use solarpds_store::readings::{
     DAY, Flow, HOUR, LastReading, PowerSum, Reading, last_fall, tenths,
 };
+use solarpds_store::{Power, Store};
 use std::path::Path;
 
 /// From when on a reading is old, in seconds: as long as the store takes a reading that
@@ -107,7 +108,7 @@ impl Now {
 pub(super) enum Span {
     /// Nothing, for whoever is not the owner.
     None,
-    /// The hours of today up to now, for the bar and the column. What came in and went
+    /// The hours of today up to now, for the column. What came in and went
     /// out today is what they come to, so the day is not read.
     Today,
     /// The hours of two days, with the one that it is now, and the last seven days, with
@@ -138,20 +139,28 @@ pub(super) fn read(store: &Store, micros: u64, span: Span) -> Result<Now, solarp
     Ok(now)
 }
 
-/// Writes how full the battery is into the bar at the top, and when that was read.
-/// Nothing without a battery.
-pub(super) fn bar(html: &mut Html, now: &Now) {
-    let Some(last) = Last::of(now) else { return };
-    let Some(battery) = last.reading.battery else {
+/// How full the battery is, as everybody is told it, and how many seconds ago that was
+/// read. One that is a moment later than now is of now.
+pub(super) fn charge(power: &Power, micros: u64) -> Option<(u8, i64)> {
+    let (battery, read) = power.charge(micros)?;
+    let secs = micros.saturating_sub(read) / 1_000_000;
+    Some((battery, i64::try_from(secs).unwrap_or(i64::MAX)))
+}
+
+/// Writes how full the battery is into the bar at the top, for everybody, and when that
+/// was read if it is not of now. Nothing if nobody is told.
+pub(super) fn bar(html: &mut Html, power: &Power, micros: u64) {
+    let Some((battery, age)) = charge(power, micros) else {
         return;
     };
     meter(html, battery);
-    let was = if last.is_old() { "was " } else { "" };
-    tell(
-        html,
-        "<span>\u{1}\u{1}%, \u{1}</span>",
-        &[Text(was), Number(battery.into()), AgoShort(last.age)],
-    );
+    let percent = Number(battery.into());
+    if age > OLD_SECS {
+        let says = "<span>battery was \u{1}%, \u{1}</span>";
+        tell(html, says, &[percent, AgoShort(age)]);
+    } else {
+        tell(html, "<span>battery \u{1}%</span>", &[percent]);
+    }
 }
 
 /// Writes the column at the side: today's sun, and the last reading.
@@ -227,7 +236,7 @@ pub(super) fn side(html: &mut Html, now: &Now) {
 fn place(html: &mut Html, now: &Now, store: &Path, again: &dyn Fn(&mut Html)) {
     let Some(last) = Last::of(now) else {
         html.put("<p>Nobody has told this server what it draws, or how full a battery is. A small program can, every five minutes or so. To try it by hand:</p>");
-        typed(html, "power", Some(store)).put(" <span>--draw</span> &lt;watts&gt;</pre><p>Or <code>--battery &lt;percent&gt;</code>, or <code>--sun &lt;watts&gt;</code>, or all of them in one line.</p><p>In this program&#39;s repository, <code>docs/power.md</code> has the lines for a smart plug and for a laptop&#39;s own battery, and <code>docs/battery.md</code> a helper for an Anker SOLIX station.</p>");
+        typed(html, "power", Some(store)).put(" <span>--draw</span> &lt;watts&gt;</pre><p>Or <code>--battery &lt;percent&gt;</code>, or <code>--sun &lt;watts&gt;</code>, or all of them in one line. Everybody can then see how full the battery is. The rest is for you.</p><p>In this program&#39;s repository, <code>docs/power.md</code> has the lines for a smart plug and for a laptop&#39;s own battery, and <code>docs/battery.md</code> a helper for an Anker SOLIX station.</p>");
         again(html);
         return;
     };
@@ -696,7 +705,6 @@ impl Said<'_> {
             For(secs) => lasting(secs, false),
             Ago(..60) => "just now".into(),
             Ago(secs) => lasting(secs, false) + " ago",
-            AgoShort(secs) if secs < -SAME_SECS => "later than now".into(),
             AgoShort(..60) => "just now".into(),
             AgoShort(secs) => lasting(secs, true) + " ago",
         }
@@ -949,7 +957,18 @@ mod tests {
     /// The markup of the bar, the place and the column.
     fn drawn(now: &Now) -> [String; 3] {
         let [mut top, mut main, mut aside] = [Html::new(), Html::new(), Html::new()];
-        bar(&mut top, now);
+        let battery = now.last.as_ref().and_then(|last| {
+            let percent = last.reading.battery?;
+            Some((percent, last.at_micros))
+        });
+        let power = Power {
+            state: solarpds_store::PowerState::Awake,
+            retry_after: None,
+            since_micros: 0,
+            set_this_boot: false,
+            battery,
+        };
+        bar(&mut top, &power, now.micros);
         place(&mut main, now, Path::new("/s.db"), &|html| {
             html.put("<hr>[again]");
         });
@@ -978,7 +997,7 @@ mod tests {
     #[test]
     fn a_week_of_a_battery_and_a_panel_is_said_in_words_and_figures() {
         let [bar, main, side] = words(&week());
-        assert_eq!(bar, "65%, 2_min ago");
+        assert_eq!(bar, "battery 65%");
         assert_eq!(
             main,
             "Battery 65%, read 2 minutes ago. 27_W comes in from the sun and about 5_W is drawn. \
@@ -1056,14 +1075,20 @@ mod tests {
             (
                 2_401,
                 "is 40 minutes old.",
-                "was 65%, 40_min ago",
+                "battery was 65%, 40_min ago",
                 "40_min ago",
             ),
-            (18_060, "is 5 hours old.", "was 65%, 5_h ago", "5_h ago"),
+            (
+                18_060,
+                "is 5 hours old.",
+                "battery was 65%, 5_h ago",
+                "5_h ago",
+            ),
             (
                 259_200,
                 "is 3 days old.",
-                "was 65%, 3_d ago",
+                // By then nobody is told it but the owner, at the side.
+                "",
                 "Wed_23_Dec, 13:42",
             ),
         ] {
@@ -1086,7 +1111,7 @@ mod tests {
              the two clocks is wrong, or was."
         );
         let [bar, _, side] = words(&now);
-        assert_eq!(bar, "was 65%, later than now");
+        assert_eq!(bar, "");
         assert!(
             side.contains("Read Sat_26_Dec, 13:43 Sun in then"),
             "{side}"
@@ -1139,7 +1164,7 @@ mod tests {
             })
             .sums(|sum| (sum.sun, sum.draw) = Default::default());
         let [bar, main, side] = words(&alone);
-        assert_eq!(bar, "65%, just now");
+        assert_eq!(bar, "battery 65%");
         assert!(main.starts_with(
             "Battery 65%, read just now. It fell by 2.1% an hour between 19:00 and 09:00. \
              At that rate it would be empty in about 31 hours. [again] The last 24 hours Hours \
@@ -1164,7 +1189,7 @@ mod tests {
                 (sum.sun.energy, sum.draw.energy) = (0, 0);
             });
         let [bar, main, side] = words(&noughts);
-        assert_eq!(bar, "0%, 2_min ago");
+        assert_eq!(bar, "battery 0%");
         assert!(main.starts_with(
             "Battery 0%, read 2 minutes ago. 0_W comes in from the sun and about 0_W is drawn. \
              [again] The last 24 hours Hours by UTC. Hour by hour"

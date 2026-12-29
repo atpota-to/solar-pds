@@ -1,6 +1,6 @@
 //! The two places of the box in a browser, over real connections: that whoever is named as
-//! its owner sees them, and that nobody else is told anything of what they show. What they
-//! say of which figures is tried where they are written.
+//! its owner sees them, and that nobody else is told anything of what they show but how full the
+//! battery is. What they say of which figures is tried where they are written.
 
 #![allow(
     dead_code,
@@ -89,12 +89,14 @@ fn readings(store: &Store) {
     }
 }
 
-/// Whether anything on a page says something of the battery, of the sun, of the zone the
-/// box is in, or of where its store is.
+/// How full the battery is, as it stands in the bar of a page for everybody.
+const FULL: &str = "</span><span>battery 73%</span><time>";
+
+/// Whether anything on a page says something of the battery but how full it is, of the sun,
+/// of the zone the box is in, or of where its store is.
 fn tells(server: &Server, page: &str) -> bool {
     let path = server.path.to_string_lossy().into_owned();
     [
-        "73%",
         "191\u{a0}W",
         "191.0",
         "37\u{a0}W",
@@ -104,7 +106,6 @@ fn tells(server: &Server, page: &str) -> bool {
         "Drawn",
         "<aside",
         "<svg",
-        "class=\"m\"",
         "The machine",
         "The server",
         "free of",
@@ -151,7 +152,7 @@ fn the_owner_sees_the_battery_and_can_keep_the_page_in_a_tab() {
         "/ <b>power</b></code></p><h1>Power</h1><p>Battery 73%, read just now. 191\u{a0}W comes in from the sun and about 37\u{a0}W is drawn.",
         "<h2>The last 24 hours</h2><svg ",
         "<h2>The last seven days</h2>",
-        "<span>73%, just now</span><time>",
+        FULL,
         "<header><span>pds.test</span><mark>awake</mark>",
         "</strong> UTC+5:30</time>",
         "<code>447\u{a0}Wh of 613</code>",
@@ -192,7 +193,7 @@ fn the_owner_sees_the_battery_and_can_keep_the_page_in_a_tab() {
 }
 
 #[test]
-fn whoever_is_not_the_owner_is_told_nothing_of_the_box() {
+fn whoever_is_not_the_owner_is_told_how_full_the_battery_is_and_no_more() {
     let server = start("power-others");
     let store = server.store();
     add_account(&store, OTHER, "other.test");
@@ -208,6 +209,11 @@ fn whoever_is_not_the_owner_is_told_nothing_of_the_box() {
         for path in OPEN {
             let page = body(&open(&server, path));
             assert!(!tells(&server, &page), "{path}: {page}");
+            assert!(page.contains(FULL), "{path}: {page}");
+            // And once more in words at the front door.
+            let says = page.contains(". Battery 73%, read just now.</p>");
+            assert_eq!(says, path == "/", "{page}");
+            assert_eq!(page.matches("73%").count(), 1 + usize::from(says), "{page}");
         }
         for path in PLACES {
             for wrong in ["", "aaaaa-aaaaa-aaaaa-aaaaa"] {
@@ -221,6 +227,8 @@ fn whoever_is_not_the_owner_is_told_nothing_of_the_box() {
             let text = body(&page);
             assert_eq!(page.status, if OWNERS.contains(&path) { 403 } else { 200 });
             assert!(!tells(&server, &text), "{path}: {text}");
+            assert!(text.contains(FULL), "{path}: {text}");
+            assert_eq!(text.matches("73%").count(), 1, "{path}: {text}");
             assert!(!text.contains(HANDLE) && !text.contains(DID), "{text}");
             // They are not shown a way there either.
             for place in OWNERS {
@@ -261,6 +269,9 @@ fn the_owner_sees_the_box_and_who_has_an_account_on_it() {
     let server = start("power-box");
     let store = server.store();
     name_owner(&store, Some(DID));
+    store
+        .set_front_line(Some("Ada's box, by the \"window\"."))
+        .unwrap();
     let who = [("handle", HANDLE), ("password", &*server.password)];
     let page = send(&server, "/box", &who);
     assert_eq!(page.status, 200, "{}", page.text());
@@ -279,6 +290,11 @@ fn the_owner_sees_the_box_and_who_has_an_account_on_it() {
         // Nobody made room for a full disk here: that is for the command that serves.
         "<strong>The disk is full, or was.</strong>",
         &format!("<pre>df -h {folder}</pre>"),
+        // The line that stands, in the command that changes it, as a shell takes it.
+        &format!(
+            "type another in its place:</p><pre>solarpds front-page {} &#39;Ada&#39;\\&#39;&#39;s box, by the &quot;window&quot;.&#39;</pre><h2>Accounts",
+            server.path.display()
+        ),
         "<h2>Accounts</h2><ul class=\"f\"><li><strong>owner.test</strong>",
         "<br>Active. No records. Apps: 0. Pictures and videos: 0\u{a0}MB.</p></li></ul><footer>",
         "<b aria-current=\"page\">The box</b>",

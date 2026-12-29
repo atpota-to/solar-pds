@@ -43,7 +43,12 @@ pub(in crate::oauth) fn the_box(office: Office<'_>, call: &Call, body: &[u8]) ->
             let here = store.here(now.micros, MOST)?;
             server(html, is_open, now.wall(None), wrong().as_ref(), up_secs);
             room(html, store.path(), &here);
-            html.put("<h2>Accounts</h2><ul class=\"f\">");
+            html.put("<p>The front page has this line under the server&#39;s name. To change it, type another in its place:</p>");
+            let line = crate::quoted(&store.front_line()?);
+            typed(html, "front-page", Some(store.path()))
+                .put(" ")
+                .say(&line);
+            html.put("</pre><h2>Accounts</h2><ul class=\"f\">");
             let origin = &office.memory.origin;
             for account in &here.accounts {
                 let (says, _) = how_it_is(store, &account.did, account.active, origin)?;

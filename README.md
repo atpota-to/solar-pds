@@ -49,7 +49,7 @@ the only thing that changes between them is how it learns about its power.
 | [`docs/core.md`](docs/core.md) | The core, as it was when it was built first (30 November 2026): what it does, the outside answers it is tested against, what a commit costs on real repos, what building it turned up, and what was still unknown |
 | [`docs/store.md`](docs/store.md) | Storage: how a repo is imported into one SQLite file and exported again with flat memory, what that costs on seven real repos, and what is not done |
 | [`docs/server.md`](docs/server.md) | The server: what it answers, the firehose, what it refuses and why, its limits, how it is tested, what it costs at rest and under load, and what building it turned up |
-| [`docs/power.md`](docs/power.md) | The solar part, as far as the server goes: the power states, writes closed from winding down until the wake checklist has passed, the readings of the battery and who sees them, copies of the store, the status endpoint, and what is not built |
+| [`docs/power.md`](docs/power.md) | Power, as far as the server goes: the power states, writes closed from winding down until the wake checklist has passed, the readings of the battery and who sees them, copies of the store, the status endpoint, and what is not built |
 | [`docs/battery.md`](docs/battery.md) | Reading a battery: a helper that has an Anker SOLIX power station tell the server how it is, over Bluetooth, and a script for anything else. No such station and no Raspberry Pi 5 has run it yet, and the page has what to try first |
 | [`docs/oauth.md`](docs/oauth.md) | Signing in to apps with OAuth: how to use it, what the page shows, how a session works, where it differs from the reference and why, and what is not done |
 | [`docs/spaces.md`](docs/spaces.md) | Spaces, atproto's permissioned data: who can read what is written in one, how to turn them on, the two parts this server plays, where it differs from the reference, what they cost, and what is not done |
@@ -108,8 +108,8 @@ batteries. A small power-source adapter reports what it can (on wall power or
 not, how full the battery is, whether it's charging), and a policy turns that
 into one of the five power states from the study: awake, thrifty, winding down,
 asleep and waking. So far there is the command that takes a report, `solarpds
-power`, and the pages that show it to the owner. Nothing acts on one yet: there
-is no policy.
+power`, and the pages that show it to the owner, and how full the battery is to
+everybody. Nothing acts on one yet: there is no policy.
 
 | setup | how the PDS hears about its power | what changes |
 | --- | --- | --- |

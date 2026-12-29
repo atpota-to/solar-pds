@@ -3,7 +3,7 @@
 > **Status, 28 December 2026.** Everything here was built and run on one
 > x86-64 machine. ARM was reached through emulation, which tells you whether
 > the code is right and nothing about speed or power. No board has run any of
-> it. The sizes are of 28 December, and the rest is of 1 December unless it
+> it. The sizes are of 29 December, and the rest is of 1 December unless it
 > says otherwise. Nothing was built for the ESP32-S3's processor. Espressif's
 > compiler for it could not be installed in the session that tried, and stock
 > Rust's own Xtensa back end could not link the core: see [the
@@ -48,13 +48,19 @@ check the export.
 
 | | 64-bit ARM | 32-bit ARM | 64-bit x86 |
 | --- | --- | --- | --- |
-| `solarpds`: the command line, the store, SQLite and the server | 3,738,568 bytes | 4,236,960 bytes | 4,664,960 bytes |
-| `repocheck`: the core and no SQLite | 577,336 bytes | 688,052 bytes | 685,032 bytes |
+| `solarpds`: the command line, the store, SQLite and the server | 3,740,872 bytes | 4,239,136 bytes | 4,663,552 bytes |
+| `repocheck`: the core and no SQLite | 577,160 bytes | 687,876 bytes | 684,840 bytes |
 
 The build plan's ceiling for the finished server is 6 MB. What each step added
 to the 64-bit ARM file is told in [`budgets.toml`](../budgets.toml), whose
 ceiling for it is set just above the figure here, so that each thing added has
 to raise it on purpose.
+
+The files hold no path of the machine they were built on, so the same commit gives
+the same file elsewhere. That was tried with the 64-bit ARM one, built three times
+on one machine: as here, with the home folder that GitHub's machines have, and
+there again without Rust's own source installed. All three were the same, byte for
+byte. Before, they could differ by up to 5 KB.
 
 Three settings keep the file from being more than a third larger:
 

@@ -65,7 +65,10 @@ fn the_owner_is_named_shown_and_taken_off() {
     let said = owner(&dir, &["Ada.example.com"]).unwrap();
     let ada = format!("ada.example.com ({ADA}) is the owner of this box\n");
     assert!(said.starts_with(&ada), "{said}");
-    assert!(said.contains("where the box stands"), "{said}");
+    assert!(
+        said.contains("is shown Power and The box as well"),
+        "{said}"
+    );
     assert_eq!(owner(&dir, &[]), Ok(ada.clone()));
     let said = owner(&dir, &[BO]).unwrap();
     let bo = format!("{BO} is the owner of this box\n");

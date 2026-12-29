@@ -63,7 +63,9 @@ With the account password, in a browser, at this server's own address:
 
 The last two are for [the owner of the box](power.md#who-sees-them) only, and
 anybody else who signs in there is told so. `/`, the front door, is for everybody:
-whether writes are open, and what this is. It has no figure of the battery.
+whether writes are open, how full the battery is if [something reports
+that](power.md#who-sees-them), and what this is. Under the server's name it has a line that
+[whoever runs it can write](trying-it.md#the-front-page).
 
 **An app password from the page cannot read private messages.** One that can is made
 with `solarpds app-password` and `--privileged`. Making one takes the password again,

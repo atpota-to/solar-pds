@@ -18,6 +18,7 @@ mod door;
 mod elsewhere;
 mod error;
 mod export;
+mod front;
 mod here;
 mod import;
 mod keys;
@@ -45,6 +46,7 @@ pub use door::{
 pub use elsewhere::{Compared, Difference, Differs, Elsewhere, Since, Stand, preferences_digest};
 pub use error::{Error, ImportError};
 pub use export::{Export, ExportReport};
+pub use front::USUAL_LINE;
 pub use here::{AccountHere, AllHere};
 pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
 pub use keys::Keys;

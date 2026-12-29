@@ -1227,10 +1227,10 @@ fn preflight(request: &Request<'_>) -> Response {
     response
 }
 
-/// The power state, for anyone asking: the state, whether writes are taken, and
-/// since when. Not how the battery is: when it stops being full says when the sun
-/// sets, and so where the box stands. `solarpds power` has it for whoever has the box,
-/// a screen in the house for one.
+/// The power state, for anyone asking: the state, whether writes are taken and since
+/// when, and how full the battery is with when that was read, if something says so. The
+/// rest of what is read is the owner's: what comes in from the sun says where the box
+/// stands. What the charge tells a stranger is in docs/power.md.
 fn power_status(app: &App, _: &Params<'_>) -> Handled {
     let power = app.store.power()?;
     let mut body = b"{".to_vec();
@@ -1248,6 +1248,10 @@ fn power_status(app: &App, _: &Params<'_>) -> Handled {
             "since",
             &solarpds_repo::datetime(power.since_micros),
         );
+    }
+    if let Some((battery, read)) = power.charge(oauth::unix_micros()) {
+        body.extend_from_slice(format!(",\"battery\":{battery},").as_bytes());
+        field(&mut body, "batteryReadAt", &solarpds_repo::datetime(read));
     }
     body.push(b'}');
     Ok(with(200, JSON, body))
@@ -1283,10 +1287,7 @@ pub(crate) fn writes_closed(app: &App, nsid: &str) -> Option<Response> {
             let message = "Writes are closed until this server's clock is right: it is ahead";
             (message, 300)
         }
-        PowerState::WindingDown => (
-            "Writes are closed while the server winds down for want of power",
-            3600,
-        ),
+        PowerState::WindingDown => ("Writes are closed while the server winds down", 3600),
         PowerState::Waking => ("Writes are closed until the server has finished waking", 60),
         PowerState::Asleep => ("Writes are closed while the server sleeps", 3600),
     };

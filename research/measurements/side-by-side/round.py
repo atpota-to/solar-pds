@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """One round of one server, from a fresh copy of its folder. Prints one line of JSON.
-netns.sh python3 round.py NAME [--quick] [--server-cpus 0-1] [--idle 20] [--sync-ms 10]
+netns.sh python3 round.py NAME [--quick] [--server-cpus 0-1] [--idle 20] [--sync-ms 10] [--quiet LANE [--readers 4] [--ping 30] [--rest-only]]
 With --sync-ms every forced write to the disk (fsync, fdatasync) takes that much longer (slowsync/slowsync.c), and only writes
-are measured, and reads beside them."""
-import glob, json, os, shutil, subprocess, sys, tempfile, time
+are measured, and reads beside them.
+With --quiet it is what a small server does all day: requests that come one by one, half a second apart, and then, after three
+minutes (two with --rest-only), --idle seconds of rest. Several can be run at once: after the warm-up only one of each LANE is
+asked anything at a time. The firehose has one reader then, or as many as --readers says, and with --ping each of them pings
+the server that often, in seconds, as Bluesky's relay does every thirty. With --rest-only the single requests are left out."""
+import fcntl, glob, json, os, shutil, subprocess, sys, tempfile, threading, time
 from common import *
 
 def opt(name, default): return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 name = sys.argv[1]; quick = "--quick" in sys.argv; idle = int(opt("--idle", "20")); cpus = opt("--server-cpus", "0-1"); LOAD = "2-3"
-slow = float(opt("--sync-ms", "0"))
+slow = float(opt("--sync-ms", "0")); quiet = opt("--quiet", "")
 A = adapter(name); port = 2583; snap = os.path.join(HERE, "snap", name)
 # A group for the server and all it starts, whose processor time the kernel adds up.
 V1 = os.path.isdir("/sys/fs/cgroup/cpuacct")
-CG = "/sys/fs/cgroup/cpuacct/bench" if V1 else "/sys/fs/cgroup/bench"; os.makedirs(CG, exist_ok=True)
+CG = ("/sys/fs/cgroup/cpuacct/" if V1 else "/sys/fs/cgroup/") + ("quiet-" + name if quiet else "bench"); os.makedirs(CG, exist_ok=True)
+BESIDE = CG + "/beside" if quiet else CG; os.makedirs(BESIDE, exist_ok=True)  # counted in the group above it too
 USED = CG + ("/cpuacct.usage" if V1 else "/cpu.stat")
 LEAST = {"getRecord": 200, "proof": 300, "firstPage": 20000, "getBlob": 1_000_000}
 # An export that is much shorter than the one seed.py got is not whole.
@@ -39,9 +44,9 @@ def switches(pids):
 def more(new, old):
     """Of threads that are there both times, or have come since."""
     return sum(n - old.get(f, 0) for f, n in new.items())
-def used():
+def used(file=USED):
     """Milliseconds of processor time so far."""
-    w = open(USED).read().split(); return int(w[0]) / 1e6 if V1 else int(w[1]) / 1e3
+    w = open(file).read().split(); return int(w[0]) / 1e6 if V1 else int(w[1]) / 1e3
 def sectors():
     """Bytes that the disk was given, by anybody: the machine has to be alone. write_bytes in /proc/PID/io
     counts whole folios of the page cache, up to 30 times what is written."""
@@ -85,7 +90,8 @@ try:
     t = time.monotonic(); proc = A.start(state, port, PLC, cpus, work + "/server.log"); out["start_warm_ms"] = (time.monotonic() - t) * 1000
     slowly(False); server = family([proc.pid])
     beside = lambda: [p for h in A.HELPERS for p in family([h.pid])] if getattr(A, "HELPERS", []) else []
-    for p in server + beside(): open(CG + "/cgroup.procs", "w").write(str(p))
+    for p in server: open(CG + "/cgroup.procs", "w").write(str(p))
+    for p in beside(): open(BESIDE + "/cgroup.procs", "w").write(str(p))
     time.sleep(4); out["fresh"] = memory(server); out["fresh_helpers"] = memory(beside()); out["processes"] = [len(server), len(beside())]
     d = json.load(open(snap + "/people.json"))
     t = time.monotonic()
@@ -118,6 +124,45 @@ try:
         """A hundred records a second are asked for, alone and while somebody else posts one after the other."""
         load("reads alone", "-op", "getRecord", "-c", 8, "-rate", 100, "-d", "4s", "-warm", 20)
         load("reads beside writes", "-op", "getRecord", "-c", 8, "-rate", 100, "-d", seconds, "-warm", 20, "-beside", -1, "-from", 30000)
+    only = "--rest-only" in sys.argv; readers = int(opt("--readers", "1")); ping = float(opt("--ping", "0"))
+    if quiet: load("warming", "-op", "getRecord", "-c", 2, "-d", "2s"); load("warming2", "-op", "firstPage", "-c", 2, "-d", "1s")
+    if quiet and not only:
+        with open(os.path.join(HERE, "work", "lane-" + quiet), "w") as lane:
+            fcntl.flock(lane, fcntl.LOCK_EX)
+            alone = ("-c", 1, "-pause", "500ms", "-most", "60s", "-warm", 3)
+            for op, n in (("getRecord", 40), ("firstPage", 20), ("proof", 20), ("getSession", 20), ("getBlob", 20), ("uploadBlob", 8), ("createRecord", 30)):
+                load(op, "-op", op, "-n", n, *alone, *(("-from", 70000) if op == "createRecord" else ()))
+            if name in SEEN: load("timeline", "-op", "proxied", "-n", 20, *alone, "-appview", VIEW, "-hello", "60ms", "-think", "30ms")
+    if quiet:
+        # A reader of the firehose as a relay is one: it answers when it is asked whether it is still there, asks that itself if
+        # it is told to, and comes back when it is dropped.
+        dropped = []; pings = [0, 0]  # sent, answered
+        def read(place):
+            due = time.monotonic() + ping * (place + 1) / readers
+            while True:
+                try:
+                    fire = Firehose(port)
+                    while True:
+                        if ping and time.monotonic() >= due: fire.s.sendall(bytes([0x89, 0x80, 0, 0, 0, 0])); pings[0] += 1; due += ping
+                        fire.s.settimeout(max(due - time.monotonic(), 0.01) if ping else None)
+                        try:
+                            fire._need(2); op, n = fire.buf[0] & 15, fire.buf[1] & 127; at = 2 if n < 126 else 4 if n == 126 else 10
+                            fire._need(at); n = n if n < 126 else int.from_bytes(fire.buf[2:at], "big"); fire._need(at + n)
+                        except TimeoutError: continue
+                        body, fire.buf = fire.buf[at:at + n], fire.buf[at + n:]
+                        if op == 9: fire.s.sendall(bytes([0x8a, 0x80 | len(body), 0, 0, 0, 0]) + body)
+                        if op == 10: pings[1] += 1
+                        if op == 8: raise RuntimeError("closed")
+                except Exception as e: dropped.append([time.time(), str(e)[:80]]); time.sleep(5)
+        for place in range(readers): threading.Thread(target=read, args=(place,), daemon=True).start()
+        time.sleep(120 if only else 180); of = USED.replace(CG, BESIDE); began = time.monotonic(); at, both, side = began, used(), used(of); sw, hw = switches(server), switches(beside())
+        out["rest"] = []  # of every five seconds: how long they were, milliseconds of processor time of all and of what runs beside, switches of the server and beside it
+        while at < began + idle:
+            time.sleep(5); now, b, s2, w, x = time.monotonic(), used(), used(of), switches(server), switches(beside())
+            out["rest"].append([round(now - at, 3), round(b - both, 4), round(s2 - side, 4), more(w, sw), more(x, hw)]); at, both, side, sw, hw = now, b, s2, w, x
+        out["dropped_reader"] = dropped; out["after"] = memory(server); out["after_helpers"] = memory(beside())
+        out |= {"readers": readers, "ping_every": ping, "pings": pings}
+        print(json.dumps(out)); raise SystemExit
     if slow:
         load("createRecord c1", "-op", "createRecord", "-c", 1, "-n", 40, "-warm", 5, "-from", 0)
         if many: load("createRecord c8 people8", "-op", "createRecord", "-c", 8, "-spread", "-n", 160, "-warm", 5, "-from", 20000)
@@ -160,5 +205,9 @@ finally:
     stop_all(A, proc)
     stop(plc); out["log_bytes"] = os.path.getsize(work + "/server.log") if os.path.exists(work + "/server.log") else 0
     shutil.rmtree(work, ignore_errors=True)
+    if quiet:
+        for g in (BESIDE, CG):
+            try: os.rmdir(g)
+            except OSError: pass
 a, b = steal(); out["stolen"] = (a - stolen[0]) / max(b - stolen[1], 1); out["took_s"] = time.time() - out["at"]
 print(json.dumps(out))
