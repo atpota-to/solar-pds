@@ -616,7 +616,7 @@ mod tests {
         let long = format!("{}.{}.example.com", "a".repeat(63), "m".repeat(63));
         let names = [
             "a.b",
-            "dame.art",
+            "fern.test",
             "alice.example.com",
             "gypsy.quay.bsky.social",
             "a-name-without-end-that-goes-on.example",
@@ -650,7 +650,7 @@ mod tests {
             let (size, lines) = fit(text, high);
             (size, lines.join("|"))
         };
-        assert_eq!(lines("dame.art", 50), (LARGE, "dame|.art".to_owned()));
+        assert_eq!(lines("fern.test", 50), (LARGE, "fern|.test".to_owned()));
         assert_eq!(lines("a.b.c", 50), (LARGE, "a.b.c".to_owned()));
         assert_eq!(
             lines("alice.bsky.social", 52),
