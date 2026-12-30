@@ -391,6 +391,38 @@ more than themselves there. The command says back what stands. Without the line 
 that, and with `--default` in its place the usual one is back. The box shows it too, in the
 command that changes it. The owner of the box can change it at `/account/settings` too.
 
+## a page of your own
+
+An account can have a page with its posts, for people who are not on Bluesky or would rather not
+go there. It is off until you switch it on, at `/account/settings` under "A page of your own". It is then at
+`https://pds.example.com/@alice.example.com`, with your handle after the `@`, and the server's front page links to it.
+If your handle leads to this machine, as `alice.pds.example.com` does [below](#a-handle-below-the-servers-name),
+that address is your page too.
+
+It has your picture, name and description, and your posts from the newest on, twenty at a time.
+Links, pictures and link cards are there. A video is a link to Bluesky, since sending one to
+everybody who comes by would take too much. Answers to other people are left out, because what they
+answer is not here to read. So are likes and reposts. Each post has an address of its own.
+
+**It can be followed in a feed reader**, by the link at the top or by giving the reader the
+address of the page. The feed has the last twenty posts. A reader that asks again when
+nothing has changed is told so in a few hundred bytes. Another handle does not make old
+posts look new to it.
+
+- **All of it was public before**, for programs that know how to ask. A page is easier to
+  find. Search engines are asked not to list it.
+- **If you ask apps not to show you to people who are not signed in**, which the Bluesky app
+  has a setting for, nobody sees the page either, and the settings say why. Nor does the page show
+  the pictures of a post that you gave a content warning.
+- **Visitors take power.** While the server is [thrifty or asleep](power.md) the pictures are
+  links with their descriptions, and load when somebody asks for one. A browser may keep the page
+  for five minutes and a picture for a day, so once it is switched off it can be seen that
+  long by whoever had it.
+- There is no script on it and no cookie, and nothing counts who comes by.
+
+The page was looked at in Chromium, as wide as a computer and as narrow as a phone. The feed was read
+by an XML parser and by no feed reader yet.
+
 ## a handle below the server's name
 
 Somebody else in the house can be `alice.pds.example.com` without a domain of their own. The

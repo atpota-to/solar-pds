@@ -56,6 +56,8 @@ command gives it one. Everything else it has to say goes to standard error.
 | `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on, but for a relay that [is expected](#asking-relays). See below |
 | `/xrpc/_health`, `/` | a version, and a 503 [if the store cannot be read](#whether-all-is-well); a line of text, or for a browser (`Accept: text/html`) the front door as a page |
 | `/oauth/…`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
+| `/@<handle or DID>`, and below it `/feed`, `/post/<key>` and `/picture/<cid>` | [a page of somebody's own](trying-it.md#a-page-of-your-own), its feed (Atom), one post and one picture, if its owner has switched it on, and else a 404 that does not say whether there is such an account. `/` is the same page to a browser that asks by the handle's name |
+| `/robots.txt` | asks search engines to leave out the older pages and the pictures of those |
 | `/account`, `/account/apps`, `/account/passwords`, `/power`, `/box` | pages for whoever has an account here; see [the places](oauth.md#the-places) |
 | `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
 | `/xrpc/_status` | the power state, whether writes are taken, since when, and how full the battery is if something reports that; see [power](power.md#the-status-endpoint) |

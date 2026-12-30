@@ -19,7 +19,7 @@ what to do [after one is put back](#after-a-copy-is-put-back).
 | state | writes | what else |
 | --- | --- | --- |
 | awake | open | everything as it always was |
-| thrifty | open | exports and videos, the answers that can hold a connection for a long time, one at a time instead of four |
+| thrifty | open | exports and videos, the answers that can hold a connection for a long time, one at a time instead of four; [a page of somebody's own](trying-it.md#a-page-of-your-own) loads no pictures, in this state and in all below |
 | winding down | closed: 503 with `Retry-After` | the write-ahead log is moved into the database file, so that the file alone holds the store when the power goes |
 | asleep | closed: 503 with `Retry-After` | wound down: the store is checkpointed and the power can go; nothing runs once it has, and the store says asleep when it starts again |
 | waking | closed: 503 with `Retry-After` | until the wake checklist passes |

@@ -1115,22 +1115,22 @@ fn list_blobs(app: &App, params: &Params<'_>) -> Handled {
 /// belongs to, by fetching this path from it. The answer is the DID as
 /// plain text, or 404.
 fn atproto_did(app: &App, request: &Request<'_>) -> Handled {
-    let not_found = || with(404, TEXT, b"User not found".to_vec());
-    let Some(host) = request.header("host") else {
-        return Ok(not_found());
-    };
+    let account = host_name(request).map(|host| active_by_handle(app, host));
+    Ok(match account.transpose()?.flatten() {
+        Some(account) => with(200, TEXT, account.did.into_bytes()),
+        None => with(404, TEXT, b"User not found".to_vec()),
+    })
+}
+
+/// The name that this server was asked by, if a handle can be that.
+fn host_name<'a>(request: &Request<'a>) -> Option<&'a str> {
+    let host = request.header("host")?;
     // A port is not part of a handle.
     let host = match host.rsplit_once(':') {
         Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => name,
         _ => host,
     };
-    if Handle::new(host).is_err() {
-        return Ok(not_found());
-    }
-    Ok(match active_by_handle(app, host)? {
-        Some(account) => with(200, TEXT, account.did.into_bytes()),
-        None => not_found(),
-    })
+    Handle::new(host).is_ok().then_some(host)
 }
 
 /// The account with a handle, if it is not deactivated.
@@ -1475,9 +1475,17 @@ fn route(
             leads.headers.push(("location", to.into()));
             Ok(leads)
         }
+        // Whoever goes by it leaves the battery what the newest page does not need.
+        "/robots.txt" => {
+            let says: &[u8] = b"User-agent: *\nDisallow: /*?before=\nDisallow: /*/picture/\n";
+            Ok(with(200, TEXT, says.to_vec()))
+        }
         "/" => {
             let mut door = if takes_a_page(request) {
-                oauth::front_door(app)
+                // At the address of a handle there may be a page of somebody's own.
+                let own = host_name(request).map(|host| oauth::own(app, request, Some(host)));
+                let own = own.transpose()?.flatten();
+                own.unwrap_or_else(|| oauth::front_door(app))
             } else {
                 let says: &[u8] = b"This is an atproto personal data server.\n\nMost of what it \
                                    serves is under /xrpc/\n";
@@ -1485,6 +1493,13 @@ fn route(
             };
             oauth::add(&mut door.headers, "vary", "Accept");
             Ok(door)
+        }
+        path if path.starts_with("/@") || path.starts_with("/%40") => {
+            match oauth::own(app, request, None)? {
+                Some(own) => Ok(own),
+                None if takes_a_page(request) => Ok(oauth::not_found(app)),
+                None => Err(Failure::new(404, "NotFound", "Not Found")),
+            }
         }
         // What is asked for there is asked for by a program, or by somebody who writes one
         // and wants to see what it would get.

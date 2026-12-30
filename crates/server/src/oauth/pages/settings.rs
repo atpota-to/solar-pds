@@ -1,6 +1,6 @@
 //! What somebody can change of their account by themselves: its password, whether it is on,
-//! its handle, the birth date, sign-in codes, and for the owner of the box the line on the
-//! front page.
+//! its handle, the birth date, sign-in codes, whether it has a page that anybody can open, and
+//! for the owner of the box the line on the front page.
 //!
 //! Each change takes the account password again. The ticket that stands for it on the other
 //! pages is not enough: whoever finds one of them open could take the account over.
@@ -16,6 +16,7 @@
 
 use super::codes::{self, check_code};
 use super::html::{Html, crumbs};
+use super::own::{is_for_signed_in, path_of};
 use super::places::{Age, Let, Place, by_password, enter, go, sign_in, ticket};
 use super::{
     Field, Stop, Wrong, check, field, form, garbled, host_of, how_it_is, name_of, named, say_wrong,
@@ -47,6 +48,9 @@ const CODE_REQUIRED: &str = "inputmode=\"numeric\" autocomplete=\"one-time-code\
 const HAS_CODES: &str =
     "Codes are on already. To use another app for them, switch them off first and on again";
 
+/// What is said of a page that is switched on and not shown.
+const FOR_SIGNED_IN: &str = "Your profile asks apps not to show you to people who are not signed in, and this server keeps to that as well. In the Bluesky app that is switched in the settings, under privacy and security.";
+
 /// What can be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum What {
@@ -62,6 +66,10 @@ enum What {
     Handle,
     /// Its birth date.
     Born,
+    /// There is a page of its own that anybody can open.
+    Page,
+    /// There is none any more.
+    NoPage,
     /// The line on the front page.
     Line,
     /// A key for an authenticator app is made and shown.
@@ -73,13 +81,15 @@ enum What {
 }
 
 impl What {
-    const ALL: [What; 10] = [
+    const ALL: [What; 12] = [
         What::Password,
         What::Count,
         What::Off,
         What::On,
         What::Handle,
         What::Born,
+        What::Page,
+        What::NoPage,
         What::Line,
         What::Key,
         What::Codes,
@@ -95,6 +105,8 @@ impl What {
             What::On => "on",
             What::Handle => "handle",
             What::Born => "born",
+            What::Page => "page",
+            What::NoPage => "no-page",
             What::Line => "line",
             What::Key => "key",
             What::Codes => "codes",
@@ -111,6 +123,8 @@ impl What {
             What::On => "was switched on",
             What::Handle => "has its handle as it was asked for",
             What::Born => "has another birth date, or none",
+            What::Page => "has a page that anybody can open",
+            What::NoPage => "has no page any more",
             What::Line => "changed the line on the front page",
             What::Key => "was shown a key for sign-in codes",
             What::Codes => "signs in with codes as well from now on",
@@ -324,6 +338,7 @@ fn change(
         What::On => switch_on(office, who)?,
         What::Handle => rename(office, who, typed)?,
         What::Born => born(office, who, typed)?,
+        What::Page | What::NoPage => page(office, who, what == What::Page)?,
         What::Line if who.owner => {
             let line = Some(typed).filter(|line| !line.is_empty());
             let done = office.app().store().set_front_line(line);
@@ -760,6 +775,25 @@ fn born(office: Office<'_>, who: &Let, typed: &str) -> Result<Came, Stop> {
     })
 }
 
+/// Switches the page that anybody can open on or off.
+fn page(office: Office<'_>, who: &Let, on: bool) -> Result<Came, Stop> {
+    let app = office.app();
+    let store = app.store();
+    let done = store.set_page(&who.account, on);
+    if !on {
+        return said(done.map(|()| "Your page is switched off. A browser that has it can show it for five minutes more."));
+    }
+    let is_unseen = is_for_signed_in(store, &who.account)?;
+    let (at, host) = (path_of(&who.account), host_of(&office.memory.origin));
+    said(done.map(|()| {
+        if is_unseen {
+            format!("Your page is switched on, but nobody sees it yet. {FOR_SIGNED_IN}")
+        } else {
+            format!("Your page is switched on. It is at {host}{at}.")
+        }
+    }))
+}
+
 /// Writes the beginning of a form that changes something, with who it is.
 fn begin(html: &mut Html, who: &Let, what: What) {
     html.fill(
@@ -859,6 +893,7 @@ fn all(
     let (account, did) = (&who.account, who.account.did.as_str());
     let is_off = store.account_status(account)?.is_some();
     let (_, can_switch) = how_it_is(store, did, !is_off, origin)?;
+    let is_unseen = is_for_signed_in(store, account)?;
     crumbs(&mut html, origin, "settings");
     html.put("<h1>Settings</h1><p>Each change takes the account password again, so that whoever finds this page open can change nothing.</p><ul class=\"f\">");
     let change = |what, title, button, field| Change {
@@ -943,6 +978,34 @@ fn all(
                         "None is kept yet."
                     })
                     .put("</p>");
+            },
+        );
+    }
+    if store.has_page(account)? {
+        change(What::NoPage, "Your page", "Switch the page off", None).write(
+            &mut html,
+            who,
+            refused,
+            |html| {
+                let at = path_of(account);
+                html.fill(
+                    "<p>It is switched on, at <a href=\"\u{1}\">\u{1}\u{1}</a>.</p>",
+                    &[&at, host_of(origin), &at],
+                );
+                if is_unseen {
+                    html.put("<p>Nobody sees it. ")
+                        .put(FOR_SIGNED_IN)
+                        .put("</p>");
+                }
+            },
+        );
+    } else if !is_off {
+        change(What::Page, "A page of your own", "Switch the page on", None).write(
+            &mut html,
+            who,
+            refused,
+            |html| {
+                html.fill("<p>Anybody can open it, at \u{1}\u{1}, and it can be followed in a feed reader. It has your profile, your posts and the pictures in them. Answers to others, likes and reposts are left out. All of that is public already, but a page is easier to find, and \u{1} links to it.</p><p>Whoever comes by takes some power. While this server saves power the page loads no pictures, and search engines are asked to stay away.</p>", &[host_of(origin), &path_of(account), host_of(origin)]);
             },
         );
     }

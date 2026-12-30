@@ -171,6 +171,7 @@ pub(super) fn owners(
             who: Who::Account(who),
             now: &now,
             places: true,
+            feed: None,
         };
         Ok(page(200, &frame, html))
     })
