@@ -16,6 +16,13 @@ const BETWEEN: Duration = Duration::from_secs(2);
 /// When to ask again for memory to look at it, if there was too little.
 const LATER: Duration = Duration::from_secs(10);
 
+/// When to look again after something was wrong that nobody will say is over.
+const AGAIN: Duration = Duration::from_secs(60);
+
+/// What an event may have at most to be looked at: a tool can write hundreds of posts in one, for
+/// which there may be no memory, and the program ends if there is none.
+const EVENT: usize = 64 * 1024;
+
 /// How long nothing has to have been written for it to nap. That is for the face alone: writes
 /// are open meanwhile, and whoever asks is answered.
 const QUIET: Duration = Duration::from_secs(600);
@@ -62,6 +69,8 @@ pub trait Board {
     fn led(&mut self, on: bool);
     /// Whether there is memory enough to look at the store.
     fn has_room(&self) -> bool;
+    /// Whether the clock is known to be ahead, for which the server refuses writes.
+    fn is_ahead(&self) -> bool;
 }
 
 /// What the screen has on it.
@@ -94,8 +103,9 @@ pub struct Show {
     pub quiet: Duration,
     /// The newest event in the store that was looked at.
     seen: Option<i64>,
-    /// When the reading of the battery that is shown is too old.
-    ages: Option<Duration>,
+    /// When to look again with no news: the reading of the battery that is shown is too old
+    /// then, or what was wrong may be over.
+    again: Option<Duration>,
 }
 
 impl Show {
@@ -115,7 +125,7 @@ impl Show {
             busy: Duration::ZERO,
             quiet: QUIET,
             seen: None,
-            ages: None,
+            again: None,
         }
     }
 
@@ -132,16 +142,16 @@ impl Show {
         if news.button {
             self.lit_until = now + LIT;
         }
-        if news.store || said.serves != self.said.serves {
+        if said.serves != self.said.serves {
             self.busy = now;
         }
         self.asks |= news.button || news.store || *said != self.said;
-        if self.ages.is_some_and(|at| at <= now) {
-            (self.asks, self.ages) = (true, None);
+        if self.again.is_some_and(|at| at <= now) {
+            (self.asks, self.again) = (true, None);
         }
         said.clone_into(&mut self.said);
 
-        let before = (self.is.mood, self.is.words.clone());
+        let (before, seen) = ((self.is.mood, self.is.words.clone()), self.seen);
         match said {
             Said {
                 trouble: Some(what),
@@ -156,7 +166,7 @@ impl Show {
                 serves: Some(name), ..
             } if self.asks && self.next <= now => {
                 (self.asks, self.next) = (false, now + BETWEEN);
-                match self.look(name, time, now) {
+                match self.look(name, time, now, board.is_ahead()) {
                     Ok(Some(who)) => {
                         (self.posted, self.lit_until) = (Some((who, now + LIT)), now + LIT);
                         board.led(self.has_led);
@@ -166,6 +176,13 @@ impl Show {
                         println!("the face: the store: {error}");
                         self.is = words(Mood::Trouble, "the store cannot be read");
                     }
+                }
+                if self.is.mood == Mood::Trouble {
+                    self.again = Some(now + AGAIN);
+                }
+                // A reader of the firehose that goes away is news too, and nothing was written.
+                if self.seen != seen || self.is.mood != before.0 {
+                    self.busy = now;
                 }
             }
             Said { .. } => {}
@@ -185,7 +202,7 @@ impl Show {
         [
             self.posted.as_ref().map(|(_, until)| *until),
             (lit && self.screen == Screen::Short).then_some(self.lit_until),
-            self.ages.filter(|_| lit),
+            self.again.filter(|_| lit || self.is.mood == Mood::Trouble),
             (lit && self.is.mood == Mood::Awake && !self.naps(now))
                 .then_some(self.busy + self.quiet),
             looks.then_some(self.next),
@@ -247,7 +264,13 @@ impl Show {
     }
 
     /// Looks at how the server is, and returns who has posted since the last time, if anybody.
-    fn look(&mut self, server: &str, time: u64, now: Duration) -> Result<Option<String>, Error> {
+    fn look(
+        &mut self,
+        server: &str,
+        time: u64,
+        now: Duration,
+        is_ahead: bool,
+    ) -> Result<Option<String>, Error> {
         // As it is: to tidy is for the server.
         let mut store = Store::open_untidied(Path::new(&self.path))?;
         store.set_cache_kib(64)?;
@@ -261,6 +284,9 @@ impl Show {
         };
         let power = store.power()?;
         let (mood, says) = match power.state {
+            PowerState::Awake | PowerState::Thrifty if is_ahead => {
+                (Mood::Trouble, "no writes: the clock is ahead")
+            }
             PowerState::Awake => (Mood::Awake, "awake"),
             PowerState::Thrifty => (Mood::Thrifty, "thrifty"),
             PowerState::WindingDown => (Mood::WindingDown, "winding down"),
@@ -268,25 +294,25 @@ impl Show {
             PowerState::Waking => (Mood::Waking, "waking"),
         };
         let charge = power.charge(time);
-        self.ages = charge.map(|(_, read)| {
+        self.again = charge.map(|(_, read)| {
             // A thousandth of a second more, so that it is too old by then.
             now + Duration::from_micros((read + DAY_MICROS).saturating_sub(time) + 1000)
         });
-        self.is = Look {
+        let is = Look {
             name: named(whose),
             battery: charge.map(|(percent, _)| percent),
             ..words(mood, says)
         };
 
         let newest = store.newest_event()?;
-        let mut from = self.seen.replace(newest).unwrap_or(newest);
+        let mut from = self.seen.unwrap_or(newest);
         let mut who = None;
         // Not all, if there are very many: it is only a face.
         for _ in 0..8 {
             if from >= newest {
                 break;
             }
-            let some = store.next_events(from, 32 * 1024)?.events;
+            let some = store.small_events(from, EVENT)?;
             who = some
                 .iter()
                 .rev()
@@ -294,8 +320,10 @@ impl Show {
                 .or(who);
             from = some.last().map_or(newest, |(number, _)| *number);
         }
-        who.map(|did| Ok(named(store.account(did.as_str())?)))
-            .transpose()
+        let who = who.map(|did| store.account(did.as_str())).transpose()?;
+        // Not before all of it was read, or a post would be passed over.
+        (self.is, self.seen) = (is, Some(newest));
+        Ok(who.map(named))
     }
 }
 
@@ -357,6 +385,7 @@ mod tests {
         lines: Vec<String>,
         is_broken: bool,
         is_full: bool,
+        is_ahead: bool,
     }
 
     impl Board for Told {
@@ -379,6 +408,9 @@ mod tests {
         }
         fn has_room(&self) -> bool {
             !self.is_full
+        }
+        fn is_ahead(&self) -> bool {
+            self.is_ahead
         }
     }
 
@@ -655,7 +687,8 @@ mod tests {
         };
         scene.store.keep_reading(&reading, scene.time()).unwrap();
         assert_eq!(scene.turn(STORE), "Awake alice.test awake 80%");
-        assert_eq!(scene.pass(86_399), "600 s: Asleep alice.test napping 80%");
+        // Nor is it a reason to be awake.
+        assert_eq!(scene.pass(86_399), "590 s: Asleep alice.test napping 80%");
         assert_eq!(scene.pass(100), "1 s: Asleep alice.test napping");
         assert_eq!(scene.wakes, None);
 
@@ -744,9 +777,104 @@ mod tests {
             scene.turn(News::default()),
             "Trouble the store cannot be read"
         );
-        scene.show.path = format!("{}/solar.db", scene.folder);
+        // It looks again by itself, and sooner if there is news.
         scene.pass(3);
+        scene.show.path = format!("{}/solar.db", scene.folder);
+        assert_eq!(scene.pass(100), "57 s: Waking alice.test waking");
+        assert_eq!(scene.wakes, None);
+        scene.show.path = "/nowhere/solar.db".into();
+        assert_eq!(scene.turn(STORE), "Trouble the store cannot be read");
+        scene.pass(3);
+        scene.show.path = format!("{}/solar.db", scene.folder);
         assert_eq!(scene.turn(STORE), "Waking alice.test waking");
+    }
+
+    #[test]
+    fn a_post_that_could_not_be_read_at_first_is_shown_once_it_can() {
+        let mut scene = Scene::new("late", Screen::Short, true, true);
+        scene.serve();
+        scene.pass(100);
+        // Only the events cannot be read, so how the server is was read before that.
+        let other = rusqlite::Connection::open(format!("{}/solar.db", scene.folder)).unwrap();
+        let rename = |from, to| {
+            let change = format!("ALTER TABLE event RENAME COLUMN {from} TO {to}");
+            other.execute_batch(&change).unwrap();
+        };
+        scene.board.is_full = true;
+        assert_eq!(scene.write(BOB, "app.bsky.feed.post"), "");
+        scene.board.is_full = false;
+        rename("frame", "gone");
+        assert_eq!(scene.pass(15), "10 s: Trouble the store cannot be read");
+        rename("gone", "frame");
+        assert_eq!(
+            scene.pass(100),
+            "15 s: dark; 55 s: led, Posted bob.test posted!; 75 s: no led, dark"
+        );
+        assert_eq!(scene.wakes, None);
+    }
+
+    #[test]
+    fn a_clock_that_is_ahead_is_trouble_until_it_is_right() {
+        let mut scene = Scene::new("ahead", Screen::Short, true, true);
+        scene.serve();
+        scene.pass(100);
+        // The server says that something is new when it first refuses a write for it.
+        scene.board.is_ahead = true;
+        assert_eq!(
+            scene.turn(STORE),
+            "Trouble alice.test no writes: the clock is ahead"
+        );
+        assert_eq!(scene.pass(100), "20 s: dark");
+        scene.board.is_ahead = false;
+        assert_eq!(scene.pass(100), "20 s: Awake alice.test awake; 40 s: dark");
+        assert_eq!(scene.wakes, None);
+    }
+
+    #[test]
+    fn a_reader_that_goes_away_does_not_wake_it() {
+        let mut scene = Scene::new("reader", Screen::On, true, true);
+        scene.serve();
+        assert_eq!(scene.pass(700), "600 s: Asleep alice.test napping");
+        assert_eq!(scene.turn(STORE), "");
+        assert_eq!(scene.pass(1000), "");
+        assert_eq!(scene.wakes, None);
+        let told = scene.write(ALICE, "app.bsky.feed.like");
+        assert_eq!(told, "Awake alice.test awake");
+    }
+
+    #[test]
+    fn what_is_too_large_to_look_at_is_passed_over() {
+        let mut scene = Scene::new("large", Screen::Short, true, true);
+        scene.serve();
+        scene.pass(100);
+        let text = "x".repeat(1000);
+        let mut record = Vec::new();
+        let value = solarpds_drisl::from_json(
+            format!(r#"{{"$type":"app.bsky.feed.post","text":"{text}"}}"#).as_bytes(),
+        );
+        assert!(value.unwrap().encode(&mut record));
+        let write = |scene: &mut Scene, name: &str| {
+            let rkeys: Vec<_> = (0..100).map(|n| format!("{name}-{n}")).collect();
+            let writes: Vec<_> = rkeys
+                .iter()
+                .map(|rkey| RecordWrite::Create {
+                    collection: "app.bsky.feed.post",
+                    rkey,
+                    record: &record,
+                })
+                .collect();
+            let time = scene.time();
+            scene.store.write(BOB, &writes, time).unwrap();
+        };
+        write(&mut scene, "large");
+        assert_eq!(scene.turn(STORE), "");
+        assert_eq!(scene.pass(10), "");
+        // What comes with it is not.
+        write(&mut scene, "again");
+        assert_eq!(
+            scene.write(ALICE, "app.bsky.feed.post"),
+            "led, Posted alice.test posted!"
+        );
     }
 
     #[test]

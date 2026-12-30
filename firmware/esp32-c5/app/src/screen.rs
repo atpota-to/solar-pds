@@ -91,7 +91,8 @@ pub fn start(settings: Option<&Settings>) {
         return;
     }
     let (watched, over_and_over) = (get("watch").is_some(), get("redraw").is_some());
-    let quiet = get("quiet").and_then(|quiet| quiet.parse().ok()); // seconds, for a test
+    // Both are for a test, `quiet` in seconds.
+    let quiet = get("quiet").and_then(|quiet| quiet.parse().ok());
     IS_THERE.store(true, Ordering::Relaxed);
     // Not eight of these were ever used: `trials.py face` says how much is left.
     thread(32 * 1024, move || {
@@ -103,7 +104,7 @@ pub fn start(settings: Option<&Settings>) {
                 Screen::Off
             }
         };
-        if over_and_over {
+        if over_and_over && screen != Screen::Off {
             draw_without_end();
         }
         // If the chip starts again and again since something is wrong, that is not shown each time,
@@ -173,6 +174,10 @@ impl Board for Dongle {
 
     fn has_room(&self) -> bool {
         let (chip, outside) = board::heap();
-        chip.free >= ROOM_ON_THE_CHIP && outside.free >= ROOM
+        chip.free >= ROOM_ON_THE_CHIP && outside.free >= ROOM && outside.largest >= ROOM / 4
+    }
+
+    fn is_ahead(&self) -> bool {
+        solarpds_fetch::clock::ahead().is_some()
     }
 }

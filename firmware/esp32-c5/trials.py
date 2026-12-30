@@ -1919,6 +1919,12 @@ class Scene:
                                  "password": run.PASSWORD, "time": int(time.time()),
                                  "watch": "yes", **settings})
         self.begun = begun
+        # What may be seen without being waited for: the steps of the start.
+        self.looks = {drawn("waking", "", step) for step in
+                      ("starting", "looking for Wi-Fi", "asking the time", "opening the store")}
+        if self.account:
+            self.looks |= {drawn(state, "alice.example.com", state, *battery)
+                           for state in ("waking", "awake")}
 
     def __enter__(self):
         self.screen = display.Display(self.port + 100)
@@ -1940,11 +1946,15 @@ class Scene:
             self.wrong += check_card(self.card, stopped=True)
         for count, (_, picture) in enumerate(self.screen.seen):
             if picture:
+                if picture not in self.looks:
+                    self.wrong.append(f"picture {count} is none that was to be seen")
                 display.png(os.path.join(WORK, "face", f"{self.name}-{count:02}.png"), picture)
 
     def shows(self, when, *look, patience=60):
         """Whether this comes to be on the screen. Nothing is for the dark."""
-        if not self.screen.until(drawn(*look) if look else None, patience):
+        picture = drawn(*look) if look else None
+        self.looks.add(picture)
+        if not self.screen.until(picture, patience):
             self.wrong.append(f"{when}: it does not show {look or 'nothing'}")
 
     def lit_for(self, when, least, most):

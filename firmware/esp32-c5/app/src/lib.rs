@@ -39,9 +39,13 @@ fn main(wrong: Option<&str>) {
 }
 
 fn run() -> Result<(), String> {
-    let settings = Settings::read(&format!("{CARD}/solarpds.txt")).inspect_err(|_| {
+    let path = format!("{CARD}/solarpds.txt");
+    let settings = Settings::read(&path).inspect_err(|_| {
         screen::start(None);
-        screen::trouble("no settings on the card");
+        // If it is there, what is wrong with it is shown.
+        if let Ok(false) = std::fs::exists(&path) {
+            screen::trouble("no settings on the card");
+        }
     })?;
     // The other jobs are for tests, and have a screen only if they are given one.
     if settings.get("job").is_none_or(|job| job == "serve") || settings.get("screen").is_some() {

@@ -53,8 +53,9 @@ use, so that one must never go on a board. `build/firmware.bin` does not have it
 
 ## the two boards
 
-`run.py --board` takes `t-dongle`, which it also takes if nothing is said, or `xiao`. Only
-the pins differ.
+`run.py --board` takes `t-dongle`, which it also takes if nothing is said, or `xiao`. The pins
+differ, and only the T-Dongle has [a screen, an LED and a button](#the-screen-the-led-and-the-button)
+that the firmware uses.
 
 | | LilyGO T-Dongle-C5 | Seeed XIAO ESP32-C5 |
 | --- | --- | --- |
@@ -351,7 +352,7 @@ same things. Both have writes closed.
 
 | what was asked | result (run) |
 | --- | --- |
-| 120 requests, one at a time: `describeServer`, `getRecord`, `listRecords`, `getRepo`, blobs, and wrong ones | every answer the same as Linux's |
+| 169 requests, one at a time: `describeServer`, `getRecord`, `listRecords`, `getRepo`, blobs, the accounts' [own pages](trying-it.md#a-page-of-your-own), their feeds and pictures, and wrong ones | every answer the same as Linux's, but for the top of a page, which says how the server is and was not compared |
 | the firehose from the beginning | 205 frames, 843,717 bytes, the same as Linux's |
 | 87 requests over 10 connections with 2 firehose readers, four times | every answer right |
 | 36 connections at once, for the 12 that there is room for | 16 were answered, one was told to come back later, and 19 were cut off; the next one is answered |
@@ -373,7 +374,7 @@ on this computer and reached over TLS with certificates of the repository's test
   about 80 KB. Then two with images, of 20 KB and 900 KB;
 - an app signs in with OAuth, with PAR, PKCE and DPoP, posts, refreshes its session, and has
   the server ask its back end for a timeline;
-- posts, timelines and exports from seven connections at once.
+- posts, timelines, exports and the account's own page from seven connections at once.
 
 Afterwards the card is read on this computer: every record and image that was answered is
 there, the export passes the repository's own checker, and the Linux server opens the store
@@ -410,17 +411,17 @@ and how full the battery is:
 
 | the sun | what it says |
 | --- | --- |
-| one eye open | what the board is doing until it serves, such as `looking for Wi-Fi`; then `waking`, until the store was looked through |
+| one eye open | what the board is doing until it serves, such as `looking for Wi-Fi`; then `waking`, until the store was looked through, and for good with `writes = closed` |
 | awake, and smiles | `awake` |
 | eyes closed, `z z` | `napping`: it is awake, and nothing was written for ten minutes |
 | eyes half closed | `thrifty` |
 | yawns | `winding down` |
 | eyes closed, `z z` | `asleep` |
 | grins, with sparks | `posted!`, with the handle of whoever has posted |
-| worried | what is wrong: `no card`, `the card cannot be read`, `no settings on the card`, `no Wi-Fi`, `the clock is not known`, `no store on the card`, or `no writes:` and why |
+| worried | what is wrong: `no card`, `the card cannot be read`, `no settings on the card` or what is wrong with them, `no Wi-Fi`, `the clock is not known`, `no store on the card`, `the store cannot be read`, or `no writes:` and why |
 
 The handle is the one of the owner of the box, or of the first account if there is no owner. A long
-one is written smaller, over up to four lines, and cut if that is not enough. An account without a
+one is written smaller, over up to six lines, or four beside a battery, and cut if that is not enough. An account without a
 handle is shown as the server's name.
 
 The states and the battery are those of [power.md](power.md). There the box's supervisor sets them
@@ -428,8 +429,8 @@ with `solarpds power`, and on the board nobody does. So a board is `waking` and 
 battery shows only if a reading was on the card already and is less than a day old.
 
 The nap is the face's own, and the server knows nothing of it: whoever asks is answered as ever,
-writes are open, and the front page says `awake`. A post, a like or anything else that is written
-wakes it. The button does not, or nobody whose screen is dark would ever see it nap.
+writes are open, and the front page says `awake`. A post, a like or another change to an account's
+records wakes it. Signing in does not, and neither does the button, or nobody whose screen is dark would ever see it nap.
 
 **When it is lit.** With `screen = short`, which it is if nothing is said, for 20 seconds each time:
 
@@ -447,19 +448,24 @@ button or for the store to be written to. In 20 seconds with nobody asking for a
 run once (run). It looks at the store every two seconds at most, so of two posts in the same second
 it may show only the later. While less than 64 KB are free on the chip it does not look at all, since
 the network needs them, and tries again ten seconds later: a post can glow that late on a busy board.
+A commit of more than 64 KB, such as a hundred posts that a tool writes at once, is passed over. If
+the store cannot be read, it tries again every minute.
 
 **On the card's wires.** [`main/display.c`](../firmware/esp32-c5/main/display.c) is told to draw only
 once the card has been set to SPI, and sends a picture as ten strips. The card gets its turn between
 two of them. A strip is on the wires for about a millisecond, and a picture for 11 (run, and 20 MHz
-gives the same). If the display fails, that is said once in the log and the server goes on without it.
+gives the same). The display never answers, so nothing notices one that is broken or not there. If
+the chip's own driver fails, the log says so once, in a line with `the screen:`, and the server goes
+on without it.
 
 **What was tried.** `trials.py face` attaches [`display.py`](../firmware/esp32-c5/display.py) to the
 emulator, which does with the pins what the display, the LED and the button would. Every picture
-that came was, pixel for pixel, the one that [`face.rs`](../firmware/esp32-c5/app/src/face.rs) draws on
-x86-64, and it was lit and dark at the times above (run). Five kinds of trouble that keep the server
+that came was, pixel for pixel, one that [`face.rs`](../firmware/esp32-c5/app/src/face.rs) draws on
+x86-64 for what the board was at, and it was lit and dark at the times above (run). Five kinds of trouble that keep the server
 from starting (no card, a card without FAT, no settings, no Wi-Fi, no store) were each shown, and
 shown again after the board had started again. The other faces, a reading of the battery that gets
-too old, and a display that fails were tried on x86-64 only.
+too old, a clock that is ahead, a store that cannot be read for a while, and a display that fails were
+tried on x86-64 only.
 
 The emulator was also killed and cut off as [above](#the-store-on-the-card) while the display got one
 picture after another on the same wires. In 60 rounds, 20 each of a kill, a cut and a cut that leaves
@@ -507,7 +513,7 @@ With the store and the server, as built for the T-Dongle (run):
 | reading, after 400 connections in quick succession | 50,856 | 3,099,752 |
 | writing with an app password | 45,740 | 5,051,204 |
 | after an app has signed in with OAuth, with TLS to its back end | 45,740 | 4,729,140 |
-| posts, timelines and exports from seven connections at once | 38,884 | 3,558,012 |
+| posts, timelines, exports and pages from seven connections at once | 38,884 | 3,558,012 |
 
 These include the 64 KB on the chip that ESP-IDF is told to keep for the radio and for
 what the card's hardware reads into, and which the program's ordinary memory does not come
@@ -752,6 +758,8 @@ The bar: under 60 mA, most writes under 2 seconds, and no damaged store after tw
    `no card answers`, the pins in `main/card.c` are the first thing to doubt.
 
    The screen goes from `looking for Wi-Fi` to the handle with `awake`, and is dark 20 seconds later.
+   If the start takes longer than that, as it may the first time, it goes dark in between and is lit
+   again once the board is awake.
    Press the button: it should be lit again for as long.
 5. **Time the writes**, with the address from the log:
 
@@ -784,10 +792,12 @@ The bar: under 60 mA, most writes under 2 seconds, and no damaged store after tw
    `./card.py copy /media/you/CARD after`, which has SQLite look through the store and
    checks every image.
 
-**If the screen or the LED is not as it should be**, look first for a line with `the screen:` in
-the log, and then here. All of it is near the top of
-[`main/display.c`](../firmware/esp32-c5/main/display.c), and step 1 again puts the change on the
-board:
+**If the screen or the LED is not as it should be**, this is what to change. All of it is near the
+top of [`main/display.c`](../firmware/esp32-c5/main/display.c). After that run `run.py build`, and
+then only the last line of step 1: the third would write over the copy of what LilyGO had put there.
+The log has a line with `the screen:` only if the chip's own driver fails, and only in the first
+second. To see that one, start the board without a card as in step 2, where it starts again every ten
+seconds.
 
 | what you see | what to change |
 | --- | --- |
@@ -800,9 +810,13 @@ board:
 | upside down | `TURNED` to `0x68` |
 | the LED flickers when the card is in use | nothing: then LilyGO's page is right about its pins, and the firmware cannot keep it out |
 
-Then look whether they get in each other's way: have `on_a_board.py time` run once with `screen=on` and
-once with `screen=off` (`card.py set`), and compare the times and the log. The current of step 6 is
-worth measuring with the screen lit too, for the guess above. With `power=sleep` see whether the
+Then look whether the card and the display, which share two wires, get in each other's way. A row of
+posts has the display get one picture, so that needs more: after
+`./card.py set /media/you/CARD redraw=yes` it gets one after another without end, and the log counts
+them. Run `on_a_board.py time` like that and once without, compare the times and the log, and have ten of
+the twenty cuts of step 7 fall while it draws. `redraw=` takes the setting away again.
+
+The current of step 6 is worth measuring with the screen lit too, for the guess above. With `power=sleep` see whether the
 button still lights the screen, and whether the light stays steady with `screen=on`: the emulator does not
 model the chip's sleep.
 

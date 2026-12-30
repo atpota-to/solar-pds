@@ -224,8 +224,8 @@ static esp_err_t start_button(void)
 
 esp_err_t solarpds_face_start(bool screen)
 {
-    happened = xSemaphoreCreateBinary();
-    ESP_RETURN_ON_FALSE(happened, ESP_ERR_NO_MEM, TAG, "no memory");
+    static StaticSemaphore_t place;
+    happened = xSemaphoreCreateBinaryStatic(&place); // which cannot fail
     if (screen) {
         ESP_RETURN_ON_ERROR(start_panel(), TAG, "the display");
         ESP_RETURN_ON_ERROR(start_button(), TAG, "the button");

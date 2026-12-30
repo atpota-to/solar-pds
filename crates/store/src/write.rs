@@ -1356,6 +1356,26 @@ impl Store {
         Ok(next)
     }
 
+    /// The events after `after` with frames of at most `max_bytes`, oldest first, up to 64
+    /// of them, and none after those with as much together. It is for who has little memory:
+    /// a larger one is passed over and not read.
+    pub fn small_events(&self, after: i64, max_bytes: usize) -> Result<Vec<(i64, Vec<u8>)>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT seq, frame FROM event WHERE seq > ?1 AND length(frame) <= ?2
+             ORDER BY seq LIMIT 64",
+        )?;
+        let mut rows = stmt.query((after, i64::try_from(max_bytes).unwrap_or(i64::MAX)))?;
+        let (mut events, mut bytes) = (Vec::new(), 0);
+        while bytes < max_bytes
+            && let Some(row) = rows.next()?
+        {
+            let frame: Vec<u8> = row.get(1)?;
+            bytes += frame.len();
+            events.push((row.get(0)?, frame));
+        }
+        Ok(events)
+    }
+
     /// The number of the newest event there has been, or 0 if there was none.
     /// After [`number_past`](Store::number_past) it is the number given there,
     /// until there is an event past it.
