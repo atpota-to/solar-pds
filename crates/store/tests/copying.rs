@@ -20,6 +20,7 @@ use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 const DID: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER: &str = "did:web:other.example";
@@ -362,6 +363,15 @@ fn two_are_not_made_in_one_folder_at_once() {
     copy(&store, &stick, START).unwrap();
 }
 
+/// Says that it is over once it goes, also if that is because something failed.
+struct Done<'a>(&'a AtomicBool);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 /// Each copy is of one moment: of posts that are written one after the other it has the first
 /// so many, and the repo that it has is the one with those.
 #[test]
@@ -371,17 +381,23 @@ fn a_copy_is_of_one_moment_while_somebody_writes() {
         write(&store, &format!("a{n:04}"), &"x".repeat(2_000), START + n);
     }
     let path = store.path().to_owned();
-    let done = AtomicBool::new(false);
+    let is_done = AtomicBool::new(false);
     std::thread::scope(|scope| {
-        let done = &done;
+        let is_done = &is_done;
         let writer = scope.spawn(move || {
             let mut n = 0;
-            while !done.load(Ordering::SeqCst) {
+            while !is_done.load(Ordering::SeqCst) {
+                let began = Instant::now();
                 write(&store, &format!("b{n:04}"), "more", START + 1_000 + n);
                 n += 1;
+                // SQLite has no queue: beside one that writes without a pause the other may not
+                // get its turn in five seconds, as under an emulator.
+                std::thread::sleep(began.elapsed());
             }
             n
         });
+        // Or the writer would go on for ever if anything here fails.
+        let done = Done(is_done);
         // As a server does it, which has the store in one thread and this in another.
         let reader = Store::open_untidied(&path).unwrap();
         let mut last = 0;
@@ -399,7 +415,7 @@ fn a_copy_is_of_one_moment_while_somebody_writes() {
             assert!(count >= last);
             last = count;
         }
-        done.store(true, Ordering::SeqCst);
+        drop(done);
         assert!(i64::try_from(writer.join().unwrap()).unwrap() >= last);
     });
     let again = put_back(&dir, &stick);
