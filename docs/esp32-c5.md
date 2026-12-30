@@ -507,7 +507,7 @@ With the store and the server, as built for the T-Dongle (run):
 
 | the least that was ever free, in bytes | on the chip | outside |
 | --- | --- | --- |
-| the store's trial, without Wi-Fi and without the screen | 144,448 | 4,423,228 |
+| the store's trial, without Wi-Fi and without the screen | 144,384 | 4,423,068 |
 | reading, one request at a time | 54,028 | 5,519,460 |
 | reading, 10 connections and 2 firehose readers | 50,764 | 4,088,620 |
 | reading, after 400 connections in quick succession | 50,764 | 3,102,500 |
