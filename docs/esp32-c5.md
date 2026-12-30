@@ -355,8 +355,8 @@ same things. Both have writes closed.
 | 169 requests, one at a time: `describeServer`, `getRecord`, `listRecords`, `getRepo`, blobs, the accounts' [own pages](trying-it.md#a-page-of-your-own), their feeds and pictures, and wrong ones | every answer the same as Linux's, but for the top of a page, which says how the server is and was not compared |
 | the firehose from the beginning | 205 frames, 843,717 bytes, the same as Linux's |
 | 87 requests over 10 connections with 2 firehose readers, four times | every answer right |
-| 36 connections at once, for the 12 that there is room for | 16 were answered, one was told to come back later, and 19 were cut off; the next one is answered |
-| 200 connections one after another, after 200 others | all answered; 0 bytes on the chip and 3,604 outside did not come back |
+| 36 connections at once, for the 12 that there is room for | 15 were answered and 21 cut off; the next one is answered |
+| 200 connections one after another, after 200 others | all answered; 0 bytes on the chip and 3,820 outside did not come back |
 
 On the chip it allows 12 connections, 4 firehose readers, 2 exports and 2 answers from
 other services at once, 96 KB of stack for each connection's thread, and 512 KB for
@@ -370,8 +370,8 @@ on this computer and reached over TLS with certificates of the repository's test
 - it asks for the time, and answers nobody until it has it;
 - the relay is asked to read the server and reads the firehose from the beginning: 261 commits, those
   that were there before and one for each change;
-- 30 posts of text with an app password. Each has the chip read 44 KB from the card and write
-  about 80 KB. Then two with images, of 20 KB and 900 KB;
+- 30 posts of text with an app password. Each has the chip read 51 KB from the card and write
+  about 80 KB, with what the screen looks up. Then two with images, of 20 KB and 900 KB;
 - an app signs in with OAuth, with PAR, PKCE and DPoP, posts, refreshes its session, and has
   the server ask its back end for a timeline;
 - posts, timelines, exports and the account's own page from seven connections at once.
@@ -444,8 +444,8 @@ records wakes it. Signing in does not, and neither does the button, or nobody wh
 yellow for the same 20 seconds, whatever `screen` says; `led = off` keeps it out.
 
 While it is dark the display sleeps, and nothing on the board wakes for it: its thread waits for the
-button or for the store to be written to. In 20 seconds with nobody asking for anything it did not
-run once (run). It looks at the store every two seconds at most, so of two posts in the same second
+button, or for the server to say that something may be new, which it also says when a reader of the
+firehose goes away. In 20 seconds with nobody asking for anything it did not run once (run). It looks at the store every two seconds at most, so of two posts in the same second
 it may show only the later. While less than 64 KB are free on the chip it does not look at all, since
 the network needs them, and tries again ten seconds later: a post can glow that late on a busy board.
 A commit of more than 64 KB, such as a hundred posts that a tool writes at once, is passed over. If
@@ -461,15 +461,15 @@ on without it.
 **What was tried.** `trials.py face` attaches [`display.py`](../firmware/esp32-c5/display.py) to the
 emulator, which does with the pins what the display, the LED and the button would. Every picture
 that came was, pixel for pixel, one that [`face.rs`](../firmware/esp32-c5/app/src/face.rs) draws on
-x86-64 for what the board was at, and it was lit and dark at the times above (run). Five kinds of trouble that keep the server
-from starting (no card, a card without FAT, no settings, no Wi-Fi, no store) were each shown, and
-shown again after the board had started again. The other faces, a reading of the battery that gets
-too old, a clock that is ahead, a store that cannot be read for a while, and a display that fails were
-tried on x86-64 only.
+x86-64 for what the board was at, and it was lit and dark at the times above (run). Five kinds of
+trouble that keep the server from starting (no card, a card without FAT, no settings, no Wi-Fi, no
+store) were each shown, and shown again after the board had started again. The other faces, a reading
+of the battery that gets too old, a clock that is ahead, a store that cannot be read for a while, and
+a display that fails were tried on x86-64 only.
 
 The emulator was also killed and cut off as [above](#the-store-on-the-card) while the display got one
 picture after another on the same wires. In 60 rounds, 20 each of a kill, a cut and a cut that leaves
-noise, 262 steps were written and 2,854 pictures drawn. Neither the store nor the file system was
+noise, 269 steps were written and 2,880 pictures drawn. Neither the store nor the file system was
 wrong (run).
 
 `display.py` was written after the same reading as the firmware. If that is wrong, both are.
@@ -497,23 +497,23 @@ With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | 4,089,168 bytes, 49% of the 8,323,072 there is room for |
+| program in flash | 4,133,616 bytes, 50% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |
-| at the start | 221,687 | 131,072 | 6,950,088 |
-| with Wi-Fi connected | 139,167 | 63,488 | 6,879,692 |
-| with the store open | 129,855 | 63,488 | 6,688,772 |
+| at the start | 221,579 | 126,976 | 6,949,968 |
+| with Wi-Fi connected | 139,159 | 63,488 | 6,879,580 |
+| with the store open | 129,655 | 63,488 | 6,688,396 |
 
 | the least that was ever free, in bytes | on the chip | outside |
 | --- | --- | --- |
 | the store's trial, without Wi-Fi and without the screen | 144,448 | 4,423,228 |
-| reading, one request at a time | 53,556 | 5,517,516 |
-| reading, 10 connections and 2 firehose readers | 50,856 | 4,216,524 |
-| reading, after 400 connections in quick succession | 50,856 | 3,099,752 |
-| writing with an app password | 45,740 | 5,051,204 |
-| after an app has signed in with OAuth, with TLS to its back end | 45,740 | 4,729,140 |
-| posts, timelines, exports and pages from seven connections at once | 38,884 | 3,558,012 |
+| reading, one request at a time | 54,028 | 5,519,460 |
+| reading, 10 connections and 2 firehose readers | 50,764 | 4,088,620 |
+| reading, after 400 connections in quick succession | 50,764 | 3,102,500 |
+| writing with an app password | 45,732 | 4,854,312 |
+| after an app has signed in with OAuth, with TLS to its back end | 45,732 | 4,728,980 |
+| posts, timelines, exports and pages from seven connections at once | 41,328 | 3,808,912 |
 
 These include the 64 KB on the chip that ESP-IDF is told to keep for the radio and for
 what the card's hardware reads into, and which the program's ordinary memory does not come
@@ -521,8 +521,8 @@ from. The outside RAM of the third row is mostly stacks waiting to be given back
 
 The screen has its part in that. It takes about 4 KB on the chip all the time, of which 2.5 are the
 strip that goes to the display, and 49 KB outside for two threads. While it looks at the store it
-takes more: the least that was free on the chip after one post was 47,612 bytes with `screen = on`,
-and 58,412 with the screen and the LED off, when none of it is started (run). It makes the program
+takes more: the least that was free on the chip after one post was 47,464 bytes with `screen = on`,
+and 58,296 with the screen and the LED off, when none of it is started (run). It makes the program
 about 25 KB larger.
 
 A real radio in a busy place may take more of the chip's memory than the emulator's does.
