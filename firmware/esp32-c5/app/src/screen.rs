@@ -10,9 +10,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// How much memory outside the chip there has to be, for the store to be looked at: that opens it
-/// once more, and reads what was written.
+/// How much memory there has to be outside the chip and on it, for the store to be looked at: that
+/// opens it once more, and reads what was written. It takes about 7 KB on the chip, and what is
+/// left there is for the network.
 const ROOM: u32 = 512 * 1024;
+const ROOM_ON_THE_CHIP: u32 = 64 * 1024;
 
 /// What was last said of how the server is.
 static SAID: Mutex<Said> = Mutex::new(Said {
@@ -89,6 +91,7 @@ pub fn start(settings: Option<&Settings>) {
         return;
     }
     let (watched, over_and_over) = (get("watch").is_some(), get("redraw").is_some());
+    let quiet = get("quiet").and_then(|quiet| quiet.parse().ok()); // seconds, for a test
     IS_THERE.store(true, Ordering::Relaxed);
     // Not eight of these were ever used: `trials.py face` says how much is left.
     thread(32 * 1024, move || {
@@ -107,6 +110,9 @@ pub fn start(settings: Option<&Settings>) {
         // but what is wrong is.
         let lit = !board::began_anew();
         let mut show = Show::new(screen, led, lit, format!("{CARD}/solar.db"));
+        if let Some(quiet) = quiet {
+            show.quiet = Duration::from_secs(quiet);
+        }
         let begun = Instant::now();
         let mut news = News::default();
         loop {
@@ -166,6 +172,7 @@ impl Board for Dongle {
     }
 
     fn has_room(&self) -> bool {
-        board::heap().1.free >= ROOM
+        let (chip, outside) = board::heap();
+        chip.free >= ROOM_ON_THE_CHIP && outside.free >= ROOM
     }
 }

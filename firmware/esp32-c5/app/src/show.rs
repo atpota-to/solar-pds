@@ -13,6 +13,13 @@ const LIT: Duration = Duration::from_secs(20);
 /// How long it is from one look at the store to the next, at least.
 const BETWEEN: Duration = Duration::from_secs(2);
 
+/// When to ask again for memory to look at it, if there was too little.
+const LATER: Duration = Duration::from_secs(10);
+
+/// How long nothing has to have been written for it to nap. That is for the face alone: writes
+/// are open meanwhile, and whoever asks is answered.
+const QUIET: Duration = Duration::from_secs(600);
+
 /// How long a reading of the battery is shown: see `Power::charge`.
 const DAY_MICROS: u64 = 86_400_000_000;
 
@@ -82,6 +89,9 @@ pub struct Show {
     /// Whether the store is to be looked at, and not before when.
     asks: bool,
     next: Duration,
+    /// When something was last written, or it began to serve, and how long after that it naps.
+    busy: Duration,
+    pub quiet: Duration,
     /// The newest event in the store that was looked at.
     seen: Option<i64>,
     /// When the reading of the battery that is shown is too old.
@@ -102,6 +112,8 @@ impl Show {
             posted: None,
             asks: false,
             next: Duration::ZERO,
+            busy: Duration::ZERO,
+            quiet: QUIET,
             seen: None,
             ages: None,
         }
@@ -120,6 +132,9 @@ impl Show {
         if news.button {
             self.lit_until = now + LIT;
         }
+        if news.store || said.serves != self.said.serves {
+            self.busy = now;
+        }
         self.asks |= news.button || news.store || *said != self.said;
         if self.ages.is_some_and(|at| at <= now) {
             (self.asks, self.ages) = (true, None);
@@ -133,21 +148,23 @@ impl Show {
                 ..
             } => self.is = words(Mood::Trouble, what),
             Said { serves: None, .. } => self.is = words(Mood::Waking, said.step),
+            _ if self.asks && self.next <= now && !board.has_room() => {
+                // The server needs what there is, and what is new can wait.
+                self.next = now + LATER;
+            }
             Said {
                 serves: Some(name), ..
             } if self.asks && self.next <= now => {
                 (self.asks, self.next) = (false, now + BETWEEN);
-                if board.has_room() {
-                    match self.look(name, time, now) {
-                        Ok(Some(who)) => {
-                            (self.posted, self.lit_until) = (Some((who, now + LIT)), now + LIT);
-                            board.led(self.has_led);
-                        }
-                        Ok(None) => {}
-                        Err(error) => {
-                            println!("the face: the store: {error}");
-                            self.is = words(Mood::Trouble, "the store cannot be read");
-                        }
+                match self.look(name, time, now) {
+                    Ok(Some(who)) => {
+                        (self.posted, self.lit_until) = (Some((who, now + LIT)), now + LIT);
+                        board.led(self.has_led);
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        println!("the face: the store: {error}");
+                        self.is = words(Mood::Trouble, "the store cannot be read");
                     }
                 }
             }
@@ -169,12 +186,19 @@ impl Show {
             self.posted.as_ref().map(|(_, until)| *until),
             (lit && self.screen == Screen::Short).then_some(self.lit_until),
             self.ages.filter(|_| lit),
+            (lit && self.is.mood == Mood::Awake && !self.naps(now))
+                .then_some(self.busy + self.quiet),
             looks.then_some(self.next),
         ]
         .into_iter()
         .flatten()
         .min()
         .map(|at| at.saturating_sub(now))
+    }
+
+    /// Whether there was nothing to do for so long that it naps, if it is awake.
+    fn naps(&self, now: Duration) -> bool {
+        now >= self.busy + self.quiet
     }
 
     /// Has the screen show what it is to, if it does not yet.
@@ -185,6 +209,11 @@ impl Show {
                 name: who.clone(),
                 words: "posted!".into(),
                 battery: self.is.battery,
+            },
+            _ if self.is.mood == Mood::Awake && self.naps(now) => Look {
+                mood: Mood::Asleep,
+                words: "napping".into(),
+                ..self.is.clone()
             },
             _ => self.is.clone(),
         };
@@ -553,14 +582,14 @@ mod tests {
         for _ in 0..100 {
             assert_eq!(scene.write(ALICE, "app.bsky.feed.like"), "");
         }
-        scene.pass(100);
-        // With no memory to look, it is not even tried. Then it is at the next event.
+        // With no memory to look it is not even tried, and then it is made up for.
+        assert_eq!(scene.pass(95), "");
         scene.board.is_full = false;
         assert_eq!(
-            scene.write(ALICE, "app.bsky.feed.like"),
-            "led, Posted bob.test posted!"
+            scene.pass(100),
+            "5 s: led, Posted bob.test posted!; 25 s: no led, dark"
         );
-        assert_eq!(scene.pass(100), "20 s: no led, dark");
+        assert_eq!(scene.wakes, None);
     }
 
     #[test]
@@ -596,11 +625,14 @@ mod tests {
     fn who_wants_it_on_has_it_on_and_who_wants_it_off_has_it_off() {
         let mut scene = Scene::new("on", Screen::On, false, true);
         scene.serve();
-        assert_eq!(scene.pass(10_000), "");
+        assert_eq!(scene.pass(10_000), "600 s: Asleep alice.test napping");
         assert_eq!(scene.wakes, None);
         let told = scene.write(ALICE, "app.bsky.feed.post");
         assert_eq!(told, "no led, Posted alice.test posted!");
-        assert_eq!(scene.pass(10_000), "20 s: no led, Awake alice.test awake");
+        assert_eq!(
+            scene.pass(10_000),
+            "20 s: no led, Awake alice.test awake; 600 s: Asleep alice.test napping"
+        );
 
         let mut scene = Scene::new("off", Screen::Off, true, true);
         assert_eq!(scene.turn(News::default()), "dark");
@@ -623,8 +655,8 @@ mod tests {
         };
         scene.store.keep_reading(&reading, scene.time()).unwrap();
         assert_eq!(scene.turn(STORE), "Awake alice.test awake 80%");
-        assert_eq!(scene.pass(86_399), "");
-        assert_eq!(scene.pass(100), "1 s: Awake alice.test awake");
+        assert_eq!(scene.pass(86_399), "600 s: Asleep alice.test napping 80%");
+        assert_eq!(scene.pass(100), "1 s: Asleep alice.test napping");
         assert_eq!(scene.wakes, None);
 
         let mut scene = Scene::new("battery-short", Screen::Short, true, true);
@@ -636,7 +668,45 @@ mod tests {
         scene.pass(5);
         assert_eq!(scene.turn(BUTTON), "Awake alice.test awake 80%");
         assert_eq!(scene.pass(100_000), "20 s: dark");
+        assert_eq!(scene.turn(BUTTON), "Asleep alice.test napping");
+    }
+
+    #[test]
+    fn it_naps_when_nothing_is_written_and_only_when_it_is_awake() {
+        let mut scene = Scene::new("nap", Screen::Short, true, true);
+        scene.serve();
+        // While it is dark nobody sees it nap, so it does not wake for that.
+        assert_eq!(scene.pass(599), "20 s: dark");
+        assert_eq!(scene.wakes, None);
         assert_eq!(scene.turn(BUTTON), "Awake alice.test awake");
+        assert_eq!(
+            scene.pass(100),
+            "1 s: Asleep alice.test napping; 20 s: dark"
+        );
+        assert_eq!(scene.wakes, None);
+        // The button shows that it naps and does not wake it. What is written does.
+        assert_eq!(scene.turn(BUTTON), "Asleep alice.test napping");
+        scene.pass(5);
+        let told = scene.write(ALICE, "app.bsky.feed.like");
+        assert_eq!(told, "Awake alice.test awake");
+        assert_eq!(scene.pass(1000), "15 s: dark");
+        // In another state it says that one.
+        let time = scene.time();
+        for (state, says) in [
+            (PowerState::Thrifty, "Thrifty alice.test thrifty"),
+            (PowerState::Asleep, "Asleep alice.test asleep"),
+        ] {
+            scene.store.set_power(state, None, time).unwrap();
+            assert_eq!(scene.turn(STORE), says);
+            assert_eq!(scene.pass(1000), "20 s: dark");
+            assert_eq!(scene.turn(BUTTON), says);
+            assert_eq!(scene.pass(1000), "20 s: dark");
+        }
+        // Trouble is no nap.
+        scene.said.trouble = Some("no writes".into());
+        assert_eq!(scene.turn(News::default()), "Trouble no writes");
+        assert_eq!(scene.pass(1000), "20 s: dark");
+        assert_eq!(scene.turn(BUTTON), "Trouble no writes");
     }
 
     #[test]

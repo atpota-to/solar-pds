@@ -802,6 +802,14 @@ def a_store(folder):
     for name in os.listdir(folder):
         if name.endswith(".car"):
             os.remove(os.path.join(folder, name))
+    give_pages(os.path.join(folder, "solar.db"), IMPORTED, WRITTEN)
+
+
+def give_pages(store, *dids):
+    """Switches on the page that anybody can open, as an account's settings do."""
+    with contextlib.closing(sqlite3.connect(store)) as database, database:
+        for did in dids:
+            database.execute("INSERT INTO secret (name, value) VALUES (?, x'a0')", (f"page:{did}",))
 
 
 def put_on(card, folder):
@@ -850,6 +858,13 @@ def questions(port):
                              f"&collection={collection}&rkey={rkey}")
         for cid in json_of(f"/xrpc/com.atproto.sync.listBlobs?did={did}").get("cids", []):
             asked.append(f"/xrpc/com.atproto.sync.getBlob?did={did}&cid={cid}")
+        asked += [f"/@{did}", f"/@{did}/feed"]
+        page = linux.ask(asked[-2])
+        if page[0] != 200:
+            sys.exit(f"the page of {did} is a {page[0]}")
+        # A post alone, what is older, and a picture, if it has them.
+        asked += dict.fromkeys(re.findall(
+            r'href="(/@[^"/?]+(?:/post/|/picture/|\?before=)[^"]+)"', page[2].decode()))
     linux.close()
     return asked
 
@@ -939,6 +954,8 @@ def compare_answers(linux, chip):
             begun = time.monotonic()
             status, headers, body = connection.ask(path)
             took[n] += time.monotonic() - begun
+            # What the page says of the time and the power is another matter.
+            body = re.sub(rb"<header>.*?</header>", b"", body, flags=re.S)
             answers.append((status, headers.get("content-type"), body))
         answered[answers[0][0]] = answered.get(answers[0][0], 0) + 1
         if answers[0] != answers[1]:
@@ -1332,6 +1349,7 @@ def live():
     from world import APPVIEW, TIMELINE
     a_store(folder)
     account = Account(os.path.join(folder, "solar.db"), world.directory)
+    give_pages(os.path.join(folder, "solar.db"), account.did)
     with contextlib.closing(sqlite3.connect(os.path.join(folder, "solar.db"))) as database:
         old = sum(b"#commit" in frame[:40] for frame, in database.execute("SELECT frame FROM event"))
     settings = {
@@ -1422,6 +1440,22 @@ def live():
             wrong.append(f"the app did what it was not let: {status}")
         print("live: after an app signed in with OAuth:", *lows(board.said()))
 
+        # Its page and its feed, as whoever comes by gets them, and a picture on it.
+        visitor, begun = Connection(port), time.monotonic()
+        page = visitor.ask(f"/@{account.did}")
+        between = time.monotonic()
+        feed = visitor.ask(f"/@{account.did}/feed")
+        print(f"live: a page of {len(page[2]):,} bytes in {(between - begun) * 1000:.0f} ms, and a "
+              f"feed of {len(feed[2]):,} in {(time.monotonic() - between) * 1000:.0f} ms:",
+              *lows(board.said()))
+        for what, (status, _, body) in ("page", page), ("feed", feed):
+            if status != 200 or b"after new tokens" not in body or b"/picture/" not in body:
+                wrong.append(f"the {what} is a {status}: {body[:300]!r}")
+        pictures = re.findall(rb'src="(/@[^"]+/picture/[^"]+)"', page[2])
+        if [visitor.ask(path.decode())[0] for path in pictures] != [200] * len(pictures):
+            wrong.append("a picture on the page is not to be had")
+        visitor.close()
+
         # All at once.
         def busy(number):
             some = Session(Connection(port), account)
@@ -1429,8 +1463,11 @@ def live():
             for n in range(6):
                 if number < 3:
                     made.append(some.create(text=f"at once, {number}, {n}"))
-                elif number < 5:
+                elif number == 3:
                     some.get("app.bsky.feed.getTimeline")
+                elif number == 4:
+                    if some.connection.ask(f"/@{account.did}")[0] != 200:
+                        wrong.append("the page was not there while others were busy")
                 else:
                     some.ask(f"/xrpc/com.atproto.sync.getRepo?did={IMPORTED}")
             some.connection.close()
@@ -1442,7 +1479,7 @@ def live():
                 except (OSError, IndexError, ValueError) as error:
                     wrong.append(f"at once: {error!r}")
         time.sleep(1)
-        print("live: after posts, timelines and exports at once:", *lows(board.said()))
+        print("live: after posts, timelines, exports and pages at once:", *lows(board.said()))
         session.tokens = session.post("com.atproto.server.refreshSession", token="refreshJwt")
         session.post("com.atproto.server.deleteSession", token="refreshJwt")
 
@@ -1982,14 +2019,17 @@ def face(rounds):
         return short("sleep")
 
     def on():
-        with Scene("on", 18101, {"screen": "on", "led": "off"}, "writes are open") as scene:
+        settings = {"screen": "on", "led": "off", "quiet": 40}
+        with Scene("on", 18101, settings, "writes are open") as scene:
             scene.shows("at the start", "awake", name, "awake")
+            scene.shows("after a quiet while", "asleep", name, "napping")
             scene.is_at_rest("while it is lit", 40)
             session = Session(Connection(scene.port), scene.account)
             session.sign_in()
             session.create(text="does it glow?")
             scene.shows("after a post", "posted", name, "posted!")
             scene.shows("later", "awake", name, "awake")
+            scene.shows("later still", "asleep", name, "napping")
             if any(led[0] for led in scene.screen.led_all):
                 scene.wrong.append("the LED was lit, and is to be off")
             if len([1 for _, one in scene.screen.seen if not one]) > 0:

@@ -412,6 +412,7 @@ and how full the battery is:
 | --- | --- |
 | one eye open | what the board is doing until it serves, such as `looking for Wi-Fi`; then `waking`, until the store was looked through |
 | awake, and smiles | `awake` |
+| eyes closed, `z z` | `napping`: it is awake, and nothing was written for ten minutes |
 | eyes half closed | `thrifty` |
 | yawns | `winding down` |
 | eyes closed, `z z` | `asleep` |
@@ -425,6 +426,10 @@ handle is shown as the server's name.
 The states and the battery are those of [power.md](power.md). There the box's supervisor sets them
 with `solarpds power`, and on the board nobody does. So a board is `waking` and then `awake`, and the
 battery shows only if a reading was on the card already and is less than a day old.
+
+The nap is the face's own, and the server knows nothing of it: whoever asks is answered as ever,
+writes are open, and the front page says `awake`. A post, a like or anything else that is written
+wakes it. The button does not, or nobody whose screen is dark would ever see it nap.
 
 **When it is lit.** With `screen = short`, which it is if nothing is said, for 20 seconds each time:
 
@@ -440,7 +445,8 @@ yellow for the same 20 seconds, whatever `screen` says; `led = off` keeps it out
 While it is dark the display sleeps, and nothing on the board wakes for it: its thread waits for the
 button or for the store to be written to. In 20 seconds with nobody asking for anything it did not
 run once (run). It looks at the store every two seconds at most, so of two posts in the same second
-it may show only the later.
+it may show only the later. While less than 64 KB are free on the chip it does not look at all, since
+the network needs them, and tries again ten seconds later: a post can glow that late on a busy board.
 
 **On the card's wires.** [`main/display.c`](../firmware/esp32-c5/main/display.c) is told to draw only
 once the card has been set to SPI, and sends a picture as ten strips. The card gets its turn between
