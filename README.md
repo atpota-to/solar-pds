@@ -10,7 +10,9 @@ cuts out.
 > into a store, read and exported, and `solarpds serve` answers the calls that
 > need no signing in, blobs and handles included, and serves the firehose. The
 > owner makes accounts from the command line, and most of what comes after that is
-> done on the server's own pages. An account signs in with an
+> done on the server's own pages. An account that wants one has [a web page with
+> its posts and pictures](docs/trying-it.md#a-page-of-your-own), and a feed to follow
+> them by without Bluesky. An account signs in with an
 > app password to post, upload and keep its preferences, and what the Bluesky
 > app asks of the AppView, the chat service, feed generators and any other
 > service it names is passed on as the account. Apps that use OAuth sign in on a

@@ -36,9 +36,6 @@
 #define PIN_MISO 7
 #define PIN_MOSI 2
 #define PIN_CS 23
-// Its display is on the first and third of those as well.
-#define PIN_DISPLAY_CS 10
-#define PIN_DISPLAY_LIGHT 0
 #endif
 
 #define SECTOR 512
@@ -167,29 +164,11 @@ uint32_t solarpds_card_sectors(void)
     return card->csd.capacity;
 }
 
-// The display must not take what goes to the card for its own, so it is told that it is not
-// meant, and its light is put out: a high level does that, by the schematic.
-static void leave_the_display(void)
-{
-#ifdef PIN_DISPLAY_CS
-    const int pins[] = {PIN_DISPLAY_CS, PIN_DISPLAY_LIGHT};
-    for (int n = 0; n < 2; n++) {
-        gpio_set_level(pins[n], 1);
-        gpio_set_direction(pins[n], GPIO_MODE_OUTPUT);
-    }
-#endif
-}
-
-// While the chip sleeps, ESP-IDF lets go of its pins, and the card and the display would take
-// what they like from that. These it is to hold.
+// While the chip sleeps, ESP-IDF lets go of its pins, and the card would take what it likes from
+// that. These it is to hold. The display's are in `display.c`.
 static void hold_in_sleep(void)
 {
-    static const int pins[] = {
-        PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS,
-#ifdef PIN_DISPLAY_CS
-        PIN_DISPLAY_CS, PIN_DISPLAY_LIGHT,
-#endif
-    };
+    static const int pins[] = {PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS};
     for (size_t n = 0; n < sizeof pins / sizeof *pins; n++) {
         gpio_sleep_sel_dis(pins[n]);
     }
@@ -197,7 +176,9 @@ static void hold_in_sleep(void)
 
 esp_err_t solarpds_card_start(void)
 {
-    leave_the_display();
+    // The T-Dongle's display is on the same wires, and must not take what goes to the card for
+    // its own.
+    solarpds_display_quiet();
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     spi_bus_config_t bus = {
         .sclk_io_num = PIN_SCK,

@@ -17,7 +17,8 @@ With no word it does all three. Each can be named by itself:
             says that it is done. The firmware looks at its files, threads and Wi-Fi.
 
 The board is `t-dongle`, LilyGO's T-Dongle-C5, or `xiao`, Seeed's XIAO ESP32-C5. They differ
-in the pins that the card is on. The emulator looks at the one that selects the card and at
+in the pins that the card is on, and only the first has a screen, an LED and a button that the
+firmware uses. The emulator looks at the one that selects the card and at
 no other, so whether the rest are right only a board can say.
 
 The emulator is run in a network of its own, in which there is only this program: nothing

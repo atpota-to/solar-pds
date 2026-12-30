@@ -821,7 +821,7 @@ fn from_the_address_of_a_handle_the_links_lead_to_the_server_by_its_name() {
         };
         assert_eq!(links, wanted, "{path}");
         assert!(!text.contains("<a href=\"/account"), "{path}");
-        assert!(text.contains(&format!("<header><a href=\"/\">{HOST}</a>")));
+        assert!(text.contains(&format!("<header><a href=\"{ORIGIN}/\">{HOST}</a>")));
     }
 }
 

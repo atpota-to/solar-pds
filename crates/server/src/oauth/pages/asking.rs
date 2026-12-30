@@ -627,6 +627,7 @@ impl Asking {
             who: Who::Nobody,
             now: &power::Now::at(unix_micros()),
             places: false,
+            feed: None,
         };
         Ok(page(status, &frame, html))
     }

@@ -1,10 +1,10 @@
 //! The front door: what a person sees who opens this server's address in a browser, or an
 //! address where nothing is kept.
 //!
-//! Anybody may see both, so they say nothing of who has an account here and nothing of the
-//! box but whether it takes writes and how full its battery is, if it has one, which
-//! `/xrpc/_status` tells anybody as well. Programs
-//! that ask for the same addresses get what they always got: see
+//! Anybody may see both, so they say nothing of the box but whether it takes writes and how
+//! full its battery is, if it has one, which `/xrpc/_status` tells anybody as well. Of who has
+//! an account here the front door names those who have switched on [a page](super::own) of
+//! their own, and nobody else. Programs that ask for the same addresses get what they always got: see
 //! [`respond`](mod@crate::respond).
 //!
 //! Both are drawn with the store in hand, so nothing here may make an
@@ -25,7 +25,17 @@ pub(crate) fn front_door(app: &App) -> Response {
     let line = app.store().front_line();
     let line = line.as_deref().unwrap_or(USUAL_LINE);
     let ahead = crate::clock::is_ahead();
-    let main = said(origin, line, power.as_ref(), ahead, unix_micros());
+    let mut main = said(origin, line, power.as_ref(), ahead, unix_micros());
+    let pages = super::own::pages(app.store()).unwrap_or_default();
+    if !pages.is_empty() {
+        main.put("<h2>Pages here</h2><ul>");
+        for (at, name, handle) in &pages {
+            main.fill("<li dir=\"auto\"><a href=\"\u{1}\u{1}\">", &[origin, at])
+                .words(name)
+                .fill(" <code>@\u{1}</code></a></li>", &[handle]);
+        }
+        main.put("</ul>");
+    }
     anybodys(origin, power.as_ref(), 200, "Solar PDS", "/", main)
 }
 
@@ -84,9 +94,9 @@ fn said(origin: &str, line: &str, power: Option<&Power>, ahead: bool, micros: u6
 /// whoever made the link chose.
 pub(crate) fn not_found(app: &App) -> Response {
     let mut html = Html::new();
-    html.put("<h1>Not found</h1><p>Nothing is kept at this address. Posts and profiles are shown by apps, not by the server that keeps them.</p><p><a href=\"/\">Go to the front door</a></p>");
-    let power = app.store().power().ok();
     let origin = &app.oauth().origin;
+    html.fill("<h1>Not found</h1><p>Nothing is kept at this address. Posts and profiles are shown by apps, and here only on a page that somebody has switched on.</p><p><a href=\"\u{1}/\">Go to the front door</a></p>", &[origin]);
+    let power = app.store().power().ok();
     anybodys(origin, power.as_ref(), 404, "Problem: Not found", "", html)
 }
 

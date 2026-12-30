@@ -7,7 +7,8 @@
 //! markup, and only what is written in this program's own source.
 //! [`Html::say`] takes anything at all and makes it harmless. A stranger's
 //! text given to the first is not a mistake to be found later: it does not
-//! compile. [`Html::fill`] is the two in turn.
+//! compile. [`Html::fill`] is the two in turn, and [`Html::words`] and [`Html::lines`] are the
+//! second for a text that is read as it was written, as a post is.
 //!
 //! The frame is a bar at the top, with this server's name, how it is and how full
 //! its battery is, and the places one can go to. For the owner of the box it has a
@@ -18,6 +19,7 @@ use super::places::Let;
 use super::power::Said;
 use super::{host_of, name_of, power};
 use crate::respond::{Body, Response};
+use solarpds_drisl::Cid;
 use solarpds_store::{Power, PowerState};
 use solarpds_syntax::is_unseen;
 use std::borrow::Cow;
@@ -25,6 +27,36 @@ use std::path::Path;
 
 /// HTML being written.
 pub(super) struct Html(String);
+
+/// Whether a character is not written by [`Html::say`]: it is not seen, or it is none at all, and
+/// then a feed that has it cannot be read.
+pub(super) fn is_left_out(c: char) -> bool {
+    is_unseen(c) || matches!(c, '\u{fffe}' | '\u{ffff}')
+}
+
+/// The lines of a text, whichever character they end with. Word processors have some of their own.
+pub(super) fn lines_of(text: &str) -> impl Iterator<Item = &str> {
+    let ends = [
+        '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+    ];
+    text.split("\r\n").flat_map(move |part| part.split(ends))
+}
+
+/// What the flags of England, Scotland and Wales begin with. The letters after it are not seen.
+const BLACK_FLAG: char = '\u{1f3f4}';
+
+/// How many characters after the first belong to the flag that a text begins with. No others are
+/// let through: a whole text can be written in letters of that sort, and nobody would see it.
+fn flag(text: &str) -> usize {
+    let tags = text.chars().skip(1).take(6);
+    let tags: String = tags
+        .filter_map(|c| char::from_u32(u32::from(c).checked_sub(0xe0000)?))
+        .collect();
+    match &*tags {
+        "gbeng\u{7f}" | "gbsct\u{7f}" | "gbwls\u{7f}" => 6,
+        _ => 0,
+    }
+}
 
 impl Html {
     /// None yet.
@@ -46,18 +78,73 @@ impl Html {
     /// attribute's quotation marks. Characters that cannot be seen, or that
     /// turn the text after them around, are left out.
     pub(super) fn say(&mut self, text: &str) -> &mut Html {
-        for c in text.chars() {
+        self.harmless(text, false);
+        self
+    }
+
+    /// Adds a line that somebody wrote, made as harmless. What joins the parts of an emoji or of
+    /// a flag, what keeps two letters of some scripts apart or together, and the blank that
+    /// pictures in braille are made with stay in it: this is for words that are read, and never
+    /// for a handle or an address.
+    pub(super) fn words(&mut self, text: &str) -> &mut Html {
+        self.harmless(text, true);
+        self
+    }
+
+    /// The same for a text that may have more lines than one.
+    pub(super) fn lines(&mut self, text: &str) -> &mut Html {
+        for (n, line) in lines_of(text).enumerate() {
+            if n > 0 {
+                self.0.push_str("<br>");
+            }
+            self.words(line);
+        }
+        self
+    }
+
+    fn harmless(&mut self, text: &str, joined: bool) {
+        // How many characters more belong to a flag.
+        let mut in_flag = 0;
+        for (at, c) in text.char_indices() {
+            let is_of_flag = in_flag > 0;
+            in_flag = match c {
+                BLACK_FLAG if joined => flag(text.get(at..).unwrap_or_default()),
+                _ => in_flag.saturating_sub(1),
+            };
             match c {
                 '&' => self.0.push_str("&amp;"),
                 '<' => self.0.push_str("&lt;"),
                 '>' => self.0.push_str("&gt;"),
                 '"' => self.0.push_str("&quot;"),
                 '\'' => self.0.push_str("&#39;"),
-                c if is_unseen(c) => {}
+                '\u{200c}' | '\u{200d}' | '\u{2800}' if joined => self.0.push(c),
+                c if is_of_flag => self.0.push(c),
+                // Two words with a tab between them, or an end of a line, are still two.
+                c if joined && is_left_out(c) && c.is_whitespace() => self.0.push(' '),
+                c if is_left_out(c) => {}
                 c => self.0.push(c),
             }
         }
-        self
+    }
+
+    /// Whether more was written than is to go on one page.
+    pub(super) fn is_long(&self) -> bool {
+        self.0.len() > 256 * 1024
+    }
+
+    /// Adds markup that was written already, as text: a feed has it so.
+    pub(super) fn quote(&mut self, other: &Html) -> &mut Html {
+        self.words(&other.0)
+    }
+
+    /// What tells this from anything else that was written, as an `ETag` has it.
+    pub(super) fn tag(&self) -> String {
+        format!("\"{}\"", Cid::of_raw(self.0.as_bytes()))
+    }
+
+    /// An answer that has what was written as its body, and no header.
+    pub(super) fn body(self) -> Body {
+        Body::Bytes(self.0.into_bytes())
     }
 
     /// Adds markup with a value wherever it has the character U+0001, in their
@@ -232,10 +319,32 @@ const HEADERS: [(&str, &str); 9] = [
     ("x-robots-tag", "noindex"),
 ];
 
+/// What a page of somebody's own has beside [`STYLE`], in a sheet of its own.
+const OWN_STYLE: &str = "\
+article{border-top:1px solid var(--hair);padding:.75rem 0}\
+main time{margin:0;padding:0}\
+.p{display:flex;flex-wrap:wrap;gap:.5rem}\
+.p a{padding:0}\
+img{display:block;max-width:100%;height:auto;max-height:36rem;object-fit:contain;object-position:0 0}\
+.me{display:flex;gap:1rem;align-items:center;margin:1rem 0}\
+.me img{flex:none;width:5rem;height:5rem;object-fit:cover}\
+.me h1{margin:0}\
+";
+
+/// The policy of a page of somebody's own, which has that sheet as well, and pictures from
+/// this server.
+const OWN_POLICY: &str = "default-src 'none'; \
+     style-src 'sha256-ru1A9xtigwDsrd906cB2dWHtZGPXCS+TN11691vX7BE=' \
+     'sha256-AA2/M3DFWwKWBXH2PldcJccIvfepqwmWdHXAY5EabWE='; img-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+
+/// For how long whoever has a page of somebody's own, or its feed, need not ask again, in
+/// seconds as a header has it. Each time that nobody asks is power that stays in the battery.
+pub(super) const KEEP: &str = "public, max-age=300";
+
 /// Who looks at a page.
 pub(super) enum Who<'a> {
-    /// Anybody: nothing on it may be of an account, or of the box but its state and how
-    /// full its battery is.
+    /// Anybody: nothing on it may be of an account but what its owner has switched on for
+    /// everybody, nor of the box but its state and how full its battery is.
     Nobody,
     /// Somebody who has just shown who they are.
     Account(&'a Let),
@@ -263,6 +372,9 @@ pub(super) struct Frame<'a> {
     /// battery is. The page that asks whether an app is let in has none of them: nothing
     /// there leads away from the question.
     pub places: bool,
+    /// The address of the feed that goes with it, for a page of somebody's own. That has
+    /// pictures, and may be kept for a while by whoever got it.
+    pub feed: Option<&'a str>,
 }
 
 /// A whole page. `main` is all that is in the frame.
@@ -278,17 +390,30 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
     let host = host_of(frame.origin);
     let owners = matches!(frame.who, Who::Account(who) if who.owner);
     let mut html = Html::new();
-    html.fill("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>\u{1} (\u{1})</title><style>", &[frame.title, host])
+    html.put("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>");
+    match frame.feed {
+        Some(_) => html.words(frame.title),
+        None => html.say(frame.title),
+    };
+    html.fill(" (\u{1})</title><style>", &[host])
         .put(STYLE)
-        .put("</style></head><body><header>");
-    html.fill(
-        match frame.who {
-            Who::Nobody => "<a href=\"/\">\u{1}</a>",
-            // The front door knows nobody, and only the password leads back from it.
-            Who::Account(_) => "<span>\u{1}</span>",
-        },
-        &[host],
-    );
+        .put("</style>");
+    if let Some(feed) = frame.feed {
+        html.fill(
+            "<link rel=\"alternate\" type=\"application/atom+xml\" href=\"\u{1}\"><style>",
+            &[feed],
+        )
+        .put(OWN_STYLE)
+        .put("</style>");
+    }
+    html.put("</head><body><header>");
+    match frame.who {
+        // With the server's own name: at the address of a handle there may be a page of
+        // somebody's own.
+        Who::Nobody => html.fill("<a href=\"\u{1}/\">\u{1}</a>", &[frame.origin, host]),
+        // The front door knows nobody, and only the password leads back from it.
+        Who::Account(_) => html.fill("<span>\u{1}</span>", &[host]),
+    };
     if let Some(power) = frame.power {
         let state = power.state.name().replace('-', " ");
         html.fill("<mark>\u{1}</mark>", &[&state]);
@@ -310,7 +435,9 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
         html.put("<a href=\"#places\">Places</a>");
     }
     html.put("</header><main>").0.push_str(&main.0);
-    if frame.places {
+    if frame.feed.is_some() {
+        html.put("<footer>Solar PDS. This page: no script, no cookies.</footer>");
+    } else if frame.places {
         html.put("<footer>Solar PDS. This page: one request, no script, no cookies.</footer>");
     }
     html.put("</main>");
@@ -322,6 +449,16 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
     }
     html.put("</body></html>");
     let mut response = bare(status, html.0.into_bytes());
+    if frame.feed.is_some() {
+        response.headers.retain(|(name, _)| *name != "pragma");
+        for (name, value) in &mut response.headers {
+            match *name {
+                "content-security-policy" => *value = OWN_POLICY.into(),
+                "cache-control" => *value = KEEP.into(),
+                _ => {}
+            }
+        }
+    }
     if frame.places {
         response
             .headers
@@ -503,6 +640,10 @@ mod tests {
             policy.contains(&format!("style-src 'sha256-{hash}='")),
             "the style sheet has changed: its hash is now sha256-{hash}="
         );
+        let hash = base64url(&solarpds_drisl::sha256(OWN_STYLE.as_bytes()));
+        let hash = hash.replace('-', "+").replace('_', "/");
+        let own = policy.replacen("=';", &format!("=' 'sha256-{hash}='; img-src 'self';"), 1);
+        assert_eq!(OWN_POLICY, own, "the hash of the other is sha256-{hash}=");
         // Between the tags there is the style sheet and nothing more, since
         // the hash is of all that is there.
         let page = text(&drawn(Who::Nobody, &|_| {})).to_owned();
@@ -547,6 +688,7 @@ mod tests {
             who,
             now: &now(),
             places: true,
+            feed: None,
         };
         otherwise(&mut frame);
         let mut main = Html::new();
@@ -582,7 +724,7 @@ mod tests {
         let meter = format!("<span class=\"m\" aria-hidden=\"true\">{cells}</span>");
         assert_eq!(
             body.replace(&meter, "[meter]"),
-            "<header><a href=\"/\">pds.test</a><mark>awake</mark>[meter]<span>battery \
+            "<header><a href=\"https://pds.test/\">pds.test</a><mark>awake</mark>[meter]<span>battery \
              64%</span><time>Sat\u{a0}26\u{a0}Dec <strong>13:42</strong> UTC</time><a href=\"#places\">Places</a></header><main>\
              <p>All of it.</p><footer>Solar PDS. This page: one request, no script, no \
              cookies.</footer></main><nav id=\"places\"><h2>Places</h2>\
@@ -658,6 +800,7 @@ mod tests {
                 who: Who::Nobody,
                 now: &now,
                 places: true,
+                feed: None,
             };
             let page = page(200, &frame, Html::new());
             assert!(text(&page).contains(says), "{says}");
@@ -714,6 +857,23 @@ mod tests {
         let mut html = Html::new();
         html.say("a\u{0}b\n\u{202e}c\u{2066}\u{200b}\u{85}\u{feff}\u{e0041}d caf\u{e9} \u{65e5}");
         assert_eq!(html.0, "abcd caf\u{e9} \u{65e5}");
+    }
+
+    #[test]
+    fn what_is_read_keeps_its_lines_and_its_joined_emoji_and_nothing_else() {
+        let written =
+            "\u{1f469}\u{200d}\u{1f33e}\u{fe0f} \u{202e}<b>\u{200b}\r\n\u{ffff}'\u{1}\u{fffe}";
+        let mut html = Html::new();
+        html.lines(written);
+        let kept = "\u{1f469}\u{200d}\u{1f33e}\u{fe0f} &lt;b&gt;";
+        assert_eq!(html.0, format!("{kept}<br>&#39;"));
+        // In a feed it is text. There is no line in a name, and what were two words are still two.
+        let mut feed = Html::new();
+        feed.quote(&html).words("a\nb");
+        assert_eq!(
+            feed.0,
+            format!("{}&lt;br&gt;&amp;#39;a b", kept.replace('&', "&amp;"))
+        );
     }
 
     #[test]

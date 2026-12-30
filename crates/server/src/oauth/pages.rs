@@ -17,6 +17,8 @@
 //!   machine and the server, to the owner of the box. How full the battery is, is in the
 //!   bar for everybody.
 //! - [`door`] is what anybody sees who opens the server's address.
+//! - [`own`](mod@own) is a page of somebody's own with their posts, for anybody, if they have
+//!   switched it on, and [`post`] is what is shown of a post.
 //! - [`html`] is what all of them are made of.
 //!
 //! What goes wrong is told on a page too. An app is sent an error only once
@@ -29,8 +31,10 @@ mod asking;
 mod codes;
 mod door;
 mod html;
+mod own;
 mod passwords;
 mod places;
+mod post;
 mod power;
 mod qr;
 mod settings;
@@ -41,6 +45,7 @@ pub(super) use apps::sessions;
 pub(super) use asking::{ask, decide};
 pub(super) use codes::Tries;
 pub(crate) use door::{front_door, not_found};
+pub(crate) use own::own;
 pub(super) use passwords::passwords;
 pub(super) use places::{Place, ask_who};
 pub(super) use power::power;
@@ -49,7 +54,7 @@ pub(super) use the_box::the_box;
 
 use super::{Call, Fault, Office, unix_micros};
 use crate::identity::elsewhere;
-use crate::respond::Response;
+use crate::respond::{App, Response};
 use html::{Frame, Html, Who, cut, page};
 use places::Let;
 use solarpds_oauth::params::BodyKind;
@@ -148,9 +153,9 @@ impl From<solarpds_store::Error> for Stop {
     }
 }
 
-/// A page that anybody may see, in its frame: nothing on it is of an account, and nothing
-/// of the box but its state and how full its battery is. `power` is both, as the store has
-/// them, if they could be read.
+/// A page that anybody may see, in its frame: of an account it has at most a link to the page
+/// that its owner has switched on, and of the box its state and how full its battery is.
+/// `power` is both, as the store has them, if they could be read.
 /// `here` is the address of the place that the page is, if it is one.
 ///
 /// It takes the server's address and not the [`Office`], since the front door is drawn
@@ -172,11 +177,30 @@ fn anybodys(
         who: Who::Nobody,
         now: &power::Now::at(unix_micros()),
         places: true,
+        feed: None,
     };
     page(status, &frame, main)
 }
 
-/// A page of somebody's own, in its frame, which has today's figures if they are the owner
+/// A page of somebody's own that anybody may see, in its frame. `feed` is the address of the feed
+/// that goes with it.
+fn anybodys_own(app: &App, title: &str, feed: &str, main: Html) -> Response {
+    let power = app.store().power().ok();
+    let frame = Frame {
+        origin: &app.oauth().origin,
+        title,
+        here: "",
+        power: power.as_ref(),
+        ahead: crate::clock::is_ahead(),
+        who: Who::Nobody,
+        now: &power::Now::at(unix_micros()),
+        places: true,
+        feed: Some(feed),
+    };
+    page(200, &frame, main)
+}
+
+/// A page for somebody who has signed in, in its frame, which has today's figures if they are the owner
 /// of the box.
 fn theirs(
     office: Office<'_>,
@@ -201,6 +225,7 @@ fn theirs(
         who: Who::Account(who),
         now: &power::read(store, unix_micros(), span)?,
         places: true,
+        feed: None,
     };
     Ok(page(status, &frame, main))
 }

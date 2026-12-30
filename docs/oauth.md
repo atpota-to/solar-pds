@@ -59,14 +59,15 @@ With the account password, in a browser, at this server's own address:
 | `/account` | who you are here, all your records as a file to download, and the way to the settings. An account that has moved away, or is about to, has the server it is at or going to |
 | `/account/apps` | the apps let in, each with a button that signs it out, and how often each app password is in use |
 | `/account/passwords` | the app passwords, each with a button that revokes it, and a form that makes one |
-| `/account/settings` | [what can be changed](#settings): the password, codes from an authenticator app, the handle, the birth date, and whether the account is on. For the owner of the box also the line on the front page |
+| `/account/settings` | [what can be changed](#settings): the password, codes from an authenticator app, the handle, the birth date, [a page that anybody can open](trying-it.md#a-page-of-your-own), and whether the account is on. For the owner of the box also the line on the front page |
 | `/power` | the battery, the panel and what is drawn: the last reading, 24 hours and seven days, from [the readings](power.md#readings-of-the-battery-and-the-panel) |
 | `/box` | the machine and the server as they are just now, and everybody who has an account here: whether it is active or where it lives now, when each last wrote, how many apps are signed in, how much room the pictures and videos take |
 
 The last two are for [the owner of the box](power.md#who-sees-them) only, and
 anybody else who signs in there is told so. `/`, the front door, is for everybody:
 whether writes are open, how full the battery is if [something reports
-that](power.md#who-sees-them), and what this is. Under the server's name it has a line that
+that](power.md#who-sees-them), what this is, and a link to each page that somebody here has
+switched on. Under the server's name it has a line that
 [whoever runs it can write](trying-it.md#the-front-page).
 
 **An app password from the page reads private messages only if that is ticked.** Without the
@@ -121,6 +122,8 @@ minutes, whoever finds one of them open can have that count. Do not leave them o
   app can do this: an app password would else be enough to change somebody's public name.
 - **The date of birth**, of which apps are told no more than whether the person is over 13, 16
   and 18.
+- **[A page of your own](trying-it.md#a-page-of-your-own)** with your posts, for anybody who opens
+  its address. There is none until you switch it on.
 - **The line on the front page**, for the owner of the box, as [`solarpds
   front-page`](trying-it.md#the-front-page) writes it.
 

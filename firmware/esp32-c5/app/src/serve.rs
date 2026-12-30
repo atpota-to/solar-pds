@@ -2,7 +2,7 @@
 //! (`solarpds wake`) is done here at each start: the network, the time, a look at the store.
 
 use crate::settings::Settings;
-use crate::{CARD, board, board::Who, report};
+use crate::{CARD, board, board::Who, report, screen};
 use rusqlite::{Connection, OpenFlags};
 use solarpds_server::identity::{Place, Settling, at_its_host, everybody, is_asked};
 use solarpds_server::{App, Config, Crawl, Failed, Limits};
@@ -49,17 +49,22 @@ fn now() -> u64 {
 /// starts again after a while, and so tries until it is.
 pub fn for_ever(settings: &Settings) -> Result<(), String> {
     let hostname = settings.need("hostname")?;
+    screen::step("looking for Wi-Fi");
     let ip = board::join_wifi(
         settings.need("ssid")?,
         settings.need("password")?,
         Duration::from_secs(30),
-    )?;
+    )
+    .inspect_err(|_| screen::trouble("no Wi-Fi"))?;
     println!("wifi: connected, address {ip}");
     report("with Wi-Fi");
+    screen::step("asking the time");
     learn_time(settings)?;
 
+    screen::step("opening the store");
     let path = format!("{CARD}/solar.db");
     if !std::fs::exists(&path).map_err(said("the store"))? {
+        screen::trouble("no store on the card");
         return Err("there is no store on the card: `card.py put` puts one there".into());
     }
     // Until the log is empty nobody else may write to it, whatever it is that they write.
@@ -89,7 +94,10 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     if let Err(error) = &closed {
         solarpds_store::hold_writes(true);
         board::log_for(Who::Nobody);
-        writes_are("WRITES STAY CLOSED: the card takes none");
+        writes_are(
+            "WRITES STAY CLOSED: the card takes none",
+            Some("no writes: the card takes none"),
+        );
         println!("the card says: {error}");
     } else {
         board::log_for(Who::Everybody);
@@ -128,6 +136,7 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
         Some(_) => return Err("`power` is full, slower or sleep".into()),
     }
     println!("SERVING: {hostname}");
+    screen::serves(hostname, app.events().clone());
     open_writes_beside(settings, closed.is_ok())?;
     say_each_minute(format!("SERVING: {hostname} at http://{ip}"))?;
     Err(solarpds_server::serve(listener, app, limits()).to_string())
@@ -136,8 +145,13 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
 /// What was last said of writes.
 static WRITES: Mutex<String> = Mutex::new(String::new());
 
-fn writes_are(what: &str) {
+/// Says how it is with writes. If that is not as it should be, `trouble` is what the screen says.
+fn writes_are(what: &str, trouble: Option<&str>) {
     println!("{what}");
+    match trouble {
+        Some(trouble) => screen::trouble(trouble),
+        None => screen::fine(),
+    }
     if let Ok(mut said) = WRITES.lock() {
         what.clone_into(&mut said);
     }
@@ -237,6 +251,7 @@ fn learn_time(settings: &Settings) -> Result<(), String> {
     let server = settings.get("time_server").unwrap_or(TIME_SERVER);
     while !board::ask_time(server, Duration::from_secs(30))? {
         println!("the time: {server} has not answered yet, and is asked again");
+        screen::trouble("the clock is not known");
     }
     println!(
         "the time: {}, from {server}",
@@ -301,32 +316,39 @@ fn open_writes_beside(settings: &Settings, closed: bool) -> Result<(), String> {
         }
         solarpds_store::hold_writes(false);
         if stay_closed {
-            writes_are("writes stay closed, as the settings say");
+            writes_are("writes stay closed, as the settings say", None);
             return;
         }
-        writes_are("writes are closed until the store was looked through");
+        writes_are("writes are closed until the store was looked through", None);
         let mut told = String::new();
         loop {
             let shut = Store::open_existing(path.as_ref())
                 .map_err(Shut::by("the store"))
                 .and_then(|mut store| open_writes(&mut store, trust_clock));
-            let why = match shut {
+            let (why, in_short) = match shut {
                 Ok(()) => break,
                 Err(Shut::Damaged(what)) => {
-                    writes_are(&format!(
-                        "WRITES STAY CLOSED: SQLite finds the store damaged: {what}"
-                    ));
+                    writes_are(
+                        &format!("WRITES STAY CLOSED: SQLite finds the store damaged: {what}"),
+                        Some("no writes: the store is damaged"),
+                    );
                     return;
                 }
-                Err(Shut::Failed(why)) => format!(" for now: {why}"),
-                Err(Shut::Early(newest)) => format!(
-                    " until {}, the newest time in the store, which the clock is behind. If it is \
-                     right, `trust_clock = yes` in the settings opens them",
-                    solarpds_repo::datetime(newest),
+                Err(Shut::Failed(why)) => {
+                    let in_short = format!("no writes: {why}");
+                    (format!(" for now: {why}"), in_short)
+                }
+                Err(Shut::Early(newest)) => (
+                    format!(
+                        " until {}, the newest time in the store, which the clock is behind. If it \
+                         is right, `trust_clock = yes` in the settings opens them",
+                        solarpds_repo::datetime(newest),
+                    ),
+                    "no writes: the clock is behind".to_owned(),
                 ),
             };
             if why != told {
-                writes_are(&format!("WRITES STAY CLOSED{why}"));
+                writes_are(&format!("WRITES STAY CLOSED{why}"), Some(&in_short));
                 println!("it is {}", solarpds_repo::datetime(now()));
                 told = why;
             }
@@ -387,9 +409,10 @@ fn open_writes(store: &mut Store, trust_clock: bool) -> Result<(), Shut> {
     store
         .set_power(PowerState::Awake, None, now())
         .map_err(Shut::by("opening writes"))?;
-    writes_are(&format!(
-        "writes are open: the store was looked through in {took:.1} s"
-    ));
+    writes_are(
+        &format!("writes are open: the store was looked through in {took:.1} s"),
+        None,
+    );
     if let Err(error) = store.renew_unused_uploads(now()) {
         println!("pictures that were uploaded for no post yet may be deleted early: {error}");
     }

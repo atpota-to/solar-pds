@@ -26,6 +26,7 @@ mod import;
 mod keys;
 mod oauth;
 mod operation;
+mod page;
 mod power;
 pub mod readings;
 mod row;

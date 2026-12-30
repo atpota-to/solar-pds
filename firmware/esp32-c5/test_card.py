@@ -525,6 +525,8 @@ class Cards(unittest.TestCase):
         self.refuses("cannot be set", card.settings, self.card, ["ssid=a\nb"])
         self.refuses("without https://", card.settings, self.card, ["hostname=https://pds.example.com"])
         self.refuses("full, slower or sleep", card.settings, self.card, ["power=slow"])
+        self.refuses("short, on or off", card.settings, self.card, ["screen=yes"])
+        self.refuses("on or off", card.settings, self.card, ["led=dim"])
 
 
 def passes(program_there):

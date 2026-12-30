@@ -64,6 +64,9 @@ KNOWN = {
     "relays": "relays to ask to read this server, with spaces between",
     "power": "while there is nothing to do: full, slower or sleep. Neither of the last two has been "
              "tried on a board",
+    "screen": "the T-Dongle's screen: short, which is lit for a while when there is something to see, "
+              "on or off; short if this is empty",
+    "led": "its coloured LED: off, or on for a post, which it is if this is empty",
     "time_server": "who is asked for the time; pool.ntp.org if this is empty",
     "trust_clock": "yes opens writes although something in the store is dated later than now",
 }
@@ -606,6 +609,10 @@ def settings(card, given, anywhere=False):
             stop("`hostname` is a name like pds.example.com, without https:// and with nothing after it")
         if name == "power" and value not in ("", "full", "slower", "sleep"):
             stop("`power` is full, slower or sleep")
+        if name == "screen" and value not in ("", "short", "on", "off"):
+            stop("`screen` is short, on or off")
+        if name == "led" and value not in ("", "on", "off"):
+            stop("`led` is on or off")
         if "\n" in value or "\r" in value or not name or name.startswith("#"):
             stop(f"`{name}` cannot be set like that")
         old = [line for line in lines if line.split("=")[0].strip() == name]

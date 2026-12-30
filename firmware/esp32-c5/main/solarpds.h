@@ -87,6 +87,28 @@ int solarpds_ask_time(const char *server, uint32_t wait_ms);
 int solarpds_save_power(bool sleep);
 // Starts the chip again, after a while.
 void solarpds_restart(void);
+// Whether that was why it started this time.
+bool solarpds_began_anew(void);
 
-// Rust's side: `app/src/lib.rs`.
-void solarpds_main(void);
+// The T-Dongle's display and coloured LED: `display.c`. For a board that has neither, these do
+// nothing, and the one that starts them gives the error `ESP_ERR_NOT_SUPPORTED`.
+//
+// The first has the display take nothing that goes to the card, and puts it and the LED out.
+void solarpds_display_quiet(void);
+// Gets ready to wait, and if `screen` starts the display and the button. The card has to have been
+// started, since the display is on the same wires.
+esp_err_t solarpds_face_start(bool screen);
+// Has the display show this: 160 pixels by 80, two bytes each. It is lit from then on, until the
+// other one puts it out and to sleep.
+esp_err_t solarpds_screen_show(const uint8_t *picture);
+void solarpds_screen_dark(void);
+void solarpds_led(bool on);
+// Waits for news, so many ms at most, or for ever with `UINT32_MAX`, and returns what there was
+// since the last time. It can return early with none. Whoever has news calls the other one.
+enum solarpds_news { NEWS_BUTTON = 1, NEWS_SAID = 2, NEWS_STORE = 4 };
+uint32_t solarpds_wait(uint32_t ms);
+void solarpds_news(uint32_t of);
+
+// Rust's side: `app/src/lib.rs`. It is told what is wrong if the card cannot be used, and shows
+// that for as long as there is until the chip starts again.
+void solarpds_main(const char *wrong);

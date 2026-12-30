@@ -56,6 +56,8 @@ command gives it one. Everything else it has to say goes to standard error.
 | `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on, but for a relay that [is expected](#asking-relays). See below |
 | `/xrpc/_health`, `/` | a version, and a 503 [if the store cannot be read](#whether-all-is-well); a line of text, or for a browser (`Accept: text/html`) the front door as a page |
 | `/oauth/…`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
+| `/@<handle or DID>`, and below it `/feed`, `/post/<key>` and `/picture/<cid>` | [a page of somebody's own](trying-it.md#a-page-of-your-own), its feed (Atom), one post and one picture, if its owner has switched it on, and else a 404 that does not say whether there is such an account. `/` is the same page to a browser that asks by the handle's name, where nobody else's page is |
+| `/robots.txt` | asks robots not to fetch the older pages of such a page, or any picture on one. The newest page, each post and the feed they may fetch, and are asked there not to list them |
 | `/account`, `/account/apps`, `/account/passwords`, `/power`, `/box` | pages for whoever has an account here; see [the places](oauth.md#the-places) |
 | `com.atproto.space.…`, `com.atproto.memberspace.…` | what apps keep for members only; see [spaces](spaces.md) |
 | `/xrpc/_status` | the power state, whether writes are taken, since when, and how full the battery is if something reports that; see [power](power.md#the-status-endpoint) |
@@ -76,8 +78,10 @@ a token, what a procedure answers and what comes back from another service is
 `cache-control: private, no-store` with `vary: Authorization`, so that no cache
 on the way keeps anybody's tokens or preferences: a proxy in front is often one.
 The reference says `private` alone, which lets the browser write it to its disk.
-What anybody may read says nothing of that, so a cache in front can be set to
-keep it; blobs above all, which never change.
+Most of what anybody may read says nothing of that, so a cache in front can be set to
+keep it; blobs above all, which never change. [A page of somebody's
+own](trying-it.md#a-page-of-your-own) and its feed say that anybody may keep them for five
+minutes, and its pictures for a day.
 
 Where a call takes `repo`, a handle does as well as a DID. Handles, and the
 DID documents they come with, are given by the owner: the server does not look
@@ -1111,9 +1115,9 @@ Measured by [`tools/measure-server.py`](../tools/measure-server.py) on the
 static x86-64 build, with the made-up 20,001-record repo, and held to ceilings in
 [`budgets.toml`](../budgets.toml), which has the story of each number. Last measured on 26
 December 2026, at 7e76b83, ten times: a figure here is the highest of them. Once more on 28
-December 2026, at f9eb882, none was higher but the growth, 8 KiB where it had been 4. The
-size of the file is from there. This is a server nobody uses spaces on: what they cost one
-that does is in [spaces.md](spaces.md). Nor does it [look at the
+December 2026, at f9eb882, and twice on 30 December, the last at cb41e59, none was higher
+but the growth. The size of the file is from there. This is a server nobody uses spaces on:
+what they cost one that does is in [spaces.md](spaces.md). Nor does it [look at the
 identities](#looking-at-the-identities): its name is one for tests, and its account is made
 up. A server that has looked has some 60 to 110 KiB more of the program's file resident, for
 as long as the kernel keeps them, and has allocated no more.
@@ -1124,8 +1128,8 @@ as long as the kernel keeps them, and has allocated no more.
 | resident with 16 connections open, after each has taken a listing and a whole export | 6.3 MiB (6,484 KiB), of which 2,980 KiB is what the server allocated, and about 2 MiB of that SQLite's cache | |
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 6.6 MiB (6,716 KiB) | 64 MiB peak |
-| growth in memory from the 5th round of exports to the 25th | 8 KiB | |
-| the static binary for 64-bit ARM | 3,816,392 bytes | 6 MB |
+| growth in memory from the 5th round of exports to the 25th | 4 to 116 KiB, by when one looks; over 400 rounds it goes up and down by some 100 KiB and stays | |
+| the static binary for 64-bit ARM | 3,845,832 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how

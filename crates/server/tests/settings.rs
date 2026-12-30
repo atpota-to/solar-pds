@@ -525,3 +525,86 @@ fn only_the_owner_of_the_box_changes_the_line_on_its_front_page() {
     made(&change(&server, "line", &[("new", "  ")]));
     assert_eq!(store.front_line().unwrap(), USUAL_LINE);
 }
+
+/// Whoever wants a page that anybody can open switches it on here, and off again at any time.
+#[test]
+fn a_page_of_ones_own_is_switched_on_and_off_with_the_password() {
+    let server = start("settings-page");
+    let store = server.store();
+    let account = store.account(DID).unwrap().unwrap();
+    let ticket = ticket(&server);
+    let who = [("handle", DID), ("ticket", &*ticket)];
+    let settings = body(&send(&server, &who));
+    assert!(
+        settings.contains("<summary>A page of your own</summary>"),
+        "{settings}"
+    );
+    assert!(settings.contains("Anybody can open it, at pds.test/@owner.test, and"));
+    let wrong = [("do", "page"), ("password", "aaaaa-aaaaa-aaaaa-aaaaa")];
+    let page = send(&server, &[&who[..], &wrong].concat());
+    assert_ne!(page.status, 200);
+    assert!(!store.has_page(&account).unwrap());
+
+    // It can be done while writes are closed: it is nothing that others are told of.
+    store
+        .set_power(PowerState::Asleep, None, now() * 1_000_000)
+        .unwrap();
+    let says = made(&change(&server, "page", &[]));
+    assert_eq!(
+        says,
+        "Your page is switched on. It is at pds.test/@owner.test."
+    );
+    assert!(store.has_page(&account).unwrap());
+    let there = request(&server, "GET", "/@owner.test", "Accept: text/html\r\n", "");
+    assert_eq!(there.status, 200);
+    let settings = body(&send(&server, &who));
+    let on = "<p>It is switched on, at <a href=\"/@owner.test\">pds.test/@owner.test</a>.</p>";
+    assert!(settings.contains(on), "{settings}");
+    assert!(!settings.contains("A page of your own"));
+    let page = body(&request(&server, "POST", "/account", FORM, &form(&who)));
+    assert!(
+        page.contains("Anybody can read your posts at <a href=\"/@owner.test\">"),
+        "{page}"
+    );
+
+    let says = made(&change(&server, "no-page", &[]));
+    assert!(says.starts_with("Your page is switched off."), "{says}");
+    assert!(!store.has_page(&account).unwrap());
+    let there = request(&server, "GET", "/@owner.test", "Accept: text/html\r\n", "");
+    assert_eq!(there.status, 404);
+    store
+        .set_power(PowerState::Awake, None, now() * 1_000_000)
+        .unwrap();
+
+    // Whoever asks apps not to show them to everybody is told that nobody sees it.
+    let profile = r#"{"$type":"app.bsky.actor.profile","labels":{"$type":"com.atproto.label.defs#selfLabels","values":[{"val":"!no-unauthenticated"}]}}"#;
+    let mut record = Vec::new();
+    let profile = solarpds_drisl::from_json(profile.as_bytes()).unwrap();
+    assert!(profile.encode(&mut record));
+    let write = solarpds_store::RecordWrite::Create {
+        collection: "app.bsky.actor.profile",
+        rkey: "self",
+        record: &record,
+    };
+    store.write(DID, &[write], now() * 1_000_000).unwrap();
+    let says = made(&change(&server, "page", &[]));
+    assert!(
+        says.starts_with("Your page is switched on, but nobody sees it yet. Your profile asks")
+    );
+    let settings = body(&send(&server, &who));
+    assert!(settings.contains("<p>Nobody sees it. Your profile asks apps"));
+    made(&change(&server, "no-page", &[]));
+    let settings = body(&send(&server, &who));
+    assert!(settings.contains("<p>Nobody would see it as things are. Your profile asks apps"));
+    made(&change(&server, "page", &[]));
+    let page = body(&request(&server, "POST", "/account", FORM, &form(&who)));
+    assert!(!page.contains("Anybody can read"), "{page}");
+
+    // It can be switched off from an account that is off, and not on.
+    store.deactivate(DID, now() * 1_000_000).unwrap();
+    let settings = body(&send(&server, &who));
+    assert!(settings.contains("value=\"no-page\""));
+    assert!(settings.contains("<p>Nobody sees it. The account is off,"));
+    made(&change(&server, "no-page", &[]));
+    assert!(!body(&send(&server, &who)).contains("value=\"page\""));
+}

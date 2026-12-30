@@ -38,7 +38,7 @@ pub(crate) use memory::{EXPOSED, Memory, add};
 pub(crate) use outside::Said;
 pub use outside::{Ask, MAX_TOLD, Outside, Told, Trouble, Wanted};
 pub(crate) use outside::{Errand, HOW_ASKED, Missing, NoTurn, SENDERS};
-pub(crate) use pages::{front_door, not_found};
+pub(crate) use pages::{front_door, not_found, own};
 
 use crate::respond::{App, Body, Response};
 use pages::Place;
