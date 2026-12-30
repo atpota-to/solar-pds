@@ -7,7 +7,8 @@
 //! markup, and only what is written in this program's own source.
 //! [`Html::say`] takes anything at all and makes it harmless. A stranger's
 //! text given to the first is not a mistake to be found later: it does not
-//! compile. [`Html::fill`] is the two in turn.
+//! compile. [`Html::fill`] is the two in turn, and [`Html::words`] and [`Html::lines`] are the
+//! second for a text that is read as it was written, as a post is.
 //!
 //! The frame is a bar at the top, with this server's name, how it is and how full
 //! its battery is, and the places one can go to. For the owner of the box it has a
@@ -18,6 +19,7 @@ use super::places::Let;
 use super::power::Said;
 use super::{host_of, name_of, power};
 use crate::respond::{Body, Response};
+use solarpds_drisl::Cid;
 use solarpds_store::{Power, PowerState};
 use solarpds_syntax::is_unseen;
 use std::borrow::Cow;
@@ -50,9 +52,10 @@ impl Html {
         self
     }
 
-    /// Adds a line that somebody wrote, made as harmless. What joins the parts of an emoji, and
-    /// what keeps two letters of some scripts apart or together, stays in it: this is for words
-    /// that are read, and never for a handle or an address.
+    /// Adds a line that somebody wrote, made as harmless. What joins the parts of an emoji or of
+    /// a flag, what keeps two letters of some scripts apart or together, and the blank that
+    /// pictures in braille are made with stay in it: this is for words that are read, and never
+    /// for a handle or an address.
     pub(super) fn words(&mut self, text: &str) -> &mut Html {
         self.harmless(text, true);
         self
@@ -70,14 +73,19 @@ impl Html {
     }
 
     fn harmless(&mut self, text: &str, joined: bool) {
+        // The flags of England, Scotland and Wales are a black one and letters that are not seen.
+        let mut in_flag = false;
         for c in text.chars() {
+            in_flag = c == '\u{1f3f4}' || in_flag && ('\u{e0020}'..='\u{e007f}').contains(&c);
             match c {
                 '&' => self.0.push_str("&amp;"),
                 '<' => self.0.push_str("&lt;"),
                 '>' => self.0.push_str("&gt;"),
                 '"' => self.0.push_str("&quot;"),
                 '\'' => self.0.push_str("&#39;"),
-                '\u{200c}' | '\u{200d}' if joined => self.0.push(c),
+                '\t' if joined => self.0.push(' '),
+                '\u{200c}' | '\u{200d}' | '\u{2800}' if joined => self.0.push(c),
+                c if joined && in_flag => self.0.push(c),
                 // The last two are no characters, and a feed that has one cannot be read.
                 '\u{fffe}' | '\u{ffff}' => {}
                 c if is_unseen(c) => {}
@@ -94,6 +102,11 @@ impl Html {
     /// Adds markup that was written already, as text: a feed has it so.
     pub(super) fn quote(&mut self, other: &Html) -> &mut Html {
         self.words(&other.0)
+    }
+
+    /// What tells this from anything else that was written, as an `ETag` has it.
+    pub(super) fn tag(&self) -> String {
+        format!("\"{}\"", Cid::of_raw(self.0.as_bytes()))
     }
 
     /// An answer that has what was written as its body, and no header.
@@ -297,8 +310,8 @@ pub(super) const KEEP: &str = "public, max-age=300";
 
 /// Who looks at a page.
 pub(super) enum Who<'a> {
-    /// Anybody: nothing on it may be of an account, or of the box but its state and how
-    /// full its battery is.
+    /// Anybody: nothing on it may be of an account but what its owner has switched on for
+    /// everybody, nor of the box but its state and how full its battery is.
     Nobody,
     /// Somebody who has just shown who they are.
     Account(&'a Let),
@@ -344,7 +357,12 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
     let host = host_of(frame.origin);
     let owners = matches!(frame.who, Who::Account(who) if who.owner);
     let mut html = Html::new();
-    html.fill("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>\u{1} (\u{1})</title><style>", &[frame.title, host])
+    html.put("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>");
+    match frame.feed {
+        Some(_) => html.words(frame.title),
+        None => html.say(frame.title),
+    };
+    html.fill(" (\u{1})</title><style>", &[host])
         .put(STYLE)
         .put("</style>");
     if let Some(feed) = frame.feed {

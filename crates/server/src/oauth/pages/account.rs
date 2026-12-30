@@ -2,7 +2,7 @@
 //! what can be changed of it, which is on [a page of its own](super::settings).
 
 use super::html::{Html, crumbs};
-use super::own::{is_for_signed_in, path_of};
+use super::own::{path_of, why_unseen};
 use super::places::{Age, Let, Place, go, named_by, visit};
 use super::{Stop, host_of, how_it_is, name_of, only_account, theirs};
 use crate::oauth::{Call, Office};
@@ -54,10 +54,10 @@ fn shown(office: Office<'_>, store: &Store, who: &Let) -> Result<Response, Stop>
         );
     }
 
-    if !is_off && store.has_page(account)? && !is_for_signed_in(store, account)? {
+    if store.has_page(account)? && why_unseen(store, account)?.is_none() {
         let at = path_of(account);
         html.fill(
-            "<h2>Your page</h2><p>Anybody can read your posts at <a href=\"\u{1}\">\u{1}\u{1}</a>. It is switched off in the settings.</p>",
+            "<h2>Your page</h2><p>Anybody can read your posts at <a href=\"\u{1}\">\u{1}\u{1}</a>. You can switch it off in the settings.</p>",
             &[&at, host_of(origin), &at],
         );
     }

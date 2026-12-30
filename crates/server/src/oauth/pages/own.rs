@@ -5,7 +5,7 @@
 //! There is none until its owner switches it on, in the settings. All that it shows is public
 //! already, by methods that programs ask. The page makes it easy to find, and each who comes
 //! by takes something from the battery: so it can be kept for a while, a feed that has not
-//! changed is not sent again, and while the server saves power the page loads no pictures.
+//! changed is not sent again, and unless the server is awake the page loads no pictures.
 //!
 //! It is at `/@` and the handle, or the DID, at this server's own name, and at the handle's
 //! too if that leads here. Below it are `/feed`, `/post/` and a key, and `/picture/` and a CID.
@@ -16,9 +16,9 @@
 //! Like the front door, this is drawn with the store in hand.
 
 use super::html::{Html, KEEP};
-use super::post::{On, Post, SIGNED_IN_ONLY, blob, labels, read, text};
+use super::post::{DRAWN, On, Post, SIGNED_IN_ONLY, blob, is_blank, labels, one_line, read, text};
 use super::{anybodys_own, cut, host_of, name_of, named, tidy};
-use crate::respond::{App, Body, Failure, Response};
+use crate::respond::{App, Body, Failure, Response, host_name};
 use solarpds_drisl::{Cid, Value};
 use solarpds_http::{Request, single};
 use solarpds_store::{Account, Error, PowerState, Store};
@@ -27,9 +27,16 @@ use solarpds_syntax::RecordKey;
 /// How many posts a page has, and a feed.
 const POSTS: usize = 20;
 
-/// How many records are looked at for one page. Of somebody who mostly answers others, few are
-/// shown.
-const LOOKED_AT: usize = 200;
+/// How many records are looked at for one page, and how many bytes of them, about. Of somebody
+/// who mostly answers others few are shown, and nobody else is answered meanwhile.
+const LOOKED_AT: usize = 500;
+const READ: usize = 1024 * 1024;
+
+/// How many posts that have a picture are asked whether it may be shown.
+const SHOWN_BY: u32 = 10;
+
+/// The collection that posts are in.
+const POST: &str = "app.bsky.feed.post";
 
 /// How many pages the front door names.
 const NAMED: usize = 50;
@@ -37,15 +44,6 @@ const NAMED: usize = 50;
 /// For how long a picture is good, in seconds as a header has it. Under this address there is
 /// never another.
 const KEEP_PICTURE: &str = "public, max-age=86400, immutable";
-
-/// Kinds of picture that a browser draws and runs nothing in.
-const DRAWN: [&str; 5] = [
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "image/gif",
-    "image/avif",
-];
 
 /// Whose page it is.
 pub(super) struct Own {
@@ -60,17 +58,44 @@ pub(super) fn path_of(account: &Account) -> String {
     format!("/@{}", name_of(account))
 }
 
-/// What an account says of itself, or nothing.
-fn profile(store: &Store, account: &Account) -> Result<Value, Error> {
-    let kept = store.record(account, "app.bsky.actor.profile", "self")?;
-    Ok(kept
-        .and_then(|kept| read(&kept.bytes))
-        .unwrap_or(Value::Null))
+/// Where an account's page is under whatever handle it has or will have: what a feed reader
+/// is given, since nobody tells it of another handle.
+fn lasting_path(account: &Account) -> String {
+    format!("/@{}", account.did)
 }
 
-/// Whether an account asks apps not to show it to people who are not signed in.
-pub(super) fn is_for_signed_in(store: &Store, account: &Account) -> Result<bool, Error> {
-    Ok(labels(&profile(store, account)?).any(|label| label == SIGNED_IN_ONLY))
+/// The address of the feed that goes with a page.
+fn feed_of(own: &Own) -> String {
+    lasting_path(&own.account) + "/feed"
+}
+
+/// Why nobody is shown a page that is switched on, if that is so.
+const IS_OFF: &str = "The account is off, and is shown to nobody until it is on.";
+const FOR_SIGNED_IN: &str = "Your profile asks apps not to show you to people who are not signed in, and this server keeps to that as well. In the Bluesky app that is switched in the settings, under privacy and security.";
+const NOT_READ: &str = "Your profile is larger than this server reads for a page, so it cannot tell whether you want to be shown to people who are not signed in.";
+
+/// What an account says of itself, if a page may be made of it, or else why not. Whoever has
+/// said nothing has said nothing against it.
+fn profile(store: &Store, account: &Account) -> Result<Result<Value, &'static str>, Error> {
+    if store.account_status(account)?.is_some() {
+        return Ok(Err(IS_OFF));
+    }
+    let Some(kept) = store.record(account, "app.bsky.actor.profile", "self")? else {
+        return Ok(Ok(Value::Null));
+    };
+    let Some(profile) = read(&kept.bytes) else {
+        return Ok(Err(NOT_READ));
+    };
+    if labels(&profile).any(|label| label == SIGNED_IN_ONLY) {
+        return Ok(Err(FOR_SIGNED_IN));
+    }
+    Ok(Ok(profile))
+}
+
+/// Why nobody would be shown the page of an account, for its owner to read, or nothing if
+/// anybody would.
+pub(super) fn why_unseen(store: &Store, account: &Account) -> Result<Option<&'static str>, Error> {
+    Ok(profile(store, account)?.err())
 }
 
 /// The page of the account that this names, if there is one for anybody to see.
@@ -78,32 +103,61 @@ fn find(store: &Store, name: &str) -> Result<Option<Own>, Error> {
     let Some(account) = named(store, name)? else {
         return Ok(None);
     };
-    if !store.has_page(&account)? || store.account_status(&account)?.is_some() {
+    if !store.has_page(&account)? {
         return Ok(None);
     }
-    let profile = profile(store, &account)?;
-    if labels(&profile).any(|label| label == SIGNED_IN_ONLY) {
+    let Ok(profile) = profile(store, &account)? else {
         return Ok(None);
-    }
-    let name = text(profile.get("displayName")).unwrap_or_default();
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    let name = match &*name {
-        "" => name_of(&account),
+    };
+    let name = match text(profile.get("displayName")).unwrap_or_default() {
+        name if is_blank(name) => name_of(&account),
         name => name,
     };
     Ok(Some(Own {
-        name: cut(name, 100).into_owned(),
+        name: one_line(name, 100),
         account,
         profile,
     }))
 }
 
-/// The pages that there are, for the front door: the path of each, and whose it is.
-pub(super) fn pages(store: &Store) -> Result<Vec<(String, String)>, Error> {
+impl Own {
+    /// The CID of their picture, if it may be shown. That an account says it is run by a program
+    /// is no warning.
+    fn face(&self) -> Option<Cid> {
+        let is_warned = labels(&self.profile).any(|label| label != "bot");
+        blob(self.profile.get("avatar")).filter(|_| !is_warned)
+    }
+
+    /// The post with this key, if it is one for the page.
+    fn post(&self, store: &Store, key: &str) -> Result<Option<Post>, Error> {
+        let kept = store.record(&self.account, POST, key)?;
+        Ok(kept.and_then(|kept| Post::read(&self.account.did, key, &kept.bytes)))
+    }
+
+    /// Whether a picture is on the page, or would be further down.
+    fn shows(&self, store: &Store, cid: &Cid) -> Result<bool, Error> {
+        if self.face().as_ref() == Some(cid) {
+            return Ok(true);
+        }
+        for key in store.records_with(&self.account, POST, cid, SHOWN_BY)? {
+            if self
+                .post(store, &key)?
+                .is_some_and(|post| !post.is_warned())
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// The pages that there are, for the front door: the path of each, whose it is, and the handle.
+pub(super) fn pages(store: &Store) -> Result<Vec<(String, String, String)>, Error> {
     let mut pages = Vec::new();
     for did in store.pages()?.into_iter().take(NAMED) {
         if let Some(own) = find(store, &did)? {
-            pages.push((path_of(&own.account), own.name));
+            let handle = name_of(&own.account).to_owned();
+            pages.push((path_of(&own.account), own.name, handle));
         }
     }
     Ok(pages)
@@ -121,15 +175,16 @@ fn posts(
     before: Option<&str>,
     mut each: impl FnMut(&Post) -> bool,
 ) -> Result<(usize, Option<String>), Error> {
-    let (mut shown, mut goes_on) = (0, true);
+    let (mut shown, mut had, mut goes_on) = (0, 0, true);
     let mut last = String::new();
-    let kind = "app.bsky.feed.post";
-    let looked = store.list_records(account, kind, before, true, LOOKED_AT, |rkey, _, bytes| {
+    let looked = store.list_records(account, POST, before, true, LOOKED_AT, |rkey, _, bytes| {
         last.clear();
         last.push_str(rkey);
+        had += bytes.len();
+        goes_on = had < READ;
         if let Some(post) = Post::read(&account.did, rkey, bytes) {
             shown += 1;
-            goes_on = each(&post) && shown < POSTS;
+            goes_on &= each(&post) && shown < POSTS;
         }
         goes_on
     })?;
@@ -137,30 +192,45 @@ fn posts(
     Ok((shown, is_more.then_some(last)))
 }
 
-/// Answers whoever asks for a page of somebody's own or for what belongs to one. `host` is the
-/// name that this server was asked by, if it was asked for what is at the root of that. Nothing,
-/// if there is no such page: whether there is such an account is not said.
+/// Answers whoever asks for a page of somebody's own or for what belongs to one, by its path, or
+/// `at_root` by the name alone that this server was asked by. Nothing, if there is no such page:
+/// whether there is such an account is not said.
 pub(crate) fn own(
     app: &App,
     request: &Request<'_>,
-    host: Option<&str>,
+    at_root: bool,
 ) -> Result<Option<Response>, Failure> {
     let store = app.store();
     let origin = app.oauth().origin.as_str();
-    let (name, rest) = match host {
-        // There the front door is, whoever has that name as a handle.
-        Some(host) if host.eq_ignore_ascii_case(host_of(origin)) => return Ok(None),
-        Some(host) => (host, ""),
-        None => {
-            let path = request.path;
-            let named = path.strip_prefix("/@").or(path.strip_prefix("/%40"));
-            let named = named.unwrap_or_default();
-            named.split_once('/').unwrap_or((named, ""))
-        }
+    // At the server's own name the front door is, whoever has that as a handle.
+    let host = host_name(request).filter(|host| !host.eq_ignore_ascii_case(host_of(origin)));
+    let (name, rest) = if at_root {
+        (host.unwrap_or_default(), "")
+    } else {
+        let path = request.path;
+        let named = path.strip_prefix("/@").or(path.strip_prefix("/%40"));
+        let named = named.unwrap_or_default();
+        named.split_once('/').unwrap_or((named, ""))
     };
-    let Some(own) = find(store, &tidy(name))? else {
+    let mut found = find(store, &tidy(name))?;
+    if found.is_none() && name.contains('%') {
+        // Some programs write the colons of a DID so. A DID can have a `%3A` of its own, which
+        // is why it was looked for as it stands.
+        let name = ["n=", name].concat();
+        let name = single(&name, "n").ok().flatten().unwrap_or_default();
+        found = find(store, &tidy(&name))?;
+    }
+    let Some(own) = found else {
         return Ok(None);
     };
+    // A handle says whose words are at that address, so nobody else's are.
+    let there = host.map(|host| named(store, &tidy(host))).transpose()?;
+    if there
+        .flatten()
+        .is_some_and(|there| there.did != own.account.did)
+    {
+        return Ok(None);
+    }
     let (kind, which) = rest.split_once('/').unwrap_or((rest, ""));
     match (kind, which) {
         ("", "") => {
@@ -172,8 +242,7 @@ pub(crate) fn own(
         }
         ("feed", "") => Ok(Some(feed(origin, store, request, &own)?)),
         ("post", key) if RecordKey::new(key).is_ok() => {
-            let kept = store.record(&own.account, "app.bsky.feed.post", key)?;
-            let post = kept.and_then(|kept| Post::read(&own.account.did, key, &kept.bytes));
+            let post = own.post(store, key)?;
             Ok(post.map(|post| one(app, &own, &post)))
         }
         ("picture", cid) => match Cid::parse(cid) {
@@ -210,26 +279,27 @@ fn shown(app: &App, own: &Own, before: Option<&str>) -> Result<Response, Error> 
     };
     let mut html = Html::new();
     html.put("<div class=\"me\">");
-    let is_warned = labels(&own.profile).next().is_some();
-    if let Some(face) = blob(own.profile.get("avatar")).filter(|_| on.loads && !is_warned) {
+    if let Some(face) = own.face().filter(|_| on.loads) {
         html.fill(
             "<img src=\"\u{1}/picture/\u{1}\" alt=\"\">",
             &[&at, &face.to_string()],
         );
     }
-    html.put("<div><h1 dir=\"auto\">").words(&own.name).fill(
-        "</h1><code>@\u{1}</code></div></div>",
-        &[name_of(&own.account)],
-    );
+    html.put("<div><h1 dir=\"auto\" lang=\"\">")
+        .words(&own.name)
+        .fill(
+            "</h1><code>@\u{1}</code></div></div>",
+            &[name_of(&own.account)],
+        );
     let about = text(own.profile.get("description")).unwrap_or_default();
-    if before.is_none() && !about.is_empty() {
-        html.put("<p dir=\"auto\">")
+    if before.is_none() && !is_blank(about) {
+        html.put("<p dir=\"auto\" lang=\"\">")
             .lines(&cut(about, 2560))
             .put("</p>");
     }
     html.fill(
-        "<p class=\"r\"><a href=\"\u{1}/feed\">Follow in a feed reader</a><a href=\"https://bsky.app/profile/\u{1}\">On Bluesky</a></p>",
-        &[&at, did],
+        "<p class=\"r\"><a href=\"\u{1}\">Follow in a feed reader</a><a href=\"https://bsky.app/profile/\u{1}\">On Bluesky</a></p>",
+        &[&feed_of(own), did],
     );
     if !on.loads {
         html.put(
@@ -242,9 +312,11 @@ fn shown(app: &App, own: &Own, before: Option<&str>) -> Result<Response, Error> 
     })?;
     if shown == 0 {
         html.put(match (&more, before) {
-            (Some(_), _) => "<p>Only answers to others are here, which are not shown.</p>",
-            (None, Some(_)) => "<p>There is nothing older.</p>",
-            (None, None) => "<p>There are no posts yet.</p>",
+            (Some(_), _) => {
+                "<p>The newest are answers to others, or posts that are not shown here.</p>"
+            }
+            (None, Some(_)) => "<p>There is nothing older to show here.</p>",
+            (None, None) => "<p>There are no posts to show here.</p>",
         });
     }
     if let Some(key) = more {
@@ -253,7 +325,7 @@ fn shown(app: &App, own: &Own, before: Option<&str>) -> Result<Response, Error> 
             &[&at, &key],
         );
     }
-    Ok(anybodys_own(app, &own.name, &format!("{at}/feed"), html))
+    Ok(anybodys_own(app, &own.name, &feed_of(own), html))
 }
 
 /// A page with one post, which is what others can link to.
@@ -266,53 +338,37 @@ fn one(app: &App, own: &Own, post: &Post) -> Response {
         loads: loads(app),
     };
     let mut html = Html::new();
-    html.fill("<p><a href=\"\u{1}\">", &[&at])
+    html.fill("<h1 dir=\"auto\" lang=\"\"><a href=\"\u{1}\">", &[&at])
         .words(&own.name)
-        .put("</a></p>");
+        .fill("</a></h1><code>@\u{1}</code>", &[name_of(&own.account)]);
     article(&mut html, post, &on);
     let title = format!("{}: {}", own.name, post.title());
-    anybodys_own(app, &title, &format!("{at}/feed"), html)
+    anybodys_own(app, &title, &feed_of(own), html)
 }
 
 /// Whether whoever asks has what goes by this tag already.
 fn is_had(request: &Request<'_>, tag: &str) -> bool {
-    request.header("if-none-match").is_some_and(|had| {
-        had.split(',')
-            .any(|had| had.trim().trim_start_matches("W/") == tag)
+    request.header_joined("if-none-match").is_some_and(|had| {
+        let mut had = had.split(',').map(str::trim);
+        had.any(|had| had == "*" || had.trim_start_matches("W/") == tag)
     })
 }
 
 /// The feed, as Atom has one (RFC 4287).
 ///
-/// What names a post in it is its address by the DID, which stays when the handle changes: by
-/// another name, a reader would take all of them for new.
+/// Everything in it that belongs to this server is at an address by the DID, which stays when the
+/// handle changes. A reader would take all posts for new ones under other names, and it keeps
+/// what it has fetched for years.
+///
+/// It is written each time and sent only to whoever does not have the same already: what is
+/// saved is the sending. The pictures are in it whatever the state of the power, since a link
+/// that was written on a dark day would stay one.
 fn feed(origin: &str, store: &Store, request: &Request<'_>, own: &Own) -> Result<Response, Error> {
-    // It changes with the records, with the handle, and with the program that writes it.
-    let tag = format!(
-        "\"{}-{}-{}\"",
-        own.account.rev,
-        name_of(&own.account),
-        env!("CARGO_PKG_VERSION")
-    );
-    let headers = vec![
-        ("content-type", "application/atom+xml; charset=utf-8".into()),
-        ("cache-control", KEEP.into()),
-        ("etag", tag.clone().into()),
-        ("x-robots-tag", "noindex".into()),
-    ];
-    if is_had(request, &tag) {
-        return Ok(Response {
-            status: 304,
-            headers,
-            body: Body::Bytes(Vec::new()),
-        });
-    }
-    let at = path_of(&own.account);
-    let did = own.account.did.as_str();
+    let at = lasting_path(&own.account);
     let on = On {
         base: origin,
         at: &at,
-        did,
+        did: &own.account.did,
         loads: true,
     };
     let mut xml = Html::new();
@@ -321,8 +377,8 @@ fn feed(origin: &str, store: &Store, request: &Request<'_>, own: &Own) -> Result
         .put("</title><author><name>")
         .words(&own.name)
         .fill(
-            "</name></author><id>\u{1}/@\u{1}</id><link href=\"\u{1}\u{1}\"/><link rel=\"self\" type=\"application/atom+xml\" href=\"\u{1}\u{1}/feed\"/>",
-            &[origin, did, origin, &at, origin, &at],
+            "</name></author><id>\u{1}\u{1}</id><link href=\"\u{1}\u{1}\"/><link rel=\"self\" type=\"application/atom+xml\" href=\"\u{1}\u{1}/feed\"/>",
+            &[origin, &at, origin, &path_of(&own.account), origin, &at],
         );
     let mut newest = None;
     posts(store, &own.account, None, |post| {
@@ -332,9 +388,9 @@ fn feed(origin: &str, store: &Store, request: &Request<'_>, own: &Own) -> Result
         xml.put("<entry><title>")
             .words(&post.title())
             .fill(
-                "</title><id>\u{1}/@\u{1}/post/\u{1}</id><link href=\"\u{1}\u{1}/post/\u{1}\"/><published>\u{1}</published><updated>\u{1}</updated><content type=\"html\">",
+                "</title><id>\u{1}\u{1}/post/\u{1}</id><link href=\"\u{1}\u{1}/post/\u{1}\"/><published>\u{1}</published><updated>\u{1}</updated><content type=\"html\">",
                 &[
-                    origin, did, &post.rkey, origin, &at, &post.rkey, &written, &written,
+                    origin, &at, &post.rkey, origin, &at, &post.rkey, &written, &written,
                 ],
             )
             .quote(&html)
@@ -346,10 +402,21 @@ fn feed(origin: &str, store: &Store, request: &Request<'_>, own: &Own) -> Result
     let newest =
         newest.unwrap_or_else(|| solarpds_repo::datetime(own.account.rev.timestamp_micros()));
     xml.fill("<updated>\u{1}</updated></feed>\n", &[&newest]);
+    let tag = xml.tag();
+    let is_had = is_had(request, &tag);
     Ok(Response {
-        status: 200,
-        headers,
-        body: xml.body(),
+        status: if is_had { 304 } else { 200 },
+        headers: vec![
+            ("content-type", "application/atom+xml; charset=utf-8".into()),
+            ("cache-control", KEEP.into()),
+            ("etag", tag.into()),
+            ("x-robots-tag", "noindex".into()),
+        ],
+        body: if is_had {
+            Body::Bytes(Vec::new())
+        } else {
+            xml.body()
+        },
     })
 }
 
@@ -367,6 +434,9 @@ fn picture(
     let Some(kind) = DRAWN.into_iter().find(|kind| *kind == blob.mime) else {
         return Ok(None);
     };
+    if !own.shows(store, cid)? {
+        return Ok(None);
+    }
     let tag = format!("\"{cid}\"");
     let is_had = is_had(request, &tag);
     Ok(Some(Response {

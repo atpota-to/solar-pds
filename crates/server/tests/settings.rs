@@ -593,12 +593,18 @@ fn a_page_of_ones_own_is_switched_on_and_off_with_the_password() {
     );
     let settings = body(&send(&server, &who));
     assert!(settings.contains("<p>Nobody sees it. Your profile asks apps"));
+    made(&change(&server, "no-page", &[]));
+    let settings = body(&send(&server, &who));
+    assert!(settings.contains("<p>Nobody would see it as things are. Your profile asks apps"));
+    made(&change(&server, "page", &[]));
     let page = body(&request(&server, "POST", "/account", FORM, &form(&who)));
     assert!(!page.contains("Anybody can read"), "{page}");
 
     // It can be switched off from an account that is off, and not on.
     store.deactivate(DID, now() * 1_000_000).unwrap();
-    assert!(body(&send(&server, &who)).contains("value=\"no-page\""));
+    let settings = body(&send(&server, &who));
+    assert!(settings.contains("value=\"no-page\""));
+    assert!(settings.contains("<p>Nobody sees it. The account is off,"));
     made(&change(&server, "no-page", &[]));
     assert!(!body(&send(&server, &who)).contains("value=\"page\""));
 }

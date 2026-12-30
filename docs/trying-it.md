@@ -393,35 +393,44 @@ command that changes it. The owner of the box can change it at `/account/setting
 
 ## a page of your own
 
-An account can have a page with its posts, for people who are not on Bluesky or would rather not
-go there. It is off until you switch it on, at `/account/settings` under "A page of your own". It is then at
-`https://pds.example.com/@alice.example.com`, with your handle after the `@`, and the server's front page links to it.
-If your handle leads to this machine, as `alice.pds.example.com` does [below](#a-handle-below-the-servers-name),
-that address is your page too.
+An account can have a page with its posts, for people who are not on Bluesky or would rather
+not go there. It is off until you switch it on, at `/account/settings` under "A page of your
+own". It is then at `https://pds.example.com/@alice.example.com`, with your handle after the
+`@`, and the server's front page links to it. If your handle leads to this machine, as
+`alice.pds.example.com` does [below](#a-handle-below-the-servers-name), a browser finds the
+same page at that name alone.
 
-It has your picture, name and description, and your posts from the newest on, twenty at a time.
-Links, pictures and link cards are there. A video is a link to Bluesky, since sending one to
-everybody who comes by would take too much. Answers to other people are left out, because what they
-answer is not here to read. So are likes and reposts. Each post has an address of its own.
+It has your picture, name and description, and your posts from the newest on, up to twenty at
+a time. Links, pictures and link cards are there. A video is a link to Bluesky, since sending
+one to everybody who comes by would take too much, and so is whatever else this server cannot
+show, such as a list. Answers to other people are left out, because what they answer is not
+here to read. So are likes and reposts. Each post has an address of its own.
 
 **It can be followed in a feed reader**, by the link at the top or by giving the reader the
-address of the page. The feed has the last twenty posts. A reader that asks again when
-nothing has changed is told so in a few hundred bytes. Another handle does not make old
-posts look new to it.
+address with the `@` in it. At the bare name of your handle a reader that does not ask for a
+web page is given a line of text and no feed. The feed has up to twenty posts out of the newest
+500 that you wrote, answers included. A reader that asks again when there is nothing new is
+told so in a few hundred bytes.
 
 - **All of it was public before**, for programs that know how to ask. A page is easier to
   find. Search engines are asked not to list it.
 - **If you ask apps not to show you to people who are not signed in**, which the Bluesky app
-  has a setting for, nobody sees the page either, and the settings say why. Nor does the page show
-  the pictures of a post that you gave a content warning.
-- **Visitors take power.** While the server is [thrifty or asleep](power.md) the pictures are
-  links with their descriptions, and load when somebody asks for one. A browser may keep the page
-  for five minutes and a picture for a day, so once it is switched off it can be seen that
-  long by whoever had it.
+  has a setting for, nobody sees the page either, and the settings say why. Nor does the page
+  show the pictures of a post that you gave a content warning.
+- **Visitors take power.** Unless the server is [awake](power.md#the-states) the pictures are
+  links with their descriptions, and load when somebody asks for one. In the feed they are
+  always pictures, and a reader may load them at any time.
+- **Switched off, it is not gone at once.** A browser may keep the page and the feed for five
+  minutes and a picture for a day, and so may a cache in front of the server, which gives them
+  to anybody. A feed reader keeps what it has fetched for as long as it likes, also a post that
+  you have deleted since.
+- **With another handle** the page and its posts are at another address, and the old one leads
+  nowhere. The feed's own address has your DID in it, so whoever follows it goes on getting it.
+  After a move to another server there is no page here any more.
 - There is no script on it and no cookie, and nothing counts who comes by.
 
-The page was looked at in Chromium, as wide as a computer and as narrow as a phone. The feed was read
-by an XML parser and by no feed reader yet.
+The page was looked at in Chromium, as wide as a computer and as narrow as a phone. The feed was
+read by an XML parser and by no feed reader yet.
 
 ## a handle below the server's name
 

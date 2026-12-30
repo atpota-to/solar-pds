@@ -6,15 +6,25 @@
 //! rest of the post is shown.
 
 use super::html::{Html, cut};
+use crate::age::Day;
 use solarpds_drisl::{Cid, Value};
 use solarpds_lexicon::formats;
 use solarpds_repo::datetime;
-use solarpds_syntax::{Did, RecordKey, Tid};
+use solarpds_syntax::{Did, RecordKey, Tid, is_unseen};
 use std::borrow::Cow;
 
 /// The label by which an account, or a post, asks not to be shown to whoever is not signed in
 /// to an app.
 pub(super) const SIGNED_IN_ONLY: &str = "!no-unauthenticated";
+
+/// Kinds of picture that a browser draws and runs nothing in.
+pub(super) const DRAWN: [&str; 5] = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "image/avif",
+];
 
 /// The largest record that is read for a page, in bytes. Apps write a few thousand. Read
 /// whole, one can take some forty times its size in memory, and only one is read at a time.
@@ -63,12 +73,28 @@ fn number(value: Option<&Value>) -> Option<usize> {
     }
 }
 
-/// The CID of a blob, where a record has one.
+/// The CID of a blob, where a record has one. In the network's first months it was a text, and
+/// nothing stood beside it but the type.
 pub(super) fn blob(value: Option<&Value>) -> Option<Cid> {
-    match value?.get("ref")? {
-        Value::Link(bytes) => Cid::from_bytes(bytes).ok(),
+    let value = value?;
+    match (value.get("ref"), value) {
+        (Some(Value::Link(bytes)), _) => Cid::from_bytes(bytes).ok(),
+        (None, Value::Map(map)) if map.len() == 2 && map.get("mimeType").is_some() => {
+            Cid::parse(text(value.get("cid"))?).ok()
+        }
         _ => None,
     }
+}
+
+/// Whether there is nothing to see in a text.
+pub(super) fn is_blank(text: &str) -> bool {
+    text.chars().all(|c| c.is_whitespace() || is_unseen(c))
+}
+
+/// The first `most` characters of a text, in one line.
+pub(super) fn one_line(text: &str, most: usize) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    cut(&line, most).into_owned()
 }
 
 /// The labels that somebody gave a record of theirs.
@@ -147,9 +173,24 @@ impl Post {
         Some(Post { rkey, record })
     }
 
-    /// When it was written, by what it says itself or else by its key.
+    /// Whether what goes with it is not to be shown without asking.
+    pub(super) fn is_warned(&self) -> bool {
+        labels(&self.record).next().is_some()
+    }
+
+    /// The language that it is in, if it says one, or nothing.
+    fn language(&self) -> &str {
+        match all(self.record.get("langs")) {
+            [Value::Text(one)] if formats::language(one) => one,
+            _ => "",
+        }
+    }
+
+    /// When it was written, by what it says itself or else by its key. Apps may write a 30th of
+    /// February, and a feed reader need not know what to make of one.
     pub(super) fn written(&self) -> String {
-        match text(self.record.get("createdAt")).filter(|at| formats::datetime(at)) {
+        let is_day = |at: &str| at.get(..10).and_then(Day::parse).is_some();
+        match text(self.record.get("createdAt")).filter(|at| formats::datetime(at) && is_day(at)) {
             Some(at) => at.to_owned(),
             None => datetime(Tid::parse(&self.rkey).map_or(0, Tid::timestamp_micros)),
         }
@@ -169,8 +210,8 @@ impl Post {
     /// Its first words, for a list of titles.
     pub(super) fn title(&self) -> Cow<'_, str> {
         let words = text(self.record.get("text")).unwrap_or_default();
-        match words.lines().map(str::trim).find(|line| !line.is_empty()) {
-            Some(line) => cut(line, 80),
+        match words.lines().find(|line| !is_blank(line)) {
+            Some(line) => one_line(line, 80).into(),
             None => "A post without words".into(),
         }
     }
@@ -178,8 +219,8 @@ impl Post {
     /// Writes all that is shown of it, without the line that says when it was written.
     pub(super) fn write(&self, html: &mut Html, on: &On<'_>) {
         let words = text(self.record.get("text")).unwrap_or_default();
-        if !words.is_empty() {
-            html.put("<p dir=\"auto\">");
+        if !is_blank(words) {
+            html.fill("<p dir=\"auto\" lang=\"\u{1}\">", &[self.language()]);
             self.words(html, words);
             html.put("</p>");
         }
@@ -198,11 +239,33 @@ impl Post {
         if let Some(media) = media {
             self.media(html, on, media);
         }
-        if let Some(other) = other.and_then(|other| quoted(text(other.get("uri"))?)) {
-            html.fill(
-                "<p><a href=\"\u{1}\">The post that this one quotes</a></p>",
-                &[&other],
-            );
+        match other.map(|other| text(other.get("uri")).and_then(quoted)) {
+            Some(Some(quoted)) => {
+                html.fill(
+                    "<p><a href=\"\u{1}\">The post that this one quotes</a></p>",
+                    &[&quoted],
+                );
+            }
+            // A feed, a list, or whatever there will be.
+            Some(None) => self.shares(html, on),
+            None => {}
+        }
+    }
+
+    /// Writes where to see what goes with it, if this server cannot show that.
+    fn shares(&self, html: &mut Html, on: &On<'_>) {
+        html.fill(
+            "<p><a href=\"\u{1}\">What this post shares, on Bluesky</a></p>",
+            &[&on_bluesky(on.did, &self.rkey)],
+        );
+    }
+
+    /// Writes what the post says of something that goes with it, on a line of its own.
+    fn says(&self, html: &mut Html, says: &str, most: usize) {
+        if !is_blank(says) {
+            html.fill("<br><span dir=\"auto\" lang=\"\u{1}\">", &[self.language()])
+                .lines(&cut(says, most))
+                .put("</span>");
         }
     }
 
@@ -253,60 +316,72 @@ impl Post {
     /// which is too large to be sent from here to whoever comes by.
     fn media(&self, html: &mut Html, on: &On<'_>, media: &Value) {
         let kind = text(media.get("$type")).unwrap_or_default();
-        let pictures = match kind {
-            "app.bsky.embed.images" => all(media.get("images")),
-            "app.bsky.embed.gallery" => all(media.get("items")),
-            "app.bsky.embed.external" | "app.bsky.embed.video" => &[],
-            _ => return,
-        };
-        if labels(&self.record).next().is_some() {
+        if kind.is_empty() {
+            return;
+        }
+        if self.is_warned() {
             html.put("<p class=\"set\">What goes with this post has a content warning, and is not shown here.</p>");
             return;
         }
-        if kind == "app.bsky.embed.video" {
-            let says = text(media.get("alt")).unwrap_or_default();
+        let alt = |of: &Value| text(of.get("alt")).unwrap_or_default().to_owned();
+        let elsewhere = |html: &mut Html, what: &'static str, says: &str| {
             html.fill(
-                "<p class=\"set\"><a href=\"\u{1}\">A video, on Bluesky</a><br>\u{1}</p>",
-                &[&on_bluesky(on.did, &self.rkey), &cut(says, 1000)],
-            );
-        }
-        if let Some(link) = media.get("external")
-            && let Some(address) = text(link.get("uri")).and_then(web)
-        {
-            let says = |name| text(link.get(name)).unwrap_or_default();
-            let title = match says("title") {
-                "" => address,
-                title => title,
+                "<p class=\"set\"><a href=\"\u{1}\">",
+                &[&on_bluesky(on.did, &self.rkey)],
+            )
+            .put(what)
+            .put(", on Bluesky</a>");
+            self.says(html, says, 1000);
+            html.put("</p>");
+        };
+        let pictures = match kind {
+            "app.bsky.embed.images" => all(media.get("images")),
+            "app.bsky.embed.gallery" => all(media.get("items")),
+            "app.bsky.embed.video" => return elsewhere(html, "A video", &alt(media)),
+            "app.bsky.embed.external" => return self.card(html, media),
+            _ => return self.shares(html, on),
+        };
+        let mut is_open = false;
+        for picture in pictures {
+            let image = picture.get("image");
+            let Some(cid) = blob(image).map(|cid| cid.to_string()) else {
+                continue;
             };
-            html.fill(
-                "<p class=\"set\"><a href=\"\u{1}\">\u{1}</a><br>\u{1}</p>",
-                &[address, &cut(title, 300), &cut(says("description"), 500)],
-            );
-        }
-        let pictures = pictures.iter().filter_map(|picture| {
-            let says = text(picture.get("alt")).unwrap_or_default();
-            Some((picture, blob(picture.get("image"))?, cut(says, 1000)))
-        });
-        if !on.loads {
-            for (_, cid, says) in pictures {
-                html.fill(
-                    "<p class=\"set\"><a href=\"\u{1}\u{1}/picture/\u{1}\">A picture</a>, which is not loaded, to save power.<br>\u{1}</p>",
-                    &[on.base, on.at, &cid.to_string(), &says],
-                );
+            let kind = image.and_then(|image| text(image.get("mimeType")));
+            let is_drawn = kind.is_some_and(|kind| DRAWN.contains(&kind));
+            if is_open && !is_drawn {
+                html.put("</div>");
+                is_open = false;
             }
-            return;
-        }
-        html.put("<div class=\"p\">");
-        for (picture, cid, says) in pictures {
-            let cid = cid.to_string();
-            let says = match &*says {
-                "" => "A picture without a description",
-                says => says,
+            let alt = alt(picture);
+            if !is_drawn {
+                elsewhere(html, "A picture", &alt);
+                continue;
+            }
+            if !on.loads {
+                html.fill(
+                    "<p class=\"set\"><a href=\"\u{1}\u{1}/picture/\u{1}\">A picture</a>, which is not loaded, to save power.",
+                    &[on.base, on.at, &cid],
+                );
+                self.says(html, &alt, 1000);
+                html.put("</p>");
+                continue;
+            }
+            if !is_open {
+                html.put("<div class=\"p\">");
+                is_open = true;
+            }
+            let (alt, language) = if is_blank(&alt) {
+                ("A picture without a description".into(), "en")
+            } else {
+                (one_line(&alt, 1000), self.language())
             };
             html.fill(
-                "<a href=\"\u{1}\u{1}/picture/\u{1}\"><img src=\"\u{1}\u{1}/picture/\u{1}\" alt=\"\u{1}\" loading=\"lazy\"",
-                &[on.base, on.at, &cid, on.base, on.at, &cid, says],
-            );
+                "<a href=\"\u{1}\u{1}/picture/\u{1}\"><img src=\"\u{1}\u{1}/picture/\u{1}\" lang=\"\u{1}\" alt=\"",
+                &[on.base, on.at, &cid, on.base, on.at, &cid, language],
+            )
+            .words(&alt)
+            .put("\" loading=\"lazy\"");
             // With these the words below do not jump once it has come.
             let size = |name| {
                 let size = number(picture.get("aspectRatio")?.get(name))?;
@@ -317,6 +392,31 @@ impl Post {
             }
             html.put("></a>");
         }
-        html.put("</div>");
+        if is_open {
+            html.put("</div>");
+        }
+    }
+
+    /// Writes a link with what is said of it.
+    fn card(&self, html: &mut Html, media: &Value) {
+        let Some(link) = media.get("external") else {
+            return;
+        };
+        let Some(address) = text(link.get("uri")).and_then(web) else {
+            return;
+        };
+        let says = |name| text(link.get(name)).unwrap_or_default();
+        let title = match says("title") {
+            title if is_blank(title) => address,
+            title => title,
+        };
+        html.fill(
+            "<p class=\"set\"><a href=\"\u{1}\" dir=\"auto\" lang=\"\u{1}\">",
+            &[address, self.language()],
+        )
+        .words(&one_line(title, 300))
+        .put("</a>");
+        self.says(html, says("description"), 500);
+        html.put("</p>");
     }
 }

@@ -29,10 +29,10 @@ pub(crate) fn front_door(app: &App) -> Response {
     let pages = super::own::pages(app.store()).unwrap_or_default();
     if !pages.is_empty() {
         main.put("<h2>Pages here</h2><ul>");
-        for (at, name) in &pages {
+        for (at, name, handle) in &pages {
             main.fill("<li dir=\"auto\"><a href=\"\u{1}\u{1}\">", &[origin, at])
                 .words(name)
-                .put("</a></li>");
+                .fill(" <code>@\u{1}</code></a></li>", &[handle]);
         }
         main.put("</ul>");
     }
@@ -95,7 +95,7 @@ fn said(origin: &str, line: &str, power: Option<&Power>, ahead: bool, micros: u6
 pub(crate) fn not_found(app: &App) -> Response {
     let mut html = Html::new();
     let origin = &app.oauth().origin;
-    html.fill("<h1>Not found</h1><p>Nothing is kept at this address. Posts and profiles are shown by apps. The server that keeps them shows them only on a page that somebody has switched on.</p><p><a href=\"\u{1}/\">Go to the front door</a></p>", &[origin]);
+    html.fill("<h1>Not found</h1><p>Nothing is kept at this address. Posts and profiles are shown by apps, and here only on a page that somebody has switched on.</p><p><a href=\"\u{1}/\">Go to the front door</a></p>", &[origin]);
     let power = app.store().power().ok();
     anybodys(origin, power.as_ref(), 404, "Problem: Not found", "", html)
 }

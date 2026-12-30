@@ -16,7 +16,7 @@
 
 use super::codes::{self, check_code};
 use super::html::{Html, crumbs};
-use super::own::{is_for_signed_in, path_of};
+use super::own::{path_of, why_unseen};
 use super::places::{Age, Let, Place, by_password, enter, go, sign_in, ticket};
 use super::{
     Field, Stop, Wrong, check, field, form, garbled, host_of, how_it_is, name_of, named, say_wrong,
@@ -47,9 +47,6 @@ const CODE_REQUIRED: &str = "inputmode=\"numeric\" autocomplete=\"one-time-code\
 /// What is said to whoever has an authenticator app here and shows another.
 const HAS_CODES: &str =
     "Codes are on already. To use another app for them, switch them off first and on again";
-
-/// What is said of a page that is switched on and not shown.
-const FOR_SIGNED_IN: &str = "Your profile asks apps not to show you to people who are not signed in, and this server keeps to that as well. In the Bluesky app that is switched in the settings, under privacy and security.";
 
 /// What can be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -781,16 +778,13 @@ fn page(office: Office<'_>, who: &Let, on: bool) -> Result<Came, Stop> {
     let store = app.store();
     let done = store.set_page(&who.account, on);
     if !on {
-        return said(done.map(|()| "Your page is switched off. A browser that has it can show it for five minutes more."));
+        return said(done.map(|()| "Your page is switched off. A browser or a cache that has it can show it for five minutes more, and a picture for a day. A feed reader keeps what it has fetched."));
     }
-    let is_unseen = is_for_signed_in(store, &who.account)?;
+    let unseen = why_unseen(store, &who.account)?;
     let (at, host) = (path_of(&who.account), host_of(&office.memory.origin));
-    said(done.map(|()| {
-        if is_unseen {
-            format!("Your page is switched on, but nobody sees it yet. {FOR_SIGNED_IN}")
-        } else {
-            format!("Your page is switched on. It is at {host}{at}.")
-        }
+    said(done.map(|()| match unseen {
+        Some(why) => format!("Your page is switched on, but nobody sees it yet. {why}"),
+        None => format!("Your page is switched on. It is at {host}{at}."),
     }))
 }
 
@@ -893,7 +887,7 @@ fn all(
     let (account, did) = (&who.account, who.account.did.as_str());
     let is_off = store.account_status(account)?.is_some();
     let (_, can_switch) = how_it_is(store, did, !is_off, origin)?;
-    let is_unseen = is_for_signed_in(store, account)?;
+    let unseen = why_unseen(store, account)?;
     crumbs(&mut html, origin, "settings");
     html.put("<h1>Settings</h1><p>Each change takes the account password again, so that whoever finds this page open can change nothing.</p><ul class=\"f\">");
     let change = |what, title, button, field| Change {
@@ -992,10 +986,8 @@ fn all(
                     "<p>It is switched on, at <a href=\"\u{1}\">\u{1}\u{1}</a>.</p>",
                     &[&at, host_of(origin), &at],
                 );
-                if is_unseen {
-                    html.put("<p>Nobody sees it. ")
-                        .put(FOR_SIGNED_IN)
-                        .put("</p>");
+                if let Some(why) = unseen {
+                    html.fill("<p>Nobody sees it. \u{1}</p>", &[why]);
                 }
             },
         );
@@ -1005,7 +997,10 @@ fn all(
             who,
             refused,
             |html| {
-                html.fill("<p>Anybody can open it, at \u{1}\u{1}, and it can be followed in a feed reader. It has your profile, your posts and the pictures in them. Answers to others, likes and reposts are left out. All of that is public already, but a page is easier to find, and \u{1} links to it.</p><p>Whoever comes by takes some power. While this server saves power the page loads no pictures, and search engines are asked to stay away.</p>", &[host_of(origin), &path_of(account), host_of(origin)]);
+                html.fill("<p>Anybody can open it, at \u{1}\u{1}, and it can be followed in a feed reader. It has your profile, your posts and the pictures in them. Answers to others, likes and reposts are left out. All of that is public already, but a page is easier to find, and \u{1} links to it.</p><p>Whoever comes by takes some power, so the page loads no pictures while this server saves it. Search engines are asked not to list the page.</p>", &[host_of(origin), &path_of(account), host_of(origin)]);
+                if let Some(why) = unseen {
+                    html.fill("<p>Nobody would see it as things are. \u{1}</p>", &[why]);
+                }
             },
         );
     }

@@ -153,9 +153,9 @@ impl From<solarpds_store::Error> for Stop {
     }
 }
 
-/// A page that anybody may see, in its frame: nothing on it is of an account, and nothing
-/// of the box but its state and how full its battery is. `power` is both, as the store has
-/// them, if they could be read.
+/// A page that anybody may see, in its frame: of an account it has at most a link to the page
+/// that its owner has switched on, and of the box its state and how full its battery is.
+/// `power` is both, as the store has them, if they could be read.
 /// `here` is the address of the place that the page is, if it is one.
 ///
 /// It takes the server's address and not the [`Office`], since the front door is drawn
@@ -182,8 +182,8 @@ fn anybodys(
     page(status, &frame, main)
 }
 
-/// A page of somebody's own that anybody may see, in its frame: `feed` is the address of the
-/// feed that goes with it.
+/// A page of somebody's own that anybody may see, in its frame. `feed` is the address of the feed
+/// that goes with it.
 fn anybodys_own(app: &App, title: &str, feed: &str, main: Html) -> Response {
     let power = app.store().power().ok();
     let frame = Frame {

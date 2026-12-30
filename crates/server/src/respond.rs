@@ -1123,7 +1123,7 @@ fn atproto_did(app: &App, request: &Request<'_>) -> Handled {
 }
 
 /// The name that this server was asked by, if a handle can be that.
-fn host_name<'a>(request: &Request<'a>) -> Option<&'a str> {
+pub(crate) fn host_name<'a>(request: &Request<'a>) -> Option<&'a str> {
     let host = request.header("host")?;
     // A port is not part of a handle.
     let host = match host.rsplit_once(':') {
@@ -1483,8 +1483,8 @@ fn route(
         "/" => {
             let mut door = if takes_a_page(request) {
                 // At the address of a handle there may be a page of somebody's own.
-                let own = host_name(request).map(|host| oauth::own(app, request, Some(host)));
-                let own = own.transpose()?.flatten();
+                // What goes wrong with that does not keep the door shut.
+                let own = oauth::own(app, request, true).ok().flatten();
                 own.unwrap_or_else(|| oauth::front_door(app))
             } else {
                 let says: &[u8] = b"This is an atproto personal data server.\n\nMost of what it \
@@ -1495,7 +1495,7 @@ fn route(
             Ok(door)
         }
         path if path.starts_with("/@") || path.starts_with("/%40") => {
-            match oauth::own(app, request, None)? {
+            match oauth::own(app, request, false)? {
                 Some(own) => Ok(own),
                 None if takes_a_page(request) => Ok(oauth::not_found(app)),
                 None => Err(Failure::new(404, "NotFound", "Not Found")),

@@ -67,18 +67,50 @@ fn key(n: u64) -> String {
         .to_string()
 }
 
-/// Writes a record of the first account, given as JSON.
-fn put(server: &Server, collection: &str, rkey: &str, record: &serde_json::Value) {
+/// A record as the store has it, from JSON.
+fn stored(record: &serde_json::Value) -> Vec<u8> {
     let mut bytes = Vec::new();
     let record = from_json(record.to_string().as_bytes()).unwrap();
     assert!(record.encode(&mut bytes));
+    bytes
+}
+
+/// Writes a record of the first account, given as JSON.
+fn put(server: &Server, collection: &str, rkey: &str, record: &serde_json::Value) {
     let write = RecordWrite::Create {
         collection,
         rkey,
-        record: &bytes,
+        record: &stored(record),
     };
     let at = now() * 1_000_000;
     server.store().write(DID, &[write], at).unwrap();
+}
+
+/// Puts another record in the place of one.
+fn change(server: &Server, collection: &str, rkey: &str, record: &serde_json::Value) {
+    let write = RecordWrite::Update {
+        collection,
+        rkey,
+        record: &stored(record),
+    };
+    let at = now() * 1_000_000;
+    server.store().write(DID, &[write], at).unwrap();
+}
+
+/// Writes the posts with these numbers, all the same but for their keys, a hundred at once.
+fn posts(server: &Server, numbers: std::ops::RangeInclusive<u64>, record: &serde_json::Value) {
+    let record = stored(record);
+    let keys: Vec<String> = numbers.map(key).collect();
+    for keys in keys.chunks(100) {
+        let create = |rkey| RecordWrite::Create {
+            collection: "app.bsky.feed.post",
+            rkey,
+            record: &record,
+        };
+        let writes: Vec<_> = keys.iter().map(|rkey| create(rkey)).collect();
+        let at = now() * 1_000_000;
+        server.store().write(DID, &writes, at).unwrap();
+    }
 }
 
 /// Writes post number `n`, with this besides its words.
@@ -238,23 +270,23 @@ fn it_has_the_profile_and_the_posts_and_nothing_that_was_said_to_others() {
     assert_eq!(page.status, 200);
     let text = body(&page);
     for part in [
-        "<h1 dir=\"auto\">Ada &lt;b&gt;&amp; of the garden</h1><code>@owner.test</code>",
-        "<p dir=\"auto\">First line.<br>Second &quot;line&quot;.</p>",
+        "<h1 dir=\"auto\" lang=\"\">Ada &lt;b&gt;&amp; of the garden</h1><code>@owner.test</code>",
+        "<p dir=\"auto\" lang=\"\">First line.<br>Second &quot;line&quot;.</p>",
         &format!("<img src=\"{PAGE}/picture/{face}\" alt=\"\">"),
-        "<p dir=\"auto\">\u{1f469}\u{200d}\u{1f33e} See <a href=\"https://example.com/?a=1&amp;b=&quot;2&quot;\">&lt;example&gt;</a> and ",
+        "<p dir=\"auto\" lang=\"\">\u{1f469}\u{200d}\u{1f33e} See <a href=\"https://example.com/?a=1&amp;b=&quot;2&quot;\">&lt;example&gt;</a> and ",
         &format!("<a href=\"https://bsky.app/profile/{OTHER}\">@bo</a>.<br>Then #sun</p>"),
         &format!(
-            "<img src=\"{PAGE}/picture/{cid}\" alt=\"A panel, &quot;tilted&quot;\" loading=\"lazy\" width=\"4\" height=\"3\">"
+            "<img src=\"{PAGE}/picture/{cid}\" lang=\"\" alt=\"A panel, &quot;tilted&quot;\" loading=\"lazy\" width=\"4\" height=\"3\">"
         ),
-        "alt=\"A picture without a description\" loading=\"lazy\"></a>",
+        "lang=\"en\" alt=\"A picture without a description\" loading=\"lazy\"></a>",
         "alt=\"In a gallery\" loading=\"lazy\"></a>",
         &format!(
             "<a href=\"https://bsky.app/profile/{OTHER}/post/{}\">The post that this one quotes</a>",
             key(9)
         ),
-        "<a href=\"https://example.com/post\">On &lt;panels&gt;</a><br>How they tilt.",
+        "<a href=\"https://example.com/post\" dir=\"auto\" lang=\"\">On &lt;panels&gt;</a><br><span dir=\"auto\" lang=\"\">How they tilt.</span></p>",
         &format!(
-            "<a href=\"https://bsky.app/profile/{DID}/post/{}\">A video, on Bluesky</a><br>Clouds go by",
+            "<a href=\"https://bsky.app/profile/{DID}/post/{}\">A video, on Bluesky</a><br><span dir=\"auto\" lang=\"\">Clouds go by</span>",
             key(9)
         ),
         &format!(
@@ -295,7 +327,10 @@ fn it_has_the_profile_and_the_posts_and_nothing_that_was_said_to_others() {
             .contains("<title>Ada &lt;b&gt;&amp; of the garden: The oldest goes on.")
     );
     assert_eq!(body(&one).matches("<article>").count(), 1);
-    assert!(body(&one).contains(&format!("<a href=\"{PAGE}\">Ada")));
+    let whose = format!(
+        "<h1 dir=\"auto\" lang=\"\"><a href=\"{PAGE}\">Ada &lt;b&gt;&amp; of the garden</a></h1><code>@owner.test</code>"
+    );
+    assert!(body(&one).contains(&whose));
     // Not one that is an answer to others, nor one that is not there.
     for n in [2, 3, 11] {
         assert_eq!(
@@ -307,7 +342,7 @@ fn it_has_the_profile_and_the_posts_and_nothing_that_was_said_to_others() {
     assert!(body(&old).contains("The oldest.") && !body(&old).contains("goes on"));
     assert!(!body(&old).contains("First line."));
     let none = open(&server, &format!("{PAGE}?before={}", key(1)));
-    assert!(body(&none).contains("There is nothing older."));
+    assert!(body(&none).contains("There is nothing older to show here."));
     // What is no key is as if nothing had been said.
     assert_eq!(body(&open(&server, &format!("{PAGE}?before=a%2Fb"))), text);
 }
@@ -342,8 +377,7 @@ fn a_page_runs_nothing_and_can_be_kept_for_a_while() {
         }
         assert_eq!(page.header("set-cookie"), None);
         assert_eq!(page.header("pragma"), None);
-        let feed =
-            "<link rel=\"alternate\" type=\"application/atom+xml\" href=\"/@owner.test/feed\">";
+        let feed = "<link rel=\"alternate\" type=\"application/atom+xml\" href=\"/@did:plc:oooooooooooooooooooooooo/feed\">";
         assert!(page.text().contains(feed), "{path}");
         let head = request(&server, "HEAD", path, OPENS, "");
         let length = page.body.len().to_string();
@@ -365,10 +399,12 @@ fn the_older_ones_are_on_the_next_pages_and_a_long_row_of_answers_ends_none() {
     for n in 1..=25 {
         post(&server, n, &format!("Number {n}."), json!({}));
     }
-    for n in 26..=240 {
-        post(&server, n, "An answer.", answer.clone());
-    }
-    for n in 241..=242 {
+    let mut said = answer;
+    said["$type"] = "app.bsky.feed.post".into();
+    said["text"] = "An answer.".into();
+    said["createdAt"] = "2026-03-09T10:11:12.000Z".into();
+    posts(&server, 26..=540, &said);
+    for n in 541..=542 {
         post(&server, n, &format!("Number {n}."), json!({}));
     }
     switch(&server, DID, true);
@@ -390,16 +426,14 @@ fn the_older_ones_are_on_the_next_pages_and_a_long_row_of_answers_ends_none() {
     }
     // The first ends where enough were looked at, the second is full, and then the rest.
     assert_eq!(pages, [2, 20, 5]);
-    let all: Vec<u64> = [242, 241].into_iter().chain((1..=25).rev()).collect();
+    let all: Vec<u64> = [542, 541].into_iter().chain((1..=25).rev()).collect();
     assert_eq!(had, all);
 
     // Of somebody who has said nothing but answers of late, it does not say that there is
     // nothing.
-    for n in 243..=450 {
-        post(&server, n, "An answer.", answer.clone());
-    }
+    posts(&server, 543..=1050, &said);
     let text = body(&open(&server, PAGE));
-    assert!(text.contains("Only answers to others are here") && text.contains("Older posts"));
+    assert!(text.contains("The newest are answers to others") && text.contains("Older posts"));
 }
 
 #[test]
@@ -438,18 +472,7 @@ fn what_asks_not_to_be_shown_to_everybody_is_not() {
 
     // Whoever asks that of the whole account has no page, though it is on.
     profile["labels"] = labels("!no-unauthenticated");
-    let mut bytes = Vec::new();
-    let profile = from_json(profile.to_string().as_bytes()).unwrap();
-    assert!(profile.encode(&mut bytes));
-    let write = RecordWrite::Update {
-        collection: "app.bsky.actor.profile",
-        rkey: "self",
-        record: &bytes,
-    };
-    server
-        .store()
-        .write(DID, &[write], now() * 1_000_000)
-        .unwrap();
+    change(&server, "app.bsky.actor.profile", "self", &profile);
     let nobody = open(&server, "/@nobody.test").text();
     for part in ["", "/feed", &format!("/post/{}", key(1))] {
         let page = open(&server, &format!("{PAGE}{part}"));
@@ -479,7 +502,7 @@ fn while_power_is_saved_the_pictures_are_links() {
         assert!(!text.contains("<img"), "{text}");
         assert!(text.contains("This server is saving power"));
         let link = format!(
-            "<a href=\"{PAGE}/picture/{cid}\">A picture</a>, which is not loaded, to save power.<br>A panel</p>"
+            "<a href=\"{PAGE}/picture/{cid}\">A picture</a>, which is not loaded, to save power.<br><span dir=\"auto\" lang=\"\">A panel</span></p>"
         );
         assert!(text.contains(&link), "{text}");
         assert_eq!(open(&server, &format!("{PAGE}/picture/{cid}")).status, 200);
@@ -513,24 +536,34 @@ fn a_feed_is_sent_again_only_when_there_is_something_new() {
     assert_eq!(feed.header("cache-control"), Some("public, max-age=300"));
     let text = feed.text();
     let head = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>Ada &amp; &lt;co&gt;</title><author><name>Ada &amp; &lt;co&gt;</name></author><id>{ORIGIN}/@{DID}</id><link href=\"{ORIGIN}{PAGE}\"/><link rel=\"self\" type=\"application/atom+xml\" href=\"{ORIGIN}{PAGE}/feed\"/><entry><title>A post without words</title><id>{ORIGIN}/@{DID}/post/{}</id><link href=\"{ORIGIN}{PAGE}/post/{}\"/>",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>Ada &amp; &lt;co&gt;</title><author><name>Ada &amp; &lt;co&gt;</name></author><id>{ORIGIN}/@{DID}</id><link href=\"{ORIGIN}{PAGE}\"/><link rel=\"self\" type=\"application/atom+xml\" href=\"{ORIGIN}/@{DID}/feed\"/><entry><title>A post without words</title><id>{ORIGIN}/@{DID}/post/{}</id><link href=\"{ORIGIN}/@{DID}/post/{}\"/>",
         key(23),
         key(23)
     );
     assert!(text.starts_with(&head), "{text}");
     let image = format!(
-        "&lt;img src=&quot;{ORIGIN}{PAGE}/picture/{cid}&quot; alt=&quot;A &amp;quot;panel&amp;quot;&quot;"
+        "&lt;img src=&quot;{ORIGIN}/@{DID}/picture/{cid}&quot; lang=&quot;&quot; alt=&quot;A &amp;quot;panel&amp;quot;&quot;"
     );
     assert!(text.contains(&image), "{text}");
     assert!(text.contains("<title>Number 22.</title>"));
-    assert!(text.contains("&lt;p dir=&quot;auto&quot;&gt;Number 22.&lt;br&gt;More &amp;amp; &amp;lt;more&amp;gt;.&lt;/p&gt;</content></entry>"));
+    assert!(text.contains("&lt;p dir=&quot;auto&quot; lang=&quot;&quot;&gt;Number 22.&lt;br&gt;More &amp;amp; &amp;lt;more&amp;gt;.&lt;/p&gt;</content></entry>"));
     assert!(text.ends_with("</entry><updated>2026-03-09T10:11:12.000Z</updated></feed>\n"));
     assert_eq!(text.matches("<entry>").count(), 20);
     // No tag but its own is in it.
     assert!(!text.contains("<br>") && !text.contains("<p "));
 
     let tag = feed.header("etag").unwrap().to_owned();
-    for had in [tag.clone(), format!("W/{tag}"), format!("\"x\", {tag}")] {
+    // What is no post changes nothing for whoever follows them.
+    let like = json!({"$type": "app.bsky.feed.like", "createdAt": "2026-03-09T10:11:12.000Z"});
+    put(&server, "app.bsky.feed.like", &key(1), &like);
+    let two = format!("\"x\"\r\nIf-None-Match: {tag}");
+    for had in [
+        &tag,
+        &format!("W/{tag}"),
+        &format!("\"x\", {tag}"),
+        &two,
+        "*",
+    ] {
         let same = ask(&format!("If-None-Match: {had}\r\n"));
         assert_eq!((same.status, same.body.len()), (304, 0), "{had}");
         assert_eq!(same.header("etag"), Some(&*tag));
@@ -549,7 +582,6 @@ fn a_feed_is_sent_again_only_when_there_is_something_new() {
             .map(|part| part.split_once('<').unwrap().0.to_owned())
             .collect()
     };
-    let had = format!("If-None-Match: {}\r\n", next.header("etag").unwrap());
     let store = server.store();
     let account = store.account(DID).unwrap().unwrap();
     let doc = store.did_doc(&account).unwrap().unwrap();
@@ -557,9 +589,11 @@ fn a_feed_is_sent_again_only_when_there_is_something_new() {
         .set_identity(DID, Some("ada.example.com"), &doc, now() * 1_000_000)
         .unwrap();
     assert_eq!(ask("").status, 404);
-    let moved = request(&server, "GET", "/@ada.example.com/feed", &had, "");
-    assert_eq!(moved.status, 200);
-    assert_eq!(ids(&moved.text()), ids(&next.text()));
+    for at in ["ada.example.com", DID] {
+        let moved = request(&server, "GET", &format!("/@{at}/feed"), "", "").text();
+        assert_eq!(ids(&moved), ids(&next.text()), "{at}");
+        assert!(!moved.contains("owner.test"), "{at}");
+    }
 }
 
 #[test]
@@ -632,7 +666,7 @@ fn it_is_at_the_address_of_the_handle_as_well() {
         );
     }
     let link = format!(
-        "<h2>Pages here</h2><ul><li dir=\"auto\"><a href=\"{ORIGIN}{PAGE}\">owner.test</a></li></ul>"
+        "<h2>Pages here</h2><ul><li dir=\"auto\"><a href=\"{ORIGIN}{PAGE}\">owner.test <code>@owner.test</code></a></li></ul>"
     );
     assert!(body(&open(&server, "/")).contains(&link));
 
@@ -645,4 +679,211 @@ fn it_is_at_the_address_of_the_handle_as_well() {
         .unwrap();
     assert!(body(&open(&server, "/")).contains("<h1>pds.test</h1><p dir=\"auto\">A personal"));
     assert_eq!(open(&server, "/@pds.test").status, 200);
+}
+
+/// Records come from any app and from tools, and some are older than the rules for them.
+#[test]
+fn what_is_unlike_most_posts_is_not_left_out_without_a_word() {
+    let server = start("own-unlike");
+    let (cid, _) = picture(&server, PNG, "image/png");
+    // As the first apps named a file.
+    let first = json!({"cid": cid, "mimeType": "image/png"});
+    let profile = json!({
+        "$type": "app.bsky.actor.profile",
+        "avatar": first,
+        "displayName": "\u{2800}\u{200b} ",
+        "labels": {"$type": "com.atproto.label.defs#selfLabels", "values": [{"val": "bot"}]},
+    });
+    put(&server, "app.bsky.actor.profile", "self", &profile);
+    let images = |images: serde_json::Value| json!({"embed": {"$type": "app.bsky.embed.images", "images": images}});
+    let alt = "Opening\nhours\t\u{1f469}\u{200d}\u{1f33e}";
+    let mut old = images(json!([{"alt": alt, "image": first}]));
+    old["langs"] = json!(["de"]);
+    post(&server, 1, "Alt.", old);
+    let (_, heic) = picture(&server, b"from a phone", "image/heic");
+    post(
+        &server,
+        2,
+        "",
+        images(json!([{"alt": "Taken\nraw", "image": heic}])),
+    );
+    let shared =
+        json!({"uri": format!("at://{OTHER}/app.bsky.graph.starterpack/{}", key(1)), "cid": cid});
+    let shares = json!({"embed": {"$type": "app.bsky.embed.record", "record": shared}});
+    post(&server, 3, "Look at this.", shares);
+    let new = json!({"embed": {"$type": "app.example.embed.song"}});
+    post(&server, 4, "Listen.", new);
+    let flag = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+    let words = format!("one\ttwo {flag} \u{28ff}\u{2800}\u{28ff} a\u{e0067}");
+    let more = json!({"createdAt": "2026-02-30T10:00:00Z", "langs": ["en", "de"]});
+    post(&server, 5, &words, more);
+    post(&server, 6, "\u{200b}", json!({"langs": ["\"><b>"]}));
+    let arabic = json!({"embed": {"$type": "app.bsky.embed.external", "external": {
+        "uri": "https://example.com/", "title": "\u{645}.", "description": "\u{645}\n\u{645}",
+    }}});
+    post(&server, 7, "Card.", arabic);
+    switch(&server, DID, true);
+    let text = body(&open(&server, PAGE));
+    let there = |n: u64| {
+        format!(
+            "<a href=\"https://bsky.app/profile/{DID}/post/{}\">",
+            key(n)
+        )
+    };
+    for part in [
+        // A name that nobody can see is none.
+        "<h1 dir=\"auto\" lang=\"\">owner.test</h1>",
+        &format!("<img src=\"{PAGE}/picture/{cid}\" alt=\"\">"),
+        "<p dir=\"auto\" lang=\"de\">Alt.</p>",
+        "lang=\"de\" alt=\"Opening hours \u{1f469}\u{200d}\u{1f33e}\" loading",
+        &format!(
+            "{}A picture, on Bluesky</a><br><span dir=\"auto\" lang=\"\">Taken<br>raw</span></p>",
+            there(2)
+        ),
+        &format!("{}What this post shares, on Bluesky</a>", there(3)),
+        &format!("{}What this post shares, on Bluesky</a>", there(4)),
+        &format!("lang=\"\">one two {flag} \u{28ff}\u{2800}\u{28ff} a</p>"),
+        "dir=\"auto\" lang=\"\">\u{645}.</a><br><span dir=\"auto\" lang=\"\">\u{645}<br>\u{645}</span></p>",
+    ] {
+        assert!(text.contains(part), "no {part} in {text}");
+    }
+    assert!(!text.contains("30\u{a0}Feb") && !text.contains("<div class=\"p\"></div>"));
+    let feed = request(&server, "GET", &format!("{PAGE}/feed"), "", "").text();
+    assert!(
+        !feed.contains("02-30")
+            && !feed.contains("<title></title>")
+            && !feed.contains("<name></name>")
+    );
+    assert_eq!(
+        feed.matches("<title>A post without words</title>").count(),
+        2
+    );
+    let title = open(&server, &format!("{PAGE}/post/{}", key(5))).text();
+    assert!(
+        title.contains(&format!("<title>owner.test: one two {flag}")),
+        "{title}"
+    );
+    let door = body(&open(&server, "/"));
+    assert!(
+        door.contains("\">owner.test <code>@owner.test</code></a>"),
+        "{door}"
+    );
+}
+
+/// What it cannot read, it cannot know to be meant for everybody.
+#[test]
+fn a_profile_that_is_too_large_to_read_is_not_taken_for_one_without_a_wish() {
+    let server = start("own-large");
+    post(&server, 1, "Hello.", json!({}));
+    let labels = json!({"$type": "com.atproto.label.defs#selfLabels", "values": [{"val": "!no-unauthenticated"}]});
+    let mut profile =
+        json!({"$type": "app.bsky.actor.profile", "labels": labels, "other": "x".repeat(33_000)});
+    put(&server, "app.bsky.actor.profile", "self", &profile);
+    switch(&server, DID, true);
+    for part in ["", "/feed"] {
+        assert_eq!(
+            open(&server, &format!("{PAGE}{part}")).status,
+            404,
+            "{part}"
+        );
+    }
+    assert!(!body(&open(&server, "/")).contains("Pages here"));
+    profile["labels"] = json!(null);
+    profile["other"] = json!("x");
+    change(&server, "app.bsky.actor.profile", "self", &profile);
+    assert_eq!(open(&server, PAGE).status, 200);
+}
+
+/// Nobody else is answered while a page is read, so there is an end to what is read for one.
+#[test]
+fn a_page_ends_where_enough_was_read() {
+    let server = start("own-read");
+    post(&server, 1, "The oldest.", json!({}));
+    let large = json!({"$type": "app.bsky.feed.post", "text": "x", "other": "x".repeat(600_000)});
+    for n in 2..=5 {
+        posts(&server, n..=n, &large);
+    }
+    switch(&server, DID, true);
+    let mut path = PAGE.to_owned();
+    for n in [4, 2] {
+        let text = body(&open(&server, &path));
+        assert!(!text.contains("<article>") && text.contains("posts that are not shown here"));
+        path = format!("{PAGE}?before={}", key(n));
+        assert!(
+            text.contains(&format!("href=\"{path}\">Older posts")),
+            "{text}"
+        );
+    }
+    assert!(body(&open(&server, &path)).contains("The oldest."));
+}
+
+/// What the page does not show for its label is not to be had from it by another address, also
+/// if the label came later than somebody's feed reader.
+#[test]
+fn a_picture_goes_when_its_post_is_hidden() {
+    let server = start("own-picture-hidden");
+    let labels = |label: &str| json!({"$type": "com.atproto.label.defs#selfLabels", "values": [{"val": label}]});
+    let (cid, blob) = picture(&server, PNG, "image/png");
+    let embed = json!({"$type": "app.bsky.embed.images", "images": [{"alt": "x", "image": blob}]});
+    let mut record = json!({"$type": "app.bsky.feed.post", "text": "Look.", "createdAt": "2026-03-09T10:11:12.000Z", "embed": embed});
+    put(&server, "app.bsky.feed.post", &key(1), &record);
+    switch(&server, DID, true);
+    let status = || open(&server, &format!("{PAGE}/picture/{cid}")).status;
+    assert_eq!(status(), 200);
+    for label in ["porn", "!no-unauthenticated"] {
+        record["labels"] = labels(label);
+        change(&server, "app.bsky.feed.post", &key(1), &record);
+        assert_eq!(status(), 404, "{label}");
+    }
+    // It is shown again with another post that has none, and as the picture of the account.
+    post(&server, 2, "Again.", json!({"embed": embed}));
+    assert_eq!(status(), 200);
+    change(&server, "app.bsky.feed.post", &key(2), &record);
+    assert_eq!(status(), 404);
+    let mut profile = json!({"$type": "app.bsky.actor.profile", "avatar": blob});
+    put(&server, "app.bsky.actor.profile", "self", &profile);
+    assert_eq!(status(), 200);
+    profile["labels"] = labels("porn");
+    change(&server, "app.bsky.actor.profile", "self", &profile);
+    assert_eq!(status(), 404);
+}
+
+/// A handle says whose words are at its address.
+#[test]
+fn at_the_address_of_a_handle_nobody_else_has_a_page() {
+    let server = start("own-others");
+    add_account(&server.store(), OTHER, "bo.test");
+    post(&server, 1, "Hello.", json!({}));
+    switch(&server, DID, true);
+    let one = format!("{PAGE}/post/{}", key(1));
+    for path in [PAGE, &one, &format!("/@{DID}")] {
+        // Whether the other has a page or not.
+        for on in [false, true] {
+            switch(&server, OTHER, on);
+            assert_eq!(open_at(&server, "bo.test", path).status, 404, "{path}");
+        }
+        for host in [HANDLE, HOST, "127.0.0.1", "nobody.test"] {
+            assert_eq!(open_at(&server, host, path).status, 200, "{host}{path}");
+        }
+    }
+    assert_eq!(open_at(&server, HANDLE, "/@bo.test").status, 404);
+    // Some programs write a DID in an address so.
+    let encoded = DID.replace(':', "%3A");
+    for path in [format!("/%40{encoded}"), format!("/@{encoded}/feed")] {
+        assert_eq!(open(&server, &path).status, 200, "{path}");
+    }
+}
+
+/// A store that cannot be read does not keep the front door shut, by whatever name it is asked.
+#[test]
+fn the_front_door_is_there_when_the_store_is_not() {
+    let server = start("own-broken");
+    let conn = rusqlite::Connection::open(&server.path).unwrap();
+    conn.execute_batch("ALTER TABLE secret RENAME TO elsewhere")
+        .unwrap();
+    for host in [HOST, HANDLE, "other.test"] {
+        let door = open_at(&server, host, "/");
+        assert_eq!(door.status, 200, "{host}");
+        assert!(body(&door).contains("<h1>pds.test</h1>"), "{host}");
+    }
 }

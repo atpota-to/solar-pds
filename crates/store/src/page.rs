@@ -6,6 +6,7 @@
 
 use crate::row::{Row, put_value, value};
 use crate::{Account, Error, Store};
+use solarpds_drisl::Cid;
 
 /// The kind of the row. That it is there is all it says.
 const PAGE: &str = "page:";
@@ -26,13 +27,32 @@ impl Store {
         Ok(rows.into_iter().map(|(did, _)| did).collect())
     }
 
-    /// Switches it on or off. This is taken while writes are closed as well, and it can be
-    /// switched off when the disk is full: whoever wants a page gone does not wait for either.
+    /// Switches it on or off. This is taken while writes are closed as well: whoever wants a
+    /// page gone does not wait for the sun. On a full disk it may not be, since the room that is
+    /// kept for one is for commands at the machine.
     pub fn set_page(&self, account: &Account, on: bool) -> Result<(), Error> {
         if on {
             return put_value(&self.conn, &[PAGE, &account.did].concat(), &NOTHING);
         }
         self.ending(|tx| Row::remove(tx, PAGE, &account.did).map(|_| ()))
+    }
+
+    /// The keys of the records in one collection that refer to a blob, from the last on, up to
+    /// `most` of them.
+    pub fn records_with(
+        &self,
+        account: &Account,
+        collection: &str,
+        cid: &Cid,
+        most: u32,
+    ) -> Result<Vec<String>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT rkey FROM record_blob WHERE account = ?1 AND cid = ?2 AND collection = ?3
+             ORDER BY rkey DESC LIMIT ?4",
+        )?;
+        let cid = cid.as_bytes().as_slice();
+        let rows = stmt.query_map((account.id, cid, collection, most), |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 }
 
