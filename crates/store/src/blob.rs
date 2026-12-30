@@ -236,7 +236,7 @@ pub(crate) fn clear_stale(root: &Path, store: &Path) {
 /// else, who has to be able to read what it brings. So a folder that it makes is
 /// given to whoever has the store's file, `store`, and each file that it makes
 /// in one too: see [`give`]. One that is there already stays whose it is.
-fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
+pub(crate) fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -268,7 +268,7 @@ fn make_dir(dir: &Path, store: &Path) -> std::io::Result<()> {
 ///
 /// Who this process runs as is what `/proc` says. Where there is none, nothing
 /// is refused. A link that is put there after this look is not seen.
-fn not_led_away(dir: &Path, store: &Path) -> std::io::Result<()> {
+pub(crate) fn not_led_away(dir: &Path, store: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -479,7 +479,7 @@ fn says_what_it_is(mime: &str) -> bool {
 }
 
 /// Whether `path` still names the open `file`, and not a link to it.
-fn still_named(file: &File, path: &Path) -> bool {
+pub(crate) fn still_named(file: &File, path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -500,6 +500,28 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
     File::open(dir)?.sync_all()
 }
 
+/// What the folder of an account's blobs is called: see [`Store::blob_dir`].
+pub(crate) fn folder_name(did: &str) -> String {
+    match did.len() {
+        ..=200 => did.to_owned(),
+        _ => hashed_name(did),
+    }
+}
+
+/// What it is called where its DID cannot be a name.
+pub(crate) fn hashed_name(did: &str) -> String {
+    name_of_hash("did-", did.as_bytes())
+}
+
+/// A name that has the hash of something in it.
+pub(crate) fn name_of_hash(begins: &str, of: &[u8]) -> String {
+    let mut name = String::from(begins);
+    for byte in solarpds_drisl::sha256(of) {
+        name.push_str(&format!("{byte:02x}"));
+    }
+    name
+}
+
 impl Store {
     /// Where all the blobs are kept: a directory beside the store.
     pub(crate) fn blob_root(&self) -> PathBuf {
@@ -518,14 +540,7 @@ impl Store {
 
     /// The same for the account that a DID has or had.
     pub(crate) fn blob_dir_of(&self, did: &str) -> PathBuf {
-        if did.len() <= 200 {
-            return self.blob_root().join(did);
-        }
-        let mut name = String::from("did-");
-        for byte in solarpds_drisl::sha256(did.as_bytes()) {
-            name.push_str(&format!("{byte:02x}"));
-        }
-        self.blob_root().join(name)
+        self.blob_root().join(folder_name(did))
     }
 
     /// The blob with this CID, if it is here and a record in the account

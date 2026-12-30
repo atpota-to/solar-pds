@@ -17,6 +17,8 @@
 //! solarpds write <store> <did> delete <collection> <record key>
 //! solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
 //!                [--service <did#service>=<url>]... [--plc <url>] [--waking]
+//!                [--copy-to <folder>]
+//! solarpds copy <store> <folder>
 //! solarpds request-crawl <relay> --hostname <name>
 //! solarpds number-past <store> <event>
 //! solarpds renew <store> <did> [--trust-clock]
@@ -407,6 +409,7 @@
 mod accounts;
 mod activating;
 mod birth_date;
+mod copying;
 mod creating;
 mod deleting;
 mod front_page;
@@ -452,6 +455,8 @@ const USAGE: &str = "usage:
   solarpds write <store> <did> delete <collection> <record key>
   solarpds serve <store> --hostname <name> [--listen <address:port>] [--crawl <relay>]...
                  [--service <did#service>=<url>]... [--plc <url>] [--waking]
+                 [--copy-to <folder>]
+  solarpds copy <store> <folder>
   solarpds request-crawl <relay> --hostname <name>
   solarpds number-past <store> <event>
   solarpds renew <store> <did> [--trust-clock]
@@ -978,6 +983,7 @@ fn create_account(args: &[String]) -> Result<(), String> {
         "its DID document has to name the first as #atproto, and the second as #atproto_kem for \
          its spaces to be on; give the store the document with `solarpds identity`"
     );
+    owner::name_first(&store, did);
     Ok(())
 }
 
@@ -1255,6 +1261,8 @@ fn password(args: &[String]) -> Result<(), String> {
         [store, did] => {
             let store = open_to_end(store)?;
             let account = account_of(&store, did)?;
+            // What does not read is codes as well, and goes like them.
+            let had_codes = !matches!(store.codes(&account), Ok(None));
             let password = store
                 .set_account_password(&account, keep_sessions, now_micros()?)
                 .map_err(|e| e.to_string())?;
@@ -1267,6 +1275,12 @@ fn password(args: &[String]) -> Result<(), String> {
                 println!("apps approved before stay signed in");
             } else {
                 println!("apps approved before are signed out");
+            }
+            if had_codes {
+                println!(
+                    "sign-in codes are switched off; the page /account/settings switches them on \
+                     again"
+                );
             }
             // They are made with it as well, on this server's own page.
             if !store
@@ -1410,7 +1424,7 @@ fn serve(args: &[String]) -> Result<(), String> {
     let (mut hostname, mut listen) = (None, "127.0.0.1:2583");
     let mut crawl = Vec::new();
     let mut services = Vec::new();
-    let mut plc = None;
+    let (mut plc, mut copy_to) = (None, None);
     let mut waking = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -1427,6 +1441,7 @@ fn serve(args: &[String]) -> Result<(), String> {
                 services.push((target, url));
             }
             "--plc" => plc = Some(rest.next().ok_or("--plc needs a URL")?),
+            "--copy-to" => copy_to = Some(rest.next().ok_or("--copy-to needs a folder")?),
             _ => plain.push(arg.as_str()),
         }
     }
@@ -1478,6 +1493,9 @@ fn serve(args: &[String]) -> Result<(), String> {
     }
     if let Some(plc) = plc {
         app.set_plc(plc)?;
+    }
+    if let Some(folder) = copy_to {
+        app.set_copies(copying::whole(folder)?)?;
     }
     if !crawl.is_empty() {
         let named = hostname.clone();
@@ -1556,6 +1574,7 @@ fn run() -> ExitCode {
                 "record" => record,
                 "identity" => identity,
                 "blobs" => blobs,
+                "copy" => copying::copy,
                 "create-account" => create_account,
                 "signing-key" => signing_key,
                 "write" => write,

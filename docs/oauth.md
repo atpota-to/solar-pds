@@ -18,7 +18,7 @@ one program with one address.
 ## using it
 
 An account needs a password of its own for this, apart from its app
-passwords:
+passwords. The first is made at the machine, and later ones on [a page](#settings):
 
 ```sh
 solarpds password store.db "$did"
@@ -37,7 +37,8 @@ meant when it is given the wrong one.
 | --- | --- |
 | `https://<hostname>/account/apps` | the apps signed in, with that password: what each asked for and was given, when it signed in and last refreshed, and a button to end it |
 | `solarpds sessions <store> <did> list`, `revoke <id>`, `revoke-all` | the same from the command line, with all of what an app was given, which the page may cut short |
-| `solarpds password <store> <did>` again | a new password, and every app signed out that was approved here; `--keep-sessions` leaves them. App passwords go on, and what signed in with one: if somebody else had the old password, revoke the ones you do not know |
+| `https://<hostname>/account/settings` | a new password, with the old one |
+| `solarpds password <store> <did>` again | the same for whoever has lost it: a new password, no [sign-in codes](#sign-in-codes) any more, and every app signed out that was approved here; `--keep-sessions` leaves them. App passwords go on, and what signed in with one: if somebody else had the old password, revoke the ones you do not know |
 | `solarpds password <store> <did> remove` | no app can be approved, and those that were are signed out |
 
 After putting back an older copy of a store, make a new password. It is one of
@@ -55,9 +56,10 @@ With the account password, in a browser, at this server's own address:
 
 | | |
 | --- | --- |
-| `/account` | who you are here, all your records as a file to download, and the command for a new password and for switching the account off, for whoever runs the server. An account that has moved away, or is about to, has the server it is at or going to, and no such command |
+| `/account` | who you are here, all your records as a file to download, and the way to the settings. An account that has moved away, or is about to, has the server it is at or going to |
 | `/account/apps` | the apps let in, each with a button that signs it out, and how often each app password is in use |
 | `/account/passwords` | the app passwords, each with a button that revokes it, and a form that makes one |
+| `/account/settings` | [what can be changed](#settings): the password, codes from an authenticator app, the handle, the birth date, and whether the account is on. For the owner of the box also the line on the front page |
 | `/power` | the battery, the panel and what is drawn: the last reading, 24 hours and seven days, from [the readings](power.md#readings-of-the-battery-and-the-panel) |
 | `/box` | the machine and the server as they are just now, and everybody who has an account here: whether it is active or where it lives now, when each last wrote, how many apps are signed in, how much room the pictures and videos take |
 
@@ -67,10 +69,11 @@ whether writes are open, how full the battery is if [something reports
 that](power.md#who-sees-them), and what this is. Under the server's name it has a line that
 [whoever runs it can write](trying-it.md#the-front-page).
 
-**An app password from the page cannot read private messages.** One that can is made
-with `solarpds app-password` and `--privileged`. Making one takes the password again,
-since it is a way in that stays. It is shown once, and the server's log has a line
-that says that it was made, with its name and the account.
+**An app password from the page reads private messages only if that is ticked.** Without the
+tick the app can neither read nor send them, as with `solarpds app-password` without
+`--privileged`. Making one takes the password again, since it is a way in that stays. It is
+shown once, and the server's log has a line that says that it was made, with its name and
+the account.
 
 **What signs you in on these pages is in the page, and not in the browser.** There is
 no cookie. Each page has a ticket that stands for the password: for ten minutes, or
@@ -85,12 +88,69 @@ To sign out is to close the tabs.
 Go from one place to another by the list of places, and not by the browser's Back. Each
 page is the answer to a form, and none is kept by the browser, so Back can end at an
 error of its own. To load that again helps: the browser asks whether it may send the form
-once more.
+once more. The page that you signed in on wants a new code then, if you use sign-in codes.
 
 These pages were looked at in Chromium only, as wide as a computer and as narrow as a
 phone. Nobody has tried them on a phone, in another browser, with a screen reader or
 with a password manager. One that has a button for changing a password asks
-`/.well-known/change-password`, and is led to `/account`.
+`/.well-known/change-password`, and is led to `/account/settings`.
+
+### settings
+
+Each change on `/account/settings` takes the account password again, so nobody who does not
+have it can change anything there with a tab that was left open. A sign-in code is asked for
+when you sign in there, and once more only to switch codes off. Two pages are the exception,
+the one that shows a new password and the one that shows the key for sign-in codes: for ten
+minutes, whoever finds one of them open can have that count. Do not leave them open.
+
+- **A new password.** The page makes it and shows it, and it counts once it has been typed
+  back. If the answer is lost on its way, the old one is still good. The apps that were let in
+  with the old one are signed out, unless a box is ticked that leaves them. App passwords go
+  on, as they do with the command.
+- **Switching the account off, and on again.** Off, the account takes no posts, its records and
+  pictures are not given out, and relays are told that it is deactivated. Nothing is deleted.
+  It is what `solarpds deactivate` and `activate` do, with the same questions asked first: an
+  account whose DID names another server, or a key that is not here, is not switched on. Nor
+  is one that has no records here and was at another server in the meantime: for that there is
+  only the command. One that has some is switched on, and the page says where it was.
+- **Another handle.** The server looks whom the new name leads to before it changes anything,
+  and refuses one that does not lead to this account. For a `did:plc` it then signs the
+  change and sends it to the directory, for which the store has to hold a rotation key of the
+  account. For a `did:web` the document that its owner publishes says which it is, and the page
+  only names its address. [identity.md](identity.md#another-handle-from-the-page) has more. No
+  app can do this: an app password would else be enough to change somebody's public name.
+- **The date of birth**, of which apps are told no more than whether the person is over 13, 16
+  and 18.
+- **The line on the front page**, for the owner of the box, as [`solarpds
+  front-page`](trying-it.md#the-front-page) writes it.
+
+What is not there stays a command at the machine: deleting an account, its keys, and moving it.
+None of them can be taken back, or not without a recovery key.
+
+### sign-in codes
+
+With codes on, signing in to the places and letting an app in take six digits from an
+authenticator app besides the password. They are switched on in the settings. The page shows a
+QR code and the same key to type, and codes count once the app has shown a right one.
+
+- They are the ordinary kind (RFC 6238, SHA-1, six digits, every 30 seconds). The one before and
+  the one after the present one count too, and each is good once.
+- **They go by the clock.** If the server's clock or the phone's is wrong by more than a minute,
+  no code is right. The page then says what time the server has. A machine whose clock stops
+  without power, as a Pi's does, has the wrong time after a cut until it has asked for the right one.
+- **After five wrong ones no code of that account is looked at for an hour.** Only whoever has the
+  password gets as far as the code, so a stranger cannot do that to you. Somebody who has it can.
+  Then have a new password made at the machine.
+- Switching codes on or off ends every other page of these places that is open. Sign in there again.
+- **A lost phone:** `solarpds password <store> <did>` makes a new password and switches the codes
+  off. The page's own new password leaves them on.
+- **Apps that ask for a password themselves** go on with their app passwords and ask for no code.
+  Neither does an app that is signed in already.
+- The key is in the store, as it has to be for the server to check a code. Whoever has the store
+  or a copy of it has it too. It does not move along to another server.
+
+The codes were checked against the examples in the RFC, and the QR codes with three other
+programs. No authenticator app has been tried on a phone.
 
 ## what it answers
 
@@ -102,7 +162,7 @@ with a password manager. One that has a button for changing a password asks
 | `POST /oauth/token` | tokens for a code, and new tokens for a refresh token |
 | `POST /oauth/revoke` | an app signing out |
 | `/oauth/jwks` | an empty set of keys. This server signs nothing that anyone else checks |
-| `/account`, `/account/apps`, `/account/passwords`, `/power`, `/box` | [the places](#the-places). A `GET` is asked for the password, and all else is a form |
+| `/account`, `/account/apps`, `/account/passwords`, `/account/settings`, `/power`, `/box` | [the places](#the-places). A `GET` is asked for the password, and all else is a form |
 
 What clients see is the reference's (`@atproto/oauth-provider`) unless
 [the list below](#where-it-differs-from-the-reference) says otherwise.
@@ -302,7 +362,8 @@ take in their stride. Sessions are in the store and stay.
 
 The account password is 100 random bits, so it is kept as a plain hash and
 there is no limit on tries: guessing it is out of reach, and a lockout
-would be a way for a stranger to shut the owner out.
+would be a way for a stranger to shut the owner out. [Sign-in codes](#sign-in-codes)
+have six digits and so a limit, which is reached only with the right password.
 
 ## the clock
 
@@ -540,7 +601,8 @@ for TLS and takes a fifth of the time `p256` does.
   everything for as long as it is there, since it has the password. A new account
   password ends all of them, and a start of the server all but that one. No list says
   which tabs there are.
-- **Second factors, passkeys, a password of one's own choosing.** The
-  password is the one the program made.
+- **Passkeys, and a password of one's own choosing.** The
+  password is the one the program made. Beside it there are [codes](#sign-in-codes).
+- **Spare codes** for a lost phone. A new password from the machine is the way back in.
 - **Email.** `transition:email` is granted and there is no address to give.
 - **TLS 1.2 for other hosts**, measured at about 40 KB more.

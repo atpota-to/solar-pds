@@ -19,18 +19,23 @@
 mod activating;
 mod answers;
 mod follow;
+mod led;
 mod look;
+mod naming;
 mod round;
 mod settling;
 mod standing;
 mod wanted;
 
 pub use activating::{
-    KEYS_BEFORE, is_at, keys_before, left_to_do, our_keys, to_change, without_handle,
+    KEYS_BEFORE, has_repo, is_at, keys_before, left_to_do, our_keys, to_change, was_at,
+    without_handle,
 };
 pub use answers::Answers;
 pub use follow::{Follow, to_follow};
+pub use led::{Internet, Led, Names, is_below, led};
 pub use look::{Look, changed_by_others, finding, has_other_keys};
+pub(crate) use naming::{Asked, may_be_named, ready_after, renamed};
 pub use round::{EACH, everybody, is_asked, say_standing};
 pub use settling::{End, Ending, Halt, Place, Present, Settling, key_of_ours, told};
 pub use standing::standing;

@@ -8,8 +8,8 @@
 #[path = "../../tests/creating/mod.rs"]
 mod directory;
 
-use super::led::{Led, Names, led};
 use super::{Asked, Going, create};
+use super::{Led, Names, led};
 use crate::store_common::TempDir;
 use directory::{Directory, Get, Moment, Post};
 use solarpds_repo::plc::{self, State};

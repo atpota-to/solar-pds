@@ -300,6 +300,7 @@ pub struct Start {
     pub(crate) request: [u8; 32],
     shown: [u8; 32],
     ticket: [u8; 32],
+    proposed: [u8; 32],
     used: [u8; 32],
 }
 
@@ -312,6 +313,7 @@ impl Start {
             request: derive(secret, "request"),
             shown: derive(secret, "shown"),
             ticket: derive(secret, "ticket"),
+            proposed: derive(secret, "proposed"),
             used: derive(secret, "used"),
         }
     }
@@ -356,6 +358,38 @@ impl Start {
         let until = now_secs.saturating_add(TICKET_SECS);
         let said = [account.to_be_bytes(), until.to_be_bytes()].concat();
         stamped(&said, mac_over(&self.ticket, &[&said, password_hash]))
+    }
+
+    /// What a page has in its form that shows somebody a new secret, such as a password in the
+    /// place of the one they have: 64 characters. `what` is what the secret is for, and `once`
+    /// 16 bytes that are random for each page. Without them two pages made in one second would
+    /// show the same, and whoever has the old password could look at one each second.
+    pub fn offer(&self, what: &str, ticket: &str, once: &[u8; 16]) -> String {
+        stamped(once, self.offered(what, ticket, once))
+    }
+
+    /// The bits of the secret that the page with this offer showed, or `None` if there was no
+    /// such page for this ticket. Nothing is kept of them before somebody has typed something
+    /// back that shows that they have them, and the page alone says nothing of them.
+    pub fn read_offer(&self, what: &str, ticket: &str, offer: &str) -> Option<[u8; 32]> {
+        let (once, mac) = unstamped::<16>(offer)?;
+        let offered = self.offered(what, ticket, &once);
+        offered.verify_slice(&mac).ok()?;
+        let parts = [&b"bits"[..], what.as_bytes(), ticket.as_bytes(), &once];
+        let bits = mac_over(&self.proposed, &parts);
+        Some(bits.finalize().into_bytes().into())
+    }
+
+    /// The MAC that says a page made this offer.
+    fn offered(&self, what: &str, ticket: &str, once: &[u8]) -> Hmac<Sha256> {
+        let parts = [&b"offer"[..], what.as_bytes(), ticket.as_bytes(), once];
+        mac_over(&self.proposed, &parts)
+    }
+
+    /// What tells one form that was sent from another without being either.
+    pub fn sent(&self, form: &str) -> [u8; 32] {
+        let mac = mac_over(&self.shown, &[b"sent", form.as_bytes(), b""]);
+        mac.finalize().into_bytes().into()
     }
 
     /// The account a ticket is for, if it is good.
@@ -457,6 +491,7 @@ mod tests {
             start.request,
             start.shown,
             start.ticket,
+            start.proposed,
         ];
         for (at, key) in keys.iter().enumerate() {
             assert!(!keys[..at].contains(key), "{at}");
@@ -770,6 +805,45 @@ mod tests {
             start.read_ticket(&ticket, NOW, |_| Err("the store is busy")),
             Err("the store is busy")
         );
+    }
+
+    #[test]
+    fn an_offer_gives_the_same_bits_each_time_and_none_for_anything_else() {
+        let start = start();
+        let ticket = start.ticket(5, &[9; 32], NOW);
+        let offer = start.offer("count", &ticket, &[1; 16]);
+        assert_eq!(offer.len(), 64);
+        let bits = start.read_offer("count", &ticket, &offer).unwrap();
+        assert_eq!(start.read_offer("count", &ticket, &offer), Some(bits));
+        // Another page of the same second.
+        let other = start.offer("count", &ticket, &[2; 16]);
+        assert_ne!(start.read_offer("count", &ticket, &other), Some(bits));
+        // The bits are not to be read in the page.
+        assert!(!offer.contains(&base64url(&bits)));
+        assert!(!offer.contains(&base64url(&bits)[..20]));
+
+        let later = start.ticket(5, &[9; 32], NOW + 1);
+        for (what, ticket, offer) in [
+            ("codes", &ticket, &offer),
+            ("count", &later, &offer),
+            ("count", &ticket, &String::new()),
+            ("count", &ticket, &ticket),
+            ("count", &ticket, &changed(&offer, 0)),
+            ("count", &ticket, &changed(&offer, 60)),
+        ] {
+            assert_eq!(start.read_offer(what, ticket, offer), None, "{offer}");
+        }
+        assert_eq!(
+            Start::new(&[3; 32]).read_offer("count", &ticket, &offer),
+            None
+        );
+    }
+
+    #[test]
+    fn a_form_that_was_sent_is_known_again() {
+        let start = start();
+        assert_eq!(start.sent("a=1&b=2"), start.sent("a=1&b=2"));
+        assert_ne!(start.sent("a=1&b=2"), start.sent("a=1&b=3"));
     }
 
     #[test]

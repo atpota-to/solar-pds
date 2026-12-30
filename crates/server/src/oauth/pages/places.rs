@@ -5,9 +5,10 @@
 //! they get then carries a ticket that stands for it, and so does whatever they press
 //! there, so that ending four apps does not take the password four times. There is no
 //! cookie. The ticket is made with a secret this server had anew when it started, and is
-//! worth nothing once the password is changed. How old it may be is for the place to
-//! say: see [`Age`].
+//! worth nothing once the password is changed, or sign-in codes are switched on or off. How
+//! old it may be is for the place to say: see [`Age`].
 
+use super::codes::check_code;
 use super::html::{Frame, Html, Who, closed, crumbs, page, typed};
 use super::{
     Field, Stop, Wrong, anybodys, check, field, form, name_of, named, only_account, power, theirs,
@@ -15,8 +16,9 @@ use super::{
 };
 use crate::oauth::{Call, Office, unix_micros};
 use crate::respond::Response;
+use solarpds_drisl::sha256;
 use solarpds_oauth::tokens::TICKET_SECS;
-use solarpds_store::{Account, Store};
+use solarpds_store::{Account, Error, Store};
 
 /// How long a ticket is good for where [`Age::Week`] is taken, in seconds.
 const WEEK_SECS: u64 = 7 * 24 * 60 * 60;
@@ -30,6 +32,8 @@ pub(in crate::oauth) enum Place {
     Apps,
     /// Its app passwords.
     Passwords,
+    /// What can be changed of it.
+    Settings,
     /// The battery and the panel, for the owner of the box.
     Power,
     /// The server itself, for the owner of the box.
@@ -43,6 +47,7 @@ impl Place {
             Place::Account => "/account",
             Place::Apps => "/account/apps",
             Place::Passwords => "/account/passwords",
+            Place::Settings => "/account/settings",
             Place::Power => "/power",
             Place::TheBox => "/box",
         }
@@ -54,6 +59,7 @@ impl Place {
             Place::Account => "To see your account on this server.",
             Place::Apps => "To see the apps signed in to your account.",
             Place::Passwords => "To see the app passwords of your account.",
+            Place::Settings => "To change your account on this server.",
             Place::Power => "To see the power of this server. That is for its owner.",
             Place::TheBox => "To see how this server is. That is for its owner.",
         }
@@ -87,7 +93,7 @@ pub(in crate::oauth) fn ask_who(office: Office<'_>, place: Place) -> Response {
         let store = app.store();
         let only = only_account(store)?;
         let name = only.as_ref().map_or("", name_of);
-        Ok(sign_in(office, store, place, name, None, None))
+        Ok(sign_in(office, store, place, name, Html::new(), None))
     };
     asked().unwrap_or_else(|stop| stop.page(office))
 }
@@ -233,30 +239,20 @@ pub(super) fn enter(
     let name = tidy(&field(form, "handle")?);
     let ticket = field(form, "ticket")?;
     if ticket.is_empty() {
-        let who = by_password(office, store, &name, &field(form, "password")?)?;
-        return Ok(who.map_err(|wrong| sign_in(office, store, place, &name, None, Some(&wrong))));
+        let who = by_password(office, store, &name, &field(form, "password")?, Some(form))?;
+        return Ok(who.map_err(|wrong| {
+            let mut top = Html::new();
+            wrong_first(&mut top, None, Some(&wrong));
+            sign_in(office, store, place, &name, top, Some(&wrong))
+        }));
     }
-    // By a clock that nobody sets, since the ticket is of no use to the
-    // next start of this server and need mean nothing to it.
-    let now_secs = office.memory.now_ms() / 1000;
-    // It says when it was made, and is read as if it were so much earlier now.
-    let by = match age {
-        Age::TenMinutes => now_secs,
-        Age::Week => now_secs.saturating_sub(WEEK_SECS - TICKET_SECS),
-    };
     let account = named(store, &name)?;
-    let good = match &account {
-        Some(account) => office.memory.start.read_ticket(&ticket, by, |id| {
-            if id == account.id {
-                store.account_password_hash(account)
-            } else {
-                Ok(None)
-            }
-        })?,
-        None => None,
+    let is_good = match &account {
+        Some(account) => is_theirs(office, store, account, &ticket, age)?,
+        None => false,
     };
     match account {
-        Some(account) if good.is_some() => Ok(Ok(Box::new(Let {
+        Some(account) if is_good => Ok(Ok(Box::new(Let {
             owner: is_owner(store, &account)?,
             account,
             ticket: ticket.into_owned(),
@@ -276,39 +272,89 @@ pub(super) fn enter(
                 },
             );
             // Whoever pressed a button that ends something has to know that it did not.
-            let pressed = !field(form, "end")?.is_empty() || !field(form, "revoke")?.is_empty();
+            let mut pressed = false;
+            for button in ["end", "revoke", "do"] {
+                pressed |= !field(form, button)?.is_empty();
+            }
             let nothing_done = pressed.then_some("Nothing was changed.");
+            let mut top = Html::new();
+            wrong_first(&mut top, nothing_done, Some(&wrong));
             // A page's own form has the DID, which few would know
             // for theirs in a field that asks for a handle.
             let name = account.as_ref().map_or(&*name, name_of);
-            Ok(Err(sign_in(
-                office,
-                store,
-                place,
-                name,
-                nothing_done,
-                Some(&wrong),
-            )))
+            Ok(Err(sign_in(office, store, place, name, top, Some(&wrong))))
         }
     }
 }
 
+/// Whether a ticket is good, and stands for the password of this account.
+pub(super) fn is_theirs(
+    office: Office<'_>,
+    store: &Store,
+    account: &Account,
+    ticket: &str,
+    age: Age,
+) -> Result<bool, Stop> {
+    // By a clock that nobody sets, since the ticket is of no use to the
+    // next start of this server and need mean nothing to it.
+    let now_secs = office.memory.now_ms() / 1000;
+    // It says when it was made, and is read as if it were so much earlier now.
+    let by = match age {
+        Age::TenMinutes => now_secs,
+        Age::Week => now_secs.saturating_sub(WEEK_SECS - TICKET_SECS),
+    };
+    let good = office.memory.start.read_ticket(ticket, by, |id| {
+        if id == account.id {
+            behind(store, account)
+        } else {
+            Ok(None)
+        }
+    })?;
+    Ok(good.is_some())
+}
+
+/// What a ticket is good with: the account password as the store has it, and the key of the
+/// sign-in codes where there is one. So a ticket ends with a new password, and also when codes
+/// are switched on or off.
+fn behind(store: &Store, account: &Account) -> Result<Option<[u8; 32]>, Error> {
+    let hash = store.account_password_hash(account)?;
+    Ok(match (hash, store.codes(account)?) {
+        (Some(hash), Some(codes)) => Some(sha256(&[&hash[..], &codes.key].concat())),
+        (hash, _) => hash,
+    })
+}
+
+/// A new ticket for whoever has shown that the account is theirs.
+pub(super) fn ticket(office: Office<'_>, store: &Store, account: &Account) -> Result<String, Stop> {
+    let behind = behind(store, account)?.ok_or_else(Stop::ours)?;
+    let now_secs = office.memory.now_ms() / 1000;
+    Ok(office.memory.start.ticket(account.id, &behind, now_secs))
+}
+
 /// Who has this handle and this account password, or what is wrong with the two. A ticket
 /// that stands for the password is made on the way.
+///
+/// `form` is where the code of their authenticator app is, if they have one. It is left out
+/// for somebody who has shown a good ticket already, for which they had to have a code.
 pub(super) fn by_password(
     office: Office<'_>,
     store: &Store,
     name: &str,
     password: &str,
+    form: Option<&str>,
 ) -> Result<Result<Box<Let>, Wrong>, Stop> {
-    let (account, hash) = match check(store, name, password)? {
+    let (account, _) = match check(store, name, password)? {
         Ok(found) => found,
         Err(wrong) => return Ok(Err(wrong)),
     };
-    let now_secs = office.memory.now_ms() / 1000;
+    if let Some(form) = form
+        && let Err(wrong) = check_code(office, store, &account, &field(form, "code")?, form)?
+    {
+        return Ok(Err(wrong));
+    }
     Ok(Ok(Box::new(Let {
         owner: is_owner(store, &account)?,
-        ticket: office.memory.start.ticket(account.id, &hash, now_secs),
+        ticket: ticket(office, store, &account)?,
         account,
     })))
 }
@@ -318,27 +364,26 @@ fn is_owner(store: &Store, account: &Account) -> Result<bool, Stop> {
     Ok(store.owner()?.is_some_and(|owner| owner.id == account.id))
 }
 
-/// The page that asks for the password, on the way to a place. `nothing_done` is what is
-/// said of a button that did nothing, if one was pressed.
-fn sign_in(
+/// The page that asks for the password, on the way to a place. `html` has what is said at
+/// its head.
+pub(super) fn sign_in(
     office: Office<'_>,
     store: &Store,
     place: Place,
     name: &str,
-    nothing_done: Option<&'static str>,
+    mut html: Html,
     wrong: Option<&Wrong>,
 ) -> Response {
     let origin = &office.memory.origin;
-    let mut html = Html::new();
-    wrong_first(&mut html, nothing_done, wrong);
     crumbs(&mut html, origin, "sign in");
     html.put("<h1>Sign in</h1><p>")
         .put(place.what_for())
         .put("</p><form method=\"post\" action=\"")
         .put(place.at())
         .put("\">");
-    who_fields(&mut html, name, None, wrong);
-    html.put("<p><button class=\"go\">Sign in</button></p></form><p class=\"soft\">Accounts are made by whoever runs this server, and so are new passwords. This server sends no e-mail.</p>");
+    let codes = store.any_codes().unwrap_or(true);
+    who_fields(&mut html, name, None, codes, wrong);
+    html.put("<p><button class=\"go\">Sign in</button></p></form><p class=\"soft\">Accounts are made by whoever runs this server. They can make you a new password as well if you have lost yours. This server sends no e-mail.</p>");
     let (status, title) = match wrong {
         Some(_) => (400, "Problem: Sign in"),
         None => (200, "Sign in"),
@@ -381,10 +426,11 @@ mod tests {
     use solarpds_repo::{Curve, SigningKey};
     use std::sync::Mutex;
 
-    const PLACES: [Place; 5] = [
+    const PLACES: [Place; 6] = [
         Place::Account,
         Place::Apps,
         Place::Passwords,
+        Place::Settings,
         Place::Power,
         Place::TheBox,
     ];
@@ -518,6 +564,61 @@ mod tests {
         });
     }
 
+    #[test]
+    fn wrong_codes_shut_an_account_for_an_hour_and_a_form_is_one_press_for_ten_seconds() {
+        use solarpds_oauth::codes::{STEP_SECS, code};
+        const DID: &str = "did:web:ada.test";
+        const KEY: [u8; 20] = [7; 20];
+        with("places-codes", &[DID], |office, passwords| {
+            let anew = || {
+                let app = office.app();
+                let account = app.store().account(DID).unwrap().unwrap();
+                let codes = solarpds_store::Codes { key: KEY, used: 0 };
+                app.store().set_codes(&account, Some(&codes)).unwrap();
+            };
+            let step = || unix_micros() / 1_000_000 / STEP_SECS;
+            let near: Vec<u32> = (0..6)
+                .map(|n| code(&KEY, step() + n - 2).unwrap())
+                .collect();
+            let wrong = (0..9).find(|n| !near.contains(n)).unwrap();
+            let password = passwords.first().unwrap();
+            let try_it = |code: u32| {
+                let form = format!("handle={DID}&password={password}&code={code:06}");
+                let came = come(office, &form, Age::TenMinutes);
+                came.map(|_| ()).map_err(|(_, page)| page)
+            };
+            let shut = "There were 5 wrong codes, so none is looked at for another ";
+            anew();
+            let first = code(&KEY, step()).unwrap();
+            assert!(try_it(first).is_ok());
+            // The clock is not the one that codes go by, so it is the same code all along.
+            office.memory.skip_ms(9_000);
+            assert!(try_it(first).is_ok());
+            office.memory.skip_ms(1_000);
+            assert!(try_it(first).unwrap_err().contains("used already"));
+
+            for _ in 0..5 {
+                let page = try_it(wrong).unwrap_err();
+                assert!(page.contains("not the code for now"), "{page}");
+            }
+            for (left, wait) in [("60 min.", 30), ("30 min.", 29), ("1 min.", 1)] {
+                anew();
+                let page = try_it(code(&KEY, step()).unwrap()).unwrap_err();
+                assert!(page.contains(&format!("{shut}{left}")), "{left}: {page}");
+                // What is typed meanwhile makes it no longer.
+                assert!(try_it(wrong).unwrap_err().contains(shut));
+                office.memory.skip_ms(wait * 60_000);
+            }
+            for _ in 0..4 {
+                assert!(try_it(wrong).unwrap_err().contains("not the code for now"));
+            }
+            anew();
+            assert!(try_it(code(&KEY, step()).unwrap()).is_ok());
+            assert!(try_it(wrong).unwrap_err().contains("not the code for now"));
+            assert!(try_it(wrong).unwrap_err().contains(shut));
+        });
+    }
+
     /// The form of a page carries a ticket in place of the password, so that ending a
     /// second app does not take it again. Ten minutes on it does, wherever anything can be
     /// changed or is shown of an account.
@@ -525,7 +626,12 @@ mod tests {
     fn the_places_of_an_account_ask_for_the_password_again_after_ten_minutes() {
         const DID: &str = "did:web:ada.test";
         with("places-ten", &[DID], |office, passwords| {
-            for route in [Route::Account, Route::Apps, Route::Passwords] {
+            for route in [
+                Route::Account,
+                Route::Apps,
+                Route::Passwords,
+                Route::Settings,
+            ] {
                 let send = |with: &str| send(office, route, with);
                 let password = passwords.first().unwrap();
                 let (status, page) = send(&format!("password={password}"));

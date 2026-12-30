@@ -52,7 +52,7 @@ command gives it one. Everything else it has to say goes to standard error.
 | `com.atproto.sync.listBlobs` | the blobs the account's records refer to, in order of CID, 500 at a time unless `limit` says otherwise, up to 1,000. With `since`, those referred to by records written after that revision. Whether each blob is here is not asked |
 | `com.atproto.sync.getBlob` | a blob's bytes, sent from its file as they are read, if they are here and a record refers to them. With the reference's headers against a browser running it: `nosniff`, a download and not a page, and a policy that allows nothing |
 | `/.well-known/atproto-did` | the handle check: for the handle the request's `Host` names, its DID as plain text, or 404 |
-| `/.well-known/change-password` | where a password manager sends whoever is to change a password: a 302 to [`/account`](oauth.md#the-places), which has the command that makes a new one. It cannot be changed in a browser |
+| `/.well-known/change-password` | where a password manager sends whoever is to change a password: a 302 to [`/account/settings`](oauth.md#settings), which makes a new one |
 | `com.atproto.sync.subscribeRepos` | the firehose, over a WebSocket: every event after `cursor`, then each as it happens; with no cursor, from now on, but for a relay that [is expected](#asking-relays). See below |
 | `/xrpc/_health`, `/` | a version, and a 503 [if the store cannot be read](#whether-all-is-well); a line of text, or for a browser (`Accept: text/html`) the front door as a page |
 | `/oauth/…`, two documents under `/.well-known/` | signing in to apps, on a page of its own; see [OAuth](oauth.md) |
@@ -238,7 +238,8 @@ makes of it: whether they are 13, 16 and 18 or older
 (`#declaredAgePref`). As in the reference, that is worked out each time the
 preferences are read, so it is right from each birthday on, and the date itself
 is neither shown to nor taken from a session of an app password or of OAuth.
-Here every session is one of those, so a command does what the app cannot:
+Here every session is one of those, so the page at
+[`/account/settings`](oauth.md#settings) or a command does what the app cannot:
 
 - `solarpds birth-date <store> <did> 1990-05-17` keeps the date, as the app
   writes it: midnight in UTC;
@@ -711,11 +712,11 @@ without a token, and the message says what to do instead, for an app to show:
 | what is asked for | what the message names |
 | --- | --- |
 | making an app password | the page at `/account/passwords`, and `solarpds app-password` |
-| a new password | the same for an app password, and `solarpds password` for the account's |
-| activating or deactivating the account | `solarpds activate`, `solarpds deactivate` |
+| a new password | the same for an app password; for the account's, `/account/settings` or `solarpds password` |
+| activating or deactivating the account | the page at `/account/settings`, and `solarpds activate`, `solarpds deactivate` |
 | a new account | `solarpds create-account`, `solarpds move-in`, and `solarpds let-in` for a tool |
 | moving, and signing what the directory is told, for whoever has no [door](identity.md#an-account-that-a-tool-brings) | `solarpds move-in`, `solarpds move-out`, and `solarpds let-in` and `solarpds let-out` for a tool |
-| another handle | `solarpds plc change`, and `solarpds identity` for a `did:web` |
+| another handle | the page at `/account/settings`, and `solarpds plc change`, or `solarpds identity` for a `did:web` |
 | deleting the account | `solarpds delete-account`, and `solarpds deactivate` before that |
 | an email address, or anything sent by email | that there is none |
 | invite codes | that there are none, and `solarpds create-account` |
@@ -1124,7 +1125,7 @@ as long as the kernel keeps them, and has allocated no more.
 | times any thread ran in 20 s idle, 16 connections and a firehose subscriber open | 0 | none |
 | most ever resident, after 50 whole-repo exports | 6.6 MiB (6,716 KiB) | 64 MiB peak |
 | growth in memory from the 5th round of exports to the 25th | 8 KiB | |
-| the static binary for 64-bit ARM | 3,740,872 bytes | 6 MB |
+| the static binary for 64-bit ARM | 3,816,392 bytes | 6 MB |
 
 The rest of what is resident is pages of the program's own file, which the
 kernel can drop and read again. How many of them it has mapped depends on how

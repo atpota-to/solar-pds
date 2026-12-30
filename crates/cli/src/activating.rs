@@ -8,14 +8,14 @@
 //!
 //! A store that was put back to a copy has an account as it was before it went elsewhere, and
 //! may have it active here again without what it wrote there. The log of its DID shows that it
-//! was away ([`was_at`]).
+//! was away ([`identity::was_at`]).
 
 use crate::moving::{typed, without_their_space, writes_open};
 use crate::plc::{our_keys, see_to, without_its_handle};
 use crate::settling::{halted, settling};
 use crate::{USAGE, account_of, now_micros, open};
 use solarpds_drisl::Value;
-use solarpds_repo::{atproto_key, empty_tree, plc};
+use solarpds_repo::atproto_key;
 use solarpds_server::identity::{
     self, End, Halt, Present, Settling, same_address, to_change, told, unended,
 };
@@ -81,7 +81,7 @@ pub fn activate(args: &[String]) -> Result<(), String> {
     let has_come = before.account == Here::Active || known.import == Some(account.commit);
     let now = take_up(path, &settling, did).map_err(unread)?;
     println!("{did} is active, and its DID names {}.", server_of(&now));
-    if let Some(from) = was_at(&now).filter(|_| !has_come) {
+    if let Some(from) = identity::was_at(&now).filter(|_| !has_come) {
         println!(
             "It was at {from} in the meantime. If this store was put back to a copy from before it \
              came back, what it wrote there is not here: `solarpds bring-posts {} {did} --from \
@@ -187,19 +187,6 @@ pub(crate) fn take_up(
     Ok(settling.take_up(did, &may)?.0)
 }
 
-/// The server that an account was at last between two times that its DID named the key it has
-/// here, as it may be shown.
-fn was_at(now: &Present) -> Option<String> {
-    let ours = now.before.signing.as_ref()?.to_did_key();
-    let is_ours = |state: &plc::State| state.signing_key() == Some(ours.as_str());
-    let mut states = now.log.iter().filter_map(|op| plc::state_of(op).ok()).rev();
-    let away = states.find(|state| !is_ours(state))?;
-    let server = away.pds()?;
-    states
-        .any(|state| is_ours(&state))
-        .then(|| solarpds_fetch::printable(server.as_bytes(), 200))
-}
-
 /// Has an account active by what the store knows, with nobody asked.
 fn unasked(store: &Store, account: &Account) -> Result<(), String> {
     let did = &account.did;
@@ -278,7 +265,7 @@ fn may_be(store: &Store, path: &str, now: &Present) -> Result<(), String> {
             state.rotation_keys.join(", ")
         ));
     }
-    if !has_repo(store, now)? {
+    if !identity::has_repo(store, now).map_err(|e| e.to_string())? {
         return Err(format!(
             "no repo has come for {did}: the one here is empty, and the account was at another \
              server before. With a file of it: {recover} --repo <file.car>. If there is none to be \
@@ -286,33 +273,6 @@ fn may_be(store: &Store, path: &str, now: &Present) -> Result<(), String> {
         ));
     }
     Ok(())
-}
-
-/// Whether an account has a repo here: one that was brought, or that something was written
-/// to, or an empty one of an account that began here or was never anywhere else.
-pub(crate) fn has_repo(store: &Store, now: &Present) -> Result<bool, String> {
-    let before = &now.before;
-    let Some(account) = store.account(&before.did).map_err(|e| e.to_string())? else {
-        return Ok(false);
-    };
-    let known = store.known(&before.did).map_err(|e| e.to_string())?;
-    let is_waited_for = before.door.as_ref().is_some_and(|door| !door.is_out());
-    if before.account == Here::Active || account.data != empty_tree().0 || known.import.is_some() {
-        return Ok(true);
-    }
-    let Some(first) = now.log.first() else {
-        // Of a `did:web` nothing says where it was before.
-        return Ok(!is_waited_for);
-    };
-    let first = plc::state_of(first).ok();
-    let made_with = first.as_ref().and_then(|state| state.signing_key());
-    let signing = before.signing.as_ref().map(|key| key.to_did_key());
-    let ours = our_keys(store)?;
-    let mut all = now.log.iter().map(plc::rotation_keys);
-    Ok(
-        signing.as_deref() == made_with
-            || all.all(|keys| keys.iter().any(|key| ours.contains(key))),
-    )
 }
 
 /// Says what somebody has to see to of an account that is active: what [`identity::left_to_do`]

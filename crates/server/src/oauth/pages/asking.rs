@@ -14,6 +14,7 @@
 //! in this server's words, and what a publisher says of a permission set or a
 //! type of space is set apart, with a line beside it.
 
+use super::codes::check_code;
 use super::html::{Frame, Html, Who, cut, go_to, page};
 use super::{
     Field, Stop, Wrong, check, field, form, host_of, name_of, named, only_account, power, tidy,
@@ -135,24 +136,29 @@ fn allow(
                     ))
                 }
                 Ok((account, hash)) => {
-                    let now = office.memory.time(store)?;
-                    let key = asking.request.client_key.as_ref().map(|key| ClientKey {
-                        id: key.kid.clone(),
-                        x: key.x.clone(),
-                        y: key.y.clone(),
-                    });
-                    let new = NewSession {
-                        client_id: &asking.client_id,
-                        client_key: key.as_ref(),
-                        dpop_jkt: asking.request.jkt.as_deref(),
-                        asked: &asking.scope,
-                        scope: &granted.scope,
-                        redirect_uri: &asking.request.redirect_uri,
-                        challenge: &asking.request.challenge,
-                        refreshes: asking.request.may_refresh,
-                        expires: session_end(now, key.is_some()),
-                    };
-                    Ok(store.approve(&account, &hash, &new, now)?)
+                    match check_code(office, store, &account, &field(form, "code")?, form)? {
+                        Err(wrong) => Err(Problem::Typed(wrong)),
+                        Ok(()) => {
+                            let now = office.memory.time(store)?;
+                            let key = asking.request.client_key.as_ref().map(|key| ClientKey {
+                                id: key.kid.clone(),
+                                x: key.x.clone(),
+                                y: key.y.clone(),
+                            });
+                            let new = NewSession {
+                                client_id: &asking.client_id,
+                                client_key: key.as_ref(),
+                                dpop_jkt: asking.request.jkt.as_deref(),
+                                asked: &asking.scope,
+                                scope: &granted.scope,
+                                redirect_uri: &asking.request.redirect_uri,
+                                challenge: &asking.request.challenge,
+                                refreshes: asking.request.may_refresh,
+                                expires: session_end(now, key.is_some()),
+                            };
+                            Ok(store.approve(&account, &hash, &new, now)?)
+                        }
+                    }
                 }
             },
         }
@@ -499,7 +505,7 @@ impl Asking {
         typed: Option<&str>,
         problem: Option<Problem>,
     ) -> Result<Response, Stop> {
-        let (hinted, only, account, off, shut, state) = {
+        let (hinted, only, account, off, shut, state, codes) = {
             let app = office.app();
             let store = app.store();
             let hinted = self.hinted(store)?;
@@ -522,7 +528,16 @@ impl Asking {
             } else {
                 Shut::Nobody
             };
-            (hinted.is_some(), only, account, off, shut, store.power()?)
+            let state = store.power()?;
+            (
+                hinted.is_some(),
+                only,
+                account,
+                off,
+                shut,
+                state,
+                store.any_codes()?,
+            )
         };
         let me = only.as_ref().map(|only| &*only.did);
         let name = match (&account, typed) {
@@ -572,7 +587,7 @@ impl Asking {
                 .put(", which this server does not know.</p>");
         }
         let fixed = hinted.then_some("<p class=\"soft\">The app asked for this account. To use another, go back to the app.</p>");
-        who_fields(&mut html, name, fixed, wrong);
+        who_fields(&mut html, name, fixed, codes, wrong);
         if let Some(account) = account.as_ref().filter(|_| off) {
             html.put("<p class=\"care\">This account is switched off on this server. An app that signs in to it can read every record and file in it, whatever it asks for. It cannot change the records until the account is switched on again")
                 .put(if brings_copies(&granted.scope) {

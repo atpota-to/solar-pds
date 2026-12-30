@@ -13,6 +13,8 @@
 //! signing in with an app password is not, so that apps stay signed in
 //! through a night.
 
+use crate::codes::CODES;
+use crate::row::Row;
 use crate::session::{base32_groups, micros, password_hash, random};
 use crate::{Account, Error, Store, account_row};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
@@ -68,6 +70,12 @@ pub enum PasswordShape {
     MovePass,
     /// The code that has an account's operation signed at a door out.
     MoveCode,
+}
+
+/// The password for an account that these bits make, of which nobody may know any: twenty
+/// letters, which take 100 of them.
+pub fn account_password(bits: &[u8; 13]) -> String {
+    base32_groups(bits, 5)
 }
 
 /// Which kind of password a text looks like, whether or not it is anybody's:
@@ -370,6 +378,9 @@ impl Store {
     /// one, and returns it: the only time it is ever seen. The apps approved
     /// with the one before are signed out, unless `keep_sessions`.
     ///
+    /// The codes it signed in with are gone after it, if it had them. This is for whoever has
+    /// the machine, and is what helps somebody who has lost their phone.
+    ///
     /// Refused if the store's files can be read by other users.
     pub fn set_account_password(
         &self,
@@ -377,22 +388,49 @@ impl Store {
         keep_sessions: bool,
         now_micros: u64,
     ) -> Result<String, Error> {
+        let password = account_password(&random()?);
+        self.replace_password(account, &password, [keep_sessions, false], now_micros)?;
+        Ok(password)
+    }
+
+    /// The same with a password that [`account_password`] has made, for whoever has to have
+    /// seen it before it counts. The codes stay as they are. Refused if it is of another shape.
+    pub fn set_account_password_to(
+        &self,
+        account: &Account,
+        password: &str,
+        keep_sessions: bool,
+        now_micros: u64,
+    ) -> Result<(), Error> {
+        if password_shape(password) != Some(PasswordShape::Account) {
+            return Err(Error::BadKey);
+        }
+        self.replace_password(account, password, [keep_sessions, true], now_micros)
+    }
+
+    fn replace_password(
+        &self,
+        account: &Account,
+        password: &str,
+        [keep_sessions, keep_codes]: [bool; 2],
+        now_micros: u64,
+    ) -> Result<(), Error> {
         self.check_private()?;
-        // 104 random bits, of which twenty letters take 100.
-        let password = base32_groups(&random::<13>()?, 5);
-        let hash = password_hash(&account.did, &password);
+        let hash = password_hash(&account.did, password);
         self.ending(|tx| {
             tx.prepare_cached(
                 "INSERT OR REPLACE INTO account_password (account, hash, made)
                  VALUES (?1, ?2, ?3)",
             )?
             .execute((account.id, hash.as_slice(), micros(now_micros)?))?;
+            if !keep_codes {
+                Row::remove(tx, CODES, &account.did)?;
+            }
             if !keep_sessions {
                 end_all(tx, account.id)?;
             }
             Ok(())
-        })?;
-        Ok(password)
+        })
     }
 
     /// Takes the account's password away, so that no app can be approved,

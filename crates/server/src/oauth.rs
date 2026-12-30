@@ -183,6 +183,8 @@ pub(crate) enum Route {
     Apps,
     /// The page of their app passwords.
     Passwords,
+    /// The page where they change what there is to change of it.
+    Settings,
     /// The page where the owner of the box sees its battery and its panel.
     Power,
     /// The page where they see how the machine and the server are.
@@ -203,6 +205,7 @@ impl Route {
             "/account" => Route::Account,
             "/account/apps" => Route::Apps,
             "/account/passwords" => Route::Passwords,
+            "/account/settings" => Route::Settings,
             "/power" => Route::Power,
             "/box" => Route::TheBox,
             _ => return None,
@@ -218,6 +221,7 @@ impl Route {
             | Route::Account
             | Route::Apps
             | Route::Passwords
+            | Route::Settings
             | Route::Power
             | Route::TheBox => "GET, HEAD, POST",
         }
@@ -232,6 +236,7 @@ impl Route {
                 | Route::Account
                 | Route::Apps
                 | Route::Passwords
+                | Route::Settings
                 | Route::Power
                 | Route::TheBox
         )
@@ -290,9 +295,12 @@ impl Call {
             && !matches!(self.route, Route::Resource | Route::Server | Route::Keys)
     }
 
-    /// Whether it only has something shown: a page on which nothing can be changed.
-    pub(crate) fn only_looks(&self) -> bool {
-        matches!(self.route, Route::Account | Route::Power | Route::TheBox)
+    /// Whether answering it with this body may write to the store. On some pages nothing can be
+    /// changed. But a sign-in code is kept as used wherever it is typed.
+    pub(crate) fn writes(&self, body: &[u8]) -> bool {
+        let only_looks = matches!(self.route, Route::Account | Route::Power | Route::TheBox);
+        let code = std::str::from_utf8(body).map(|form| solarpds_http::single(form, "code"));
+        !only_looks || matches!(code, Ok(Ok(Some(code))) if !code.trim().is_empty())
     }
 }
 
@@ -374,6 +382,8 @@ pub(crate) fn answer(office: Office<'_>, call: &Call, body: &[u8]) -> Response {
         (Route::Apps, Method::Post) => pages::sessions(office, call, body),
         (Route::Passwords, Method::Get) => pages::ask_who(office, Place::Passwords),
         (Route::Passwords, Method::Post) => pages::passwords(office, call, body),
+        (Route::Settings, Method::Get) => pages::ask_who(office, Place::Settings),
+        (Route::Settings, Method::Post) => pages::settings(office, call, body),
         (Route::Power, Method::Get) => pages::ask_who(office, Place::Power),
         (Route::Power, Method::Post) => pages::power(office, call, body),
         (Route::TheBox, Method::Get) => pages::ask_who(office, Place::TheBox),

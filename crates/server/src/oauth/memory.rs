@@ -12,10 +12,12 @@ use super::clients::{self, Documents};
 use super::desk;
 use super::directory::Directory;
 use super::outside::{FOR_SERVICES, Network, Outside, Said, SpaceTurns, Turns};
+use super::pages::Tries;
 use super::sets::{self, Sets};
 use super::types::Types;
 use super::{hold, unix_micros};
 use crate::respond::{Failure, Proved, Response};
+use crate::serve::Keeping;
 use crate::space::SpaceMemory;
 use solarpds_oauth::dpop::{self, Nonces, Replays, UseError};
 use solarpds_oauth::session::{Hour, Recall, Seen};
@@ -72,6 +74,8 @@ pub(crate) struct Memory {
     pub(super) service_turns: Turns,
     /// What is remembered about spaces.
     pub(crate) spaces: SpaceMemory,
+    /// The codes of authenticator apps that were typed.
+    pub(super) codes: Mutex<Tries>,
     /// What the log has been told of servers that could not be reached.
     pub(super) said: Mutex<Said>,
     /// Held while a JSON body is parsed, or a long proof or assertion.
@@ -83,6 +87,8 @@ pub(crate) struct Memory {
     pub(crate) outside: Box<dyn Outside>,
     /// The PLC directory, which DIDs are looked up at.
     pub(crate) directory: Directory,
+    /// Where copies of the store go, and what became of the last.
+    pub(crate) keeping: Keeping,
     /// When this server started, by a clock that is never set.
     began: Instant,
     /// How long a test has had go by at once, in milliseconds.
@@ -115,10 +121,12 @@ impl Memory {
             space_turns: SpaceTurns::new(),
             service_turns: Turns::within(FOR_SERVICES),
             spaces: SpaceMemory::new(),
+            codes: Mutex::default(),
             said: Mutex::new(Said::new()),
             parsing: Mutex::new(()),
             outside: Box::new(Network),
             directory: Directory::usual(),
+            keeping: Keeping::default(),
             began: Instant::now(),
             #[cfg(test)]
             skipped_ms: std::sync::atomic::AtomicU64::new(0),

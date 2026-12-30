@@ -132,8 +132,16 @@ riscv32_with_http_flash_bytes = 183000
 # 3,740,872. The ceiling went up once for it, from 3,740,000. GitHub's file of the same code
 # came to 3,744,968: the paths of the machine it was built on were in it, and theirs are
 # longer. They are left out since (tools/build-static.sh), and the size is the same on
-# both. The plan's ceiling is 6 MB.
-aarch64_static_bytes = 3742000
+# both. It was 3,740,232 with the shared crates as the ESP32-C5 version needs them. What had
+# to be typed at the machine until then and is a page now, or happens by itself, added 76,160,
+# with no crate, no thread that stays and no timer: a copy of the store once a day 18,560, a
+# page that changes the password, the handle and the birth date and switches the account off
+# and on 21,760, and sign-in codes with their QR code, private messages for an app password
+# and an owner for the first account 12,672. 23,168 is what four reviews of all that had
+# changed: a copy that is never put over a newer one, and a handle that the directory did not
+# take, or that somebody else's change stands in the way of. Measured: 3,816,392. The ceiling
+# was 3,742,000 before. The plan's ceiling is 6 MB.
+aarch64_static_bytes = 3818000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of

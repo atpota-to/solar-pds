@@ -82,6 +82,23 @@ fn the_owner_is_named_shown_and_taken_off() {
 }
 
 #[test]
+fn the_first_account_in_an_empty_store_is_the_owner_and_no_later_one_is() {
+    let dir = TempDir::new("owner-first");
+    let make = |did: &str| solarpds(&dir, &["create-account", "s.db", did]).unwrap();
+    let says = "it is the first here, so it is the owner of this box";
+    let said = make(ADA);
+    assert!(said.contains(says), "{said}");
+    let ada = format!("{ADA} is the owner of this box\n");
+    assert_eq!(owner(&dir, &[]), Ok(ada.clone()));
+    assert!(!make(BO).contains(says));
+    assert_eq!(owner(&dir, &[]), Ok(ada));
+    // Nobody is named again behind the back of whoever took it away.
+    owner(&dir, &["--nobody"]).unwrap();
+    assert!(!make("did:web:cy.example.com").contains(says));
+    assert_eq!(owner(&dir, &[]).as_deref(), Ok(NOBODY));
+}
+
+#[test]
 fn a_name_that_is_not_here_changes_nothing() {
     let dir = new("not-here");
     owner(&dir, &[BO]).unwrap();

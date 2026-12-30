@@ -1,13 +1,7 @@
-//! The account itself: who it is, whether it is on, its records as a file, and how the few
-//! things are done that no page does.
-//!
-//! What cannot be taken back, or lets somebody in, is done on the machine this server is
-//! on. Whoever finds the page open somewhere cannot do it then, and neither can whoever
-//! has the password and nothing else. So the page has the line to type, whole for the
-//! owner of the box. Anybody else has it with a gap where the store is, and sends it to
-//! whoever runs the server.
+//! The account itself: who it is, whether it is on, its records as a file, and the way to
+//! what can be changed of it, which is on [a page of its own](super::settings).
 
-use super::html::{Html, crumbs, typed};
+use super::html::{Html, crumbs};
 use super::places::{Age, Let, Place, go, named_by, visit};
 use super::{Stop, host_of, how_it_is, name_of, only_account, theirs};
 use crate::oauth::{Call, Office};
@@ -59,38 +53,12 @@ fn shown(office: Office<'_>, store: &Store, who: &Let) -> Result<Response, Stop>
         );
     }
 
-    // Where the store is, is told to nobody but the owner of the box.
-    let at = who.owner.then(|| store.path());
-    html.put("<h2>At the command line</h2><p>")
-        .put(if who.owner {
-            "These are done on the server itself, so that whoever finds this page open cannot do them."
-        } else {
-            "These are done by whoever runs this server. Send them the line."
-        })
-        .put("</p><ul class=\"f\"><li><details><summary>A new account password</summary>");
-    typed(&mut html, "password", at).fill(
-        " \u{1}</pre><p>It prints the new one once. The old one stops working, and every app you let in is signed out; <code>--keep-sessions</code> leaves them signed in.</p><p><strong>App passwords go on.</strong> If somebody else had the old password, revoke the ones you do not know.</p></details></li>",
-        &[did],
+    html.put(
+        "<h2>Changes</h2><p>The account password, sign-in codes, and what else can be changed.</p>",
     );
-    if can_switch {
-        html.fill(
-            "<li><details><summary>Switch the account \u{1}</summary>",
-            &[if is_off { "on" } else { "off" }],
-        );
-        typed(
-            &mut html,
-            if is_off { "activate" } else { "deactivate" },
-            at,
-        )
-        .fill(" \u{1}</pre><p>", &[did])
-        .put(if is_off {
-            "Relays are told, and records can be written again. An account that lives on another server by now stays off."
-        } else {
-            "Relays are told, and apps stop showing what you wrote. Nothing is deleted. No record can be written until the account is switched on again."
-        })
-        .put("</p></details></li>");
-    }
-    html.put("</ul>");
+    go(&mut html, "/account", who, |html| {
+        html.put("<p><button class=\"b\" formaction=\"/account/settings\">Settings</button></p>");
+    });
 
     // Whoever is alone here is most likely whose box it is, and may not know that there
     // is more to see.
@@ -98,7 +66,6 @@ fn shown(office: Office<'_>, store: &Store, who: &Let) -> Result<Response, Stop>
         html.put("<h2>Power</h2><p>This server can show its owner what it draws, hour by hour, and how the machine is. Nobody is named as the owner. Whoever runs it types:</p>");
         named_by(&mut html, me);
     }
-    go(&mut html, "/account", who, |_| {});
     let title = format!("Account of {me}");
     theirs(office, store, who, 200, &title, "/account", html)
 }

@@ -19,7 +19,7 @@ mod bringing;
 )]
 mod tests;
 
-use crate::activating::{has_repo, left_to_do, server_of, take_up};
+use crate::activating::{left_to_do, server_of, take_up};
 use crate::creating::{Internet, Names};
 use crate::letting::{MOST_KEYS, key_given, other_name};
 use crate::moving::{typed, writes_open};
@@ -189,7 +189,8 @@ impl<'a> Wish<'a> {
         let now = present(&self.settling(&store, world), did, |_| true)?;
         let is_plc = !now.log.is_empty();
         let is_here = now.before.is_named_by(&now.seen) && !now.is_ended();
-        let has_repo = has_repo(&store, &now)?;
+        let has_repo =
+            solarpds_server::identity::has_repo(&store, &now).map_err(|e| e.to_string())?;
         // Once an operation is on its way the repo is the one that it goes with.
         let brings = !has_repo || !is_here && now.before.operation.is_none();
         if brings {

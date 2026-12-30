@@ -9,7 +9,8 @@ cuts out.
 > encoding, the repo tree, signed commits and CAR files. Repos can be imported
 > into a store, read and exported, and `solarpds serve` answers the calls that
 > need no signing in, blobs and handles included, and serves the firehose. The
-> owner makes accounts from the command line, and an account signs in with an
+> owner makes accounts from the command line, and most of what comes after that is
+> done on the server's own pages. An account signs in with an
 > app password to post, upload and keep its preferences, and what the Bluesky
 > app asks of the AppView, the chat service, feed generators and any other
 > service it names is passed on as the account. Apps that use OAuth sign in on a
@@ -89,10 +90,11 @@ is the option of a smaller board, and better use of the power it has:
 - **One binary, one SQLite file, blobs on disk.** An
   [update](docs/trying-it.md#keeping-it-running) is a file copy, and a
   [backup](docs/power.md#making-a-copy) is a copy of the store and of the folder
-  its blobs are in.
-- **Heavy work waits for spare power.** Backups, repo exports and other big jobs
-  run when power is plentiful: whenever they're due on wall power, and on solar
-  only once the battery is full and the panel is still producing.
+  its blobs are in, which the server makes once a day if it is given a place for it.
+- **Heavy work is held back when power is short.** While power is `thrifty` the
+  daily copy is made once a week, and whole accounts and videos are sent one at a
+  time. Waiting for a full battery with the panel still producing is a plan, and
+  nothing does it yet.
 - **It shuts down on purpose.** When power runs low it refuses new writes,
   checkpoints SQLite and halts before the battery gives out. When power comes
   back it checks the clock first, then asks relays to reconnect so they replay

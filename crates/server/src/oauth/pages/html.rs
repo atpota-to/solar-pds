@@ -160,6 +160,8 @@ mark{background:#ffd21f;color:#141414;padding:0 .4em}\
 summary{cursor:pointer;padding:.65rem 0}\
 label{display:block;margin-top:1.25rem}\
 input{width:100%;max-width:24rem;padding:.6rem;font:inherit;font-size:max(1rem,16px);border:var(--l)}\
+label.k{display:flex;gap:.6rem;align-items:center;font:inherit;text-transform:none;letter-spacing:0}\
+.k input{width:1.25rem;height:1.25rem;margin:0;flex:none}\
 input[aria-invalid]{border:2px solid var(--bad)}\
 button{all:unset;box-sizing:border-box;display:inline-block;padding:.65rem 0;text-decoration:underline;cursor:pointer}\
 .go,.b,.go+button{border:1px solid;padding:.6rem 1rem;margin:.5rem .75rem .5rem 0;font-weight:600;text-decoration:none}\
@@ -217,7 +219,7 @@ aside{border-left:var(--l);padding-top:.6rem}\
 const HEADERS: [(&str, &str); 9] = [
     (
         "content-security-policy",
-        "default-src 'none'; style-src 'sha256-fTeTuSnwi2jokQcfuYVMNfGnmGHRErh6tEzZqjcx+Ww='; \
+        "default-src 'none'; style-src 'sha256-ru1A9xtigwDsrd906cB2dWHtZGPXCS+TN11691vX7BE='; \
          frame-ancestors 'none'; base-uri 'none'",
     ),
     ("x-frame-options", "DENY"),
@@ -309,7 +311,7 @@ pub(super) fn page(status: u16, frame: &Frame<'_>, main: Html) -> Response {
     }
     html.put("</header><main>").0.push_str(&main.0);
     if frame.places {
-        html.put("<footer>Solar PDS. This page: one request, no script, no pictures, no cookies.</footer>");
+        html.put("<footer>Solar PDS. This page: one request, no script, no cookies.</footer>");
     }
     html.put("</main>");
     if owners {
@@ -445,6 +447,7 @@ fn places(html: &mut Html, frame: &Frame<'_>) {
     place("/account", "Account");
     place("/account/apps", "Apps");
     place("/account/passwords", "App passwords");
+    place("/account/settings", "Settings");
     if who.owner {
         place("/power", "Power");
         place("/box", "The box");
@@ -582,7 +585,7 @@ mod tests {
             "<header><a href=\"/\">pds.test</a><mark>awake</mark>[meter]<span>battery \
              64%</span><time>Sat\u{a0}26\u{a0}Dec <strong>13:42</strong> UTC</time><a href=\"#places\">Places</a></header><main>\
              <p>All of it.</p><footer>Solar PDS. This page: one request, no script, no \
-             pictures, no cookies.</footer></main><nav id=\"places\"><h2>Places</h2>\
+             cookies.</footer></main><nav id=\"places\"><h2>Places</h2>\
              <a href=\"https://pds.test/\">Front door</a>\
              <a href=\"https://pds.test/account\">Sign in</a>\
              <p class=\"soft\">Not signed in.</p></nav></body></html>"

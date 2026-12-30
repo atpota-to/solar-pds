@@ -287,9 +287,10 @@ pub(crate) fn writes_open(store: &Store, path: &str) -> Result<(), String> {
     }
 }
 
-/// Refuses a handle another account here has, before anything is sent to
-/// the PLC directory: found out after, it would leave a new account or a
-/// move half done, with the operation published for good.
+/// Refuses a handle another account here has, or has asked for by an operation
+/// that is still on its way, before anything is sent to the PLC directory:
+/// found out after, it would leave a new account or a move half done, with the
+/// operation published for good.
 pub(crate) fn handle_free(store: &Store, handle: Option<&str>, did: &str) -> Result<(), String> {
     let Some(handle) = handle else {
         return Ok(());
@@ -299,7 +300,24 @@ pub(crate) fn handle_free(store: &Store, handle: Option<&str>, did: &str) -> Res
             "another account here, {}, has the handle {handle}",
             other.did
         )),
-        _ => Ok(()),
+        Some(_) => Ok(()),
+        None => {
+            for (whose, operation) in store.operations().map_err(|e| e.to_string())? {
+                let Some(operation) = operation.filter(|_| whose != did) else {
+                    continue;
+                };
+                let name = operation.signed.state().handle();
+                if name.is_some_and(|name| name.eq_ignore_ascii_case(handle)) {
+                    return Err(format!(
+                        "another account here, {whose}, has asked for the handle {handle}, by an \
+                         operation that is still on its way. If nothing comes of that, `solarpds \
+                         {}` with `--close` takes it back",
+                        operation.maker.closed_by()
+                    ));
+                }
+            }
+            Ok(())
+        }
     }
 }
 

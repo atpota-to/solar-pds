@@ -29,7 +29,12 @@ const OPENS: &str = "Accept: text/html,application/xhtml+xml,*/*;q=0.8\r\n";
 /// Another account, in the tests that have two.
 const OTHER: &str = "did:plc:pppppppppppppppppppppppp";
 /// The places of an account.
-const PLACES: [&str; 3] = ["/account", "/account/apps", "/account/passwords"];
+const PLACES: [&str; 4] = [
+    "/account",
+    "/account/apps",
+    "/account/passwords",
+    "/account/settings",
+];
 /// Where the app passwords are.
 const PASSWORDS: &str = "/account/passwords";
 
@@ -111,6 +116,11 @@ fn each_place_asks_first_and_opens_with_the_password_and_then_with_the_ticket() 
             PASSWORDS,
             "App passwords of owner.test",
             "<li><b>phone</b><span>Made on ",
+        ),
+        (
+            "/account/settings",
+            "Settings of owner.test",
+            "<summary>A new account password</summary>",
         ),
     ] {
         let asks = open(&server, path);
@@ -261,7 +271,7 @@ fn neither_an_app_password_nor_an_apps_token_opens_a_place() {
 }
 
 #[test]
-fn an_account_is_shown_with_its_records_and_the_lines_to_type() {
+fn an_account_is_shown_with_its_records_and_the_way_to_its_settings() {
     let server = start("places-account");
     let store = server.store();
     let text = body(&enter(&server, "/account"));
@@ -271,10 +281,10 @@ fn an_account_is_shown_with_its_records_and_the_lines_to_type() {
     // alone here is told how the owner is named.
     let path = server.path.to_str().unwrap();
     assert!(!text.contains(path), "{text}");
-    assert!(text.contains(&format!("<pre>solarpds password &lt;store&gt; {DID}</pre>")));
+    let settings = "<button class=\"b\" formaction=\"/account/settings\">Settings</button>";
+    assert!(text.contains(settings), "{text}");
     assert!(text.contains("<pre>solarpds owner &lt;store&gt; owner.test</pre><p class=\"soft\">"));
     assert!(text.contains("/var/lib/solarpds/store.db"), "{text}");
-    assert!(text.contains("Send them the line."));
 
     let (_, link) = text.split_once("<a href=\"/xrpc/").unwrap();
     let (link, rest) = link.split_once('"').unwrap();
@@ -289,8 +299,7 @@ fn an_account_is_shown_with_its_records_and_the_lines_to_type() {
     let account = store.account(DID).unwrap().unwrap();
     store.set_owner(Some(&account)).unwrap();
     let text = body(&enter(&server, "/account"));
-    assert!(text.contains(&format!("<pre>solarpds password {path} {DID}</pre>")));
-    assert!(text.contains("done on the server itself") && !text.contains("solarpds owner"));
+    assert!(!text.contains("solarpds owner"), "{text}");
     assert!(text.contains("formaction=\"/power\""));
 
     // With two accounts nobody can tell whose box it is.
@@ -317,8 +326,9 @@ fn an_account_is_shown_with_its_records_and_the_lines_to_type() {
     store.deactivate(DID, now() * 1_000_000).unwrap();
     let text = body(&enter(&server, "/account"));
     assert!(text.contains("<span>Switched off. Relays have been told"));
-    assert!(text.contains(&format!("<pre>solarpds activate &lt;store&gt; {DID}</pre>")));
     assert!(!text.contains("getRepo"), "{text}");
+    let text = body(&enter(&server, "/account/settings"));
+    assert!(text.contains("<summary>Switch the account on</summary>"));
 }
 
 /// Whoever has moved looks here once more, and hears where their account is.
@@ -352,6 +362,8 @@ fn an_account_that_lives_elsewhere_is_not_said_to_be_switched_off() {
     for wrong in ["Hosted on", "Switched off", "solarpds activate"] {
         assert!(!text.contains(wrong), "{wrong} in {text}");
     }
+    let text = body(&enter(&server, "/account/settings"));
+    assert!(!text.contains("Switch the account"), "{text}");
     let text = body(&enter(&server, "/box"));
     assert!(
         text.contains("<br>Lives at new.example.net now. "),
@@ -401,6 +413,38 @@ fn an_account_with_a_strange_did_and_no_handle_has_its_records_all_the_same() {
 }
 
 #[test]
+fn an_app_password_reads_private_messages_only_if_that_was_ticked() {
+    let server = start("places-messages");
+    let password = &*server.password;
+    let fields = [("new", "chat"), ("messages", "yes"), ("handle", HANDLE)];
+    let send = |password| {
+        send(
+            &server,
+            PASSWORDS,
+            &[&fields[..], &[("password", password)]].concat(),
+        )
+    };
+    // It is still ticked on the page that asks for the password again.
+    let page = send("aaaaa-aaaaa-aaaaa-aaaaa");
+    assert_eq!(page.status, 400);
+    let ticked = "name=\"messages\" value=\"yes\" checked>";
+    assert!(body(&page).contains(ticked), "{}", body(&page));
+    let page = send(password);
+    let text = body(&page);
+    assert_eq!(page.status, 200, "{text}");
+    assert!(text.contains("can read your private messages and send some in your name"));
+    let (_, made) = text.split_once("<b class=\"n\">").unwrap();
+    let opened = session(&server, made.split('<').next().unwrap());
+    let access = opened.json()["accessJwt"].as_str().unwrap().to_owned();
+    assert_eq!(claims(&access)["scope"], "com.atproto.appPassPrivileged");
+    let page = send(password);
+    let text = body(&page);
+    assert_eq!(page.status, 400);
+    assert!(text.contains("It can read private messages."), "{text}");
+    assert!(text.contains(ticked), "{text}");
+}
+
+#[test]
 fn an_app_password_is_made_shown_once_used_and_revoked() {
     let server = start("places-password");
     let page = make(&server, "  my watch ", &server.password);
@@ -410,7 +454,8 @@ fn an_app_password_is_made_shown_once_used_and_revoked() {
     let (_, password) = text.split_once("<b class=\"n\">").unwrap();
     let password = password.split('<').next().unwrap();
 
-    // It signs in as any other does, and not to private messages.
+    // It signs in as any other does, and not to private messages, which nobody asked for.
+    assert!(text.contains("cannot read private messages"), "{text}");
     let opened = session(&server, password);
     assert_eq!(opened.status, 200);
     let access = opened.json()["accessJwt"].as_str().unwrap().to_owned();
@@ -712,7 +757,7 @@ fn what_is_not_there_is_a_page_for_a_browser_and_says_no_address_back() {
 }
 
 /// A password manager has one address at every site for whoever is to change a password.
-/// Here that leads to the page which says how a new one is made, from the address of a
+/// Here that leads to the page where a new one is made, from the address of a
 /// handle too.
 #[test]
 fn a_password_manager_finds_the_page_that_a_new_password_is_made_by() {
@@ -729,14 +774,14 @@ fn a_password_manager_finds_the_page_that_a_new_password_is_made_by() {
         assert_eq!(reply.status, 302, "{method} {host}");
         assert_eq!(
             reply.header("location"),
-            Some(&*format!("{ORIGIN}/account"))
+            Some(&*format!("{ORIGIN}/account/settings"))
         );
         assert_eq!(reply.text(), "");
     }
-    let page = open(&server, "/account");
+    let page = open(&server, "/account/settings");
     assert_eq!(page.status, 200);
-    assert!(body(&page).contains("so are new passwords"));
-    let page = enter(&server, "/account");
+    assert!(body(&page).contains("whoever runs this server"));
+    let page = enter(&server, "/account/settings");
     assert!(body(&page).contains("<summary>A new account password</summary>"));
     // Nothing is sent there. And one that they ask for to learn whether a site says yes to
     // everything is not there.

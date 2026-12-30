@@ -13,6 +13,8 @@ mod aside;
 mod begun;
 mod blob;
 mod chain;
+mod codes;
+mod copying;
 mod delete;
 mod door;
 mod elsewhere;
@@ -40,6 +42,8 @@ mod write;
 pub use begun::Begun;
 pub use blob::{BlobAdded, BlobError, BlobInfo, Intake, KEEP_UNUSED_MICROS, MAX_BLOB_LEN, Upload};
 pub use chain::{Chain, Known, Link, Order, Seen, Signed};
+pub use codes::Codes;
+pub use copying::{Copies, CopyMade, Copying, Stop};
 pub use door::{
     DOOR_BYTES, DOOR_HOURS, Destination, Door, DoorId, MAX_DOOR_HOURS, SPACES_AFTER_MICROS, Terms,
 };
@@ -52,7 +56,7 @@ pub use import::{ImportOptions, ImportReport, MAX_BLOCK_LEN};
 pub use keys::Keys;
 pub use oauth::{
     Approved, CODE_MICROS, Change, ClientKey, KEYED_IDLE, MAX_OAUTH_SESSIONS, NewSession,
-    OauthSession, PasswordShape, SessionId, password_shape,
+    OauthSession, PasswordShape, SessionId, account_password, password_shape,
 };
 pub use operation::{Before, By, Copied, Here, Maker, Operation, Then};
 pub use power::{Power, PowerState, hold_writes};
@@ -380,6 +384,9 @@ impl Store {
         // was cut short leaves its scratch file behind.
         import::clear_stale(&store.path);
         blob::clear_stale(&store.blob_root(), &store.path);
+        // Those of a copy that was put to use. One that stays as it is has its blobs missing,
+        // and nothing else is wrong with the store.
+        let _ = copying::name_folders(&store.conn, &store.blob_root());
         // Blobs no record took up. This is tidying: if another process holds
         // the write lock, it waits for the next time.
         // Not while writes are closed, which `clear_unused_blobs` sees for

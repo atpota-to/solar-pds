@@ -37,8 +37,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod copying;
 mod looking;
 
+pub use copying::shortcomings;
+pub(crate) use copying::{Keeping, Known};
 use looking::Looking;
 
 /// The shortest wait a socket is given. ESP-IDF counts in milliseconds and takes less than
@@ -505,6 +508,7 @@ impl Shared {
         if word || moved {
             self.notifier.heard(app.store());
         }
+        self.oauth.keeping.heard(app.store());
         let events = app.events().clone();
         drop(app);
         if moved {
@@ -995,6 +999,7 @@ fn serve_with(
     });
     listen_for_news(&shared);
     shared.begin_looking();
+    shared.begin_copying();
     // What another server was to be told when this one stopped is still to be
     // told.
     shared.notifier.heard(shared.app().store());
@@ -1304,6 +1309,7 @@ fn next(mut stream: &TcpStream, buf: &mut Vec<u8>, place: &Place, first: bool) -
                     return Ok(Next::Close);
                 }
                 shared.look();
+                shared.copy();
                 let dpop = oauth::brings_proof(&request);
                 if let Some(mut call) = oauth::call(&request) {
                     call.from = client_key(
@@ -2478,10 +2484,12 @@ fn run_oauth(
     if !place.busy() {
         return Err(body_error("the place was taken"));
     }
-    let writes = !call.only_looks();
     Ok(match read {
         // The store is let go of again before the answer, which takes it by itself.
-        Ok(body) => match writes.then(|| to_write(&shared.app, busy::REQUEST).err()) {
+        Ok(body) => match call
+            .writes(&body)
+            .then(|| to_write(&shared.app, busy::REQUEST).err())
+        {
             Some(Some(why)) => (oauth::no_store(office, call, why), true),
             _ => (oauth::answer(office, call, &body), true),
         },

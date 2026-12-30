@@ -10,9 +10,9 @@
 
 use super::apps::signed_in;
 use super::html::{Html, crumbs, day};
-use super::places::{Age, Let, Place, by_password, enter, go};
+use super::places::{Age, Let, Place, by_password, enter, go, is_theirs};
 use super::{
-    Field, Stop, Wrong, anybodys, field, form, garbled, name_of, theirs, tidy, who_fields,
+    Field, Stop, Wrong, anybodys, field, form, garbled, name_of, named, theirs, tidy, who_fields,
     wrong_first,
 };
 use crate::oauth::{Call, Office, unix_micros};
@@ -58,7 +58,7 @@ pub(in crate::oauth) fn passwords(office: Office<'_>, call: &Call, body: &[u8]) 
                 ),
             };
         }
-        list(office, store, &who, (200, top), ("", None))
+        list(office, store, &who, (200, top), (&New::default(), None))
     };
     answered().unwrap_or_else(|stop: Stop| stop.page(office))
 }
@@ -69,12 +69,23 @@ fn make(office: Office<'_>, store: &Store, form: &str, name: &str) -> Result<Res
     let name: String = name.chars().filter(|&c| !is_unseen(c)).collect();
     let name: String = name.trim().chars().take(MOST_NAME).collect();
     let handle = tidy(&field(form, "handle")?);
-    let who = match by_password(office, store, &handle, &field(form, "password")?)? {
-        Ok(who) => who,
-        Err(wrong) => return Ok(again(office, store, &handle, &name, &wrong)),
+    // Whoever has the ticket had a code when they signed in.
+    let ticket = field(form, "ticket")?;
+    let is_theirs = match named(store, &handle)? {
+        Some(account) => is_theirs(office, store, &account, &ticket, Age::TenMinutes)?,
+        None => false,
     };
-    // Never one that reads private messages: that is for whoever has the box to give.
-    let password = match store.create_app_password(&who.account, &name, false, unix_micros()) {
+    let codes_in = (!is_theirs).then_some(form);
+    let messages = !field(form, "messages")?.is_empty();
+    let new = New {
+        name: &name,
+        messages,
+    };
+    let who = match by_password(office, store, &handle, &field(form, "password")?, codes_in)? {
+        Ok(who) => who,
+        Err(wrong) => return again(office, store, &handle, &new, &wrong),
+    };
+    let password = match store.create_app_password(&who.account, &name, messages, unix_micros()) {
         Ok(password) => password,
         Err(Error::TooMany) => {
             let mut top = Html::new();
@@ -82,7 +93,7 @@ fn make(office: Office<'_>, store: &Store, form: &str, name: &str) -> Result<Res
                 "<p class=\"bad\" role=\"alert\"><strong>\u{1}</strong> \u{1}</p>",
                 &[NONE_MADE, TOO_MANY],
             );
-            return list(office, store, &who, (400, top), ("", None));
+            return list(office, store, &who, (400, top), (&New::default(), None));
         }
         Err(problem) => {
             // The same goes for a button that was pressed twice. The browser shows the second
@@ -103,16 +114,21 @@ fn make(office: Office<'_>, store: &Store, form: &str, name: &str) -> Result<Res
             } else {
                 wrong_first(&mut top, Some(NONE_MADE), Some(&wrong));
             }
-            return list(office, store, &who, (400, top), (&name, Some(&wrong)));
+            return list(office, store, &who, (400, top), (&new, Some(&wrong)));
         }
     };
     log(format_args!("{}", noted(&name, &who.account.did)));
     let mut html = Html::new();
     crumbs(&mut html, &office.memory.origin, "app passwords");
     html.fill(
-        "<h1>\u{1}</h1><p>Your new app password. Type it into the app, or copy it:</p><p class=\"care\"><b class=\"n\">\u{1}</b></p><p><strong>It is shown this once.</strong> This server keeps only what it needs to know it again, so if it is lost, revoke it and make another.</p><p>It does what most apps need, and cannot read private messages.</p>",
+        "<h1>\u{1}</h1><p>Your new app password. Type it into the app, or copy it:</p><p class=\"care\"><b class=\"n\">\u{1}</b></p><p><strong>It is shown this once.</strong> This server keeps only what it needs to know it again, so if it is lost, revoke it and make another.</p>",
         &[&name, &password],
     );
+    html.put(if messages {
+        "<p>An app that has it can read your private messages and send some in your name.</p>"
+    } else {
+        "<p>It does what most apps need, and cannot read private messages.</p>"
+    });
     go(&mut html, HERE, &who, |html| {
         html.put("<p><button class=\"b\">Done, back to App passwords</button></p>");
     });
@@ -130,14 +146,22 @@ fn title(who: &Let) -> String {
     format!("App passwords of {}", name_of(&who.account))
 }
 
+/// What was typed for a new one.
+#[derive(Default)]
+struct New<'a> {
+    name: &'a str,
+    /// Whether it is to read private messages.
+    messages: bool,
+}
+
 /// The page with all of them. `top` is the status and what is said at its head, and `new`
-/// what was typed for the name of one that was not made, and why it was not.
+/// what was typed for one that was not made, and why it was not.
 fn list(
     office: Office<'_>,
     store: &Store,
     who: &Let,
     (status, mut html): (u16, Html),
-    (new, wrong): (&str, Option<&Wrong>),
+    (new, wrong): (&New<'_>, Option<&Wrong>),
 ) -> Result<Response, Stop> {
     let account = &who.account;
     let all = store.app_passwords(account)?;
@@ -175,7 +199,14 @@ fn list(
     });
     html.put("<h2>A new one</h2>");
     if all.len() < MAX_APP_PASSWORDS as usize {
-        fields(&mut html, name_of(account), new, wrong);
+        fields(
+            &mut html,
+            name_of(account),
+            Some(&who.ticket),
+            false,
+            new,
+            wrong,
+        );
     } else {
         html.put("<p>").put(TOO_MANY).put("</p>");
     }
@@ -188,36 +219,63 @@ fn list(
 
 /// The page that asks for the password of whoever wanted to make one. It has what they
 /// sent, and nothing else.
-fn again(office: Office<'_>, store: &Store, handle: &str, name: &str, wrong: &Wrong) -> Response {
+fn again(
+    office: Office<'_>,
+    store: &Store,
+    handle: &str,
+    new: &New<'_>,
+    wrong: &Wrong,
+) -> Result<Response, Stop> {
     let origin = &office.memory.origin;
     let mut html = Html::new();
     wrong_first(&mut html, Some(NONE_MADE), Some(wrong));
     crumbs(&mut html, origin, "app passwords");
     html.put("<h1>Make an app password</h1>");
-    fields(&mut html, handle, name, Some(wrong));
+    fields(
+        &mut html,
+        handle,
+        None,
+        store.any_codes()?,
+        new,
+        Some(wrong),
+    );
     let title = "Problem: Make an app password";
     let power = store.power().ok();
-    anybodys(origin, power.as_ref(), 400, title, "", html)
+    Ok(anybodys(origin, power.as_ref(), 400, title, "", html))
 }
 
-/// Writes the form that makes one.
-fn fields(html: &mut Html, handle: &str, name: &str, wrong: Option<&Wrong>) {
-    html.fill(
-        "<form method=\"post\" action=\"\u{1}\"><label for=\"new\">Name of the app</label>",
-        &[HERE],
-    );
+/// Writes the form that makes one. `ticket` is of whoever has signed in, and `codes` is
+/// whether to ask for one from an authenticator app.
+fn fields(
+    html: &mut Html,
+    handle: &str,
+    ticket: Option<&str>,
+    codes: bool,
+    new: &New<'_>,
+    wrong: Option<&Wrong>,
+) {
+    html.fill("<form method=\"post\" action=\"\u{1}\">", &[HERE]);
+    if let Some(ticket) = ticket {
+        html.fill(
+            "<input type=\"hidden\" name=\"ticket\" value=\"\u{1}\">",
+            &[ticket],
+        );
+    }
+    html.put("<label for=\"new\">Name of the app</label>");
     let wrong_name = super::say_wrong(html, Field::New, wrong);
     html.fill(
         "<input id=\"new\" name=\"new\" maxlength=\"64\" autocomplete=\"off\" required value=\"\u{1}\"",
-        &[name],
+        &[new.name],
     )
     .put(wrong_name)
-    .put(">");
+    .put("><label class=\"k\"><input type=\"checkbox\" name=\"messages\" value=\"yes\"")
+    .put(if new.messages { " checked" } else { "" })
+    .put(">Let it read and send private messages</label>");
     // It is for the account whose page this is. If there is none by that name after all,
     // it can be put right.
     let is_known = wrong.is_none_or(|wrong| wrong.at != Field::Handle);
-    who_fields(html, handle, is_known.then_some(""), wrong);
-    html.put("<p class=\"soft\">Typed again, since an app password is a way in that stays. One made here cannot read private messages. The command <code>solarpds app-password</code> can make one that does.</p><p><button class=\"go\">Make an app password</button></p></form>");
+    who_fields(html, handle, is_known.then_some(""), codes, wrong);
+    html.put("<p class=\"soft\">Typed again, since an app password is a way in that stays.</p><p><button class=\"go\">Make an app password</button></p></form>");
 }
 
 #[cfg(test)]

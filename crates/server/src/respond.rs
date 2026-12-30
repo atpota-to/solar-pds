@@ -21,6 +21,7 @@ pub(crate) use proxy::{
 use crate::crawl::Crawl;
 use crate::moving::{self, Doors, Turn};
 use crate::oauth::{self, Directory, Memory, Outside};
+use crate::serve::Keeping;
 use solarpds_drisl::{Cid, Value, json_string, to_json};
 use solarpds_http::websocket;
 use solarpds_http::{Head, Length, QueryError, Request, single, write_head};
@@ -197,6 +198,14 @@ impl App {
         let directory = Directory::given(url)?;
         let memory = Arc::get_mut(&mut self.oauth).ok_or("the server has started already")?;
         memory.directory = directory;
+        Ok(())
+    }
+
+    /// Has the store copied into this folder once a day while the server runs, beside a
+    /// request. To be called before that.
+    pub fn set_copies(&mut self, folder: std::path::PathBuf) -> Result<(), String> {
+        let memory = Arc::get_mut(&mut self.oauth).ok_or("the server has started already")?;
+        memory.keeping = Keeping::new(folder);
         Ok(())
     }
 
@@ -1457,12 +1466,12 @@ fn route(
     }
     match request.path {
         "/.well-known/atproto-did" => atproto_did(app, request),
-        // Where a password manager sends whoever is to change a password. The page says how a
-        // new one is made. By the server's own name, as the address of a handle leads here
+        // Where a password manager sends whoever is to change a password. It is done on that
+        // page. By the server's own name, as the address of a handle leads here
         // too, and nobody has a password there.
         "/.well-known/change-password" => {
             let mut leads = with(302, TEXT, Vec::new());
-            let to = format!("{}/account", app.oauth.origin);
+            let to = format!("{}/account/settings", app.oauth.origin);
             leads.headers.push(("location", to.into()));
             Ok(leads)
         }

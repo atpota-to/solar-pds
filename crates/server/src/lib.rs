@@ -45,7 +45,7 @@ pub use respond::{
     App, Body, Config, Events, Response, refusal, respond, write_response_head,
     write_whole_response,
 };
-pub use serve::{Limits, is_local, serve};
+pub use serve::{Limits, is_local, serve, shortcomings};
 
 /// A word as it is typed into a shell: as it is, unless there is something in it
 /// that a shell takes for more than itself.

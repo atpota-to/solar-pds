@@ -272,6 +272,35 @@ that is there.
 that it has here and lists one of the store's, and if a repo has come for it.
 `--without-asking` goes by the document in the store, for a machine without a network.
 
+### another handle from the page
+
+Whoever has the account password can give a `did:plc` another handle at
+[`/account/settings`](oauth.md#settings). The operation is made and sent as `plc change
+--handle` makes and sends it, and either goes on with what the other has begun. The page
+asks nobody anything, so it refuses where the command would ask:
+
+- The handle does not lead to this DID yet, by DNS or by its own website. One below the
+  server's name need not, since the server answers for it.
+- Another account here has it, or has asked for it and the directory has not taken that yet.
+- Somebody else changed the DID since this server last did or saw it. A new handle would go on
+  top of that, and nothing would tell of it afterwards.
+- Somebody else changed the DID by a key that ranks below this server's, while an earlier
+  change from here was still on its way. To send that again would undo theirs.
+- An operation of another command, such as `spaces on`, is on its way to the directory.
+- The store has no rotation key that the DID names, or the DID names another server.
+
+The page says which it is. If somebody else changed the DID, it also says how the command is
+typed. For a handle that leads nowhere yet it says which record is missing, where the command
+prints that and goes on.
+
+If the directory cannot be read, or says no to the operation when it is first sent, nothing is
+changed and nothing is kept, and the page says why. If its answer is lost, or it does not show
+the operation yet, or says no to one that was sent before, the page says that it is not done
+yet. The operation is then kept, and pressing the same button again goes on with it. Another
+handle, or switching the account on, goes on with that one first, and is refused as long as it
+is on its way. So is the same handle for another account here. The log names the account and the
+command that takes it back.
+
 ## a new DID
 
 A DID that the directory has taken is public for good, and without its keys it
@@ -384,7 +413,7 @@ once stays right.
 An account is active, or deactivated: as when it has moved away, or is
 being moved in and is not yet ready. The store keeps which.
 `solarpds deactivate <store> <did>` and `solarpds activate <store> <did>`
-change it, and the firehose tells relays, as the reference tells them: an
+change it, as does the page at [`/account/settings`](oauth.md#settings), and the firehose tells relays, as the reference tells them: an
 `#account` event when an account is deactivated, and on activation an
 `#account` event, an `#identity` event and a `#sync` event carrying the
 signed commit, so that a relay that has never seen the repo can start from

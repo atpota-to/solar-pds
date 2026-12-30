@@ -987,6 +987,36 @@ fn what_was_written_at_a_server_that_never_heard_is_fetched_first() {
     scene.is_there_with(&both);
 }
 
+/// The first account in a store is named as the owner of the box when it comes. Whoever has
+/// named nobody since is not gone against by the same command, run again for its last step.
+#[test]
+fn a_move_that_is_run_again_for_its_last_step_names_no_owner_again() {
+    let scene = Scene::going("posts-owner");
+    post(&scene.here(), &scene.did, "home", "from home", &[]);
+    scene.leave(&[]).done();
+    // It comes back to a new store, where it is the only one.
+    for more in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(scene.dir.file(&format!("here.db{more}")));
+    }
+    scene.copy().done();
+    scene.other.twist(|req| {
+        (req.nsid == "com.atproto.server.deactivateAccount")
+            .then(|| Reply::error(503, "ServiceUnavailable", "down"))
+    });
+    let first = "it is the first here, so it is the owner of this box";
+    scene
+        .finish()
+        .stopped(&["has moved here all the same", first]);
+    let owner = || scene.here().owner().unwrap().map(|owner| owner.did);
+    assert_eq!(owner().as_ref(), Some(&scene.did));
+    scene.run(vec!["owner", "here.db", "--nobody"], &[]).done();
+    scene.other.straight();
+    let ran = scene.finish().done();
+    assert!(!ran.contains(first), "{ran}");
+    assert!(ran.contains("nobody is the owner of this box"), "{ran}");
+    assert_eq!(owner(), None);
+}
+
 /// Nothing is brought to an account that cannot be written to, nor from one that is not
 /// this one's.
 #[test]

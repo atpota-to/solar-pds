@@ -17,6 +17,7 @@ use super::{
     password_from_stdin, plain_address, plc_flag, said_by, space_given, typed, writes_open,
 };
 use crate::letting::{other_name, shown};
+use crate::owner::{name_first, say_if_nobody};
 use crate::plc::without_its_handle;
 use crate::settling::{halted, settling};
 use crate::{CLOCK_LEEWAY_MICROS, USAGE, new_kem_key, new_signing_key, now_micros, open};
@@ -1117,6 +1118,7 @@ impl MoveIn<'_> {
                 println!("{}", self.not_replaced());
             }
             self.say_moved(did);
+            say_if_nobody(&store, self.store, did);
             return self.let_go(&old, did);
         }
         // If the directory took the operation after all, or somebody else sent one, it names
@@ -1305,6 +1307,7 @@ impl MoveIn<'_> {
         // will not say it again. Nobody is signed in here yet who could write in between.
         self.look_back(old, store, &end.now, is_ours)?;
         self.say_moved(did);
+        name_first(store, did);
         self.say_who_can_undo(end)?;
         if let Settled::Landed(done) = &end.settled {
             without_its_handle(store, self.store, did, done.handle_left_out.as_deref())?;
@@ -1360,6 +1363,7 @@ impl MoveIn<'_> {
         self.take_up(store, did)?;
         // Whatever the old server says now, that is so.
         self.say_moved(did);
+        name_first(store, did);
         let finished = self.let_go(old, did);
         // An older version of this program left the key for spaces as it
         // was, and a copy of the store may be from before the key was made. The
@@ -1409,6 +1413,7 @@ impl MoveIn<'_> {
         self.say_what_is_so(store, now)?;
         self.look_back(old, store, now, false)?;
         self.say_moved(did);
+        say_if_nobody(store, self.store, did);
         self.let_go(old, did)
     }
 
@@ -1555,6 +1560,7 @@ impl MoveIn<'_> {
         self.settled(&store, did)?;
         self.take_up(&store, did)?;
         self.say_moved(did);
+        name_first(&store, did);
         Err(format!(
             "one thing is left: {did} is not deactivated at {from}, which goes on serving what it has \
              of it once it answers. Run this same command again then"
@@ -1808,7 +1814,9 @@ impl MoveIn<'_> {
         )
     }
 
-    /// Says that the move is made.
+    /// Says that the move is made. The run in which the account became active names it as the
+    /// owner after that, if it is the first here. No later one does, since somebody may have named
+    /// nobody since. It says that nobody is.
     fn say_moved(&self, did: &str) {
         println!(
             "{did} has moved here: its DID names {} and this store's key for its repo, and it is \

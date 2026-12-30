@@ -499,6 +499,41 @@ fn what_was_done_after_an_arrival_is_told_of_and_what_was_done_instead_is_not() 
     }
 }
 
+/// An account that is off and whose DID names its key: `recover` has it arrive where it is. What
+/// somebody else did in the place of that is told of. That the account was elsewhere, and nobody
+/// here is to know what was done there, is not so then.
+#[test]
+fn what_was_done_in_the_place_of_a_recovery_is_told_of() {
+    let home = Home::new("settling-recover");
+    home.store.deactivate(&home.did, home.now.get()).unwrap();
+    let mut state = home.state_now();
+    call(&mut state, NAME);
+    let op = after(&home.log(), &home.ours, &state);
+    let now = home.with(|s| s.seen(&home.did)).unwrap();
+    home.with(|s| s.keep(&now, &op, By::Recover)).unwrap();
+    home.by_others(&home.ours, |state| call(state, "thief.example.org"));
+    home.with(|s| s.ready(&home.did)).unwrap();
+    let found = home.store.known(&home.did).unwrap().found;
+    assert!(found.is_some_and(|found| found.contains("knows nothing of")));
+}
+
+/// Keys that wait here come into use by whatever names them, and the DID is looked at once more
+/// after that. By then it is known.
+#[test]
+fn what_brings_waiting_keys_into_use_is_told_of_if_it_is_not_from_here() {
+    let home = Home::new("settling-waiting-keys");
+    home.with(|s| s.ready(&home.did)).unwrap();
+    let keys = home.store.next_keys_or_new(&home.did).unwrap();
+    home.by_others(&home.ours, |state| {
+        name_key(state, &keys.signing.public());
+        state.also_known_as.push("https://else.example.com".into());
+    });
+    let now = home.with(|s| s.ready(&home.did)).unwrap();
+    assert!(now.before.is_named_by(&now.seen));
+    let found = home.store.known(&home.did).unwrap().found;
+    assert!(found.is_some_and(|found| found.contains("knows nothing of")));
+}
+
 /// What was agreed to holds if another command here changed the DID since. It does not if
 /// somebody else did, nor if the other command's own operation was lost over that.
 #[test]
@@ -525,6 +560,155 @@ fn what_was_agreed_to_holds_over_what_was_done_here_and_over_nothing_else() {
         assert_eq!(matches!(end, Err(Halt::Unfit(_))), is_lost, "{end:?}");
         let found = home.store.known(&home.did).unwrap().found;
         assert_eq!(found.is_some(), is_lost, "{found:?}");
+    }
+}
+
+/// The same button pressed twice, or a page and a command at once: what one of them has land
+/// while the other asks the directory is not somebody else's. What is somebody else's is found
+/// all the same.
+#[test]
+fn what_another_command_here_has_land_meanwhile_is_not_taken_for_a_strangers() {
+    // While the first is asked, or once it has read what is on its way.
+    for (at, by_stranger) in [(1, false), (1, true), (2, false), (2, true)] {
+        let home = Home::new("settling-meanwhile");
+        let (did, ours) = (home.did.clone(), home.ours.clone());
+        let (beside, now) = (home.beside(), home.now.get());
+        let agreed = home.with(|s| s.ready(&home.did)).unwrap();
+        if at == 2 {
+            // One is on its way already, and lands now.
+            let mut state = home.state_now();
+            call(&mut state, "first.example.org");
+            let op = after(&agreed.log, &home.ours, &state);
+            home.with(|s| s.keep(&agreed, &op, By::PlcChange)).unwrap();
+            home.plc.directory.take(&home.did, &op);
+        }
+        let mut times = 0;
+        home.plc.twist(move |there, asked| {
+            times += usize::from(!asked.is_post());
+            // Only the first one's question, and not those that this makes by itself.
+            if times == at && !asked.is_post() {
+                times = 100;
+                let settling = Settling {
+                    place: Place::Store(&beside),
+                    directory: &there.url,
+                    read: &|url| panic!("{url} was read"),
+                    now: &|| now,
+                    say: &|_| {},
+                    pause: &|_| {},
+                    until: None,
+                    answers: None,
+                };
+                let end = settling.carry_out(&did, By::PlcChange, &mut |now| {
+                    let mut state = now.state.clone().ok_or("it was ended")?;
+                    call(&mut state, NAME);
+                    Ok(Some(after(&now.log, &ours, &state)))
+                });
+                has_landed(end);
+                if by_stranger {
+                    let op = next(there, &did, &ours, |state| {
+                        state.also_known_as.push("https://else.example.com".into());
+                    });
+                    there.take(&did, &op);
+                }
+            }
+            How::Usual
+        });
+        let there = home.with(|s| s.ready(&home.did)).unwrap();
+        assert_eq!(there.log.len(), home.log().len());
+        let found = home.store.known(&home.did).unwrap().found;
+        let said = home.said.borrow();
+        let alarm = said.iter().any(|line| line.contains("knows nothing of"));
+        assert_eq!(
+            (found.is_some(), alarm),
+            (by_stranger, by_stranger),
+            "{said:?}"
+        );
+    }
+}
+
+/// A server looks as it starts and once a day, and somebody may press a button meanwhile. What
+/// was on its way as the look began is over then, and the next has landed: neither is somebody
+/// else's.
+#[test]
+fn a_look_does_not_take_what_was_done_here_meanwhile_for_a_strangers() {
+    // While what is on its way is settled, or once that is over.
+    for (at, by_stranger) in [(1, false), (1, true), (2, false), (2, true)] {
+        let home = Home::new("settling-look-meanwhile");
+        let (did, ours) = (home.did.clone(), home.ours.clone());
+        let (beside, now) = (home.beside(), home.now.get());
+        let agreed = home.with(|s| s.ready(&home.did)).unwrap();
+        let mut state = home.state_now();
+        call(&mut state, "first.example.org");
+        let op = after(&agreed.log, &home.ours, &state);
+        home.with(|s| s.keep(&agreed, &op, By::PlcChange)).unwrap();
+        home.plc.directory.take(&home.did, &op);
+        let mut times = 0;
+        home.plc.twist(move |there, asked| {
+            times += usize::from(!asked.is_post());
+            if times == at && !asked.is_post() {
+                times = 100;
+                let settling = Settling {
+                    place: Place::Store(&beside),
+                    directory: &there.url,
+                    read: &|url| panic!("{url} was read"),
+                    now: &|| now,
+                    say: &|_| {},
+                    pause: &|_| {},
+                    until: None,
+                    answers: None,
+                };
+                settling.ready(&did).unwrap();
+                has_landed(settling.carry_out(&did, By::PlcChange, &mut |now| {
+                    let mut state = now.state.clone().ok_or("it was ended")?;
+                    call(&mut state, NAME);
+                    Ok(Some(after(&now.log, &ours, &state)))
+                }));
+                if by_stranger {
+                    let op = next(there, &did, &ours, |state| {
+                        state.also_known_as.push("https://else.example.com".into());
+                    });
+                    there.take(&did, &op);
+                }
+            }
+            How::Usual
+        });
+        let look = home.with(|s| s.look(&home.did, HERE)).unwrap();
+        let found = home.store.known(&home.did).unwrap().found;
+        assert_eq!(look.found, found);
+        assert_eq!(found.is_some(), by_stranger, "{at}: {found:?}");
+        assert_eq!(home.log().len(), 3 + usize::from(by_stranger));
+    }
+}
+
+/// What somebody else did beside one that is on its way is told of whether that one is dead by
+/// it or stays, and by each look after that.
+#[test]
+fn a_look_tells_of_what_was_done_beside_what_is_on_its_way() {
+    for what in ["nothing", "equal", "below"] {
+        let home = Home::new(&format!("settling-look-beside-{what}"));
+        let low = a_key(60);
+        home.by_others(&home.owner, |state| {
+            state.rotation_keys.push(did_key(&low));
+        });
+        // That one is known, and nothing that anybody is told of again.
+        home.with(|s| s.ready(&home.did)).unwrap();
+        home.store
+            .keys_are_right(&home.did, &home.state_now().rotation_keys)
+            .unwrap();
+        no(&home);
+        stays(change_keys(&home));
+        home.plc.usual();
+        match what {
+            "nothing" => {}
+            "equal" => home.by_others(&home.ours, |state| call(state, NAME)),
+            _ => home.by_others(&low, |state| call(state, NAME)),
+        }
+        for _ in 0..3 {
+            let look = home.with(|s| s.look(&home.did, HERE)).unwrap();
+            assert_eq!(look.found.is_some(), what != "nothing", "{what}");
+            assert_eq!(home.store.known(&home.did).unwrap().found, look.found);
+        }
+        assert_eq!(home.is_out(), what != "equal", "{what}");
     }
 }
 

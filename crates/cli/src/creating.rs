@@ -22,7 +22,6 @@
 //! is somebody else's would be in the DID's history for good. A directory other than
 //! the public one knows nothing of public names, so there nothing is looked up.
 
-mod led;
 #[cfg(test)]
 #[allow(
     clippy::unwrap_used,
@@ -32,12 +31,13 @@ mod led;
 )]
 mod tests;
 
-use crate::moving::{say, typed, writes_open};
+use crate::moving::{handle_free, say, typed, writes_open};
+use crate::owner::name_first;
 use crate::{USAGE, check_hostname, new_kem_key, new_signing_key, now_micros, open};
-pub(crate) use led::{Internet, Led, Names, led};
 use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, State};
 use solarpds_repo::{PublicKey, SigningKey};
+pub(crate) use solarpds_server::identity::{Internet, Led, Names, led};
 use solarpds_server::identity::{document, read_back, unended};
 use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_store::{Begun, Error as StoreError, Store};
@@ -236,6 +236,7 @@ impl Asked<'_> {
         let (begun, again) = match mine {
             Some(begun) => (begun, true),
             None => {
+                handle_free(&store, Some(handle), "")?;
                 self.is_nobodys(names)?;
                 self.begin(&store)?
             }
@@ -770,7 +771,9 @@ impl<'a> Going<'a> {
         let first = solarpds_store::Seen::checked(&begun.did, slice::from_ref(&self.op));
         let first = first.map_err(|e| e.to_string())?;
         let heard = self.store.heard(&begun.did, &first.0);
-        heard.map_err(|e| e.to_string())
+        heard.map_err(|e| e.to_string())?;
+        name_first(self.store, &begun.did);
+        Ok(())
     }
 
     /// Says that the account is made, and what is still to be done for its handle.

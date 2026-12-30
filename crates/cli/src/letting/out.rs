@@ -5,7 +5,7 @@ use crate::moving::{server_did, typed};
 use crate::plc::our_keys;
 use crate::recovering::asking::{UNCHANGED, agrees};
 use crate::{USAGE, account_of, now_micros};
-use solarpds_server::identity::{changed_by_others, has_its_key, same_address};
+use solarpds_server::identity::{changed_by_others, has_its_key, is_below, same_address};
 use solarpds_server::is_local;
 use solarpds_store::{Destination, Here, Terms};
 use solarpds_syntax::Handle;
@@ -110,14 +110,6 @@ pub(crate) fn host_of(address: &str) -> &str {
         Some((v6, _)) => v6,
         None => host.split_once(':').map_or(host, |(host, _)| host),
     }
-}
-
-/// Whether a handle is the name of a server or one below it.
-pub(crate) fn is_below(handle: &str, host: &str) -> bool {
-    let (handle, host) = (handle.to_ascii_lowercase(), host.to_ascii_lowercase());
-    handle
-        .strip_suffix(host.as_str())
-        .is_some_and(|before| before.is_empty() || before.ends_with('.'))
 }
 
 /// What is said to whoever has an account leave that somebody else has changed the DID of.

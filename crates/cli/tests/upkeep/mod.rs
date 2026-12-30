@@ -133,6 +133,8 @@ pub struct Scene {
     pub plc: Directory,
     asked: Arc<Mutex<Vec<String>>>,
     slow: Arc<Mutex<Duration>>,
+    posts: Arc<Mutex<How>>,
+    reads: Arc<Mutex<How>>,
 }
 
 impl Scene {
@@ -141,12 +143,15 @@ impl Scene {
         let asked = Arc::<Mutex<Vec<String>>>::default();
         let slow = Arc::<Mutex<Duration>>::default();
         let (heard, wait) = (asked.clone(), slow.clone());
+        let posts = Arc::new(Mutex::new(How::Usual));
+        let reads = Arc::new(Mutex::new(How::Usual));
+        let how = [reads.clone(), posts.clone()];
         let plc = Directory::start_with(move |_, request| {
             let line = format!("{} {}", request.method, request.path);
             heard.lock().unwrap().push(line);
             let wait = *wait.lock().unwrap();
             std::thread::sleep(wait);
-            How::Usual
+            how[usize::from(request.is_post())].lock().unwrap().clone()
         });
         drop(Store::open(&dir.file("s.db")).unwrap());
         Scene {
@@ -154,7 +159,19 @@ impl Scene {
             plc,
             asked,
             slow,
+            posts,
+            reads,
         }
+    }
+
+    /// What the directory does from now on with the operations that it is sent.
+    pub fn posts(&self, how: How) {
+        *self.posts.lock().unwrap() = how;
+    }
+
+    /// The same with those that ask it something.
+    pub fn reads(&self, how: How) {
+        *self.reads.lock().unwrap() = how;
     }
 
     /// Each answer of the directory comes so much later from now on.

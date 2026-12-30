@@ -68,7 +68,7 @@ Whether the Bluesky app still sends a profile picture in the oldest form was not
 
 ## Useful, and no code needed
 
-- **Handles under the server's own name**, such as `alice.pds.example.com`. The server answers for them already. What is missing is a paragraph in [trying it](../docs/trying-it.md) on the DNS record and the line for the proxy, tried once on a real host.
+- **Handles under the server's own name**, such as `alice.pds.example.com`. The server answers for them already, and [trying it](../docs/trying-it.md#a-handle-below-the-servers-name) has the DNS record and the line for the proxy. It has not been tried on a real host.
 - **Compressed answers.** The reference sends an export of 6.1 MB as 2.1 MB. The proxy in front can do the same with one line in its file. It has to be tried that the firehose and the answers that Bluesky already compressed go through unharmed, and the sign-in pages should be left out. Compressing inside the program would take 4 to 8 KB, and 32 KB or more of memory for each answer.
 - **A log of requests.** The proxy can write one. It wears an SD card and holds other people's addresses, so it is for an hour of looking for a fault.
 - **A program to download.** Whoever wants to run this has to build it. A release with the ARM program, a checksum and a signature would matter more to a newcomer than anything in the table above. An automatic updater would wake the machine, so none is proposed.
@@ -78,13 +78,13 @@ Whether the Bluesky app still sends a profile picture in the oldest form was not
 | What the reference does | Who would notice | About how much | What speaks against it |
 | --- | --- | --- | --- |
 | **Shows your newest post at once.** Until Bluesky has read it, the server adds it to the timeline, profile and thread that Bluesky sends | Whoever posts and looks straight away while Bluesky lags behind. By memory, the app now waits for a new post by itself, which hides much of it | 12 to 22 KB for profile, timeline and own feed; 20 to 40 KB for all | It follows Bluesky's own formats, which change, and a wrongly mended answer is worse than a late one. Try the real app first, and build it if posts seem to vanish |
-| **Changes the handle from the app** | Anyone who does, which is once or twice in the life of an account. Today a command does it, and the refusal names the command | 8 to 20 KB | An app password would be able to change the account's public identity, if only the name |
-| **A second step when signing in** | People who fear that their password is copied. The reference sends a code by email; codes from an authenticator app would fit better here | 4 to 8 KB | The password is random and typed on this server's page only. A clock that is wrong after a flat battery would refuse a right code |
+| **Changes the handle from the app** | Anyone who does, which is once or twice in the life of an account. The refusal names the page here that does it, and the command | 8 to 20 KB | An app password would be able to change the account's public identity, if only the name |
 | **Remembers the browser**, so that the next app needs one press | People who sign in to many apps | 6 to 20 KB | Something to steal, and a kind of attack that is impossible while no cookie is kept |
-| **Switches the account off from a page** | Someone away from home who wants to stop it at once | 1 to 3 KB | Whoever has the password could do it too. Today only commands do what hurts, by choice |
 | **Lets the owner choose another AppView or place for reports as the default** | Owners who do not want to depend on Bluesky's | 1 to 3 KB | Most apps name the service themselves, and some permissions name Bluesky's |
 | **Gives a contact address** | People and relays with a question | 0.3 to 0.8 KB | An address in public gets spam, so it would have to be a choice |
 | **Limits how much one address may ask** | A machine that is asked without a pause | 1 to 2.5 KB, and a few KB of memory | Connections and exports are bounded already, so a flood slows it and does not stop it |
+
+Three things that stood in this table were built on 29 December 2026, on [a page of this server](../docs/oauth.md#settings) and not for apps: another handle, codes from an authenticator app as a second step, and switching the account off and on. An app password can do none of them. The same page makes a new account password and takes the birth date.
 
 ## Better left out
 
