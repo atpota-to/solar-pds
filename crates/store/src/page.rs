@@ -6,6 +6,7 @@
 
 use crate::row::{Row, put_value, value};
 use crate::{Account, Error, Store};
+use rusqlite::OptionalExtension;
 use solarpds_drisl::Cid;
 
 /// The kind of the row. That it is there is all it says.
@@ -37,6 +38,24 @@ impl Store {
         self.ending(|tx| Row::remove(tx, PAGE, &account.did).map(|_| ()))
     }
 
+    /// The bytes of a record, or `Some(None)` if there are more than `most` of them, which are
+    /// then not read from the disk.
+    pub fn record_up_to(
+        &self,
+        account: &Account,
+        collection: &str,
+        rkey: &str,
+        most: usize,
+    ) -> Result<Option<Option<Vec<u8>>>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT CASE WHEN length(bytes) <= ?4 THEN bytes END FROM record
+             WHERE account = ?1 AND collection = ?2 AND rkey = ?3",
+        )?;
+        let most = i64::try_from(most).unwrap_or(i64::MAX);
+        let row = stmt.query_row((account.id, collection, rkey, most), |row| row.get(0));
+        Ok(row.optional()?)
+    }
+
     /// The keys of the records in one collection that refer to a blob, from the last on, up to
     /// `most` of them.
     pub fn records_with(
@@ -44,13 +63,14 @@ impl Store {
         account: &Account,
         collection: &str,
         cid: &Cid,
-        most: u32,
+        most: usize,
     ) -> Result<Vec<String>, Error> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT rkey FROM record_blob WHERE account = ?1 AND cid = ?2 AND collection = ?3
              ORDER BY rkey DESC LIMIT ?4",
         )?;
         let cid = cid.as_bytes().as_slice();
+        let most = i64::try_from(most).unwrap_or(i64::MAX);
         let rows = stmt.query_map((account.id, cid, collection, most), |row| row.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -89,6 +109,22 @@ mod tests {
             store.set_page(&ada, false).unwrap();
         }
         assert_eq!(store.pages().unwrap(), [&*bo.did]);
+        // A record is given if it is no larger than was asked for.
+        let record = b"\xa1\x65$type\x6capp.test.one".to_vec();
+        let write = crate::RecordWrite::Create {
+            collection: "app.test.one",
+            rkey: "a",
+            record: &record,
+        };
+        store.write(&ada.did, &[write], 2).unwrap();
+        let up_to = |rkey, most| {
+            store
+                .record_up_to(&ada, "app.test.one", rkey, most)
+                .unwrap()
+        };
+        assert_eq!(up_to("a", record.len()), Some(Some(record.clone())));
+        assert_eq!(up_to("a", record.len() - 1), Some(None));
+        assert_eq!(up_to("b", record.len()), None);
         drop(store);
         std::fs::remove_dir_all(&dir).unwrap();
     }

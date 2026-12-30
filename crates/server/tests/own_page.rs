@@ -714,7 +714,9 @@ fn what_is_unlike_most_posts_is_not_left_out_without_a_word() {
     let new = json!({"embed": {"$type": "app.example.embed.song"}});
     post(&server, 4, "Listen.", new);
     let flag = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
-    let words = format!("one\ttwo {flag} \u{28ff}\u{2800}\u{28ff} a\u{e0067}");
+    // Nobody would see what is written with such letters after a flag that is none.
+    let hidden = "\u{1f3f4}\u{e0068}\u{e0065}\u{e006c}\u{e006c}\u{e006f}\u{e007f}";
+    let words = format!("one\ttwo {flag}\u{e0067} {hidden} \u{28ff}\u{2800}\u{28ff} a\u{e0067}");
     let more = json!({"createdAt": "2026-02-30T10:00:00Z", "langs": ["en", "de"]});
     post(&server, 5, &words, more);
     post(&server, 6, "\u{200b}", json!({"langs": ["\"><b>"]}));
@@ -722,6 +724,15 @@ fn what_is_unlike_most_posts_is_not_left_out_without_a_word() {
         "uri": "https://example.com/", "title": "\u{645}.", "description": "\u{645}\n\u{645}",
     }}});
     post(&server, 7, "Card.", arabic);
+    let ends = "1\u{2028}2\u{2029}3\u{b}4\r5\u{85}6\u{c}7\r\n8\n9";
+    post(&server, 8, ends, json!({}));
+    post(&server, 9, "\u{ffff}\u{fffe}\u{fe0f}\u{1d173}", json!({}));
+    let persian = "https://fa.example/\u{645}\u{6cc}\u{200c}\u{62e}";
+    let link = json!([{"index": {"byteStart": 0, "byteEnd": 3}, "features": [
+        {"$type": "app.bsky.richtext.facet#link", "uri": persian}]}]);
+    let card = json!({"$type": "app.bsky.embed.external", "external": {
+        "uri": persian, "title": "", "description": ""}});
+    post(&server, 10, "Fa.", json!({"facets": link, "embed": card}));
     switch(&server, DID, true);
     let text = body(&open(&server, PAGE));
     let there = |n: u64| {
@@ -742,8 +753,11 @@ fn what_is_unlike_most_posts_is_not_left_out_without_a_word() {
         ),
         &format!("{}What this post shares, on Bluesky</a>", there(3)),
         &format!("{}What this post shares, on Bluesky</a>", there(4)),
-        &format!("lang=\"\">one two {flag} \u{28ff}\u{2800}\u{28ff} a</p>"),
+        &format!("lang=\"\">one two {flag} \u{1f3f4} \u{28ff}\u{2800}\u{28ff} a</p>"),
         "dir=\"auto\" lang=\"\">\u{645}.</a><br><span dir=\"auto\" lang=\"\">\u{645}<br>\u{645}</span></p>",
+        "lang=\"\">1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9</p>",
+        "<a href=\"https://fa.example/\u{645}\u{6cc}%E2%80%8C\u{62e}\">Fa.</a></p>",
+        "<a href=\"https://fa.example/\u{645}\u{6cc}%E2%80%8C\u{62e}\" dir=",
     ] {
         assert!(text.contains(part), "no {part} in {text}");
     }
@@ -756,7 +770,7 @@ fn what_is_unlike_most_posts_is_not_left_out_without_a_word() {
     );
     assert_eq!(
         feed.matches("<title>A post without words</title>").count(),
-        2
+        3
     );
     let title = open(&server, &format!("{PAGE}/post/{}", key(5))).text();
     assert!(
@@ -805,9 +819,13 @@ fn a_page_ends_where_enough_was_read() {
     }
     switch(&server, DID, true);
     let mut path = PAGE.to_owned();
-    for n in [4, 2] {
+    for (n, which) in [(4, "The newest are"), (2, "The next ones are")] {
         let text = body(&open(&server, &path));
-        assert!(!text.contains("<article>") && text.contains("posts that are not shown here"));
+        let says = format!("<p>{which} answers to others, or posts that are not shown here.</p>");
+        assert!(
+            !text.contains("<article>") && text.contains(&says),
+            "{text}"
+        );
         path = format!("{PAGE}?before={}", key(n));
         assert!(
             text.contains(&format!("href=\"{path}\">Older posts")),
@@ -838,6 +856,14 @@ fn a_picture_goes_when_its_post_is_hidden() {
     // It is shown again with another post that has none, and as the picture of the account.
     post(&server, 2, "Again.", json!({"embed": embed}));
     assert_eq!(status(), 200);
+    // Many have it since and are not shown, for that label or as answers.
+    let to = json!({"uri": format!("at://{OTHER}/app.bsky.feed.post/{}", key(1)), "cid": cid});
+    let mut answer = json!({"$type": "app.bsky.feed.post", "text": "This.", "embed": embed});
+    answer["reply"] = json!({"root": to, "parent": to});
+    posts(&server, 3..=40, &answer);
+    posts(&server, 41..=80, &record);
+    assert_eq!(status(), 200);
+    assert!(body(&open(&server, PAGE)).contains(&format!("<img src=\"{PAGE}/picture/{cid}")));
     change(&server, "app.bsky.feed.post", &key(2), &record);
     assert_eq!(status(), 404);
     let mut profile = json!({"$type": "app.bsky.actor.profile", "avatar": blob});
@@ -860,13 +886,17 @@ fn at_the_address_of_a_handle_nobody_else_has_a_page() {
         // Whether the other has a page or not.
         for on in [false, true] {
             switch(&server, OTHER, on);
-            assert_eq!(open_at(&server, "bo.test", path).status, 404, "{path}");
+            for host in ["bo.test", "bo.test.", "BO.test.:443"] {
+                assert_eq!(open_at(&server, host, path).status, 404, "{host}{path}");
+            }
         }
         for host in [HANDLE, HOST, "127.0.0.1", "nobody.test"] {
             assert_eq!(open_at(&server, host, path).status, 200, "{host}{path}");
         }
     }
     assert_eq!(open_at(&server, HANDLE, "/@bo.test").status, 404);
+    let there = body(&open_at(&server, &format!("{HANDLE}."), "/"));
+    assert!(there.contains("Hello."), "{there}");
     // Some programs write a DID in an address so.
     let encoded = DID.replace(':', "%3A");
     for path in [format!("/%40{encoded}"), format!("/@{encoded}/feed")] {
@@ -886,4 +916,26 @@ fn the_front_door_is_there_when_the_store_is_not() {
         assert_eq!(door.status, 200, "{host}");
         assert!(body(&door).contains("<h1>pds.test</h1>"), "{host}");
     }
+}
+
+/// Those that nobody is shown do not take the room of the others.
+#[test]
+fn the_front_door_names_fifty_pages_that_there_are() {
+    let server = start("own-many");
+    post(&server, 1, "Hello.", json!({}));
+    switch(&server, DID, true);
+    let named = || body(&open(&server, "/")).matches("<code>@").count();
+    let others: Vec<String> = (10..=61)
+        .map(|n| format!("did:plc:{}{n}", "a".repeat(22)))
+        .collect();
+    for (n, did) in others.iter().enumerate() {
+        add_account(&server.store(), did, &format!("a{n}.test"));
+        switch(&server, did, true);
+        server.store().deactivate(did, now() * 1_000_000).unwrap();
+    }
+    assert_eq!(named(), 1);
+    for did in &others {
+        server.store().activate(did, now() * 1_000_000).unwrap();
+    }
+    assert_eq!(named(), 50);
 }

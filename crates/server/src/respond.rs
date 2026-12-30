@@ -1122,7 +1122,8 @@ fn atproto_did(app: &App, request: &Request<'_>) -> Handled {
     })
 }
 
-/// The name that this server was asked by, if a handle can be that.
+/// The name that this server was asked by, if a handle can be that. With a dot at its end it is
+/// the same name.
 pub(crate) fn host_name<'a>(request: &Request<'a>) -> Option<&'a str> {
     let host = request.header("host")?;
     // A port is not part of a handle.
@@ -1130,6 +1131,7 @@ pub(crate) fn host_name<'a>(request: &Request<'a>) -> Option<&'a str> {
         Some((name, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => name,
         _ => host,
     };
+    let host = host.strip_suffix('.').unwrap_or(host);
     Handle::new(host).is_ok().then_some(host)
 }
 

@@ -5,12 +5,12 @@
 //! it may have been checked against nothing. What is not as it should be is left out, and the
 //! rest of the post is shown.
 
-use super::html::{Html, cut};
+use super::html::{Html, cut, is_left_out, lines_of};
 use crate::age::Day;
 use solarpds_drisl::{Cid, Value};
 use solarpds_lexicon::formats;
 use solarpds_repo::datetime;
-use solarpds_syntax::{Did, RecordKey, Tid, is_unseen};
+use solarpds_syntax::{Did, RecordKey, Tid};
 use std::borrow::Cow;
 
 /// The label by which an account, or a post, asks not to be shown to whoever is not signed in
@@ -28,7 +28,7 @@ pub(super) const DRAWN: [&str; 5] = [
 
 /// The largest record that is read for a page, in bytes. Apps write a few thousand. Read
 /// whole, one can take some forty times its size in memory, and only one is read at a time.
-const MOST: usize = 32 * 1024;
+pub(super) const MOST: usize = 32 * 1024;
 
 /// Where posts are shown.
 pub(super) struct On<'a> {
@@ -86,9 +86,14 @@ pub(super) fn blob(value: Option<&Value>) -> Option<Cid> {
     }
 }
 
-/// Whether there is nothing to see in a text.
+/// Whether there is nothing to see in a text. What says how the character before it is to look,
+/// and what holds notes of music together, is nothing alone.
 pub(super) fn is_blank(text: &str) -> bool {
-    text.chars().all(|c| c.is_whitespace() || is_unseen(c))
+    text.chars().all(|c| {
+        c.is_whitespace()
+            || is_left_out(c)
+            || matches!(c, '\u{fe00}'..='\u{fe0f}' | '\u{1d173}'..='\u{1d17a}')
+    })
 }
 
 /// The first `most` characters of a text, in one line.
@@ -112,16 +117,31 @@ pub(super) fn read(bytes: &[u8]) -> Option<Value> {
         .flatten()
 }
 
-/// An address that a browser may be led to.
-fn web(address: &str) -> Option<&str> {
+/// An address that a browser may be led to. A character of it that is not seen, such as the one
+/// that keeps two letters of Persian apart, is written by its bytes, as a browser does itself:
+/// without it the address would be another.
+fn web(address: &str) -> Option<String> {
     let is_web = address.starts_with("https://") || address.starts_with("http://");
-    (is_web && address.len() <= 2048).then_some(address)
+    if !is_web || address.len() > 2048 {
+        return None;
+    }
+    let mut written = String::with_capacity(address.len());
+    for c in address.chars() {
+        if !is_left_out(c) {
+            written.push(c);
+        } else if !c.is_control() {
+            for byte in c.encode_utf8(&mut [0; 4]).bytes() {
+                written.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    Some(written)
 }
 
 /// Where a part of a text leads to, if it is a link or somebody is mentioned there.
 fn leads_to(feature: &Value) -> Option<String> {
     match text(feature.get("$type"))? {
-        "app.bsky.richtext.facet#link" => web(text(feature.get("uri"))?).map(str::to_owned),
+        "app.bsky.richtext.facet#link" => web(text(feature.get("uri"))?),
         "app.bsky.richtext.facet#mention" => {
             let did = Did::new(text(feature.get("did"))?).ok()?;
             Some(format!("https://bsky.app/profile/{}", did.as_str()))
@@ -210,7 +230,7 @@ impl Post {
     /// Its first words, for a list of titles.
     pub(super) fn title(&self) -> Cow<'_, str> {
         let words = text(self.record.get("text")).unwrap_or_default();
-        match words.lines().find(|line| !is_blank(line)) {
+        match lines_of(words).find(|line| !is_blank(line)) {
             Some(line) => one_line(line, 80).into(),
             None => "A post without words".into(),
         }
@@ -407,12 +427,12 @@ impl Post {
         };
         let says = |name| text(link.get(name)).unwrap_or_default();
         let title = match says("title") {
-            title if is_blank(title) => address,
+            title if is_blank(title) => &address,
             title => title,
         };
         html.fill(
             "<p class=\"set\"><a href=\"\u{1}\" dir=\"auto\" lang=\"\u{1}\">",
-            &[address, self.language()],
+            &[&address, self.language()],
         )
         .words(&one_line(title, 300))
         .put("</a>");

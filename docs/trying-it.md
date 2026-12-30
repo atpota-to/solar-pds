@@ -396,9 +396,9 @@ command that changes it. The owner of the box can change it at `/account/setting
 An account can have a page with its posts, for people who are not on Bluesky or would rather
 not go there. It is off until you switch it on, at `/account/settings` under "A page of your
 own". It is then at `https://pds.example.com/@alice.example.com`, with your handle after the
-`@`, and the server's front page links to it. If your handle leads to this machine, as
-`alice.pds.example.com` does [below](#a-handle-below-the-servers-name), a browser finds the
-same page at that name alone.
+`@`. The server's front page links to it, as to the first 50 pages that there are. If your
+handle leads to this machine, as `alice.pds.example.com` does
+[below](#a-handle-below-the-servers-name), a browser finds the same page at that name alone.
 
 It has your picture, name and description, and your posts from the newest on, up to twenty at
 a time. Links, pictures and link cards are there. A video is a link to Bluesky, since sending

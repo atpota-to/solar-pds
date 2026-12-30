@@ -28,6 +28,36 @@ use std::path::Path;
 /// HTML being written.
 pub(super) struct Html(String);
 
+/// Whether a character is not written by [`Html::say`]: it is not seen, or it is none at all, and
+/// then a feed that has it cannot be read.
+pub(super) fn is_left_out(c: char) -> bool {
+    is_unseen(c) || matches!(c, '\u{fffe}' | '\u{ffff}')
+}
+
+/// The lines of a text, whichever character they end with. Word processors have some of their own.
+pub(super) fn lines_of(text: &str) -> impl Iterator<Item = &str> {
+    let ends = [
+        '\n', '\r', '\u{b}', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}',
+    ];
+    text.split("\r\n").flat_map(move |part| part.split(ends))
+}
+
+/// What the flags of England, Scotland and Wales begin with. The letters after it are not seen.
+const BLACK_FLAG: char = '\u{1f3f4}';
+
+/// How many characters after the first belong to the flag that a text begins with. No others are
+/// let through: a whole text can be written in letters of that sort, and nobody would see it.
+fn flag(text: &str) -> usize {
+    let tags = text.chars().skip(1).take(6);
+    let tags: String = tags
+        .filter_map(|c| char::from_u32(u32::from(c).checked_sub(0xe0000)?))
+        .collect();
+    match &*tags {
+        "gbeng\u{7f}" | "gbsct\u{7f}" | "gbwls\u{7f}" => 6,
+        _ => 0,
+    }
+}
+
 impl Html {
     /// None yet.
     pub(super) const fn new() -> Html {
@@ -63,7 +93,7 @@ impl Html {
 
     /// The same for a text that may have more lines than one.
     pub(super) fn lines(&mut self, text: &str) -> &mut Html {
-        for (n, line) in text.split('\n').enumerate() {
+        for (n, line) in lines_of(text).enumerate() {
             if n > 0 {
                 self.0.push_str("<br>");
             }
@@ -73,22 +103,25 @@ impl Html {
     }
 
     fn harmless(&mut self, text: &str, joined: bool) {
-        // The flags of England, Scotland and Wales are a black one and letters that are not seen.
-        let mut in_flag = false;
-        for c in text.chars() {
-            in_flag = c == '\u{1f3f4}' || in_flag && ('\u{e0020}'..='\u{e007f}').contains(&c);
+        // How many characters more belong to a flag.
+        let mut in_flag = 0;
+        for (at, c) in text.char_indices() {
+            let is_of_flag = in_flag > 0;
+            in_flag = match c {
+                BLACK_FLAG if joined => flag(text.get(at..).unwrap_or_default()),
+                _ => in_flag.saturating_sub(1),
+            };
             match c {
                 '&' => self.0.push_str("&amp;"),
                 '<' => self.0.push_str("&lt;"),
                 '>' => self.0.push_str("&gt;"),
                 '"' => self.0.push_str("&quot;"),
                 '\'' => self.0.push_str("&#39;"),
-                '\t' if joined => self.0.push(' '),
                 '\u{200c}' | '\u{200d}' | '\u{2800}' if joined => self.0.push(c),
-                c if joined && in_flag => self.0.push(c),
-                // The last two are no characters, and a feed that has one cannot be read.
-                '\u{fffe}' | '\u{ffff}' => {}
-                c if is_unseen(c) => {}
+                c if is_of_flag => self.0.push(c),
+                // Two words with a tab between them, or an end of a line, are still two.
+                c if joined && is_left_out(c) && c.is_whitespace() => self.0.push(' '),
+                c if is_left_out(c) => {}
                 c => self.0.push(c),
             }
         }
@@ -834,12 +867,12 @@ mod tests {
         html.lines(written);
         let kept = "\u{1f469}\u{200d}\u{1f33e}\u{fe0f} &lt;b&gt;";
         assert_eq!(html.0, format!("{kept}<br>&#39;"));
-        // In a feed it is text, and there is no line in a name.
+        // In a feed it is text. There is no line in a name, and what were two words are still two.
         let mut feed = Html::new();
         feed.quote(&html).words("a\nb");
         assert_eq!(
             feed.0,
-            format!("{}&lt;br&gt;&amp;#39;ab", kept.replace('&', "&amp;"))
+            format!("{}&lt;br&gt;&amp;#39;a b", kept.replace('&', "&amp;"))
         );
     }
 

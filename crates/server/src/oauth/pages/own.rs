@@ -16,7 +16,9 @@
 //! Like the front door, this is drawn with the store in hand.
 
 use super::html::{Html, KEEP};
-use super::post::{DRAWN, On, Post, SIGNED_IN_ONLY, blob, is_blank, labels, one_line, read, text};
+use super::post::{
+    DRAWN, MOST, On, Post, SIGNED_IN_ONLY, blob, is_blank, labels, one_line, read, text,
+};
 use super::{anybodys_own, cut, host_of, name_of, named, tidy};
 use crate::respond::{App, Body, Failure, Response, host_name};
 use solarpds_drisl::{Cid, Value};
@@ -31,9 +33,6 @@ const POSTS: usize = 20;
 /// who mostly answers others few are shown, and nobody else is answered meanwhile.
 const LOOKED_AT: usize = 500;
 const READ: usize = 1024 * 1024;
-
-/// How many posts that have a picture are asked whether it may be shown.
-const SHOWN_BY: u32 = 10;
 
 /// The collection that posts are in.
 const POST: &str = "app.bsky.feed.post";
@@ -80,10 +79,11 @@ fn profile(store: &Store, account: &Account) -> Result<Result<Value, &'static st
     if store.account_status(account)?.is_some() {
         return Ok(Err(IS_OFF));
     }
-    let Some(kept) = store.record(account, "app.bsky.actor.profile", "self")? else {
+    let kept = store.record_up_to(account, "app.bsky.actor.profile", "self", MOST)?;
+    let Some(kept) = kept else {
         return Ok(Ok(Value::Null));
     };
-    let Some(profile) = read(&kept.bytes) else {
+    let Some(profile) = kept.as_deref().and_then(read) else {
         return Ok(Err(NOT_READ));
     };
     if labels(&profile).any(|label| label == SIGNED_IN_ONLY) {
@@ -130,21 +130,32 @@ impl Own {
 
     /// The post with this key, if it is one for the page.
     fn post(&self, store: &Store, key: &str) -> Result<Option<Post>, Error> {
-        let kept = store.record(&self.account, POST, key)?;
-        Ok(kept.and_then(|kept| Post::read(&self.account.did, key, &kept.bytes)))
+        Ok(self.post_and_size(store, key)?.1)
     }
 
-    /// Whether a picture is on the page, or would be further down.
+    /// The same, and how many bytes were read for it.
+    fn post_and_size(&self, store: &Store, key: &str) -> Result<(usize, Option<Post>), Error> {
+        let kept = store.record_up_to(&self.account, POST, key, MOST)?;
+        let kept = kept.flatten().unwrap_or_default();
+        Ok((kept.len(), Post::read(&self.account.did, key, &kept)))
+    }
+
+    /// Whether a picture is on the page, or would be further down. The posts that have it are
+    /// looked at from the newest on, and no more of them than for a page: of somebody who has
+    /// answered five hundred others with the same picture since, it is taken for hidden.
     fn shows(&self, store: &Store, cid: &Cid) -> Result<bool, Error> {
         if self.face().as_ref() == Some(cid) {
             return Ok(true);
         }
-        for key in store.records_with(&self.account, POST, cid, SHOWN_BY)? {
-            if self
-                .post(store, &key)?
-                .is_some_and(|post| !post.is_warned())
-            {
+        let mut had = 0;
+        for key in store.records_with(&self.account, POST, cid, LOOKED_AT)? {
+            let (size, post) = self.post_and_size(store, &key)?;
+            if post.is_some_and(|post| !post.is_warned()) {
                 return Ok(true);
+            }
+            had += size;
+            if had >= READ {
+                break;
             }
         }
         Ok(false)
@@ -154,7 +165,10 @@ impl Own {
 /// The pages that there are, for the front door: the path of each, whose it is, and the handle.
 pub(super) fn pages(store: &Store) -> Result<Vec<(String, String, String)>, Error> {
     let mut pages = Vec::new();
-    for did in store.pages()?.into_iter().take(NAMED) {
+    for did in store.pages()? {
+        if pages.len() == NAMED {
+            break;
+        }
         if let Some(own) = find(store, &did)? {
             let handle = name_of(&own.account).to_owned();
             pages.push((path_of(&own.account), own.name, handle));
@@ -312,8 +326,11 @@ fn shown(app: &App, own: &Own, before: Option<&str>) -> Result<Response, Error> 
     })?;
     if shown == 0 {
         html.put(match (&more, before) {
-            (Some(_), _) => {
+            (Some(_), None) => {
                 "<p>The newest are answers to others, or posts that are not shown here.</p>"
+            }
+            (Some(_), Some(_)) => {
+                "<p>The next ones are answers to others, or posts that are not shown here.</p>"
             }
             (None, Some(_)) => "<p>There is nothing older to show here.</p>",
             (None, None) => "<p>There are no posts to show here.</p>",
