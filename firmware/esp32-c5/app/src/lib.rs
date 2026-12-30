@@ -2,9 +2,12 @@
 //! (`main/main.c`). What it is to do is in `solarpds.txt` there: see `settings.rs`.
 
 mod board;
+mod face;
 mod files;
+mod screen;
 mod serve;
 mod settings;
+mod show;
 mod sqlite;
 mod trial;
 
@@ -14,12 +17,21 @@ use std::time::Duration;
 /// Where the card's files are.
 const CARD: &str = "/card";
 
-fn main() {
+/// Does what the settings say. If C could not use the card, `wrong` says why, and C has said so to
+/// whoever listens: then there is only the screen to do.
+fn main(wrong: Option<&str>) {
+    if let Some(wrong) = wrong {
+        screen::start(None);
+        screen::trouble(wrong);
+        board::restart();
+        return;
+    }
     match run() {
         // `run.py` waits for this word and stops the emulator at it.
         Ok(()) => println!("DONE: well"),
         Err(error) => {
             println!("DONE: failed, {error}");
+            screen::failed(&error);
             // Nobody may be there to press the button, and the next time it can go well.
             board::restart();
         }
@@ -27,7 +39,14 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let settings = Settings::read(&format!("{CARD}/solarpds.txt"))?;
+    let settings = Settings::read(&format!("{CARD}/solarpds.txt")).inspect_err(|_| {
+        screen::start(None);
+        screen::trouble("no settings on the card");
+    })?;
+    // The other jobs are for tests, and have a screen only if they are given one.
+    if settings.get("job").is_none_or(|job| job == "serve") || settings.get("screen").is_some() {
+        screen::start(Some(&settings));
+    }
     report("at the start");
     match settings.get("job").unwrap_or("serve") {
         "look" => look(&settings),

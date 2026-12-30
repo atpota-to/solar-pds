@@ -1,7 +1,7 @@
 //! What Rust asks of the C parts of the firmware (`main/solarpds.h`): keep the two alike.
 //! All the `unsafe` in the firmware is in this file.
 
-use std::ffi::{CString, c_char, c_int};
+use std::ffi::{CStr, CString, c_char, c_int};
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
@@ -38,6 +38,15 @@ pub struct CardUse {
 
 /// ESP-IDF's `ESP_ERR_TIMEOUT`.
 const TIMEOUT: c_int = 0x107;
+/// ESP-IDF's `ESP_ERR_NOT_SUPPORTED`.
+const NOT_SUPPORTED: c_int = 0x106;
+
+/// News for whoever is in [`wait`], one bit for each kind: the button was pressed.
+pub const BUTTON: u32 = 1;
+/// The program has something to say.
+pub const SAID: u32 = 2;
+/// Something may have been written to the store.
+pub const STORE: u32 = 4;
 
 unsafe extern "C" {
     fn solarpds_card_use(out: *mut CardUse);
@@ -59,6 +68,13 @@ unsafe extern "C" {
     fn solarpds_set_clock(unix_seconds: i64) -> c_int;
     fn solarpds_ask_time(server: *const c_char, wait_ms: u32) -> c_int;
     fn solarpds_files_log_for(who: c_int);
+    fn solarpds_began_anew() -> bool;
+    fn solarpds_face_start(screen: bool) -> c_int;
+    fn solarpds_screen_show(picture: *const u8) -> c_int;
+    fn solarpds_screen_dark();
+    fn solarpds_led(on: bool);
+    fn solarpds_wait(ms: u32) -> u32;
+    fn solarpds_news(of: u32);
 }
 
 /// The free heap on the chip, and in the RAM outside it.
@@ -140,6 +156,67 @@ pub fn restart() {
     unsafe { solarpds_restart() }
 }
 
+/// Whether the chip started this time because [`restart`] was called.
+pub fn began_anew() -> bool {
+    // SAFETY: it takes nothing, and only says something.
+    unsafe { solarpds_began_anew() }
+}
+
+/// Gets ready for [`wait`], and if `screen` starts the display. `false` if the board has none.
+/// This is for one thread, the one that then waits and shows.
+pub fn face_start(screen: bool) -> Result<bool, String> {
+    // SAFETY: it takes a `bool`. The card has been started, as it asks for: Rust was only
+    // started after that, or after it had failed and nobody asks the card for anything.
+    match unsafe { solarpds_face_start(screen) } {
+        0 => Ok(true),
+        NOT_SUPPORTED => Ok(false),
+        error => Err(format!("starting it: ESP-IDF's error {error:#x}")),
+    }
+}
+
+/// How many bytes the display takes for a picture.
+const PICTURE: usize = 160 * 80 * 2;
+
+/// Has the display show this, which is a whole picture, and lights it.
+pub fn screen_show(picture: &[u8]) -> Result<(), String> {
+    let Ok(picture) = <&[u8; PICTURE]>::try_from(picture) else {
+        return Err(format!("a picture of {} bytes", picture.len()));
+    };
+    // SAFETY: it reads as many bytes as these are, and keeps nothing.
+    match unsafe { solarpds_screen_show(picture.as_ptr()) } {
+        0 => Ok(()),
+        error => Err(format!("ESP-IDF's error {error:#x}")),
+    }
+}
+
+/// Puts the display out, and to sleep.
+pub fn screen_dark() {
+    // SAFETY: it takes nothing.
+    unsafe { solarpds_screen_dark() }
+}
+
+/// Lights the coloured LED, or puts it out.
+pub fn led(on: bool) {
+    // SAFETY: it takes a `bool`, and moves two pins that nobody else has.
+    unsafe { solarpds_led(on) }
+}
+
+/// Waits for news, for this long at most if that is given, and returns what kinds there were
+/// since the last time. It can return early with none. Not before [`face_start`].
+pub fn wait(most: Option<Duration>) -> u32 {
+    let ms = most.map_or(u32::MAX, |most| {
+        u32::try_from(most.as_millis()).map_or(u32::MAX - 1, |ms| ms.min(u32::MAX - 1))
+    });
+    // SAFETY: it takes a number. What it waits on was made by `face_start`.
+    unsafe { solarpds_wait(ms) }
+}
+
+/// Says that there is news of this kind.
+pub fn news(of: u32) {
+    // SAFETY: it sets a bit, and wakes who waits if somebody can.
+    unsafe { solarpds_news(of) }
+}
+
 /// Has the chip run slower from now on while it has nothing to do, and sleep too if `sleep`.
 pub fn save_power(sleep: bool) -> Result<(), String> {
     // SAFETY: it takes a `bool` and keeps nothing.
@@ -190,8 +267,10 @@ pub fn ask_time(server: &str, wait: Duration) -> Result<bool, String> {
     }
 }
 
-/// Where C starts Rust, in a thread of its own.
+/// Where C starts Rust, in a thread of its own. If the card cannot be used, `wrong` says so.
 #[unsafe(no_mangle)]
-extern "C" fn solarpds_main() {
-    crate::main();
+extern "C" fn solarpds_main(wrong: *const c_char) {
+    // SAFETY: it is null or a text of the C side that ends in a zero and stays.
+    let wrong = (!wrong.is_null()).then(|| unsafe { CStr::from_ptr(wrong) });
+    crate::main(wrong.map(CStr::to_string_lossy).as_deref());
 }

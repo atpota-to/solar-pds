@@ -21,9 +21,9 @@
 // What the first thread of Rust gets. Every other thread says for itself what it needs.
 #define MAIN_STACK (256 * 1024)
 
-static void *run(void *unused)
+static void *run(void *wrong)
 {
-    solarpds_main();
+    solarpds_main(wrong);
     return NULL;
 }
 
@@ -48,16 +48,20 @@ void app_main(void)
     esp_register_freertos_idle_hook_for_cpu(count_idle, 0);
 
     pthread_t thread;
+    const char *wrong = NULL; // for the display
     ESP_ERROR_CHECK(solarpds_system_start());
-    if (solarpds_card_start() != ESP_OK || solarpds_volume_start() != ESP_OK
-        || solarpds_files_start(CARD) != ESP_OK) {
-        printf("DONE: failed, no card\n");
-    } else if (pthread_create(&thread, NULL, run, NULL) != 0) {
-        printf("DONE: failed, no thread\n");
-    } else {
-        return;
+    if (solarpds_card_start() != ESP_OK) {
+        wrong = "no card";
+    } else if (solarpds_volume_start() != ESP_OK || solarpds_files_start(CARD) != ESP_OK) {
+        wrong = "the card cannot be read";
     }
-    solarpds_restart();
+    if (wrong) {
+        printf("DONE: failed, no card\n");
+    }
+    if (pthread_create(&thread, NULL, run, (void *)wrong) != 0) {
+        printf("DONE: failed, no thread\n");
+        solarpds_restart();
+    }
 }
 
 void solarpds_restart(void)

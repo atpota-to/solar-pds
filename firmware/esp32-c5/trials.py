@@ -3,7 +3,7 @@
 
     firmware/esp32-c5/trials.py [files] [same] [rename] [kill] [cut] [noise] [fail]
                                 [serve] [posts] [live] [clock] [damaged] [refused] [full] [pulled]
-                                [card] [--rounds N] [--power SETTING]
+                                [face] [card] [--rounds N] [--power SETTING]
 
 Needs `run.py setup` and `run.py build` first, and builds what it compares with itself.
 
@@ -51,6 +51,11 @@ Needs `run.py setup` and `run.py build` first, and builds what it compares with 
             gives up some of the room that the store keeps for that, and a post is taken.
     pulled  what `on_a_board.py` does with a real board, with the emulator killed in place of
             the plug that somebody pulls.
+    face    the T-Dongle's screen, LED and button, with `display.py` in their place. What comes to
+            the display has to be what the drawing gives on this computer, pixel for pixel, and
+            when it is lit and dark has to be as the settings say. Then the writer is killed and
+            cut off as above, in a tenth of the rounds, while the display gets one picture after
+            the other on the same wires. Leaves what was seen as PNGs in `build/trials/face`.
     card    `card.py` by itself, with folders in place of cards: `test_card.py`.
     serve   the server over Wi-Fi, with writes closed. It and the Linux server get the same
             store and the same requests, and every answer has to be the same. Then many ask
@@ -87,6 +92,7 @@ import urllib.parse
 import zlib
 
 import card as card_tool
+import display
 import on_a_board
 import run
 import test_card
@@ -548,7 +554,8 @@ def left(card, folder, reference):
 class Writer:
     """A card that the firmware writes on, and is stopped at, time after time."""
 
-    def __init__(self, name, expected):
+    def __init__(self, name, expected, port=None):
+        self.port, self.drawn = port, 0  # for a display, and how many pictures it got
         self.card = os.path.join(WORK, f"{name}.img")
         self.folder = os.path.join(WORK, name)
         self.reference = os.path.join(WORK, f"{name}-reference")
@@ -568,11 +575,16 @@ class Writer:
         """Starts the firmware and reads what it says until it says `CUT`, if it is to be cut
         off, or, this many seconds after its first write, is killed. It is never asked to
         stop. If the last write failed it has some more seconds for one that does not."""
+        more = ["--timeout", "300s"]
+        if self.port:
+            settings = {**settings, "screen": "on", "redraw": "yes"}
+            more += ["--cosim-tcp", f"127.0.0.1:{self.port}"]
         tell(self.card, {"job": "write", **settings}, self.cut)
         self.cut = ""
-        process = subprocess.Popen(run.emulator(self.card, "--timeout", "300s"),
+        process = subprocess.Popen(run.emulator(self.card, *more),
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    text=True, errors="replace")
+        screen = self.port and display.Display(self.port)
         wrong, begun, starts, was_cut = [], self.last, 0, False
         went_on = threading.Event()  # not set while the last that it said is `FAILED`
 
@@ -626,6 +638,10 @@ class Writer:
             elif FELL.search(line) and not line.startswith("rst:"):
                 wrong.append(line.strip())
         process.wait()
+        if screen:
+            wrong += screen.wrong
+            self.drawn += screen.pictures
+            screen.close()
         return wrong, (self.last or 0) - (begun or 0)
 
     def compare(self, step, commit):
@@ -649,14 +665,15 @@ class Writer:
         return damage, wrong
 
 
-def many(name, rounds, one):
-    """Has some writers do `one` round after round, and says how it went."""
+def many(name, rounds, one, port=None):
+    """Has some writers do `one` round after round, and says how it went. If there is a `port`,
+    each has a display too, on that and those after it."""
     expected = steps(4000)
     at_once = max(1, (os.cpu_count() or 2) - 1)
     begun = time.monotonic()
 
     def work(number):
-        writer = Writer(f"{name}-{number}", expected)
+        writer = Writer(f"{name}-{number}", expected, port and port + number)
         results = []
         for _ in range(number, rounds, at_once):
             wrong, wrote = one(writer)
@@ -665,14 +682,17 @@ def many(name, rounds, one):
             if damage or wrong or more:
                 os.rename(writer.card, f"{writer.card}.{len(results)}.wrong")
                 writer.start_again()
-        return results, writer.failures
+        return results, writer.failures, writer.drawn
 
     with concurrent.futures.ThreadPoolExecutor(at_once) as pool:
         parts = list(pool.map(work, range(at_once)))
-    results = [one for some, _ in parts for one in some]
-    wrote, failures = sum(wrote for wrote, _, _ in results), sum(some for _, some in parts)
+    results = [one for some, _, _ in parts for one in some]
+    wrote, failures = sum(wrote for wrote, _, _ in results), sum(some for _, some, _ in parts)
+    drawn = sum(some for _, _, some in parts)
     print(f"{name}: {len(results)} times, with {wrote} steps written"
-          + (f" and {failures} that failed first" if failures else "") + f", in {time.monotonic() - begun:.0f} s: the store was wrong "
+          + (f" and {failures} that failed first" if failures else "")
+          + (f" and {drawn} pictures drawn meanwhile" if port else "")
+          + f", in {time.monotonic() - begun:.0f} s: the store was wrong "
           f"{sum(bool(wrong) for _, _, wrong in results)} times, the file system "
           f"{sum(bool(damage) for _, damage, _ in results)} times")
     say_mended()
@@ -681,15 +701,18 @@ def many(name, rounds, one):
             print("   ", "; ".join(wrong) or "the store is whole", "|", "; ".join(damage)[:300])
     if not wrote:
         print("    nothing was written at all")
-    return bool(wrote) and all(not damage and not wrong for _, damage, wrong in results)
+    if port and not drawn:
+        print("    nothing was drawn at all")
+    return bool(wrote) and (drawn or not port) and all(not damage and not wrong for _, damage, wrong in results)
 
 
-def kill(rounds):
+def kill(rounds, port=None):
     # Counted from its first write, so that the moment falls anywhere among them.
-    return many("kill", rounds, lambda writer: writer.run({}, writer.random.uniform(0, 1.0)))
+    return many("face-kill" if port else "kill", rounds,
+                lambda writer: writer.run({}, writer.random.uniform(0, 1.0)), port)
 
 
-def cut(rounds, noise=False):
+def cut(rounds, noise=False, port=None):
     def one(writer):
         # One in five as it starts, when the files are opened or made and an earlier cut is
         # put right, and the others anywhere in some 25 steps.
@@ -700,7 +723,8 @@ def cut(rounds, noise=False):
         left = random.choice(("yes", "torn")) if noise else ""
         return writer.run({**settings, "noise": left}, 60, cut=True)
 
-    return many("noise" if noise else "cut", rounds, one)
+    name = "noise" if noise else "cut"
+    return many(f"face-{name}" if port else name, rounds, one, port)
 
 
 def fail(rounds):
@@ -1830,6 +1854,205 @@ def full():
     return not wrong
 
 
+@functools.cache
+def drawn(mood, name, words, *battery):
+    """What a display has to get for this, as the drawing gives it on this computer."""
+    return run.run([ON_A_COMPUTER, "face", mood, name, words, *battery],
+                   stdout=subprocess.PIPE).stdout
+
+
+class Scene:
+    """The firmware on a card, with a display, an LED and a button for it. `wrong` is what was not
+    as it should be."""
+
+    def __init__(self, name, port, settings, begun, card=None, battery=()):
+        self.name, self.port, self.wrong, self.account = name, port, [], None
+        self.card = card or os.path.join(WORK, f"face-{name}.img")
+        if not card:
+            run.make_card(self.card, {})
+        if battery is not None:
+            folder = os.path.join(WORK, f"face-{name}")
+            os.mkdir(folder)
+            self.account = Account(os.path.join(folder, "solar.db"))
+            if battery:
+                command("power", os.path.join(folder, "solar.db"), "--battery", *battery)
+            put_on(self.card, folder)
+        if settings is not None:
+            run.tell(self.card, {"job": "serve", "hostname": HOSTNAME, "ssid": run.SSID,
+                                 "password": run.PASSWORD, "time": int(time.time()),
+                                 "watch": "yes", **settings})
+        self.begun = begun
+
+    def __enter__(self):
+        self.screen = display.Display(self.port + 100)
+        chip = run.emulator(self.card, "--cosim-tcp", f"127.0.0.1:{self.port + 100}",
+                            net=f"user,hostfwd=tcp:127.0.0.1:{self.port}-:80")
+        if not os.path.exists(self.card):
+            at = chip.index("--sd")
+            del chip[at:at + 2]
+        self.board = Served(chip, self.begun, os.path.join(WORK, f"face-{self.name}.log"), 120)
+        return self
+
+    def __exit__(self, *_):
+        said = self.board.said()
+        self.board.__exit__()
+        self.screen.close()
+        self.wrong += self.screen.wrong
+        if self.account:
+            self.wrong += fell(said) + re.findall("^DONE: .*|^the screen: .*", said, re.M)
+            self.wrong += check_card(self.card, stopped=True)
+        for count, (_, picture) in enumerate(self.screen.seen):
+            if picture:
+                display.png(os.path.join(WORK, "face", f"{self.name}-{count:02}.png"), picture)
+
+    def shows(self, when, *look, patience=60):
+        """Whether this comes to be on the screen. Nothing is for the dark."""
+        if not self.screen.until(drawn(*look) if look else None, patience):
+            self.wrong.append(f"{when}: it does not show {look or 'nothing'}")
+
+    def lit_for(self, when, least, most):
+        """Whether it was dark so many of the chip's seconds after the last picture."""
+        (since, _), (until, picture) = self.screen.seen[-2:]
+        if picture or not least <= until - since <= most:
+            self.wrong.append(f"{when}: it was lit from {since:.1f} s to {until:.1f} s")
+
+    def is_at_rest(self, when, seconds):
+        """Whether for so long neither the display is told anything nor the face is awake."""
+        def so_far():
+            return len(self.screen.commands), self.board.said().count("the face: its stack")
+
+        time.sleep(1)  # for the last that it was at
+        before = so_far()
+        time.sleep(seconds)
+        if so_far() != before:
+            self.wrong.append(f"{when}: it does something: {before}, {so_far()}")
+
+
+GLOW = (1, 255, 110, 0)  # how bright of 31, and the colour
+NO_POST = "bafyreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy"  # the CID of something
+
+
+def face(rounds):
+    if run.built_for() != "t-dongle":
+        print("face: this board has no display, and the firmware for it does nothing with one")
+        return True
+    os.mkdir(os.path.join(WORK, "face"))
+    name = "alice.example.com"
+
+    def short(power="full"):
+        """As it is if the settings say nothing of it."""
+        port = {"full": 18100, "sleep": 18104}[power]
+        with Scene(power, port, {"power": power}, "writes are open", battery=["80"]) as scene:
+            screen = scene.screen
+            scene.shows("at the start", "awake", name, "awake", "80")
+            if drawn("waking", "", "looking for Wi-Fi") not in [one for _, one in screen.seen]:
+                scene.wrong.append("it did not say that it looks for Wi-Fi")
+            scene.shows("after the start")
+            scene.lit_for("at the start", 19.5, 21)
+            session = Session(Connection(scene.port), scene.account)
+            session.sign_in()
+            session.create("app.bsky.feed.like", subject={
+                "uri": f"at://{scene.account.did}/app.bsky.feed.post/3lapp", "cid": NO_POST})
+            time.sleep(5)
+            if screen.picture() or screen.led[0]:
+                scene.wrong.append("a like lit it")
+            scene.is_at_rest("in the dark", 20)
+            session.create(text="does it glow?")
+            scene.shows("after a post", "posted", name, "posted!", "80")
+            if screen.led != GLOW:
+                scene.wrong.append(f"after a post the LED is {screen.led}")
+            # Nobody waits for it: the server goes on.
+            session.create(text="does it glow?")
+            scene.shows("later")
+            scene.lit_for("after a post", 19.5, 24)
+            time.sleep(0.5)
+            if screen.led[0]:
+                scene.wrong.append("the LED still glows")
+            screen.press()
+            scene.shows("after the button", "awake", name, "awake", "80")
+            scene.shows("later")
+            scene.lit_for("after the button", 19.5, 21)
+            scene.is_at_rest("in the dark again", 20)
+            print(f"face: lit now and then, with `power = {power}`:", *lows(scene.board.said()))
+            stacks = re.findall(r"^the face: its stack has (\d+) left", scene.board.said(), re.M)
+            print(f"face: at least {min(map(int, stacks)):,} bytes of its stack were never used")
+        return scene.wrong
+
+    def short_and_asleep():
+        return short("sleep")
+
+    def on():
+        with Scene("on", 18101, {"screen": "on", "led": "off"}, "writes are open") as scene:
+            scene.shows("at the start", "awake", name, "awake")
+            scene.is_at_rest("while it is lit", 40)
+            session = Session(Connection(scene.port), scene.account)
+            session.sign_in()
+            session.create(text="does it glow?")
+            scene.shows("after a post", "posted", name, "posted!")
+            scene.shows("later", "awake", name, "awake")
+            if any(led[0] for led in scene.screen.led_all):
+                scene.wrong.append("the LED was lit, and is to be off")
+            if len([1 for _, one in scene.screen.seen if not one]) > 0:
+                scene.wrong.append("it was dark in between")
+            print("face: with the screen on:", *lows(scene.board.said()))
+        return scene.wrong
+
+    def off():
+        with Scene("off", 18102, {"screen": "off"}, "writes are open") as scene:
+            session = Session(Connection(scene.port), scene.account)
+            session.sign_in()
+            session.create(text="does it glow?")
+            time.sleep(5)
+            if scene.screen.led != GLOW:
+                scene.wrong.append(f"after a post the LED is {scene.screen.led}")
+            if scene.screen.commands or scene.screen.seen:
+                scene.wrong.append("the display was told something")
+        with Scene("none", 18102, {"screen": "off", "led": "off"}, "writes are open") as none:
+            session = Session(Connection(none.port), none.account)
+            session.sign_in()
+            session.create(text="does it glow?")
+            time.sleep(5)
+            if none.screen.commands or none.screen.seen or any(led[0] for led in none.screen.led_all):
+                none.wrong.append("with all off something was lit")
+            print("face: with the screen and the LED off:", *lows(none.board.said()))
+        return scene.wrong + none.wrong
+
+    def in_trouble():
+        """What keeps the server from starting has to be on the screen, each time it tries."""
+        wrong, empty = [], os.path.join(WORK, "face-empty.img")
+        with open(empty, "wb") as file:
+            file.truncate(64 << 20)
+        no_settings = os.path.join(WORK, "face-no-settings.img")
+        run.make_card(no_settings, {})
+        run.run(["mdel", "-i", no_settings, "::solarpds.txt"])
+        for count, (what, settings, card) in enumerate((
+                ("no card", None, os.path.join(WORK, "there is none")),
+                ("no settings on the card", None, no_settings), ("the card cannot be read", None, empty),
+                ("no Wi-Fi", {"ssid": "another"}, None), ("no store on the card", {}, None))):
+            with Scene(f"trouble-{count}", 18103, settings, "DONE: ", card, None) as scene:
+                scene.shows(what, "trouble", "", what)
+                until = time.monotonic() + 90
+                while scene.screen.starts < 2 and time.monotonic() < until:
+                    time.sleep(0.1)
+                # Once more, and only that: not each time that it starts.
+                before = len(scene.screen.seen)
+                scene.shows(f"{what}, again", "trouble", "", what)
+                if len([1 for _, one in scene.screen.seen[before:] if one]) != 1:
+                    scene.wrong.append(f"{what}: it was lit more than once after a start")
+            wrong += scene.wrong
+        return wrong
+
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        wrong = [f"{one.__name__}: {what}" for one, some in
+                 [(one, pool.submit(one)) for one in (short, short_and_asleep, in_trouble, on, off)]
+                 for what in some.result()]
+    print("\n".join(wrong) or "face: every picture was the one that it was to be, and it was lit "
+          "and dark when it was to be")
+    fine = [kill(max(3, rounds // 10), 18110), cut(max(3, rounds // 10), port=18110),
+            cut(max(3, rounds // 10), noise=True, port=18110)]
+    return not wrong and all(fine)
+
+
 def card_use(said):
     """How many sectors the card gave and took, by the last line that says so."""
     return [int(number) for number in re.search(
@@ -1850,7 +2073,7 @@ def main():
         "cut": lambda: cut(given.rounds), "noise": lambda: cut(given.rounds, noise=True),
         "fail": lambda: fail(given.rounds), "posts": lambda: posts(given.rounds // 2),
         "live": live, "clock": clock, "damaged": damaged, "refused": refused, "full": full,
-        "pulled": pulled,
+        "pulled": pulled, "face": lambda: face(given.rounds),
         "serve": lambda: serve(given.power)}
     trials = given.trials or list(known)
     for trial in trials:

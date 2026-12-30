@@ -3,7 +3,7 @@
 
 # the ESP32-C5: Solar PDS without Linux
 
-> **Status, 29 December 2026.** No board has run any of this. It runs in Espressif's
+> **Status, 30 December 2026.** No board has run any of this. It runs in Espressif's
 > emulator, which says whether the code is right and nothing about power, real speed or
 > what a real card does. There it serves an account: it learns the time, answers over
 > Wi-Fi, takes posts and images, lets an app sign in with OAuth, asks other servers over
@@ -71,10 +71,11 @@ selects the card and at no other, so the rest of them have been tried nowhere.
 
 - The page's settings for Arduino call its PSRAM "OPI", which is octal. Espressif's
   datasheet says that the one in this chip is quad, and ESP-IDF knows no other for the C5.
-- Its display listens on the card's clock and MOSI. The firmware holds the display's select
-  pin high, so that it takes nothing for its own, and puts out its light. It shows nothing.
-- The page puts the coloured LED on two of the card's pins, and the schematic on GPIO 4 and
-  5. If the page is right the LED will flicker with the card.
+- Its display listens on the card's clock and MOSI, and has a select pin of its own. What it shows
+  is under [the screen, the LED and the button](#the-screen-the-led-and-the-button).
+- The page puts the coloured LED on two of the card's pins. The schematic, and `pin_config.h` and the
+  readme in [LilyGO's repository](https://github.com/Xinyuan-LilyGO/T-Dongle-C5), put it on GPIO 4
+  and 5, and so does the firmware. If the page is right the LED will flicker with the card.
 - There is no connector for a battery. A linear regulator draws as much current at 5 V as
   the board uses at 3.3 V, so the 21.7 mA in the table below would be about 110 mW there
   (estimated). Many power banks switch themselves off at so little.
@@ -399,33 +400,118 @@ Whether a board keeps time is for a board to say.
 When a name does not exist, the log says only that the lookup failed, since ESP-IDF gives no
 reason.
 
+## the screen, the LED and the button
+
+The T-Dongle has a colour display of 160 by 80 pixels, a coloured LED and a button. The XIAO has no
+display, and this part of the firmware does nothing there. No real display has shown any of it.
+
+On the left of the picture is a sun with a face. On the right are the handle, how the server is,
+and how full the battery is:
+
+| the sun | what it says |
+| --- | --- |
+| one eye open | what the board is doing until it serves, such as `looking for Wi-Fi`; then `waking`, until the store was looked through |
+| awake, and smiles | `awake` |
+| eyes half closed | `thrifty` |
+| yawns | `winding down` |
+| eyes closed, `z z` | `asleep` |
+| grins, with sparks | `posted!`, with the handle of whoever has posted |
+| worried | what is wrong: `no card`, `the card cannot be read`, `no settings on the card`, `no Wi-Fi`, `the clock is not known`, `no store on the card`, or `no writes:` and why |
+
+The handle is the one of the owner of the box, or of the first account if there is no owner. A long
+one is written smaller, over up to four lines, and cut if that is not enough. An account without a
+handle is shown as the server's name.
+
+The states and the battery are those of [power.md](power.md). There the box's supervisor sets them
+with `solarpds power`, and on the board nobody does. So a board is `waking` and then `awake`, and the
+battery shows only if a reading was on the card already and is less than a day old.
+
+**When it is lit.** With `screen = short`, which it is if nothing is said, for 20 seconds each time:
+
+- at the start, unless the board started again by itself since something was wrong;
+- when the state changes, when something goes wrong and when that is over;
+- when somebody posts. Likes, follows and the rest do not light it;
+- when the button is pressed. It is the one that is marked BOOT. Do not hold it while plugging the
+  board in: that is for [writing the firmware](#trying-it-on-a-board).
+
+`screen = on` leaves it lit, and `screen = off` has it do nothing. After a post the LED glows a dim
+yellow for the same 20 seconds, whatever `screen` says; `led = off` keeps it out.
+
+While it is dark the display sleeps, and nothing on the board wakes for it: its thread waits for the
+button or for the store to be written to. In 20 seconds with nobody asking for anything it did not
+run once (run). It looks at the store every two seconds at most, so of two posts in the same second
+it may show only the later.
+
+**On the card's wires.** [`main/display.c`](../firmware/esp32-c5/main/display.c) is told to draw only
+once the card has been set to SPI, and sends a picture as ten strips. The card gets its turn between
+two of them. A strip is on the wires for about a millisecond, and a picture for 11 (run, and 20 MHz
+gives the same). If the display fails, that is said once in the log and the server goes on without it.
+
+**What was tried.** `trials.py face` attaches [`display.py`](../firmware/esp32-c5/display.py) to the
+emulator, which does with the pins what the display, the LED and the button would. Every picture
+that came was, pixel for pixel, the one that [`face.rs`](../firmware/esp32-c5/app/src/face.rs) draws on
+x86-64, and it was lit and dark at the times above (run). Five kinds of trouble that keep the server
+from starting (no card, a card without FAT, no settings, no Wi-Fi, no store) were each shown, and
+shown again after the board had started again. The other faces, a reading of the battery that gets
+too old, and a display that fails were tried on x86-64 only.
+
+The emulator was also killed and cut off as [above](#the-store-on-the-card) while the display got one
+picture after another on the same wires. In 60 rounds, 20 each of a kill, a cut and a cut that leaves
+noise, 262 steps were written and 2,854 pictures drawn. Neither the store nor the file system was
+wrong (run).
+
+`display.py` was written after the same reading as the firmware. If that is wrong, both are.
+
+**What it draws** (estimated, from other displays and LEDs of this kind). The light may take 10 to
+20 mA, next to the 21.7 mA that [the table of chips](#why-this-chip) has for a C5. Ten posts a day
+light it for 200 seconds, which is about 1 mAh, next to about 500 for the chip. With `screen = on` it
+is 50 to 100 mW all the time. The LED may take 1 mA while it glows, and about as much while it is dark,
+which no firmware can change.
+
+**Where it is from.** The pins and how the display is told to start are from LilyGO's repository as it
+was on 30 December 2026 (read): `include/pin_config.h`, `examples/LCD/lcd.ino`, `lib/lcd_st7735` and
+the readme. No code of theirs is used.
+
+| | GPIO |
+| --- | --- |
+| display: clock and MOSI, shared with the card | 6, 2 |
+| display: select, data or command, reset, light (low is lit) | 10, 3, 1, 0 |
+| LED: clock, data | 4, 5 |
+| button (low is pressed) | 28 |
+
 ## size and memory
 
 With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | 4,063,712 bytes, 49% of the 8,323,072 there is room for |
+| program in flash | 4,089,168 bytes, 49% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |
-| at the start | 222,251 | 131,072 | 6,982,912 |
-| with Wi-Fi connected | 143,187 | 63,488 | 6,912,768 |
-| with the store open | 133,859 | 63,488 | 6,721,976 |
+| at the start | 221,687 | 131,072 | 6,950,088 |
+| with Wi-Fi connected | 139,167 | 63,488 | 6,879,692 |
+| with the store open | 129,855 | 63,488 | 6,688,772 |
 
 | the least that was ever free, in bytes | on the chip | outside |
 | --- | --- | --- |
-| the store's trial, without Wi-Fi | 144,592 | 4,423,228 |
-| reading, one request at a time | 63,256 | 5,567,112 |
-| reading, 10 connections and 2 firehose readers | 55,368 | 4,140,288 |
-| reading, after 400 connections in quick succession | 55,368 | 3,049,884 |
-| writing with an app password | 55,884 | 5,102,220 |
-| after an app has signed in with OAuth, with TLS to its back end | 54,436 | 4,778,376 |
-| posts, timelines and exports from seven connections at once | 49,244 | 3,451,868 |
+| the store's trial, without Wi-Fi and without the screen | 144,448 | 4,423,228 |
+| reading, one request at a time | 53,556 | 5,517,516 |
+| reading, 10 connections and 2 firehose readers | 50,856 | 4,216,524 |
+| reading, after 400 connections in quick succession | 50,856 | 3,099,752 |
+| writing with an app password | 45,740 | 5,051,204 |
+| after an app has signed in with OAuth, with TLS to its back end | 45,740 | 4,729,140 |
+| posts, timelines and exports from seven connections at once | 38,884 | 3,558,012 |
 
 These include the 64 KB on the chip that ESP-IDF is told to keep for the radio and for
 what the card's hardware reads into, and which the program's ordinary memory does not come
 from. The outside RAM of the third row is mostly stacks waiting to be given back.
+
+The screen has its part in that. It takes about 4 KB on the chip all the time, of which 2.5 are the
+strip that goes to the display, and 49 KB outside for two threads. While it looks at the store it
+takes more: the least that was free on the chip after one post was 47,612 bytes with `screen = on`,
+and 58,412 with the screen and the LED off, when none of it is started (run). It makes the program
+about 25 KB larger.
 
 A real radio in a busy place may take more of the chip's memory than the emulator's does.
 Wi-Fi's code is left in the flash for that reason, which gave back 12 KB. That power can be
@@ -436,7 +522,7 @@ as fast as the rest, which the real one is not.
 
 ## living without a command line
 
-The board has no command line and no buttons that do anything. What `solarpds` does on Linux
+The board has no command line, and its button only lights the screen. What `solarpds` does on Linux
 is done on a computer, with the card in it, and everyday things are done on the server's own
 pages. The computer needs `solarpds` from this repository, and Python.
 
@@ -533,6 +619,8 @@ this has been tried with a card.
 | `time_server` | `pool.ntp.org` if it is not there |
 | `trust_clock = yes` | opens writes although something in the store is dated later than now: see below |
 | `power` | `full`, `slower` or `sleep`: see [trying it on a board](#trying-it-on-a-board) |
+| `screen` | `short`, `on` or `off`: see [above](#the-screen-the-led-and-the-button). `short` if it is not there |
+| `led = off` | keeps the coloured LED out |
 | `writes = closed` | takes no writes, whatever state the store is in |
 
 The rest of what `app/src` reads there is for the trials.
@@ -634,7 +722,9 @@ The bar: under 60 mA, most writes under 2 seconds, and no damaged store after tw
    `Permission denied`, run `sudo usermod -aG dialout $USER`, sign out and in again.
 2. **See it start without a card**, with `python -m serial.tools.miniterm PORT 115200`. It should
    say `no card answers`, and start again every ten seconds. That much shows that the chip,
-   its outside RAM and the program get along. The screen stays dark.
+   its outside RAM and the program get along. After a few seconds the screen should show a worried sun
+   and `no card`, and it should go dark and come back each time the board starts again. If it does
+   not look like that, the table after step 8 says what to change.
 3. **Prepare the card**, on Linux, in this repository:
 
    ```sh
@@ -654,6 +744,9 @@ The bar: under 60 mA, most writes under 2 seconds, and no damaged store after tw
    yet`, the network lets nobody ask for the time: name another server with
    `card.py set /media/you/CARD time_server=…`, such as the router, if it answers. If it says
    `no card answers`, the pins in `main/card.c` are the first thing to doubt.
+
+   The screen goes from `looking for Wi-Fi` to the handle with `awake`, and is dark 20 seconds later.
+   Press the button: it should be lit again for as long.
 5. **Time the writes**, with the address from the log:
 
    ```sh
@@ -685,8 +778,30 @@ The bar: under 60 mA, most writes under 2 seconds, and no damaged store after tw
    `./card.py copy /media/you/CARD after`, which has SQLite look through the store and
    checks every image.
 
-What is useful to have back: the log of one start, the three to six currents, what step 5 and
-step 7 say, the make of the card, and what `fsck.fat` says.
+**If the screen or the LED is not as it should be**, look first for a line with `the screen:` in
+the log, and then here. All of it is near the top of
+[`main/display.c`](../firmware/esp32-c5/main/display.c), and step 1 again puts the change on the
+board:
+
+| what you see | what to change |
+| --- | --- |
+| lit when it should be dark, and dark when it should be lit | `LIGHT_ON` from 0 to 1 |
+| never lit | the same, and then the pins |
+| lit, and white or full of dots | `HERTZ` to 10 MHz, and then the pins |
+| a light blue sun on black | the display takes red for blue: `TURNED` to `0xa0` |
+| a dark blue sun on white | take the line with `INVON, 0` out |
+| the picture is shifted, with a strip of coloured dots at an edge | `LEFT` and `ABOVE`: some displays of this kind have 0 and 24 |
+| upside down | `TURNED` to `0x68` |
+| the LED flickers when the card is in use | nothing: then LilyGO's page is right about its pins, and the firmware cannot keep it out |
+
+Then look whether they get in each other's way: have `on_a_board.py time` run once with `screen=on` and
+once with `screen=off` (`card.py set`), and compare the times and the log. The current of step 6 is
+worth measuring with the screen lit too, for the guess above. With `power=sleep` see whether the
+button still lights the screen, and whether the light stays steady with `screen=on`: the emulator does not
+model the chip's sleep.
+
+What is useful to have back: the log of one start, a photograph of the screen, the three to six
+currents, what step 5 and step 7 say, the make of the card, and what `fsck.fat` says.
 
 ## what only a board can tell
 
@@ -697,6 +812,9 @@ step 7 say, the make of the card, and what `fsck.fat` says.
 - Whether Wi-Fi, the card and the outside RAM get in each other's way, and whether the card
   bears the chip's sleep.
 - Whether the card's clock and data pins are right.
+- Whether the display's and the LED's pins are, and whether the colours, the place of the picture and
+  the light are as they should be; whether the card and the display bear each other on the same
+  wires; and whether the button wakes the chip from its sleep.
 - Whether the chip keeps time between two answers of the time server. If it does not, sign-in codes
   are refused and posts are dated wrongly. `on_a_board.py time` says how far it is off.
 

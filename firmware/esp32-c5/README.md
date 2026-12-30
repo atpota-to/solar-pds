@@ -15,11 +15,12 @@ is in [docs/esp32-c5.md](../../docs/esp32-c5.md).
 | `test_files.c`, `test_files.h` | tests of the files on the card and the journal, on a computer, with errors and power cuts by chance: `trials.py files` |
 | `test_sqlite.c` | the same with SQLite on top, and posts that must not be lost; `trials.py files` runs it too |
 | `on_a_board.py` | tries a real board: how long writes take, and what is left when the plug is pulled |
+| `display.py` | what stands in for the T-Dongle's display, LED and button in the emulator: `trials.py face` |
 | `world.py` | the small internet: a time server, name servers, a PLC directory, a relay, an app |
 | `versions.toml`, `python.txt` | the exact versions of ESP-IDF, the emulator and their tools |
 | `sdkconfig.defaults`, `partitions.csv` | what ESP-IDF is told, and how the flash is divided |
-| `main` | the part in C: the card, the journal and the files on it, Wi-Fi, and what SQLite and Rust miss |
-| `app` | the part in Rust, with a workspace and a `Cargo.lock` of its own |
+| `main` | the part in C: the card, the journal and the files on it, the display, Wi-Fi, and what SQLite and Rust miss |
+| `app` | the part in Rust, with a workspace and a `Cargo.lock` of its own. The face on the screen is `face.rs`, and when it is shown is `show.rs` |
 
 The boards are LilyGO's T-Dongle-C5 and Seeed's XIAO ESP32-C5: `run.py --board`.
 
