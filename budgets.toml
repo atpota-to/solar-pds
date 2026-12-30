@@ -140,8 +140,11 @@ riscv32_with_http_flash_bytes = 183000
 # and an owner for the first account 12,672. 23,168 is what four reviews of all that had
 # changed: a copy that is never put over a newer one, and a handle that the directory did not
 # take, or that somebody else's change stands in the way of. Measured: 3,816,392. The ceiling
-# was 3,742,000 before. The plan's ceiling is 6 MB.
-aarch64_static_bytes = 3818000
+# was 3,742,000 before. A page of an account's own that anybody can open, with a feed that is
+# followed without Bluesky, added 29,440, with no crate, no thread and no timer: 24,320 as it
+# was written first, and 5,120 what two reviews of it had changed. Measured: 3,845,832. The
+# ceiling was 3,818,000 before. The plan's ceiling is 6 MB.
+aarch64_static_bytes = 3848000
 
 [walk]
 # A full strict check of a 20,001-record repo. The peak must stay a matter of
@@ -291,7 +294,10 @@ peak_kib = 6750
 # How much the server's own memory grew between the fifth round of exports
 # and the twenty-fifth. This is here because of a real failure: built with
 # another C library's allocator, the same server grew by megabytes a round
-# and never stopped. Measured: 4, and 8 at f9eb882.
+# and never stopped. Measured: 4, and 8 at f9eb882. Each is one look at a number that
+# moves while a connection ends: it has come out from 88 less to 116 more. Over 400 rounds
+# at cb41e59, twice, the averages of 25 rounds lay between 2,616 and 2,721, and the last
+# were 96 and 16 above the first.
 export_growth_kib = 128
 
 [small_memory]
