@@ -14,6 +14,7 @@ mod oauth_support;
 
 use oauth_support::{Client, DID, HANDLE, Reply, Server, now, request, start};
 use serde_json::{Value, json};
+use solarpds_repo::datetime;
 use solarpds_store::PowerState;
 
 /// The header of a body that is JSON.
@@ -113,7 +114,7 @@ fn save(app: &App<'_>, list: &Value) -> Reply {
 #[test]
 fn an_app_is_told_an_age_and_no_date_before_and_after_it_saves_something() {
     // Fourteen, and fifteen if the year ends while this runs.
-    let year = 1970 + now() / 31_556_952;
+    let year: u64 = datetime(now() * 1_000_000)[..4].parse().unwrap();
     let fourteen = format!("{}-01-01", year - 14);
     let server = start("age-worked-out");
     for (who, app) in &apps(&server) {
