@@ -69,7 +69,7 @@ unsafe extern "C" {
     fn solarpds_ask_time(server: *const c_char, wait_ms: u32) -> c_int;
     fn solarpds_files_log_for(who: c_int);
     fn solarpds_began_anew() -> bool;
-    fn solarpds_face_start(screen: bool) -> c_int;
+    fn solarpds_face_start(screen: bool, round: bool) -> c_int;
     fn solarpds_screen_show(picture: *const u8) -> c_int;
     fn solarpds_screen_dark();
     fn solarpds_led(on: bool);
@@ -162,12 +162,13 @@ pub fn began_anew() -> bool {
     unsafe { solarpds_began_anew() }
 }
 
-/// Gets ready for [`wait`], and if `screen` starts the display. `false` if the board has none.
+/// Gets ready for [`wait`], and if `screen` starts the display. If `round`, what it is given is
+/// shown the other way up. `false` if the board has none.
 /// This is for one thread, the one that then waits and shows.
-pub fn face_start(screen: bool) -> Result<bool, String> {
-    // SAFETY: it takes a `bool`. The card has been started, as it asks for: Rust was only
+pub fn face_start(screen: bool, round: bool) -> Result<bool, String> {
+    // SAFETY: it takes two `bool`s. The card has been started, as it asks for: Rust was only
     // started after that, or after it had failed and nobody asks the card for anything.
-    match unsafe { solarpds_face_start(screen) } {
+    match unsafe { solarpds_face_start(screen, round) } {
         0 => Ok(true),
         NOT_SUPPORTED => Ok(false),
         error => Err(format!("starting it: ESP-IDF's error {error:#x}")),

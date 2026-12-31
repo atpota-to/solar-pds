@@ -3,8 +3,10 @@
 
 # the ESP32-C5: Solar PDS without Linux
 
-> **Status, 30 December 2026.** No board has run any of this. It runs in Espressif's
-> emulator, which says whether the code is right and nothing about power, real speed or
+> **Status, 31 December 2026.** One board has started this and come as far as `awake`, a
+> T-Dongle-C5 with a made-up account ([what a board has shown](#what-a-board-has-shown)).
+> Nothing has been measured there, and no request to it has been seen yet. All else is from
+> Espressif's emulator, which says whether the code is right and nothing about power, real speed or
 > what a real card does. There it serves an account: it learns the time, answers over
 > Wi-Fi, takes posts and images, lets an app sign in with OAuth, asks other servers over
 > TLS, and is asked by a relay. The store comes to the same CIDs and commits as on x86-64,
@@ -404,7 +406,8 @@ reason.
 ## the screen, the LED and the button
 
 The T-Dongle has a colour display of 160 by 80 pixels, a coloured LED and a button. The XIAO has no
-display, and this part of the firmware does nothing there. No real display has shown any of it.
+display, and this part of the firmware does nothing there. A real display has shown `no card`,
+`waking` and `awake`.
 
 On the left of the picture is a sun with a face. On the right are the handle, how the server is,
 and how full the battery is:
@@ -439,6 +442,10 @@ records wakes it. Signing in does not, and neither does the button, or nobody wh
 - when somebody posts. Likes, follows and the rest do not light it;
 - when the button is pressed. It is the one that is marked BOOT. Do not hold it while plugging the
   board in: that is for [writing the firmware](#trying-it-on-a-board).
+
+The picture is upright with the plug to its left, as in a port on a computer's right side. In a port on
+the left side it is upside down, and `turned = yes` turns it round. What goes wrong before the settings
+were read, such as `no card`, is always shown the first way.
 
 `screen = on` leaves it lit, and `screen = off` has it do nothing. After a post the LED glows a dim
 yellow for the same 20 seconds, whatever `screen` says; `led = off` keeps it out.
@@ -632,6 +639,7 @@ this has been tried with a card.
 | `trust_clock = yes` | opens writes although something in the store is dated later than now: see below |
 | `power` | `full`, `slower` or `sleep`: see [trying it on a board](#trying-it-on-a-board) |
 | `screen` | `short`, `on` or `off`: see [above](#the-screen-the-led-and-the-button). `short` if it is not there |
+| `turned = yes` | has the screen the other way up, for a USB port on the other side of a computer |
 | `led = off` | keeps the coloured LED out |
 | `writes = closed` | takes no writes, whatever state the store is in |
 
@@ -730,6 +738,10 @@ The bar: under 60 mA, most writes under 2 seconds, and no damaged store after tw
    esptool --port PORT write-flash 0 firmware.bin
    ```
 
+   Without Python, [Espressif's flasher for a browser](https://espressif.github.io/esptool-js/) does it
+   too, in Chrome or Edge: press Connect, set the address to `0x0`, choose the file and press Program.
+   The first board got it like that. Under Console the same page shows the log.
+
    If it does not connect, hold the BOOT button while plugging the board in. If Linux answers
    `Permission denied`, run `sudo usermod -aG dialout $USER`, sign out and in again.
 2. **See it start without a card**, with `python -m serial.tools.miniterm PORT 115200`. It should
@@ -807,7 +819,7 @@ seconds.
 | a light blue sun on black | the display takes red for blue: `TURNED` to `0xa0` |
 | a dark blue sun on white | take the line with `INVON, 0` out |
 | the picture is shifted, with a strip of coloured dots at an edge | `LEFT` and `ABOVE`: some displays of this kind have 0 and 24 |
-| upside down | `TURNED` to `0x68` |
+| upside down | nothing: put `turned = yes` in the settings on the card |
 | the LED flickers when the card is in use | nothing: then LilyGO's page is right about its pins, and the firmware cannot keep it out |
 
 Then look whether the card and the display, which share two wires, get in each other's way. A row of
@@ -823,6 +835,23 @@ model the chip's sleep.
 What is useful to have back: the log of one start, a photograph of the screen, the three to six
 currents, what step 5 and step 7 say, the make of the card, and what `fsck.fat` says.
 
+## what a board has shown
+
+A T-Dongle-C5 whose chip is of revision 1.2 was given the firmware on 31 December 2026, with
+[Espressif's flasher for a browser](https://espressif.github.io/esptool-js/) at address 0. What the
+flasher read back had the MD5 of the file. A photograph of it without a card has the worried sun and
+`no card`, in the right colours and in the right place, with the light on. So the chip starts, its
+outside RAM is there, and the display's pins and its light are as LilyGO's files say.
+
+With a card in it, with the settings and a store with a made-up account, whoever has the board saw
+the sun wink with `waking` beside the account's handle, and later `awake`. The firmware shows that
+only once it has joined the Wi-Fi network, been told the time, read the store on the card and
+looked through it, and written there that writes are open. So the card's pins are right, and it bears
+the display on the same wires at least that far. How long the start took was not measured.
+
+Not seen on a board yet: a request that it answers, a post, the LED, the button, a cut, the current
+that it draws, and `turned = yes`.
+
 ## what only a board can tell
 
 - The current it draws, asleep and awake, with the card and the outside RAM in use. The
@@ -831,10 +860,9 @@ currents, what step 5 and step 7 say, the make of the card, and what `fsck.fat` 
 - What a power cut does to a real card.
 - Whether Wi-Fi, the card and the outside RAM get in each other's way, and whether the card
   bears the chip's sleep.
-- Whether the card's clock and data pins are right.
-- Whether the display's and the LED's pins are, and whether the colours, the place of the picture and
-  the light are as they should be; whether the card and the display bear each other on the same
-  wires; and whether the button wakes the chip from its sleep.
+- Whether the LED's pins are right.
+- Whether the card and the display bear each other on the same wires when both are busy, and whether the button wakes the
+  chip from its sleep.
 - Whether the chip keeps time between two answers of the time server. If it does not, sign-in codes
   are refused and posts are dated wrongly. `on_a_board.py time` says how far it is off.
 

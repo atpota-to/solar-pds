@@ -87,6 +87,7 @@ pub fn start(settings: Option<&Settings>) {
         }
     };
     let led = get("led") != Some("off");
+    let round = get("turned") == Some("yes");
     if screen == Screen::Off && !led {
         return;
     }
@@ -96,7 +97,7 @@ pub fn start(settings: Option<&Settings>) {
     IS_THERE.store(true, Ordering::Relaxed);
     // Not eight of these were ever used: `trials.py face` says how much is left.
     thread(32 * 1024, move || {
-        let screen = match board::face_start(screen != Screen::Off) {
+        let screen = match board::face_start(screen != Screen::Off, round) {
             Ok(true) => screen,
             Ok(false) => return IS_THERE.store(false, Ordering::Relaxed), // this board has none
             Err(error) => {

@@ -21,11 +21,18 @@ WIDTH, HEIGHT = 160, 80
 CS, DATA, RESET, LIGHT, LED_CLOCK, LED_DATA, BUTTON = 10, 3, 1, 0, 4, 5, 28
 SCK, MOSI = 6, 2
 LEFT, ABOVE, TURNED = 1, 26, 0xA8
+TURNED_ROUND = 0x68  # the same with the plug to the other side
 MEMORY = (162, 132)  # its columns and rows, so turned
 
 NAMES = {0x01: "SWRESET", 0x10: "SLPIN", 0x11: "SLPOUT", 0x21: "INVON", 0x28: "DISPOFF",
          0x29: "DISPON", 0x2A: "CASET", 0x2B: "RASET", 0x2C: "RAMWR", 0x36: "MADCTL",
          0x3A: "COLMOD"}
+
+
+def round_(picture):
+    """The same picture upside down."""
+    pixels = struct.unpack(f">{WIDTH * HEIGHT}H", picture)
+    return struct.pack(f">{WIDTH * HEIGHT}H", *reversed(pixels))
 
 
 def png(path, picture, size=4):
@@ -291,18 +298,21 @@ class Display:
     def look(self, now):
         """Keeps what a person would see, if it is another than before."""
         if self.is_lit() and not (self.awake and self.displays and self.inverted
-                                  and self.turned == TURNED and self.format == 5):
+                                  and self.turned in (TURNED, TURNED_ROUND)
+                                  and self.format == 5):
             self.wrong.append(f"{now:.3f} s: it is lit and shows nothing, or not as it should")
         picture = self.picture()
         if (self.seen[-1][1] if self.seen else None) != picture:
             self.seen.append((now, picture))
 
     def picture(self):
-        """What is on the glass, as the drawing makes it, or nothing if it is dark."""
+        """What is on the glass, as the drawing makes it, or nothing if it is dark. It is seen from
+        the side that is usual, so if the display was turned round, the last pixel comes first."""
         if not self.is_lit():
             return None
         rows = (2 * ((ABOVE + y) * MEMORY[0] + LEFT) for y in range(HEIGHT))
-        return b"".join(self.memory[at:at + 2 * WIDTH] for at in rows)
+        glass = b"".join(self.memory[at:at + 2 * WIDTH] for at in rows)
+        return round_(glass) if self.turned == TURNED_ROUND else glass
 
     def until(self, wanted, patience=30):
         """Waits for a picture, or for the dark if it is `None`. Whether it came."""

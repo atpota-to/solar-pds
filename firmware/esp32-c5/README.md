@@ -3,8 +3,8 @@
 # Solar PDS on an ESP32-C5
 
 A second version of Solar PDS, for a microcontroller without Linux. It has run in
-Espressif's emulator and never on a board. What works, what does not and what was measured
-is in [docs/esp32-c5.md](../../docs/esp32-c5.md).
+Espressif's emulator, and one board has started it and come as far as `awake`. What works,
+what does not and what was measured is in [docs/esp32-c5.md](../../docs/esp32-c5.md).
 
 | | |
 | --- | --- |

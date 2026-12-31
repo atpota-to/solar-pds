@@ -1919,6 +1919,7 @@ class Scene:
                                  "password": run.PASSWORD, "time": int(time.time()),
                                  "watch": "yes", **settings})
         self.begun = begun
+        self.round = (settings or {}).get("turned") == "yes"
         # What may be seen without being waited for: the steps of the start.
         self.looks = {drawn("waking", "", step) for step in
                       ("starting", "looking for Wi-Fi", "asking the time", "opening the store")}
@@ -1946,6 +1947,7 @@ class Scene:
             self.wrong += check_card(self.card, stopped=True)
         for count, (_, picture) in enumerate(self.screen.seen):
             if picture:
+                picture = display.round_(picture) if self.round else picture
                 if picture not in self.looks:
                     self.wrong.append(f"picture {count} is none that was to be seen")
                 display.png(os.path.join(WORK, "face", f"{self.name}-{count:02}.png"), picture)
@@ -1954,7 +1956,8 @@ class Scene:
         """Whether this comes to be on the screen. Nothing is for the dark."""
         picture = drawn(*look) if look else None
         self.looks.add(picture)
-        if not self.screen.until(picture, patience):
+        if not self.screen.until(
+                display.round_(picture) if picture and self.round else picture, patience):
             self.wrong.append(f"{when}: it does not show {look or 'nothing'}")
 
     def lit_for(self, when, least, most):
@@ -2029,7 +2032,8 @@ def face(rounds):
         return short("sleep")
 
     def on():
-        settings = {"screen": "on", "led": "off", "quiet": 40}
+        # The other way up too, which nothing else here depends on.
+        settings = {"screen": "on", "led": "off", "quiet": 40, "turned": "yes"}
         with Scene("on", 18101, settings, "writes are open") as scene:
             scene.shows("at the start", "awake", name, "awake")
             scene.shows("after a quiet while", "asleep", name, "napping")
@@ -2044,7 +2048,9 @@ def face(rounds):
                 scene.wrong.append("the LED was lit, and is to be off")
             if len([1 for _, one in scene.screen.seen if not one]) > 0:
                 scene.wrong.append("it was dark in between")
-            print("face: with the screen on:", *lows(scene.board.said()))
+            if scene.screen.turned != display.TURNED_ROUND:
+                scene.wrong.append("the display was not turned")
+            print("face: with the screen on, and turned:", *lows(scene.board.said()))
         return scene.wrong
 
     def off():

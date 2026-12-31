@@ -45,6 +45,9 @@
 // So that the picture is upright with the plug to one side, and red is red: rows and columns
 // change places, the rows run backwards, and blue comes before red.
 #define TURNED 0xa8
+// The same with the plug to the other side: rows and columns both run the other way. The display's
+// memory is as much wider than the glass at one edge as at the other, so the place stays.
+#define TURNED_ROUND (TURNED ^ 0xc0)
 #define HERTZ (20 * 1000 * 1000)
 // So many rows go at once: 2,560 bytes, for which the card waits about a thousandth of a second.
 #define ROWS 8
@@ -143,7 +146,6 @@ static const struct {
     {0xc5, 1, {0x0e}},
     {INVON, 0, {}},
     {COLMOD, 1, {0x05}}, // 16 bits a pixel
-    {MADCTL, 1, {TURNED}},
     {0xe0, 16, {0x02, 0x1c, 0x07, 0x12, 0x37, 0x32, 0x29, 0x2d,
                 0x29, 0x25, 0x2b, 0x39, 0x00, 0x01, 0x03, 0x10}},
     {0xe1, 16, {0x03, 0x1d, 0x07, 0x06, 0x2e, 0x2c, 0x29, 0x2d,
@@ -156,8 +158,9 @@ static void rest(uint32_t ms)
     vTaskDelay(pdMS_TO_TICKS(ms));
 }
 
-static esp_err_t start_panel(void)
+static esp_err_t start_panel(bool round)
 {
+    const uint8_t turned = round ? TURNED_ROUND : TURNED;
     const spi_device_interface_config_t as = {
         .mode = 0,
         .clock_speed_hz = HERTZ,
@@ -184,6 +187,7 @@ static esp_err_t start_panel(void)
         ESP_RETURN_ON_ERROR(tell(beginning[n].command, beginning[n].with, beginning[n].count), TAG,
                             "setting it up");
     }
+    ESP_RETURN_ON_ERROR(tell(MADCTL, &turned, 1), TAG, "turning it");
     rest(10);
     awake = true;
     return ESP_OK;
@@ -222,12 +226,12 @@ static esp_err_t start_button(void)
     return ESP_OK;
 }
 
-esp_err_t solarpds_face_start(bool screen)
+esp_err_t solarpds_face_start(bool screen, bool round)
 {
     static StaticSemaphore_t place;
     happened = xSemaphoreCreateBinaryStatic(&place); // which cannot fail
     if (screen) {
-        ESP_RETURN_ON_ERROR(start_panel(), TAG, "the display");
+        ESP_RETURN_ON_ERROR(start_panel(round), TAG, "the display");
         ESP_RETURN_ON_ERROR(start_button(), TAG, "the button");
     }
     return ESP_OK;
@@ -298,7 +302,7 @@ uint32_t solarpds_wait(uint32_t ms)
 
 void solarpds_display_quiet(void) {}
 void solarpds_led(bool on) {}
-esp_err_t solarpds_face_start(bool screen)
+esp_err_t solarpds_face_start(bool screen, bool round)
 {
     return ESP_ERR_NOT_SUPPORTED;
 }

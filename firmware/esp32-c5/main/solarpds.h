@@ -95,9 +95,9 @@ bool solarpds_began_anew(void);
 //
 // The first has the display take nothing that goes to the card, and puts it and the LED out.
 void solarpds_display_quiet(void);
-// Gets ready to wait, and if `screen` starts the display and the button. The card has to have been
-// started, since the display is on the same wires.
-esp_err_t solarpds_face_start(bool screen);
+// Gets ready to wait, and if `screen` starts the display and the button. If `round`, pictures are
+// shown the other way up. The card has to have been started, since the display is on the same wires.
+esp_err_t solarpds_face_start(bool screen, bool round);
 // Has the display show this: 160 pixels by 80, two bytes each. It is lit from then on, until the
 // other one puts it out and to sleep.
 esp_err_t solarpds_screen_show(const uint8_t *picture);
