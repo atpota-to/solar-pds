@@ -10,7 +10,8 @@
 > reached it over the internet. All else is from Espressif's emulator, which says whether
 > the code is right and nothing about power, real speed or what a real card does. There it serves an account: it learns the time, answers over
 > Wi-Fi, takes posts and images, lets an app sign in with OAuth, asks other servers over
-> TLS, and is asked by a relay. The store comes to the same CIDs and commits as on x86-64,
+> TLS, and is asked by a relay. It also makes [a first account by
+> itself](#a-first-account), which no board has done yet. The store comes to the same CIDs and commits as on x86-64,
 > and has come through every stop in the middle of a write that was tried. What to do with
 > a real board is under [trying it on a board](#trying-it-on-a-board).
 
@@ -35,7 +36,8 @@ Each finding below is marked with how it is known:
 ```
 firmware/esp32-c5/run.py            # sets up, builds and boots
 firmware/esp32-c5/trials.py         # the card's file system, the store on it, what kills do to
-                                    # both, the server, a wrong clock, a damaged store, card.py
+                                    # both, the server, a wrong clock, a damaged store, a first
+                                    # account, card.py
 firmware/esp32-c5/card.py           # moves a store to a card and back
 firmware/esp32-c5/on_a_board.py     # tries a real board
 ```
@@ -50,7 +52,7 @@ nobody.
 The folder is a workspace of its own. Nothing in the root workspace depends on it, and the
 usual build and tests do not see it. CI does not build it.
 
-`trials.py live` builds a second firmware, in `build/tests-only`, which also trusts the
+For `live`, `clock` and `first` `trials.py` builds a second firmware, in `build/tests-only`, which also trusts the
 certificate authority of the repository's tests. Its key is in the repository for all to
 use, so that one must never go on a board. `build/firmware.bin` does not have it.
 
@@ -422,7 +424,7 @@ and how full the battery is:
 | yawns | `winding down` |
 | eyes closed, `z z` | `asleep` |
 | grins, with sparks | `posted!`, with the handle of whoever has posted |
-| worried | what is wrong: `no card`, `the card cannot be read`, `no settings on the card` or what is wrong with them, `no Wi-Fi`, `the clock is not known`, `no store on the card`, `the store cannot be read`, or `no writes:` and why |
+| worried | what is wrong: `no card`, `the card cannot be read`, `no settings on the card` or what is wrong with them, `no Wi-Fi`, `the clock is not known`, `no store on the card`, `the store cannot be read`, or `no writes:` and why; and what is in the way of [a first account](#a-first-account) |
 
 The handle is the one of the owner of the box, or of the first account if there is no owner. A long
 one is written smaller, over up to six lines, or four beside a battery, and cut if that is not enough. An account without a
@@ -507,23 +509,24 @@ With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | 4,133,616 bytes, 50% of the 8,323,072 there is room for |
+| program in flash | 4,177,920 bytes, 50% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |
-| at the start | 221,579 | 126,976 | 6,949,968 |
-| with Wi-Fi connected | 139,159 | 63,488 | 6,879,580 |
-| with the store open | 129,655 | 63,488 | 6,688,396 |
+| at the start | 221,619 | 126,976 | 6,950,036 |
+| with Wi-Fi connected | 139,199 | 63,488 | 6,879,648 |
+| with the store open | 129,823 | 63,488 | 6,685,332 |
 
 | the least that was ever free, in bytes | on the chip | outside |
 | --- | --- | --- |
 | the store's trial, without Wi-Fi and without the screen | 144,384 | 4,423,068 |
-| reading, one request at a time | 54,028 | 5,519,460 |
-| reading, 10 connections and 2 firehose readers | 50,764 | 4,088,620 |
-| reading, after 400 connections in quick succession | 50,764 | 3,102,500 |
-| writing with an app password | 45,732 | 4,854,312 |
-| after an app has signed in with OAuth, with TLS to its back end | 45,732 | 4,728,980 |
-| posts, timelines, exports and pages from seven connections at once | 41,328 | 3,808,912 |
+| reading, one request at a time | 53,600 | 5,519,488 |
+| reading, 10 connections and 2 firehose readers | 50,804 | 4,096,564 |
+| reading, after 400 connections in quick succession | 50,804 | 3,105,880 |
+| making [a first account](#a-first-account), with TLS to its own name and to the directory | 43,556 | 4,885,900 |
+| writing with an app password | 45,792 | 4,854,240 |
+| after an app has signed in with OAuth, with TLS to its back end | 45,792 | 4,729,044 |
+| posts, timelines, exports and pages from seven connections at once | 39,804 | 3,874,552 |
 
 These include the 64 KB on the chip that ESP-IDF is told to keep for the radio and for
 what the card's hardware reads into, and which the program's ordinary memory does not come
@@ -531,8 +534,8 @@ from. The outside RAM of the third row is mostly stacks waiting to be given back
 
 The screen has its part in that. It takes about 4 KB on the chip all the time, of which 2.5 are the
 strip that goes to the display, and 49 KB outside for two threads. While it looks at the store it
-takes more: the least that was free on the chip after one post was 47,464 bytes with `screen = on`,
-and 58,296 with the screen and the LED off, when none of it is started (run). It makes the program
+takes more: the least that was free on the chip after one post was 47,548 bytes with `screen = on`,
+and 58,272 with the screen and the LED off, when none of it is started (run). It makes the program
 about 25 KB larger.
 
 A real radio in a busy place may take more of the chip's memory than the emulator's does.
@@ -547,6 +550,9 @@ as fast as the rest, which the real one is not.
 The board has no command line, and its button only lights the screen. What `solarpds` does on Linux
 is done on a computer, with the card in it, and everyday things are done on the server's own
 pages. The computer needs `solarpds` from this repository, and Python.
+
+A new account needs none of that: the board can [make its first one itself](#a-first-account).
+For an account that is there already, or for more than one:
 
 ```sh
 solarpds create-account store.db …       # or move-in, as in moving.md
@@ -612,7 +618,8 @@ places, so do not use that card any more.
 | see who is signed in, sign an app out, make and revoke app passwords, download the posts | in a browser, at the server's `/account` |
 | a new password, another handle, the birth date, sign-in codes, the account off and on | in a browser, at [`/account/settings`](oauth.md#settings). |
 | see the machine, its memory and everybody's last write | in a browser, at `/box`, for the owner of the box: the first account in the store, or the one that `solarpds owner` names |
-| make an account, bring one here, delete one, the first password or one for whoever lost theirs, another key, `renew` | with the card in a computer |
+| make the first account | [by the board itself](#a-first-account), or with the card in a computer |
+| make another, bring one here, delete one, the first password of those or one for whoever lost theirs, another key, `renew` | with the card in a computer |
 | move an account to another server that fetches it by itself | not tried; with the card in a computer and `solarpds serve` there it is as in [moving.md](moving.md) |
 | receive an account from another Solar PDS with `move-out` | the same |
 | another Wi-Fi network | `card.py set`, with the card in a computer |
@@ -636,6 +643,7 @@ this has been tried with a card.
 | `job` | `serve`, which it is if nothing is said |
 | `ssid`, `password` | the Wi-Fi network, with WPA2 or WPA3 |
 | `hostname` | the server's public name, without `https://` |
+| `new_account` | the handle of the account that the board makes [by itself](#a-first-account), if the store never had one |
 | `relays` | relays that are asked to read it, with spaces between; nobody is asked if it is not there |
 | `services` | other services that apps may be passed on to, as `did#service=https://…` |
 | `time_server` | `pool.ntp.org` if it is not there |
@@ -666,6 +674,82 @@ is. If it goes away later, the board joins again by itself. The board asks for a
 the name `solarpds`, which most routers show. Give it a fixed one there, for the machine that
 passes requests on.
 
+## a first account
+
+Nobody needs `solarpds` for this, and no board has done it yet: all that is said here was seen in the
+emulator, with a PLC directory of its own (run). Put one file on a card with FAT32, `solarpds.txt`, with
+any editor for plain text:
+
+```
+ssid = the name of your Wi-Fi
+password = its password
+hostname = pds.example.com
+new_account = pds.example.com
+relays = bsky.network
+```
+
+`hostname` has to lead to the board by then, with HTTPS: see [who can see what](#who-can-see-what).
+`new_account` is the handle. The server's own name is the one that needs nothing else. Another name of
+yours will do too, and needs a DNS record afterwards. There must be no `solar.db` on the card.
+
+The board makes an empty store, serves, and opens writes. Then the screen says where it is, under
+the handle:
+
+| the screen | what the board does |
+| --- | --- |
+| `checking names` | asks for `hostname` over HTTPS and sees that the answer is its own; then sees that the handle leads to nobody, by DNS and by HTTPS, as other servers would |
+| `making keys` | once the directory has answered, makes the keys and writes `account-keys.txt`, which has what is the owner's. The rest of them and the signed operation go into the store |
+| `publishing` | sends the operation to the directory, and reads back what it has |
+| `account made: its password is on the card` | nothing more: the account is there, with its password, and is the one that may open `/box`. The words stay until the board is unplugged |
+
+If something is in the way, the sun is worried and the screen says what it is, such as
+`pds.example.com does not lead here yet`, `alice.example.com is somebody's already` or `the
+directory does not answer`. The log says more. The board goes on serving and tries again every minute,
+or after ten if the directory has refused. A relay is asked about a minute after the account is there.
+
+Once the directory has taken the operation the DID is public, for good: the account can be switched off or
+deleted here, and its DID stays in the directory. So nothing is sent before the names are right.
+
+Then unplug the board, put the card in a computer and **move `account-keys.txt` off the card**, to a
+place that only you can open. It has:
+
+- the password, which signs you in at `/account` and wherever an app sends you to the server;
+- the recovery key, which stands above the server's key in the DID. With it the account can be
+  [had back](moving.md#my-board-died) when the card is gone, and what somebody else did to the
+  DID can be undone for 72 hours. Nobody has another copy, the board neither.
+  `solarpds recover --key` takes the file as it is;
+- the DID, and the DNS record that is still to be made if the handle is not `hostname`.
+
+The log has neither the password nor the key. Until the file is moved whoever has the card has all of that, and each start has the screen say `move account-keys.txt off
+the card` for 20 seconds. Afterwards they still have the keys that the board signs with, and may be able to
+read the deleted file.
+
+**If the power goes meanwhile**, start the board again with the same settings. The file is on the card
+before the operation can be sent, and the operation is in the store before that too. So the next start
+asks the directory about the DID that was begun, and finishes that one. If the account was just done and the
+screen had no time to say so, the next start only says to move the file. `trials.py first` has cut off or
+killed the emulator at 74 moments in the making of 60 accounts, 13 of them when the DID was
+public and had no account yet. After that each had one DID in the directory, its keys in the store and in
+the file, and a password that let somebody in (run). The same trial has a relay read a first post, has
+everything in the way that is named above, and has an account back with `solarpds recover` and nothing but
+the file.
+
+**Never a second one.** The line can stay in the settings. The board does nothing for it if the store has
+an account or ever had one, whatever the line says and whatever handle the account has by then. Leave it in
+at least until the account is made, and `hostname` as it was: a DID that was begun names that server, and
+the board says so and waits if the setting has changed.
+
+What can go wrong with it:
+
+- **The board has to reach its own public name.** It asks for it as anybody would. With a tunnel that
+  goes out to the internet and comes back. Some home routers do not let a machine inside reach their own
+  public address, and with a port opened on one of those the board would wait for ever (estimated).
+- If nobody can say whose a handle is, since its host does not answer programs, the board takes
+  it the third time, and says so in the log.
+- A file `account-keys.txt` that is there from another account is never written over. The screen
+  says to move it off the card.
+- The clock has to be right, and writes open, as for any post.
+
 ## what else is known
 
 | finding | how |
@@ -694,6 +778,8 @@ included. So can anyone who can listen on the network between the two. How to se
 in [trying-it.md](trying-it.md), with the board's address where that has `127.0.0.1:583`.
 
 Whoever takes the card out has the accounts' signing keys. Nothing on it is encrypted.
+After a board has made [its first account](#a-first-account) the recovery key and the password are on it as
+well, until `account-keys.txt` is moved away.
 The name and password of the Wi-Fi network are on it as well, in `solarpds.txt`. A card that
 `take` has emptied still has the store in the folder `taken` until the next `put`. A `put` that
 stops half way clears away what it had copied, unless the card or the computer is gone by then: a
@@ -890,6 +976,8 @@ Not seen on a board yet: the LED, the button, the current that it draws, `turned
 - Whether the LED's pins are right.
 - Whether the card and the display bear each other on the same wires when both are busy, and whether the button wakes the
   chip from its sleep.
+- Whether it makes an account there: with the real directory, with its own random numbers, and with its
+  public name asked from inside a home network.
 - Whether the chip keeps time between two answers of the time server. If it does not, sign-in codes
   are refused and posts are dated wrongly. `on_a_board.py time` says how far it is off.
 
