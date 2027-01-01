@@ -1603,7 +1603,9 @@ class Newcomer:
         """Whether the line is in the settings. They have to be all of the old ones or all of the new
         ones, wherever the power went."""
         with finished(self.card):
-            text = (text_of(self.card, "solarpds.txt") or b"").decode().rstrip("\n")
+            text = (text_of(self.card, "solarpds.txt") or b"").decode()
+        # `run.tell` fills the file up with empty ones.
+        text = "\n".join(line for line in text.splitlines() if line)
         lines = [f"{name} = {value}" for name, value in self.told.items()]
         line = f"new_account = {self.told.get('new_account')}"
         if text == "\n".join(lines):
@@ -1822,8 +1824,9 @@ def first_with_an_old_card():
 
 def first_with_a_phone():
     """A card that says nothing but who is to have an account. A phone gives the network and the
-    server's name. Then somebody holds the button while the account is made, twice, and has the board
-    start again from the phone each time."""
+    server's name. Then somebody holds the button while the account is made, three times, and has the
+    board start again from the phone each time: before it is begun, when the directory was just sent
+    it, and when the board asks whether it has it."""
     new, wrong, secret = Newcomer("erin", 18114), [], "phonetest"
     new.leads_to(new.port)
     given = ("ssid", "password", "hostname")
@@ -1849,7 +1852,8 @@ def first_with_a_phone():
         said = phone.press("done", name=run.SSID, password=run.PASSWORD, hostname=new.hostname)
         expect(f"the phone is told {said} {phone.page[-500:]}", "starts again" in phone.page)
         new.told |= {name: {**new.settings, "password": run.PASSWORD}[name] for name in given}
-        for turn, words in enumerate(("^the new account: making keys", "^going on with "), 1):
+        moments = "^the new account: making keys", "^the new account: publishing", "^going on with "
+        for turn, words in enumerate(moments, 1):
             # It has to be down for five seconds. So that is done before it serves, and what the
             # directory is asked takes four.
             says("^wifi: joining ", turn)
@@ -1876,7 +1880,7 @@ def first_with_a_phone():
     # For the setup and after it, each time, and no more.
     starts = [what for what in wrong if what.startswith("rst:0xc (SW_CPU)")]
     wrong = [what for what in wrong if what not in starts]
-    expect(f"it started again {len(starts)} times", len(starts) == 5)
+    expect(f"it started again {len(starts)} times", len(starts) == 7)
     return wrong + new.wrong(posts)
 
 

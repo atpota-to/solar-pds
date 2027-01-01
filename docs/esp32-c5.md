@@ -915,7 +915,8 @@ begins with `solar.db`, and none of the other things [named below](#which-card-g
 
 A phone can say a part of it. If the file names no network, [the setup](#the-setup-with-a-phone) opens by
 itself and asks for one, and for `hostname` too if that is not there. Who is to have an account it does not
-ask, so the line `new_account` has to be on the card before.
+ask, so the line `new_account` has to be on the card before. The phone can give the name of the server
+once: if it was wrong, it takes a computer to put it right.
 
 The board makes an empty store, serves, and opens writes. Then the screen says where it is, under
 the handle:
@@ -1005,7 +1006,8 @@ and nothing but the file. It has names that lead elsewhere, a handle that is som
 loses its answer or refuses. It changes the handle and deletes the file before the operation is sent, and
 puts a card into the board that has only a folder `taken`, only a log or only the keys of an earlier store.
 A phone gives the network and the server's name to a card that has neither, and then the button is held
-twice while the account is made.
+three times while the account is made: before it is begun, as it is sent, and as the board asks whether the
+directory has it.
 A clock that is ahead has been tried on a computer only, and so has a cut at each question to the directory
 and each step (x86-64).
 
