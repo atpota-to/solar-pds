@@ -101,9 +101,9 @@ void solarpds_wifi_no_use(void);
 void solarpds_wifi_leave(void);
 // The board's address. Whether it has one.
 bool solarpds_wifi_address(uint8_t ip[4]);
-// Opens an access point of the board's own, at 192.168.4.1, in place of being in a network. For
+// Opens an access point of the board's own, at this address, in place of being in a network. For
 // good, until the chip starts again.
-int solarpds_wifi_open(const char *ssid, const char *password);
+int solarpds_wifi_open(const char *ssid, const char *password, const uint8_t ip[4]);
 // Whether somebody is in it who knew the password.
 bool solarpds_wifi_has_guest(void);
 void solarpds_heap(struct solarpds_heap *on_chip, struct solarpds_heap *outside);
@@ -125,9 +125,9 @@ enum solarpds_start { POWER, ANEW, SETUP, SETUP_SHUT, ANEW_AND_SHUT, AFTER_SETUP
 enum solarpds_start solarpds_started_for(void);
 // Starts the chip again since something is wrong, after a while and not while the button is down.
 void solarpds_restart(void);
-// Starts it again at once, for this. What is being written to the card is finished first. The button
-// must not be down: on this chip it is also the one that says, while the chip starts, that it is to
-// wait for another program.
+// Starts it again at once, for this. What is being written to the card is finished first, and then it
+// waits until the button is up: on this chip that is also the one that says, while the chip starts,
+// that it is to wait for another program.
 void solarpds_restart_for(enum solarpds_start what);
 
 // The T-Dongle's display and coloured LED: `display.c`. For a board that has neither, these do

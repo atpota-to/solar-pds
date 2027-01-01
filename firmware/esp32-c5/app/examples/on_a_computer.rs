@@ -2,7 +2,7 @@
 //!
 //!     on_a_computer files DIR | all DIR | steps DIR COUNT | left DIR
 //!     | advance DIR STEP
-//!     | face MOOD NAME WORDS [PERCENT] | join NAME PASSWORD ADDRESS | open ADDRESS
+//!     | face MOOD NAME WORDS [PERCENT] | join NAME PASSWORD LINE LINE | open ADDRESS
 //!
 //! Those of the last line write what the screen shows to where the output goes, as the display gets
 //! it: `trials.py face` makes PNGs of such. The last two are for the setup.
@@ -77,7 +77,7 @@ fn main() {
         ["advance", dir, to] => trial::advance(dir, to.parse().unwrap_or(0)),
         ["face", mood, name, words] => face(mood, name, words, None),
         ["face", mood, name, words, battery] => face(mood, name, words, Some(battery)),
-        ["join", name, password, address] => code::join(name, password, address)
+        ["join", name, password, last, line] => code::join(name, password, (last, line))
             .ok_or("that is too long for a code".into())
             .and_then(|picture| show(&picture)),
         ["open", address] => code::open(address)

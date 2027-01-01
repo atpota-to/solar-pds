@@ -1,5 +1,6 @@
-//! Changes the networks in `solarpds.txt`, and nothing else that is there. It is given and gives
-//! back the whole text, so that a computer can try it: `on_a_computer.rs`.
+//! Changes the networks in `solarpds.txt`, and the server's name if that is asked for, and nothing
+//! else that is there. It is given and gives back the whole text, so that a computer can try it:
+//! `on_a_computer.rs`.
 
 use crate::settings::{MARK, Settings, setting};
 use crate::which::{self, MOST, Network};
@@ -8,6 +9,9 @@ use std::io::{self, Write};
 /// What a board's first file begins with, if it had none.
 const FIRST: &str = "# What this board is told. All there is to say: docs/esp32-c5.md, \"living without a \
                      command line\".\n";
+
+/// What the setting with the server's name is called.
+const HOSTNAME: &str = "hostname";
 
 /// Whether this can stand in the file as the name of a network or its password: on one line, and
 /// with nothing at its ends that whoever reads the file leaves off.
@@ -18,11 +22,15 @@ pub fn can_be_written(value: &str) -> bool {
             .contains(|sign: char| sign.is_control() || matches!(sign, '\u{2028}' | '\u{2029}'))
 }
 
-/// The text of the file with these networks in it, in this order, and no others. `None` is for no
-/// file. Comments, other settings and the way that lines end stay. The lines of a network stay where
-/// they are if there are as many, a password that was lacking comes after the name, and what else is
-/// new after the last of them.
-pub fn with(text: Option<&str>, networks: &[Network]) -> Result<String, String> {
+/// The text of the file with these networks in it, in this order, and no others, and with this name
+/// of the server if one is given. `None` is for no file. Comments, other settings and the way that
+/// lines end stay. The lines of a network stay where they are if there are as many, a password that
+/// was lacking comes after the name, and what else is new after the last of them.
+pub fn with(
+    text: Option<&str>,
+    networks: &[Network],
+    hostname: Option<&str>,
+) -> Result<String, String> {
     let text = text.unwrap_or(FIRST);
     let before = Settings::parse(text)?;
     if networks.len() > MOST
@@ -30,7 +38,10 @@ pub fn with(text: Option<&str>, networks: &[Network]) -> Result<String, String> 
     {
         return Err("these networks cannot be written down".into());
     }
-    let wanted: Vec<(String, Option<&str>)> = (0..MOST)
+    if hostname.is_some_and(|name| !can_be_written(name)) {
+        return Err("the server's name cannot be written down".into());
+    }
+    let mut wanted: Vec<(String, Option<&str>)> = (0..MOST)
         .flat_map(|number| {
             let ((ssid, password), one) = (which::lines(number), networks.get(number));
             [
@@ -39,6 +50,8 @@ pub fn with(text: Option<&str>, networks: &[Network]) -> Result<String, String> 
             ]
         })
         .collect();
+    // After those of the networks, of which each has two.
+    wanted.extend(hostname.map(|name| (HOSTNAME.to_owned(), Some(name))));
 
     let (mark, rest) = match text.strip_prefix(MARK) {
         Some(rest) => (&text[..MARK.len_utf8()], rest),
@@ -74,7 +87,7 @@ pub fn with(text: Option<&str>, networks: &[Network]) -> Result<String, String> 
                 out.push_str(&format!("{name} = {new}{ends}"));
             }
             if at % 2 == 0
-                && !has[at + 1]
+                && has.get(at + 1) == Some(&false)
                 && let (name, Some(new)) = &wanted[at + 1]
             {
                 is_there[at + 1] = true;
@@ -101,6 +114,7 @@ pub fn with(text: Option<&str>, networks: &[Network]) -> Result<String, String> 
             .all(|(one, other)| one.name == other.name && one.password == other.password);
     if !as_wanted
         || !(wrong.is_empty() || networks.is_empty())
+        || hostname.is_some_and(|name| after.get(HOSTNAME) != Some(name))
         || before.without(is_one) != after.without(is_one)
     {
         return Err("the file would not say what it is to say".into());
@@ -137,7 +151,7 @@ mod tests {
     fn only_what_is_new_changes() {
         let is = |networks: &[(&str, &str)], text: &str| {
             let all: Vec<_> = networks.iter().map(|(a, b)| network(a, b)).collect();
-            assert_eq!(with(Some(FILE), &all).unwrap(), text);
+            assert_eq!(with(Some(FILE), &all, None).unwrap(), text);
         };
         let (home, phone) = (("Home", "old secret"), ("Phone", "phone secret"));
         is(&[home, phone], FILE);
@@ -169,7 +183,7 @@ mod tests {
     #[test]
     fn files_as_people_leave_them() {
         let one = [network("Home", "a secret")];
-        let of = |text: &str| with(Some(text), &one).unwrap();
+        let of = |text: &str| with(Some(text), &one, None).unwrap();
         assert_eq!(of(""), "ssid = Home\npassword = a secret\n");
         assert_eq!(
             of("led = off"),
@@ -189,9 +203,9 @@ mod tests {
             "password = a secret\nssid = Home"
         );
         assert_eq!(of("ssid = Home"), "ssid = Home\npassword = a secret");
-        let first = with(None, &one).unwrap();
+        let first = with(None, &one, None).unwrap();
         assert!(first.starts_with("# ") && first.ends_with("\nssid = Home\npassword = a secret\n"));
-        assert!(with(Some("ssid Home\n"), &one).is_err());
+        assert!(with(Some("ssid Home\n"), &one, None).is_err());
     }
 
     #[test]
@@ -209,13 +223,34 @@ mod tests {
             ("a name that is longer than 32 bytes", "a secret"),
         ] {
             let all = [network(name, password)];
-            assert!(with(Some(FILE), &all).is_err(), "{name:?} {password:?}");
+            assert!(
+                with(Some(FILE), &all, None).is_err(),
+                "{name:?} {password:?}"
+            );
         }
         let six: Vec<_> = (0..6)
             .map(|n| network(&n.to_string(), "a secret"))
             .collect();
-        assert!(with(Some(FILE), &six).is_err());
-        assert!(with(Some(FILE), &six[1..]).is_ok());
+        assert!(with(Some(FILE), &six, None).is_err());
+        assert!(with(Some(FILE), &six[1..], None).is_ok());
+    }
+
+    #[test]
+    fn the_servers_name() {
+        let one = [network("Home", "a secret")];
+        let home = "ssid = Home\npassword = a secret\n";
+        let of = |text: &str| with(Some(text), &one, Some("pds.example.com")).unwrap();
+        assert_eq!(of(""), format!("{home}hostname = pds.example.com\n"));
+        // A file as `card.py` begins one, and one that was put right a minute ago.
+        for was in ["hostname =", "hostname = pds.example.con"] {
+            assert_eq!(
+                of(&format!("{was}\nled = off\n{home}")),
+                format!("hostname = pds.example.com\nled = off\n{home}")
+            );
+        }
+        for odd in ["", " a", "a\nssid = evil"] {
+            assert!(with(Some(home), &one, Some(odd)).is_err(), "{odd:?}");
+        }
     }
 
     /// Ends the writing after each of its steps. What a real cut leaves of the card's folders is

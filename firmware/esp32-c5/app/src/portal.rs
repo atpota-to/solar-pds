@@ -1,5 +1,5 @@
-//! The setup: for ten minutes the board has a network of its own, with one page on which a phone
-//! says which networks the board is to join. What is on the page, and what its buttons do, is in
+//! The setup: for a while the board has a network of its own, with one page on which a phone says
+//! which networks the board is to join. What is on the page, and what its buttons do, is in
 //! `setup.rs`; here is what carries it out.
 //!
 //! It is a start of the chip by itself. The store is not opened, and no server runs: who is in this
@@ -10,11 +10,11 @@
 use crate::board::{self, Start};
 use crate::face::{self, Look, Mood, Picture};
 use crate::settings::Settings;
-use crate::setup::{self, ADDRESS, Answer, Setup};
+use crate::setup::{self, Answer, Setup};
 use crate::{code, report, rewrite, which};
 use solarpds_http::{Body, Head, Length};
 use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -22,14 +22,18 @@ use std::time::{Duration, Instant};
 /// What the board's network is called. With a longer name the code for it would be too large.
 const NAME: &str = "Solar";
 
-/// For how long it is open.
+/// For how long it is open after the page was last used, and how many times as long in all.
 const OPEN: Duration = Duration::from_secs(600);
+const IN_ALL: u32 = 6;
+
+/// For how long the first code has each of the two things below it.
+const TURN: u64 = 5;
 
 /// How long a phone has to send the next piece of a request, and all of it.
 const PIECE: Duration = Duration::from_secs(5);
 const WHOLE: Duration = Duration::from_secs(10);
 
-/// How long the head of a request can be, and what follows it. The page sends a third of that.
+/// How long the head of a request can be, and what follows it. The page sends half of that.
 const HEAD: usize = 8 * 1024;
 const BODY: usize = 2 * 1024;
 
@@ -75,9 +79,6 @@ pub fn open(path: &str, settings: Option<&Settings>) {
         }
     };
     show(&sun(Mood::Waking, "starting again"));
-    while board::button_is_down() {
-        std::thread::sleep(Duration::from_millis(100));
-    }
     board::restart_for(next);
 }
 
@@ -99,9 +100,10 @@ fn show(picture: &Picture) {
 /// Runs it, and says for what the chip is to start then.
 fn run(path: &str, settings: Option<&Settings>) -> Result<Start, String> {
     let number = |name| settings.map_or(Ok(None), |settings| settings.number(name));
-    // These three are for a test: a password that it knows, how many seconds it is open, and after
-    // how many sectors that it writes the card stops.
+    // These four are for a test: a password and an address that it knows, how many seconds it is
+    // open, and after how many sectors that it writes the card stops.
     let given = settings.and_then(|settings| settings.get("setup_password"));
+    let given_address = settings.and_then(|settings| settings.get("setup_address"));
     let open = number("setup_for")?.map_or(OPEN, |seconds| Duration::from_secs(seconds.into()));
     let cut = number("cut_from_setup")?;
 
@@ -110,11 +112,15 @@ fn run(path: &str, settings: Option<&Settings>) -> Result<Start, String> {
     let seen = board::wifi_look();
     let seen = seen.iter().filter(|one| one.fits);
     // Not sooner: only once the radio runs is what the chip gives for random known to be that.
-    let random: [u8; 25] = solarpds_store::random().map_err(|error| error.to_string())?;
-    let mut nine = [0; 9];
-    nine.copy_from_slice(&random[..9]);
-    let password = given.map_or_else(|| setup::password(nine), str::to_owned);
-    let token = random[9..]
+    let password = match given {
+        Some(password) => password.to_owned(),
+        None => setup::password(random()?),
+    };
+    let address = match given_address {
+        Some(address) => address.parse().map_err(|_| "`setup_address` is none")?,
+        None => setup::address(random()?),
+    };
+    let token = random::<16>()?
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
@@ -125,55 +131,81 @@ fn run(path: &str, settings: Option<&Settings>) -> Result<Start, String> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
     };
-    let state = Setup::new(text, seen.map(|one| one.name().to_vec()), token);
+    let state = Setup::new(text, seen.map(|one| one.name().to_vec()), address, token);
     let state = Arc::new(Mutex::new(state));
 
-    let address = ADDRESS.to_string();
+    let at = address.to_string();
     let long = "the password is too long for a code";
-    let join = code::join(NAME, &password, &address).ok_or(long)?;
-    let page = code::open(&address).ok_or(long)?;
-    board::wifi_open(NAME, &password)?;
+    // Those of the first code take turns: where to go if the phone does not by itself, and how to
+    // end this.
+    let pictures = [
+        code::join(NAME, &password, ("then open", &at)).ok_or(long)?,
+        code::join(NAME, &password, code::STOPS).ok_or(long)?,
+        code::open(&at).ok_or(long)?,
+    ];
+    board::wifi_open(NAME, &password, address)?;
     let names = UdpSocket::bind("0.0.0.0:53").map_err(|error| format!("port 53: {error}"))?;
     let pages = TcpListener::bind("0.0.0.0:80").map_err(|error| format!("port 80: {error}"))?;
-    thread(8, move || answer_names(&names))?;
+    thread(8, move || answer_names(&names, address))?;
     let (for_pages, path) = (state.clone(), path.to_owned());
     let put = move |text: &str| {
         if let Some(sectors) = cut {
             board::cut_after(sectors, None);
         }
-        rewrite::put(&path, text).map_err(|error| error.to_string())
+        rewrite::put(&path, text).inspect_err(|error| println!("SETUP: {path}: {error}"))
     };
     thread(8, move || take_all(&pages, &for_pages, Arc::new(put)))?;
     println!(
-        "SETUP: open for {} s as {NAME:?}, with the password that is on the screen",
+        "SETUP: open for {} s as {NAME:?} at {address}, with the password that is on the screen",
         open.as_secs()
     );
     report("with the setup open");
 
-    let (begun, mut had_guest) = (Instant::now(), None);
+    let (begun, mut shown) = (Instant::now(), None);
+    let (mut used, mut uses) = (begun, 0);
     loop {
-        if lock(&state).is_done {
+        let (is_done, now) = {
+            let state = lock(&state);
+            (state.is_done, state.uses)
+        };
+        if now != uses {
+            (used, uses) = (Instant::now(), now);
+        }
+        if is_done {
             // The phone is to get the answer that says so.
             std::thread::sleep(Duration::from_secs(2));
             report("as the setup ends");
             println!("SETUP: done");
             return Ok(Start::AfterSetup);
         }
-        let left = open.saturating_sub(begun.elapsed());
+        let left = (open.saturating_sub(used.elapsed()))
+            .min((open * IN_ALL).saturating_sub(begun.elapsed()));
         if left.is_zero() {
             println!("SETUP: shut, since its time is over");
+            show(&sun(Mood::Waking, "the time is over"));
+            std::thread::sleep(Duration::from_secs(5));
             return Ok(Start::SetupShut);
         }
-        let has_guest = board::wifi_has_guest();
-        if had_guest != Some(has_guest) {
-            show(if has_guest { &page } else { &join });
-            had_guest = Some(has_guest);
+        let which = if board::wifi_has_guest() {
+            2
+        } else {
+            usize::from(begun.elapsed().as_secs() / TURN % 2 == 1)
+        };
+        if shown != Some(which)
+            && let Some(picture) = pictures.get(which)
+        {
+            show(picture);
+            shown = Some(which);
         }
         if board::wait(Some(left.min(Duration::from_secs(1)))) & board::BUTTON != 0 {
             println!("SETUP: shut by the button");
             return Ok(Start::SetupShut);
         }
     }
+}
+
+fn random<const N: usize>() -> Result<[u8; N], String> {
+    solarpds_store::random().map_err(|error| error.to_string())
 }
 
 fn lock(state: &Mutex<Setup>) -> std::sync::MutexGuard<'_, Setup> {
@@ -189,12 +221,13 @@ fn thread(kib: usize, act: impl FnOnce() + Send + 'static) -> Result<(), String>
 }
 
 /// Answers whoever asks for the address of a name.
-fn answer_names(socket: &UdpSocket) {
+fn answer_names(socket: &UdpSocket, address: Ipv4Addr) {
     let mut question = [0; 512];
     loop {
         match socket.recv_from(&mut question) {
             Ok((long, who)) => {
-                if let Some(answer) = question.get(..long).and_then(setup::named) {
+                let question = question.get(..long).unwrap_or_default();
+                if let Some(answer) = setup::named(question, address) {
                     // If it does not arrive the phone asks again.
                     let _ = socket.send_to(&answer, who);
                 }
@@ -205,7 +238,7 @@ fn answer_names(socket: &UdpSocket) {
 }
 
 /// Writes the file.
-type Put = dyn Fn(&str) -> Result<(), String> + Send + Sync;
+type Put = dyn Fn(&str) -> std::io::Result<()> + Send + Sync;
 
 /// Has each connection answered in a thread of its own.
 fn take_all(pages: &TcpListener, state: &Arc<Mutex<Setup>>, put: Arc<Put>) {
@@ -279,7 +312,7 @@ fn answer(mut guest: TcpStream, state: &Mutex<Setup>, put: &Put) -> std::io::Res
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
     ];
-    headers.extend(answer.to.map(|to| ("location", to)));
+    headers.extend(answer.to.as_deref().map(|to| ("location", to)));
     let mut out = Vec::new();
     solarpds_http::write_head(
         &mut out,

@@ -111,7 +111,11 @@ unsafe extern "C" {
     fn solarpds_wifi_no_use();
     fn solarpds_wifi_leave();
     fn solarpds_wifi_address(ip: *mut [u8; 4]) -> bool;
-    fn solarpds_wifi_open(ssid: *const c_char, password: *const c_char) -> c_int;
+    fn solarpds_wifi_open(
+        ssid: *const c_char,
+        password: *const c_char,
+        ip: *const [u8; 4],
+    ) -> c_int;
     fn solarpds_wifi_has_guest() -> bool;
     fn solarpds_heap(on_chip: *mut Heap, outside: *mut Heap);
     fn solarpds_stack_left() -> u32;
@@ -200,14 +204,14 @@ pub fn log_for(who: Who) {
     unsafe { solarpds_files_log_for(who as c_int) }
 }
 
-/// Starts the chip again since something is wrong, after ten seconds and not while the button is
+/// Starts the chip again since something is wrong, after some seconds and not while the button is
 /// down.
 pub fn restart() {
     // SAFETY: it takes nothing. What is being written to the card is finished first.
     unsafe { solarpds_restart() }
 }
 
-/// Starts the chip again at once, for this. The button must not be down.
+/// Starts the chip again at once, for this, or as soon as the button is up.
 pub fn restart_for(what: Start) {
     // SAFETY: it takes one of the numbers that the C side has names for, in the same order.
     unsafe { solarpds_restart_for(what as c_int) }
@@ -392,14 +396,15 @@ pub fn address() -> Option<Ipv4Addr> {
     unsafe { solarpds_wifi_address(&mut ip) }.then(|| Ipv4Addr::from(ip))
 }
 
-/// Opens a network of the board's own, at 192.168.4.1, until the chip starts again. The radio has
-/// to have been started, and the board be in no network.
-pub fn wifi_open(ssid: &str, password: &str) -> Result<(), String> {
+/// Opens a network of the board's own, in which it has this address, until the chip starts again. The
+/// radio has to have been started, and the board be in no network.
+pub fn wifi_open(ssid: &str, password: &str, address: Ipv4Addr) -> Result<(), String> {
     let zero = |_| "a zero in the network's name or password";
     let ssid = CString::new(ssid).map_err(zero)?;
     let password = CString::new(password).map_err(zero)?;
-    // SAFETY: both strings end in a zero and outlive the call.
-    match unsafe { solarpds_wifi_open(ssid.as_ptr(), password.as_ptr()) } {
+    let ip = address.octets();
+    // SAFETY: both strings end in a zero, and they and the address outlive the call.
+    match unsafe { solarpds_wifi_open(ssid.as_ptr(), password.as_ptr(), &raw const ip) } {
         0 => Ok(()),
         error => Err(format!("opening a network: ESP-IDF's error {error:#x}")),
     }

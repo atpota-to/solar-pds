@@ -181,22 +181,36 @@ bool solarpds_wifi_address(uint8_t ip[4])
     return state && (xEventGroupGetBits(state) & HAS_ADDRESS);
 }
 
-int solarpds_wifi_open(const char *ssid, const char *password)
+int solarpds_wifi_open(const char *ssid, const char *password, const uint8_t ip[4])
 {
+    // Phones that know WPA3 take that, and the others get in with WPA2. Those may say how they
+    // protect what they say of the connection itself, and need not.
     wifi_config_t config = { .ap = {
         .ssid_len = strlen(ssid),
         .channel = 1, // of 2.4 GHz, which every phone has
-        .max_connection = 2,
-        .authmode = WIFI_AUTH_WPA2_PSK,
+        .max_connection = 6,
+        .authmode = WIFI_AUTH_WPA2_WPA3_PSK,
+        .sae_pwe_h2e = WPA3_SAE_PWE_BOTH,
+        .pmf_cfg.capable = true,
     } };
     ESP_RETURN_ON_FALSE(strlen(ssid) <= sizeof config.ap.ssid
                             && strlen(password) < sizeof config.ap.password,
                         ESP_ERR_INVALID_ARG, TAG, "the name or password is too long");
     memcpy(config.ap.ssid, ssid, strlen(ssid));
     memcpy(config.ap.password, password, strlen(password));
-    ESP_RETURN_ON_FALSE(esp_netif_create_default_wifi_ap(), ESP_FAIL, TAG, "access point");
+    // What `esp_netif_create_default_wifi_ap` does, with another address than 192.168.4.1.
+    esp_netif_ip_info_t at = { .netmask.addr = ESP_IP4TOADDR(255, 255, 255, 0) };
+    memcpy(&at.ip.addr, ip, 4);
+    at.gw = at.ip;
+    esp_netif_inherent_config_t as = ESP_NETIF_INHERENT_DEFAULT_WIFI_AP();
+    as.ip_info = &at;
+    ESP_RETURN_ON_FALSE(esp_netif_create_wifi(WIFI_IF_AP, &as), ESP_FAIL, TAG, "access point");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_default_wifi_ap_handlers(), TAG, "its events");
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_AP), TAG, "mode");
-    return esp_wifi_set_config(WIFI_IF_AP, &config);
+    ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_AP, &config), TAG, "access point");
+    // A phone that went away without a word is in the list for so many seconds after its last one.
+    // A phone that sleeps in between has to be able to stay.
+    return esp_wifi_set_inactive_time(WIFI_IF_AP, 120);
 }
 
 bool solarpds_wifi_has_guest(void)

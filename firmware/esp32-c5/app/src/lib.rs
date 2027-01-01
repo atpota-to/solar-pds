@@ -91,7 +91,7 @@ fn run() -> Result<(), String> {
                 password: settings.need("new_password")?.to_owned(),
             };
             let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
-            let text = rewrite::with(Some(&text), &[new])?;
+            let text = rewrite::with(Some(&text), &[new], None)?;
             cut(&settings, "cut_from_first_write")?;
             rewrite::put(&path, &text).map_err(|error| error.to_string())
         }

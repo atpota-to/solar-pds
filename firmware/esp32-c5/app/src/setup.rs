@@ -6,10 +6,16 @@ use crate::rewrite;
 use crate::settings::Settings;
 use crate::which::{self, MOST, Network};
 use solarpds_http::{Request, single};
+use std::io::{self, ErrorKind};
 use std::net::Ipv4Addr;
 
-/// The board's address in its own network.
-pub const ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
+/// The board's address in its own network: another one each time, out of two random bytes. At an
+/// address that others have too, such as 192.168.4.1, a phone may show a page that it has kept from
+/// somebody else's network. This one is never longer than twelve signs, which the screen has room
+/// for.
+pub fn address(random: [u8; 2]) -> Ipv4Addr {
+    Ipv4Addr::new(10, 16 + random[0] % 224, random[1], 1)
+}
 
 /// An answer to a request.
 #[derive(Debug, PartialEq, Eq)]
@@ -17,13 +23,10 @@ pub struct Answer {
     /// Its status.
     pub status: u16,
     /// Where to go instead, if anywhere.
-    pub to: Option<&'static str>,
+    pub to: Option<String>,
     /// What is shown, in HTML.
     pub page: String,
 }
-
-/// Where the page is, from everywhere.
-const PAGE: &str = "http://192.168.4.1/";
 
 /// How the setup stands.
 pub struct Setup {
@@ -34,26 +37,60 @@ pub struct Setup {
     wrong: Vec<String>,
     /// Whether the file is such that it must not be changed.
     is_closed: bool,
+    /// The server's name, if the file had none when this began and a server is to run: then the
+    /// page asks for it.
+    hostname: Option<String>,
     /// The names that were seen, the strongest first.
     seen: Vec<String>,
+    /// Where the page is.
+    address: Ipv4Addr,
     /// What each button of the page brings along, which no other site can know.
     token: String,
-    /// What came of the last one.
-    says: String,
+    /// How often the networks were changed, which a page says of itself: an older one has another
+    /// list.
+    changes: u32,
+    /// How often the page was asked for or used.
+    pub uses: u32,
     /// Whether somebody is done.
     pub is_done: bool,
 }
+
+/// What somebody chose or typed, which stays in the page until it was taken.
+#[derive(Default)]
+struct Typed {
+    name: String,
+    other: String,
+    password: String,
+    hostname: String,
+}
+
+/// A part of the page that something can be wrong with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Name,
+    Other,
+    Password,
+    Hostname,
+    None,
+}
+
+/// What came of a button: what there is to say, and about what if it was refused.
+type Came = Result<String, (Part, String)>;
 
 impl Setup {
     /// `text` is what the file has, or nothing if there is none, or why it cannot be read.
     pub fn new(
         text: Result<Option<String>, String>,
         seen: impl Iterator<Item = Vec<u8>>,
+        address: Ipv4Addr,
         token: String,
     ) -> Setup {
         let mut names: Vec<String> = Vec::new();
         for name in seen.filter_map(|name| String::from_utf8(name).ok()) {
-            if rewrite::can_be_written(&name) && !names.contains(&name) {
+            if rewrite::can_be_written(&name)
+                && !name.contains(is_unseen_sign)
+                && !names.contains(&name)
+            {
                 names.push(name);
             }
         }
@@ -62,9 +99,12 @@ impl Setup {
             networks: Vec::new(),
             wrong: Vec::new(),
             is_closed: false,
+            hostname: None,
             seen: names,
+            address,
             token,
-            says: String::new(),
+            changes: 0,
+            uses: 0,
             is_done: false,
         };
         let settings = text.and_then(|text| {
@@ -81,6 +121,9 @@ impl Setup {
                     .iter()
                     .filter(|what| !what.ends_with("do not say `ssid`"));
                 setup.wrong = wrong.map(|what| format!("Passed over: {what}")).collect();
+                let lacks = settings.get("hostname").is_none()
+                    && settings.get("job").is_none_or(|job| job == "serve");
+                setup.hostname = lacks.then(String::new);
             }
             Err(error) => {
                 setup.wrong.push(format!(
@@ -97,146 +140,213 @@ impl Setup {
         &mut self,
         asked: &Request<'_>,
         body: &[u8],
-        put: impl FnOnce(&str) -> Result<(), String>,
+        put: impl FnOnce(&str) -> io::Result<()>,
     ) -> Answer {
         // A phone that looks whether there is internet asks for something of its maker's, and gets
         // here since all names lead here. So does a site whose name somebody has lead here later.
         let host = asked.header("host").unwrap_or_default();
-        if host.strip_suffix(":80").unwrap_or(host) != ADDRESS.to_string() {
-            return elsewhere();
+        if host.strip_suffix(":80").unwrap_or(host) != self.address.to_string() {
+            return self.elsewhere();
         }
+        let shown = |page| Answer {
+            status: 200,
+            to: None,
+            page,
+        };
         match (asked.method, asked.path) {
-            ("GET" | "HEAD", "/") => Answer {
-                status: 200,
-                to: None,
-                page: self.page(),
-            },
-            ("POST", "/") => match self.act(body, put) {
-                Ok(says) => {
-                    self.says = says;
-                    if self.is_done {
-                        return Answer {
-                            status: 200,
-                            to: None,
-                            page: page(
-                                "<h1>The board starts again</h1><p>This network is gone in \
-                                        a moment. The screen says which one the board joins.</p>",
-                            ),
-                        };
-                    }
-                    elsewhere()
-                }
-                Err(says) => {
-                    self.says = says;
-                    elsewhere()
-                }
-            },
+            ("GET" | "HEAD", "/") => {
+                self.uses += 1;
+                shown(self.page(&Typed::default(), None))
+            }
+            ("POST", "/") => {
+                let Some(fields) = Fields::read(body).filter(|one| one.token == self.token) else {
+                    return self.elsewhere();
+                };
+                self.uses += 1;
+                let mut typed = fields.typed;
+                let came = self.act(&fields.does, fields.changes, &mut typed, put);
+                shown(if self.is_done {
+                    done()
+                } else {
+                    self.page(&typed, Some(&came))
+                })
+            }
             _ => Answer {
                 status: 404,
                 to: None,
-                page: page("<p>There is nothing here.</p>"),
+                page: page(TITLE, "<p>There is nothing here.</p>"),
             },
         }
     }
 
-    /// Does what a button of the page is for, and says what came of it.
+    /// Does what a button of the page is for, and says what came of it. What was typed is taken out
+    /// of `typed` if it was of use.
     fn act(
         &mut self,
-        body: &[u8],
-        put: impl FnOnce(&str) -> Result<(), String>,
-    ) -> Result<String, String> {
-        let body = std::str::from_utf8(body).map_err(|_| "That was not understood.")?;
-        let field = |name| {
-            let value = single(body, name).map_err(|_| "That was not understood.")?;
-            Ok::<_, String>(value.unwrap_or_default().into_owned())
-        };
-        if field("token")? != self.token {
-            return Err("That was from an older page. Nothing was done: try again.".into());
-        }
-        let does = field("do")?;
-        if does == "done" {
-            self.is_done = true;
-            return Ok(String::new());
-        }
+        does: &str,
+        changes: Option<u32>,
+        typed: &mut Typed,
+        put: impl FnOnce(&str) -> io::Result<()>,
+    ) -> Came {
+        let nothing = |says: &str| (Part::None, says.to_owned());
+        let is_done = does == "done";
         if self.is_closed {
-            return Err("Nothing was changed.".into());
+            self.is_done = is_done;
+            return Err(nothing("The file cannot be changed here."));
         }
         let mut networks: Vec<(String, String)> = (self.networks.iter())
             .map(|one| (one.name.clone(), one.password.clone()))
             .collect();
-        // Which one it is about, if it still is where it was when the page was made.
-        let which = field("n")?.parse().ok().filter(|n: &usize| {
-            let name = networks.get(*n).map(|(name, _)| name);
-            name.is_some() && name == field("is").ok().as_ref()
-        });
-        let says = match (does.as_str(), which) {
-            ("add", _) => {
-                let typed = field("other")?;
-                let name = match typed.trim() {
-                    "" => field("name")?,
-                    typed => typed.to_owned(),
-                };
-                let password = field("password")?;
-                check(&name, &password)?;
-                match networks.iter().position(|(one, _)| *one == name) {
-                    Some(n) => {
-                        networks[n].1 = password;
-                        format!("{name} has another password now.")
-                    }
-                    None if networks.len() == MOST => {
-                        return Err(format!("The board can know {MOST}. Remove one first."));
-                    }
-                    None => {
-                        networks.push((name.clone(), password));
-                        format!("{name} was added.")
-                    }
+        let mut hostname = None;
+        let says = if is_done || does == "add" {
+            let mut says = Vec::new();
+            if !is_done || typed.has_network() {
+                says.push(typed.network(&mut networks)?);
+            }
+            if let Some(is) = &self.hostname
+                && typed.hostname.trim() != is
+            {
+                let name = typed.hostname()?;
+                says.push(format!("The server's name is {name} now."));
+                hostname = Some(name);
+            }
+            says.join(" ")
+        } else {
+            let gone = || nothing("The list was another one by then. This is how it is now.");
+            let (does, n) = does.split_once('-').ok_or_else(gone)?;
+            let n: usize = n.parse().map_err(|_| gone())?;
+            if changes != Some(self.changes) || n >= networks.len() {
+                return Err(gone());
+            }
+            let name = networks[n].0.clone();
+            match does {
+                "up" if n > 0 => {
+                    networks.swap(n - 1, n);
+                    format!("{name} is tried earlier now.")
                 }
+                "down" if n + 1 < networks.len() => {
+                    networks.swap(n, n + 1);
+                    format!("{name} is tried later now.")
+                }
+                "remove" => {
+                    networks.remove(n);
+                    format!("{name} was removed.")
+                }
+                _ => return Err(gone()),
             }
-            ("up", Some(n)) if n > 0 => {
-                networks.swap(n - 1, n);
-                format!("{} is tried earlier now.", networks[n - 1].0)
-            }
-            ("down", Some(n)) if n + 1 < networks.len() => {
-                networks.swap(n, n + 1);
-                format!("{} is tried later now.", networks[n + 1].0)
-            }
-            ("remove", Some(n)) => format!("{} was removed.", networks.remove(n).0),
-            _ => return Err("Nothing was changed: the list was another one by then.".into()),
         };
-        let networks: Vec<Network> = (networks.into_iter())
-            .map(|(name, password)| Network { name, password })
-            .collect();
-        let text = rewrite::with(self.text.as_deref(), &networks)
-            .and_then(|text| put(&text).map(|()| text))
-            .map_err(|error| format!("Nothing was changed: {error}."))?;
-        (self.text, self.networks) = (Some(text), networks);
-        self.wrong.clear();
+        let is_as_it_was = hostname.is_none()
+            && networks.len() == self.networks.len()
+            && (networks.iter().zip(&self.networks))
+                .all(|(new, old)| new.0 == old.name && new.1 == old.password);
+        if !is_as_it_was {
+            let networks: Vec<Network> = (networks.into_iter())
+                .map(|(name, password)| Network { name, password })
+                .collect();
+            let text = rewrite::with(self.text.as_deref(), &networks, hostname.as_deref())
+                .map_err(|error| (Part::None, format!("{error}.")))?;
+            put(&text).map_err(|error| nothing(of_the_card(error.kind())))?;
+            (self.text, self.networks) = (Some(text), networks);
+            self.changes += 1;
+            self.wrong.clear();
+            if hostname.is_some() {
+                self.hostname = hostname;
+            }
+        }
+        if is_done || does == "add" {
+            *typed = Typed::default();
+        }
+        if is_done {
+            if self.networks.is_empty() {
+                let says = "The board knows no network yet, so it has nothing to start with. Add one \
+                            first.";
+                return Err((Part::Name, says.into()));
+            }
+            if self.hostname.as_ref().is_some_and(String::is_empty) {
+                let says = "The board cannot start without the server's name. If you do not know it \
+                            yet, press the button on the board to end this: the networks are kept.";
+                return Err((Part::Hostname, says.into()));
+            }
+            self.is_done = true;
+        }
         Ok(says)
     }
 
-    /// The page as it is now. It has the names of the networks, and none of their passwords.
-    fn page(&self) -> String {
-        let mut out = String::from("<h1>Wi-Fi for this board</h1>");
-        if !self.says.is_empty() {
-            out += &format!("<p class=says role=status>{}</p>", plain(&self.says));
+    /// The page as it is now, with what was typed and what came of it. It has the names of the
+    /// networks, and none of the passwords that the board knows.
+    fn page(&self, typed: &Typed, came: Option<&Came>) -> String {
+        let (about, says) = match came {
+            None => (Part::None, String::new()),
+            Some(Ok(says)) => (Part::None, says.clone()),
+            // There is no list if nothing was seen.
+            Some(Err((Part::Name, says))) if self.seen.is_empty() => {
+                (Part::Other, format!("Not done: {says}"))
+            }
+            Some(Err((about, says))) => (*about, format!("Not done: {says}")),
+        };
+        let mut out = format!("<h1>{TITLE}</h1>");
+        if !says.is_empty() {
+            // Whoever has the page read to them hears this first: it has the focus, and is in the
+            // title.
+            out += &format!(
+                "<p class=says id=says tabindex=-1 autofocus>{}</p>",
+                plain(&says)
+            );
         }
         for what in &self.wrong {
             out += &format!("<p class=says>{}.</p>", plain(what));
         }
-        let token = format!("<input type=hidden name=token value=\"{}\">", self.token);
-        let form = format!("<form method=post action=\"/\" autocomplete=off>{token}");
-        out += "<h2>What it knows</h2>";
-        if self.networks.is_empty() {
-            out += "<p>No network yet.</p>";
-        } else {
-            out += "<p>It tries them from the top.</p><ol>";
+        out += &format!(
+            "<form method=post action=\"/\" autocomplete=off>\
+             <input type=hidden name=token value=\"{}\">\
+             <input type=hidden name=changes value={}>",
+            self.token, self.changes
+        );
+        // What goes with a field that was refused.
+        let bad = |part| match about == part {
+            true => " aria-invalid=true aria-describedby=says",
+            false => "",
+        };
+        let as_typed = "autocapitalize=none autocorrect=off spellcheck=false";
+        if !self.is_closed {
+            out += "<h2>Add a network, or give one a new password</h2>";
+            if self.seen.is_empty() {
+                out += "<p>The board saw none that it could join.</p>";
+            } else {
+                out += &format!(
+                    "<label>What the board saw <select name=name{}>\
+                     <option value=\"\">Choose one</option>",
+                    bad(Part::Name)
+                );
+                for name in &self.seen {
+                    let chosen = if *name == typed.name { " selected" } else { "" };
+                    let name = plain(name);
+                    out += &format!("<option value=\"{name}\"{chosen}>{name}</option>");
+                }
+                out += "</select></label>";
+            }
+            out += &format!(
+                "<label>Or another name, as the router has it <input name=other maxlength=32 \
+                 value=\"{}\" {as_typed}{}></label>\
+                 <label>Its password <input name=password minlength=8 maxlength=64 value=\"{}\" \
+                 {as_typed}{}></label><button name=do value=add>Add</button>\
+                 <p>It needs WPA2 or WPA3 and a password. One that also asks for a user's name cannot \
+                 be joined.</p>",
+                plain(&typed.other),
+                bad(Part::Other),
+                plain(&typed.password),
+                bad(Part::Password),
+            );
         }
+        out += "<h2>What it knows</h2>";
+        out += if self.networks.is_empty() {
+            "<p>No network yet.</p>"
+        } else {
+            "<p>It tries them from the top. They are on the card already.</p><ol>"
+        };
         for (n, one) in self.networks.iter().enumerate() {
             let name = plain(&one.name);
-            out += &format!(
-                "<li><b>{name}</b>{form}<input type=hidden name=n value={n}>\
-                 <input type=hidden name=is value=\"{name}\">"
-            );
+            out += &format!("<li><b>{name}</b><br>");
             for (does, word, is_there) in [
                 ("up", "Up", n > 0),
                 ("down", "Down", n + 1 < self.networks.len()),
@@ -244,92 +354,205 @@ impl Setup {
             ] {
                 let off = if is_there { "" } else { " disabled" };
                 out += &format!(
-                    "<button name=do value={does} aria-label=\"{word}: {name}\"{off}>{word}</button>"
+                    "<button name=do value={does}-{n} formnovalidate \
+                     aria-label=\"{word}: {name}\"{off}>{word}</button>"
                 );
             }
-            out += "</form></li>";
+            out += "</li>";
         }
         if !self.networks.is_empty() {
             out += "</ol>";
         }
-        if !self.is_closed {
-            out += &format!("<h2>Add one, or give one a new password</h2>{form}");
-            if self.seen.is_empty() {
-                out += "<p>The board saw none that it could join.</p>";
-            } else {
-                out += "<label>What the board saw <select name=name>";
-                for name in &self.seen {
-                    out += &format!("<option>{}</option>", plain(name));
-                }
-                out += "</select></label>";
-            }
-            let as_typed = "autocapitalize=none autocorrect=off spellcheck=false";
+        if let Some(hostname) = &self.hostname {
+            let is = [&typed.hostname, hostname];
+            let is = is.into_iter().find(|name| !name.is_empty());
             out += &format!(
-                "<label>Or another name, as the router has it <input name=other maxlength=32 \
-                 {as_typed}></label><label>Its password <input name=password required minlength=8 \
-                 maxlength=64 {as_typed}></label><button name=do value=add>Add</button></form>\
-                 <p>It needs WPA2 or WPA3 and a password. One that also asks for a user's name cannot \
-                 be joined.</p>"
+                "<h2>The server's name</h2><p>The name under which the world asks for this server, \
+                 such as pds.example.com. Whatever passes requests on to the board answers to it. \
+                 Each account on the board says that it lives there, so take one that you will keep.\
+                 </p><label>Its name, without https:// <input name=hostname maxlength=253 \
+                 inputmode=url value=\"{}\" {as_typed}{}></label>",
+                plain(is.map_or("", String::as_str)),
+                bad(Part::Hostname),
             );
         }
-        out += &format!(
-            "<h2>Done?</h2><p>What is above is on the card already.</p>{form}\
-             <button name=do value=done>Start the board</button></form>"
-        );
-        page(&out)
+        out += "<h2>Done?</h2><p>What you typed above is kept as well.</p>\
+                <button name=do value=done>Start the board</button></form>\
+                <p>This closes ten minutes after you last used it, and after an hour in any case. \
+                Then the board starts by itself, with what is on the card.</p>";
+        let title = match says.is_empty() {
+            true => TITLE.to_owned(),
+            false => format!("{says} {TITLE}"),
+        };
+        page(&title, &out)
+    }
+
+    /// Sends whoever asked to the page. Apple's devices want something to be shown with it.
+    fn elsewhere(&self) -> Answer {
+        let to = format!("http://{}/", self.address);
+        Answer {
+            status: 303,
+            page: page(TITLE, &format!("<p><a href=\"{to}\">{TITLE}</a></p>")),
+            to: Some(to),
+        }
     }
 }
 
-/// What is wrong with a network that somebody wants, if anything.
-fn check(name: &str, password: &str) -> Result<(), String> {
-    let why = if name.is_empty() {
-        "Which network? It needs a name."
-    } else if name.len() > 32 {
-        "No network has a name that long: it is 32 bytes at most."
-    } else if !rewrite::can_be_written(name) {
-        "That name cannot be written down here."
-    } else if password.trim() != password {
-        "That password begins or ends with a space, which solarpds.txt cannot have. Did the keyboard \
-         add it?"
-    } else if !which::is_password(password) {
-        "That password is too short or too long: it is 8 to 63 signs."
-    } else if !rewrite::can_be_written(password) {
-        "That password has a sign that cannot be written down here."
-    } else {
-        return Ok(());
-    };
-    Err(why.into())
-}
+impl Typed {
+    /// Whether there is anything about a network.
+    fn has_network(&self) -> bool {
+        !(self.name.is_empty() && self.other.trim().is_empty() && self.password.is_empty())
+    }
 
-/// Sends whoever asked to the page. Apple's devices want something to be shown with it.
-fn elsewhere() -> Answer {
-    Answer {
-        status: 303,
-        to: Some(PAGE),
-        page: page(&format!(
-            "<p><a href=\"{PAGE}\">Wi-Fi for this board</a></p>"
-        )),
+    /// Puts the network that was typed among the others, and says what came of it.
+    fn network(&mut self, networks: &mut Vec<(String, String)>) -> Came {
+        let other = self.other.trim();
+        let (part, name) = match other {
+            "" => (Part::Name, self.name.clone()),
+            other => (Part::Other, other.to_owned()),
+        };
+        if name.is_empty() {
+            return Err((part, "Which network? Choose one, or type its name.".into()));
+        }
+        if name.len() > 32 {
+            let why = "No network has a name that long: it is 32 bytes at most.";
+            return Err((part, why.into()));
+        }
+        if !rewrite::can_be_written(&name) {
+            return Err((part, "That name cannot be written down here.".into()));
+        }
+        let password = &mut self.password;
+        let why = if password.is_empty() {
+            "the board needs its password"
+        } else if password.trim() != password {
+            *password = password.trim().to_owned();
+            "the password began or ended with a space, which solarpds.txt cannot have. Did the \
+             keyboard add it? It is gone now: press the button again if that is right"
+        } else if !which::is_password(password) {
+            "the password is too short or too long: it is 8 to 63 signs"
+        } else if !rewrite::can_be_written(password) {
+            "the password has a sign that cannot be written down here"
+        } else {
+            ""
+        };
+        if !why.is_empty() {
+            return Err((Part::Password, format!("{name}: {why}.")));
+        }
+        let password = password.clone();
+        let is_full = networks.len() == MOST;
+        Ok(match networks.iter_mut().find(|(one, _)| *one == name) {
+            Some(one) => {
+                one.1 = password;
+                format!("{name} has another password now.")
+            }
+            None if is_full => {
+                let why = format!("{name}: the board can know {MOST}. Remove one first.");
+                return Err((Part::None, why));
+            }
+            None => {
+                networks.push((name.clone(), password));
+                format!("{name} was added.")
+            }
+        })
+    }
+
+    /// The server's name that was typed, if it is one: as `card.py` has it.
+    fn hostname(&self) -> Result<String, (Part, String)> {
+        let name = self.hostname.trim();
+        let is_sign = |sign: char| sign.is_ascii_alphanumeric() || matches!(sign, '.' | '-');
+        if !name.is_empty() && name.chars().all(is_sign) {
+            return Ok(name.to_owned());
+        }
+        let why = "The server's name is one like pds.example.com, without https:// and with nothing \
+                   after it.";
+        Err((Part::Hostname, why.into()))
     }
 }
 
-/// What is the same in all pages.
-fn page(of: &str) -> String {
-    format!(
-        "<!doctype html><html lang=en><meta charset=utf-8>\
-         <meta name=viewport content=\"width=device-width,initial-scale=1\">\
-         <title>Wi-Fi for this board</title><style>{STYLE}</style>{of}</html>"
+/// What a button sends.
+struct Fields {
+    token: String,
+    does: String,
+    changes: Option<u32>,
+    typed: Typed,
+}
+
+impl Fields {
+    /// None if it is nothing that the page sends.
+    fn read(body: &[u8]) -> Option<Fields> {
+        let body = std::str::from_utf8(body).ok()?;
+        let field = |name| Some(single(body, name).ok()?.unwrap_or_default().into_owned());
+        Some(Fields {
+            token: field("token")?,
+            does: field("do")?,
+            changes: field("changes")?.parse().ok(),
+            typed: Typed {
+                name: field("name")?,
+                other: field("other")?,
+                password: field("password")?,
+                hostname: field("hostname")?,
+            },
+        })
+    }
+}
+
+/// Signs that are not seen, or that have others be read the other way round. A network with one in
+/// its name can look just like another in the list.
+fn is_unseen_sign(sign: char) -> bool {
+    matches!(sign, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+        | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
+/// What to do about a card that did not take the file.
+fn of_the_card(why: ErrorKind) -> &'static str {
+    match why {
+        ErrorKind::ReadOnlyFilesystem => {
+            "The card takes no writes. Try another one, or change solarpds.txt on a computer."
+        }
+        ErrorKind::StorageFull => "The card is full.",
+        _ => "The card did not take it. Try again, and then another card.",
+    }
+}
+
+const TITLE: &str = "Wi-Fi for this board";
+
+/// What is shown at the end.
+fn done() -> String {
+    page(
+        "The board starts again",
+        "<h1>The board starts again</h1><p>Its screen says which network it joins. That can take a \
+         minute. The network that this phone is in now is gone in a moment.</p>\
+         <p>If the screen says <b>wrong password?</b>, hold the button on the board for five seconds, \
+         until it says <b>let go</b>, and come back. The code is a new one then. If the phone says \
+         that the password of Solar is wrong, have it forget Solar first.</p>",
     )
 }
 
-const STYLE: &str = "body{font:1rem/1.5 system-ui,sans-serif;max-width:32rem;margin:0 auto;\
-     padding:1rem;background:#f2f0e9;color:#141414}h1{font-size:1.5rem}h2{font-size:1.15rem;\
-     margin:2rem 0 0}ol{padding-left:1.5rem}li{margin:1rem 0}b{overflow-wrap:anywhere}\
-     label{display:block;margin:1rem 0}input,select{box-sizing:border-box;width:100%;\
-     font:inherit;padding:.6rem;border:1px solid #141414;border-radius:.4rem;background:#fff;\
-     color:inherit}button{font:inherit;padding:.6rem 1rem;margin:.3rem .5rem .3rem 0;\
+/// What is the same in all pages.
+fn page(title: &str, of: &str) -> String {
+    format!(
+        "<!doctype html><html lang=en><meta charset=utf-8>\
+         <meta name=viewport content=\"width=device-width,initial-scale=1\">\
+         <title>{}</title><style>{STYLE}</style>{of}</html>",
+        plain(title)
+    )
+}
+
+/// The colours are those of the server's own pages, `oauth/pages/html.rs`.
+const STYLE: &str = ":root{color-scheme:light dark;--paper:#f2f0e9;--ink:#141414;--line:#141414;\
+     --field:#fff;--bad:#9c1f0c}@media(prefers-color-scheme:dark){:root{--paper:#141412;\
+     --ink:#eceae2;--line:#8c887c;--field:#24231f;--bad:#ffa391}}\
+     body{font:1rem/1.5 system-ui,sans-serif;max-width:32rem;margin:0 auto;\
+     padding:1rem;background:var(--paper);color:var(--ink)}h1{font-size:1.5rem}\
+     h2{font-size:1.15rem;margin:2rem 0 0}ol{padding-left:1.5rem}li{margin:1rem 0}\
+     b{overflow-wrap:anywhere}label{display:block;margin:1rem 0}\
+     input,select{box-sizing:border-box;width:100%;font:inherit;padding:.6rem;\
+     border:1px solid var(--line);border-radius:.4rem;background:var(--field);color:inherit}\
+     [aria-invalid]{border:3px solid var(--bad)}\
+     button{font:inherit;padding:.6rem 1rem;margin:.3rem .5rem .3rem 0;\
      border:1px solid #141414;border-radius:.4rem;background:#ffd21f;color:#141414}\
-     button:disabled{opacity:.4}.says{padding:.6rem 1rem;border-left:.3rem solid #141414;\
-     background:#fff}";
+     button:disabled{opacity:.4}.says{padding:.6rem 1rem;border-left:.3rem solid var(--line);\
+     background:var(--field);overflow-wrap:anywhere}";
 
 /// A text as it can stand in HTML, also between quotes.
 fn plain(text: &str) -> String {
@@ -347,9 +570,9 @@ fn plain(text: &str) -> String {
     out
 }
 
-/// The answer to a question about a name in the DNS: every name has the board's address. So the
+/// The answer to a question about a name in the DNS: every name has this address, the board's. So the
 /// phone asks the board whatever it asks. `None` if it is no question.
-pub fn named(question: &[u8]) -> Option<Vec<u8>> {
+pub fn named(question: &[u8], address: Ipv4Addr) -> Option<Vec<u8>> {
     let (head, rest) = question.split_at_checked(12)?;
     // A question of the usual kind, and one at a time.
     if head[2] & 0xf8 != 0 || head[4..6] != [0, 1] {
@@ -384,7 +607,7 @@ pub fn named(question: &[u8]) -> Option<Vec<u8>> {
         // The name from above, the kind, for how long it holds, which is not at all, and how long
         // the address is.
         out.extend([0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4]);
-        out.extend(ADDRESS.octets());
+        out.extend(address.octets());
     }
     Some(out)
 }
@@ -407,38 +630,61 @@ mod tests {
     const TOKEN: &str = "f00dfeedf00dfeed";
     const FILE: &str = "hostname = pds.example.org\nssid = Home\npassword = old secret\n\
                         ssid2 = <b>\"Phone\"&\npassword2 = phone secret\n";
+    const ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 200, 30, 1);
+
+    fn of(text: Result<Option<&str>, &str>, seen: &[&[u8]]) -> Setup {
+        let text = text.map(|text| text.map(str::to_owned));
+        let seen = seen.iter().map(|name| name.to_vec());
+        Setup::new(text.map_err(str::to_owned), seen, ADDRESS, TOKEN.into())
+    }
 
     fn setup(text: Option<&str>) -> Setup {
-        let seen = ["Home", "Next door", "Home", " odd", "", "<i>"];
-        let seen = (seen.map(|name| name.as_bytes().to_vec()).into_iter())
-            .chain([b"\xff\xfe".to_vec(), b"a\nhostname = x".to_vec()]);
-        Setup::new(Ok(text.map(str::to_owned)), seen, TOKEN.into())
+        let (odd, two, same) = (b"\xff\xfe", b"a\nhostname = x", "Ho\u{200b}me".as_bytes());
+        let seen: [&[u8]; 9] = [
+            b"Home",
+            b"Next door",
+            b"Home",
+            b" odd",
+            b"",
+            b"<i>",
+            odd,
+            two,
+            same,
+        ];
+        of(Ok(text), &seen)
     }
 
     /// What is asked, as it comes from the phone, and what was written to the card by it.
     fn ask(setup: &mut Setup, head: &str, body: &str) -> (Answer, Option<String>) {
-        let head = format!("{head}\r\ncontent-length: {}\r\n\r\n", body.len());
-        let (asked, _) = solarpds_http::parse(head.as_bytes(), 8192)
-            .unwrap()
-            .unwrap();
         let mut written = None;
-        let answer = setup.answer(&asked, body.as_bytes(), |text| {
+        let answer = with(setup, head, body, |text| {
             written = Some(text.to_owned());
             Ok(())
         });
         (answer, written)
     }
 
-    const HERE: &str = "HTTP/1.1\r\nhost: 192.168.4.1";
+    fn with(
+        setup: &mut Setup,
+        head: &str,
+        body: &str,
+        put: impl FnOnce(&str) -> io::Result<()>,
+    ) -> Answer {
+        let head = format!("{head}\r\ncontent-length: {}\r\n\r\n", body.len());
+        let (asked, _) = solarpds_http::parse(head.as_bytes(), 8192)
+            .unwrap()
+            .unwrap();
+        setup.answer(&asked, body.as_bytes(), put)
+    }
 
-    fn press(setup: &mut Setup, body: &str) -> Option<String> {
-        let (answer, written) = ask(
-            setup,
-            &format!("POST / {HERE}"),
-            &format!("token={TOKEN}&{body}"),
-        );
-        assert_eq!((answer.status, answer.to), (303, Some(PAGE)), "{body}");
-        written
+    const HERE: &str = "HTTP/1.1\r\nhost: 10.200.30.1";
+
+    /// Presses a button of the page that there is now: what the page is then, and what was written.
+    fn press(setup: &mut Setup, body: &str) -> (String, Option<String>) {
+        let body = format!("token={TOKEN}&changes={}&{body}", setup.changes);
+        let (answer, written) = ask(setup, &format!("POST / {HERE}"), &body);
+        assert_eq!((answer.status, answer.to), (200, None), "{body}");
+        (answer.page, written)
     }
 
     fn look(setup: &mut Setup) -> String {
@@ -453,11 +699,20 @@ mod tests {
         let page = look(&mut setup);
         assert!(page.contains("<b>Home</b>"));
         assert!(page.contains("<b>&lt;b&gt;&quot;Phone&quot;&amp;</b>"));
-        assert!(page.contains("<option>Home</option><option>Next door</option><option>&lt;i&gt;"));
-        assert_eq!(page.matches("<option>").count(), 3);
-        assert!(!page.contains("secret"), "{page}");
+        // Nothing is chosen before somebody does, and what looks like another name is not there.
+        assert!(page.contains(
+            "<option value=\"\">Choose one</option><option value=\"Home\">Home</option>\
+             <option value=\"Next door\">Next door</option><option value=\"&lt;i&gt;\">"
+        ));
+        assert_eq!(page.matches("<option ").count(), 4);
+        assert!(
+            !page.contains("secret") && !page.contains("name=hostname"),
+            "{page}"
+        );
+        // All of it is one form, or what was typed in one would be lost with the button of another.
+        assert_eq!(page.matches("<form ").count(), 1);
         for says in ["No network yet", "saw none"] {
-            assert!(look(&mut Setup::new(Ok(None), [].into_iter(), TOKEN.into())).contains(says));
+            assert!(look(&mut of(Ok(None), &[])).contains(says));
         }
     }
 
@@ -485,7 +740,7 @@ mod tests {
                 "Home has another password now.",
             ),
             (
-                "do=remove&n=1&is=%3Cb%3E%22Phone%22%26",
+                "do=remove-1",
                 "ssid2 = <b>\"Phone\"&\npassword2 = phone secret\nssid3 = Next door\npassword3 = a \
                  =+#\u{e9} secret\nssid4 = Hidden\npassword4 = 12345678\n",
                 "ssid2 = Next door\npassword2 = a =+#\u{e9} secret\nssid3 = Hidden\n\
@@ -493,7 +748,7 @@ mod tests {
                 "&lt;b&gt;&quot;Phone&quot;&amp; was removed.",
             ),
             (
-                "do=up&n=2&is=Hidden",
+                "do=up-2",
                 "ssid2 = Next door\npassword2 = a =+#\u{e9} secret\nssid3 = Hidden\n\
                  password3 = 12345678\n",
                 "ssid2 = Hidden\npassword2 = 12345678\nssid3 = Next door\n\
@@ -501,7 +756,7 @@ mod tests {
                 "Hidden is tried earlier now.",
             ),
             (
-                "do=down&n=0&is=Home",
+                "do=down-0",
                 "ssid = Home\npassword = new secret\nssid2 = Hidden\npassword2 = 12345678\n",
                 "ssid = Hidden\npassword = 12345678\nssid2 = Home\npassword2 = new secret\n",
                 "Home is tried later now.",
@@ -509,24 +764,114 @@ mod tests {
         ] {
             assert!(text.contains(was), "{body}: {text}");
             text = text.replace(was, is);
-            assert_eq!(press(&mut setup, body).as_ref(), Some(&text), "{body}");
-            let page = look(&mut setup);
-            assert!(page.contains(says), "{body}: {page}");
+            let (page, written) = press(&mut setup, body);
+            assert_eq!(written.as_ref(), Some(&text), "{body}");
+            // It is said on the page, and first of all in its title.
+            assert!(page.contains(&format!(">{says}</p>")), "{body}: {page}");
+            assert!(page.contains(&format!("<title>{says} ")), "{body}: {page}");
             assert!(!page.contains("secret") && !page.contains("12345678"));
+            assert!(!page.contains(" selected") && !page.contains("aria-invalid=true"));
         }
         assert!(!setup.is_done);
-        let done = format!("token={TOKEN}&do=done");
-        let (answer, written) = ask(&mut setup, &format!("POST / {HERE}"), &done);
-        assert_eq!((answer.status, written, setup.is_done), (200, None, true));
+        let (page, written) = press(&mut setup, "do=done&name=&other=&password=");
+        assert_eq!((written, setup.is_done), (None, true));
+        assert!(page.contains("wrong password?") && page.contains("five seconds"));
+    }
+
+    /// Whatever somebody typed is still there after a refusal, and after another button.
+    #[test]
+    fn what_was_typed_is_not_lost() {
+        let mut setup = setup(Some(FILE));
+        let (page, written) = press(&mut setup, "do=add&name=Next+door&password=short");
+        assert_eq!(written, None);
+        for has in [
+            ">Not done: Next door: the password is too short",
+            "<option value=\"Next door\" selected>",
+            "name=password minlength=8 maxlength=64 value=\"short\"",
+            "autocorrect=off spellcheck=false aria-invalid=true aria-describedby=says",
+        ] {
+            assert!(page.contains(has), "{has}: {page}");
+        }
+        assert_eq!(page.matches("aria-invalid=true").count(), 1);
+        let (page, written) = press(&mut setup, "do=remove-1&other=Hi%22dden&password=%3Cshort");
+        assert!(written.is_some());
+        assert!(page.contains("value=\"Hi&quot;dden\"") && page.contains("value=\"&lt;short\""));
+        // The space that a keyboard puts there is taken off, and that is said.
+        let (page, written) = press(&mut setup, "do=done&name=Next+door&password=12345678+");
+        assert_eq!((written, setup.is_done), (None, false));
+        assert!(page.contains("ended with a space") && page.contains("value=\"12345678\""));
+        // What was typed and not added is added by the last button.
+        let (_, written) = press(&mut setup, "do=done&name=Next+door&password=12345678");
+        assert_eq!(
+            written.unwrap(),
+            "hostname = pds.example.org\nssid = Home\npassword = old secret\nssid2 = Next door\n\
+             password2 = 12345678\n"
+        );
+        assert!(setup.is_done);
+    }
+
+    /// Without a network the setup would only open again, and without a name no server starts.
+    #[test]
+    fn what_the_board_cannot_start_without() {
+        let mut setup = setup(None);
+        let page = look(&mut setup);
+        assert!(page.contains("name=hostname") && page.contains("such as pds.example.com"));
+        let (page, _) = press(&mut setup, "do=done&hostname=");
+        assert!(
+            page.contains("knows no network yet") && !setup.is_done,
+            "{page}"
+        );
+        // The network is good and kept, the name is not.
+        let home = "name=Home&password=12345678";
+        for odd in [
+            "https%3A%2F%2Fpds.example.com",
+            "pds.example.com%2F",
+            "a+b",
+            "a%0Ab",
+        ] {
+            let (page, written) = press(&mut setup, &format!("do=done&{home}&hostname={odd}"));
+            assert_eq!((written, setup.is_done), (None, false), "{odd}");
+            assert!(
+                page.contains("without https:// and with nothing"),
+                "{odd}: {page}"
+            );
+            assert!(page.contains("value=\"12345678\""), "{odd}: {page}");
+        }
+        let (page, written) = press(&mut setup, &format!("do=done&{home}&hostname="));
+        assert!(
+            written
+                .unwrap()
+                .ends_with("ssid = Home\npassword = 12345678\n")
+        );
+        assert!(page.contains("cannot start without the server") && !setup.is_done);
+        // It can be put right while this is open, and sent again with the next thing.
+        for name in ["pds.example.con", "+pds.example.com+"] {
+            let (page, written) = press(
+                &mut setup,
+                &format!("do=add&other=B&password=12345678&hostname={name}"),
+            );
+            let name = name.trim_matches('+');
+            assert!(written.unwrap().ends_with(&format!("hostname = {name}\n")));
+            assert!(page.contains(&format!("maxlength=253 inputmode=url value=\"{name}\"")));
+        }
+        let (_, written) = press(&mut setup, "do=done&hostname=pds.example.com");
+        assert_eq!((written, setup.is_done), (None, true));
+        // Other jobs need none.
+        assert!(!look(&mut of(Ok(Some("job = look\n")), &[])).contains("name=hostname"));
     }
 
     #[test]
     fn what_is_refused_changes_nothing() {
         let mut setup = setup(Some(FILE));
         for (body, says) in [
-            ("do=add&name=Home&password=short", "too short"),
-            ("do=add&name=Home&password=12345678+", "ends with a space"),
-            ("do=add&name=&other=++&password=12345678", "needs a name"),
+            (
+                "do=add&name=Home&password=short",
+                "Home: the password is too",
+            ),
+            ("do=add&name=Home&password=", "Home: the board needs its"),
+            ("do=add&name=&other=++&password=12345678", "Which network?"),
+            ("do=done&name=&password=12345678", "Which network?"),
+            ("do=done&name=Home", "Home: the board needs its"),
             (
                 "do=add&name=a%0Ahostname+%3D+b&password=12345678",
                 "That name",
@@ -540,51 +885,51 @@ mod tests {
                 "do=add&other=123456789012345678901234567890123&password=12345678",
                 "32 bytes",
             ),
-            ("do=up&n=0&is=Home", "another one by then"),
-            (
-                "do=down&n=1&is=%3Cb%3E%22Phone%22%26",
-                "another one by then",
-            ),
-            ("do=remove&n=1&is=Home", "another one by then"),
-            ("do=remove&n=7&is=Home", "another one by then"),
-            ("do=remove&is=Home", "another one by then"),
-            ("do=what&n=0&is=Home", "another one by then"),
-            (
-                "do=add&do=done&name=Home&password=12345678",
-                "not understood",
-            ),
-            ("do=add&name=%FF&password=12345678", "not understood"),
+            ("do=up-0", "another one by then"),
+            ("do=down-1", "another one by then"),
+            ("do=remove-7", "another one by then"),
+            ("do=remove", "another one by then"),
+            ("do=what-0", "another one by then"),
         ] {
-            assert_eq!(press(&mut setup, body), None, "{body}");
-            let page = look(&mut setup);
+            let (page, written) = press(&mut setup, body);
+            assert_eq!(written, None, "{body}");
             assert!(page.contains(says), "{body}: {page}");
+            assert!(page.contains(">Not done: "), "{body}: {page}");
         }
+        // A page from before the last change has another list.
+        let old = format!("token={TOKEN}&changes=7&do=remove-0");
+        let (answer, written) = ask(&mut setup, &format!("POST / {HERE}"), &old);
+        assert!(written.is_none() && answer.page.contains("another one by then"));
         for name in ["3", "4", "5"] {
-            assert!(
-                press(
-                    &mut setup,
-                    &format!("do=add&other={name}&password=12345678")
-                )
-                .is_some()
-            );
+            let add = format!("do=add&other={name}&password=12345678");
+            assert!(press(&mut setup, &add).1.is_some());
         }
-        assert_eq!(press(&mut setup, "do=add&other=6&password=12345678"), None);
-        assert!(look(&mut setup).contains("Remove one first"));
+        let (page, written) = press(&mut setup, "do=add&other=6&password=12345678");
+        assert!(written.is_none() && page.contains("6: the board can know 5. Remove one first"));
         // One that it knows gets another password all the same.
-        assert!(press(&mut setup, "do=add&other=5&password=123456789").is_some());
-        assert!(!setup.is_done);
+        let (_, written) = press(&mut setup, "do=add&other=5&password=123456789");
+        assert!(written.is_some() && !setup.is_done);
     }
 
     /// Another site that a phone has open can send a form here, and does not have the token.
     #[test]
     fn who_does_not_come_from_the_page() {
         let mut setup = setup(Some(FILE));
+        let to = Some("http://10.200.30.1/".to_owned());
         let add = "do=add&other=Evil&password=12345678";
         for (head, body) in [
             (format!("POST / {HERE}"), add.to_owned()),
             (format!("POST / {HERE}"), format!("token=&{add}")),
             (format!("POST / {HERE}"), format!("token=0&{add}")),
             (format!("POST / {HERE}"), "do=done".to_owned()),
+            (
+                format!("POST / {HERE}"),
+                format!("token={TOKEN}&other=%FF&do=add"),
+            ),
+            (
+                format!("POST / {HERE}"),
+                format!("token={TOKEN}&do=done&{add}"),
+            ),
             // By a name that somebody has lead here.
             (
                 "POST / HTTP/1.1\r\nhost: evil.example".to_owned(),
@@ -593,6 +938,7 @@ mod tests {
         ] {
             let (answer, written) = ask(&mut setup, &head, &body);
             assert_eq!((answer.status, written), (303, None), "{head} {body}");
+            assert_eq!(answer.to, to);
             assert!(!answer.page.contains(TOKEN) && !setup.is_done);
         }
         assert_eq!(setup.networks.len(), 2);
@@ -601,48 +947,77 @@ mod tests {
             ("/hotspot-detect.html", "captive.apple.com"),
             ("/generate_204", "connectivitycheck.gstatic.com"),
             ("/connecttest.txt", "www.msftconnecttest.com"),
-            ("/", "192.168.4.1:8080"),
+            ("/", "10.200.30.1:8080"),
+            ("/", "192.168.4.1"),
         ] {
             let (answer, _) = ask(
                 &mut setup,
                 &format!("GET {path} HTTP/1.1\r\nhost: {host}"),
                 "",
             );
-            assert_eq!((answer.status, answer.to), (303, Some(PAGE)), "{host}");
+            assert_eq!((answer.status, &answer.to), (303, &to), "{host}");
             assert!(!answer.page.contains("Home"));
         }
         let (answer, _) = ask(&mut setup, &format!("GET /favicon.ico {HERE}"), "");
         assert_eq!(answer.status, 404);
+        // None of that is a use of the page, which would keep it open.
+        assert_eq!(setup.uses, 0);
+        look(&mut setup);
+        press(&mut setup, "do=add");
+        assert_eq!(setup.uses, 2);
     }
 
     #[test]
     fn a_file_that_is_wrong() {
         let mut lacks = setup(Some("ssid = Home\nssid2 = B\npassword2 = a secret\n"));
         assert!(look(&mut lacks).contains("`ssid` and no `password`"));
-        let text = press(&mut lacks, "do=add&other=C&password=12345678").unwrap();
+        let (page, text) = press(&mut lacks, "do=add&other=C&password=12345678");
         assert_eq!(
-            text,
+            text.unwrap(),
             "ssid = B\npassword = a secret\nssid2 = C\npassword2 = 12345678\n"
         );
-        assert!(!look(&mut lacks).contains("Passed over"));
-        let odd = Setup::new(Err("not UTF-8".into()), [].into_iter(), TOKEN.into());
-        for mut closed in [setup(Some("ssid Home\n")), odd] {
-            assert!(look(&mut closed).contains("Put it right on a computer"));
-            assert!(!look(&mut closed).contains("value=add"));
-            assert_eq!(press(&mut closed, "do=add&other=C&password=12345678"), None);
+        assert!(!page.contains("Passed over"));
+        for mut closed in [setup(Some("ssid Home\n")), of(Err("not UTF-8"), &[])] {
+            let page = look(&mut closed);
+            assert!(page.contains("Put it right on a computer"));
+            assert!(!page.contains("value=add"));
+            let (_, written) = press(&mut closed, "do=add&other=C&password=12345678");
+            assert!(written.is_none() && !closed.is_done);
+            press(&mut closed, "do=done");
+            assert!(closed.is_done);
         }
-        // What the card does not take did not happen.
-        let mut full = setup(Some(FILE));
-        let body = format!("token={TOKEN}&do=remove&n=0&is=Home");
-        let head = format!("POST / {HERE}\r\n\r\n");
-        let (asked, _) = solarpds_http::parse(head.as_bytes(), 8192)
-            .unwrap()
-            .unwrap();
-        full.answer(&asked, body.as_bytes(), |_| Err("the card is full".into()));
-        let page = look(&mut full);
-        assert!(
-            page.contains("Nothing was changed: the card is full.") && page.contains("<b>Home</b>")
-        );
+        // What the card does not take did not happen, and what was typed is still there.
+        for (kind, says) in [
+            (
+                ErrorKind::ReadOnlyFilesystem,
+                "Not done: The card takes no writes.",
+            ),
+            (ErrorKind::StorageFull, "Not done: The card is full."),
+            (ErrorKind::Other, "Not done: The card did not take it."),
+        ] {
+            let mut full = setup(Some(FILE));
+            for (body, has) in [
+                ("remove-0", "<b>Home</b>"),
+                ("done&other=C&password=12345678", "value=\"12345678\""),
+            ] {
+                let body = format!("token={TOKEN}&changes=0&do={body}");
+                let answer = with(&mut full, &format!("POST / {HERE}"), &body, |_| {
+                    Err(kind.into())
+                });
+                assert!(answer.page.contains(says), "{}", answer.page);
+                assert!(answer.page.contains(has) && !full.is_done);
+            }
+        }
+    }
+
+    #[test]
+    fn the_address_is_short_and_nobody_elses() {
+        assert_eq!(address([0, 0]).to_string(), "10.16.0.1");
+        for all in 0..=u16::MAX {
+            let address = address(all.to_be_bytes());
+            assert!(address.is_private() && address.to_string().len() <= 12);
+            assert!((16..240).contains(&address.octets()[1]));
+        }
     }
 
     #[test]
@@ -654,7 +1029,7 @@ mod tests {
             all.extend([kind, 0, 1]);
             all
         };
-        let answer = named(&question(1)).unwrap();
+        let answer = named(&question(1), ADDRESS).unwrap();
         assert_eq!(
             answer[..12],
             [0xab, 0xcd, 0x85, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]
@@ -662,14 +1037,14 @@ mod tests {
         assert_eq!(answer[12..29], question(1)[12..]);
         assert_eq!(
             answer[29..],
-            [0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 192, 168, 4, 1]
+            [0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 10, 200, 30, 1]
         );
-        let none = named(&question(28)).unwrap();
+        let none = named(&question(28), ADDRESS).unwrap();
         assert_eq!((none[7], none.len()), (0, question(28).len()));
         for cut in 0..question(1).len() {
-            assert_eq!(named(&question(1)[..cut]), None, "{cut}");
+            assert_eq!(named(&question(1)[..cut], ADDRESS), None, "{cut}");
         }
-        assert_eq!(named(&answer), None);
+        assert_eq!(named(&answer, ADDRESS), None);
     }
 
     #[test]

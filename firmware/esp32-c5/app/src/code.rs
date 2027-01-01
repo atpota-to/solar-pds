@@ -25,20 +25,23 @@ const FORMAT: u32 = 0b111_0111_1100_0100;
 /// The modules that are dark, a row to a number, the leftmost the lowest bit.
 pub type Modules = [u32; SIDE];
 
-/// What has a phone join the access point of this name, and says the same in words. `None` if the
-/// two are too long together.
-pub fn join(name: &str, password: &str, address: &str) -> Option<Picture> {
+/// What has a phone join the access point of this name, and says the same in words, and in two small
+/// lines what else there is to say. `None` if the two are too long together.
+pub fn join(name: &str, password: &str, last: (&str, &str)) -> Option<Picture> {
     let code = modules(&format!("WIFI:T:WPA;S:{name};P:{password};;"))?;
     let said = [("Wi-Fi", name), ("password", password)];
-    Some(face::with_code(&code, &said, ("then open", address)))
+    Some(face::with_code(&code, &said, last))
 }
 
 /// What has a phone that has joined open the page at this address.
 pub fn open(address: &str) -> Option<Picture> {
     let code = modules(&format!("http://{address}/"))?;
     let said = [("now open", address)];
-    Some(face::with_code(&code, &said, ("the button", "stops this")))
+    Some(face::with_code(&code, &said, STOPS))
 }
+
+/// How to end the setup, in two lines.
+pub const STOPS: (&str, &str) = ("the button", "stops this");
 
 /// Two numbers of the field that the correction is worked out in, multiplied.
 fn times(a: u8, b: u8) -> u8 {
@@ -206,7 +209,7 @@ mod tests {
     /// beside that and not over the edge.
     #[test]
     fn the_picture_has_the_code_and_the_words() {
-        let picture = join("Solar", "k7mwq3xhb", "192.168.4.1").unwrap();
+        let picture = join("Solar", "k7mwq3xhb", STOPS).unwrap();
         let other = open("192.168.4.1").unwrap();
         for (picture, code) in [(&picture, FULL.1), (&other, SHORT.1)] {
             assert!(!picture.beside);
@@ -226,6 +229,6 @@ mod tests {
                 assert_eq!(pixel(x, y) != light, is_dark, "at {x}, {y}");
             }
         }
-        assert!(join("Solar", "k7mwq3xhbb", "192.168.4.1").is_none());
+        assert!(join("Solar", "k7mwq3xhbb", STOPS).is_none());
     }
 }
