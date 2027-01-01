@@ -1,0 +1,3 @@
+# The one secret, which the button asks for: 32 characters or more, the same
+# as `tunnel_key` on the board's card. Leave it empty here.
+TUNNEL_KEY=

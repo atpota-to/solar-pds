@@ -1,0 +1,18 @@
+// What Cloudflare makes of this folder: the Worker in far.js, with one Durable
+// Object, and no address. The owner gives it a name on Cloudflare's site, and
+// a deploy leaves that name alone as long as no `routes` stand here.
+{
+  "name": "solarpds-tunnel",
+  "main": "far.js",
+  "compatibility_date": "2026-12-01",
+  // The first is for a client that leaves, which is then taken off the list of
+  // those who wait. The second keeps the object from packing what readers get:
+  // that would take time of which the free plan may give it little.
+  "compatibility_flags": ["request_signal_passthrough", "no_web_socket_compression"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "BOARD", "class_name": "Board" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }],
+  // No log is kept of who asked for what.
+  "observability": { "enabled": false }
+}
