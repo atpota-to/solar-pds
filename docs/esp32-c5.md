@@ -1008,8 +1008,9 @@ puts a card into the board that has only a folder `taken`, only a log or only th
 A phone gives the network and the server's name to a card that has neither, and then the button is held
 three times while the account is made: before it is begun, as it is sent, and as the board asks whether the
 directory has it.
-A clock that is ahead has been tried on a computer only, and so has a cut at each question to the directory
-and each step (x86-64).
+
+A clock that is ahead has been tried on a computer only. There the power was also cut at each question to the
+directory and at each step, with a directory that answers, refuses, is late or loses what it is sent (x86-64).
 
 ### which card gets an account
 
