@@ -516,10 +516,10 @@ class Cards(unittest.TestCase):
             self.assertEqual(lines(), ["job = serve", "ssid = home", "password = with = and spaces"])
             card.settings(self.card, ["ssid=other", "password=", "power=slower"], anywhere=True)
             self.assertEqual(lines(), ["job = serve", "ssid = other", "power = slower"])
-            with mock.patch("getpass.getpass", return_value="typed"):
+            with mock.patch("getpass.getpass", return_value="typed in secret"):
                 card.settings(self.card, ["password"], anywhere=True)
             card.settings(self.card, [], anywhere=True)
-        self.assertIn("password = typed", lines())
+        self.assertIn("password = typed in secret", lines())
         self.assertIn("ssid = other", said.getvalue())
         self.assertNotIn("typed", said.getvalue())
         self.refuses("cannot be set", card.settings, self.card, ["ssid=a\nb"])
@@ -528,6 +528,33 @@ class Cards(unittest.TestCase):
         self.refuses("short, on or off", card.settings, self.card, ["screen=yes"])
         self.refuses("on or off", card.settings, self.card, ["led=dim"])
         self.refuses("yes or no", card.settings, self.card, ["turned=left"])
+
+    def test_several_networks(self):
+        def set_(*given):
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                card.settings(self.card, list(given), anywhere=True)
+            return said.getvalue()
+
+        self.assertEqual(set_("ssid=home", "password=the first secret"), "")
+        # Half of one is taken, so that the other can be given by itself, and said.
+        self.assertIn("there is no `password3`", set_("ssid3=cafe"))
+        with mock.patch("getpass.getpass", return_value="the third secret") as asked:
+            self.assertEqual(set_("password3"), "")
+        self.assertIn("password3, and its password", asked.call_args[0][0])
+        # The same name with another password, and a name and a key as long as they can be.
+        self.assertEqual(set_("ssid2=home", "password2=the second secret"), "")
+        self.assertEqual(set_("ssid5=" + "x" * 32, "password5=" + "aB" * 32), "")
+        said = set_()
+        self.assertIn("ssid3 = cafe", said)
+        self.assertIn("password3 = (not shown)", said)
+        self.assertNotIn("secret", said)
+        self.assertNotIn("aBaB", said)
+        self.assertIn("there is no `ssid`", set_("ssid="))
+        for given, why in (("ssid2=" + "é" * 17, "32 bytes"), ("password2=seven77", "8 to 63"),
+                           ("password5=" + "x" * 64, "8 to 63")):
+            self.refuses(why, card.settings, self.card, [given])
+        self.assertIn("`ssid6` is not among", set_("ssid6=one too many"))
 
 
 def passes(program_there):
