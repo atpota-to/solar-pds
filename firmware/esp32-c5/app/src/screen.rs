@@ -3,7 +3,7 @@
 
 use crate::face::{self, Look, Mood};
 use crate::settings::Settings;
-use crate::show::{Board, News, Said, Screen, Show};
+use crate::show::{Board, Net, News, Said, Screen, Show};
 use crate::{CARD, board};
 use solarpds_server::Events;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,6 +18,7 @@ const ROOM_ON_THE_CHIP: u32 = 64 * 1024;
 
 /// What was last said of how the server is.
 static SAID: Mutex<Said> = Mutex::new(Said {
+    net: Net::Unknown,
     trouble: None,
     step: "starting",
     serves: None,
@@ -34,6 +35,11 @@ fn say(change: impl FnOnce(&mut Said)) {
 /// The server is starting, and is at this. Whatever was wrong is no more.
 pub fn step(what: &'static str) {
     say(|said| (said.step, said.trouble) = (what, None));
+}
+
+/// How it is with the network.
+pub fn network(net: Net) {
+    say(|said| said.net = net);
 }
 
 /// Something is wrong.
