@@ -93,7 +93,7 @@ pub trait Radio {
 }
 
 /// What the lines of the network with this number are called, counted from 0.
-fn lines(number: usize) -> (String, String) {
+pub fn lines(number: usize) -> (String, String) {
     match number {
         0 => ("ssid".into(), "password".into()),
         _ => (
@@ -137,7 +137,7 @@ pub fn known<'a>(get: impl Fn(&str) -> Option<&'a str>) -> (Vec<Network>, Vec<St
 }
 
 /// Whether WPA2 and WPA3 take this for a password. Of 64 digits it is the key itself.
-fn is_password(secret: &str) -> bool {
+pub fn is_password(secret: &str) -> bool {
     (8..=63).contains(&secret.len())
         || secret.len() == 64 && secret.bytes().all(|digit| digit.is_ascii_hexdigit())
 }

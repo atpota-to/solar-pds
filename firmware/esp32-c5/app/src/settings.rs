@@ -3,27 +3,50 @@
 
 use std::collections::BTreeMap;
 
-/// The settings, by name.
+/// What a file can begin with to say that it is UTF-8.
+pub const MARK: char = '\u{feff}';
+
+/// What a line says: a name and a value, or nothing.
+pub fn setting(line: &str) -> Result<Option<(&str, &str)>, String> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') {
+        return Ok(None);
+    }
+    // The line itself is not shown: it could be the password.
+    let (name, value) = line.split_once('=').ok_or("a line without a `=`")?;
+    Ok(Some((name.trim(), value.trim())))
+}
+
+/// The settings, by name. They have no way to be shown, since passwords are among them.
+#[derive(PartialEq)]
 pub struct Settings(BTreeMap<String, String>);
 
 impl Settings {
     /// Reads the file.
     pub fn read(path: &str) -> Result<Settings, String> {
-        let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+        std::fs::read_to_string(path)
+            .map_err(|error| error.to_string())
+            .and_then(|text| Settings::parse(&text))
+            .map_err(|error| format!("{path}: {error}"))
+    }
+
+    /// Takes them from what is in the file.
+    pub fn parse(text: &str) -> Result<Settings, String> {
         // Some editors begin a file with a mark that says that it is UTF-8.
-        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let text = text.strip_prefix(MARK).unwrap_or(text);
         let mut settings = BTreeMap::new();
-        for line in text.lines().map(str::trim) {
-            if line.is_empty() || line.starts_with('#') {
-                continue;
+        for line in text.lines() {
+            if let Some((name, value)) = setting(line)? {
+                settings.insert(name.to_owned(), value.to_owned());
             }
-            // The line itself is not shown: it could be the password.
-            let (name, value) = line
-                .split_once('=')
-                .ok_or_else(|| format!("{path}: a line without a `=`"))?;
-            settings.insert(name.trim().to_owned(), value.trim().to_owned());
         }
         Ok(Settings(settings))
+    }
+
+    /// These without the ones of some names.
+    pub fn without(mut self, is_one: impl Fn(&str) -> bool) -> Settings {
+        self.0.retain(|name, _| !is_one(name));
+        self
     }
 
     /// The setting `name`, if it is there and is not empty.
