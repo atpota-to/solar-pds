@@ -50,6 +50,8 @@ esp_err_t solarpds_volume_hold(void);
 esp_err_t solarpds_volume_release(void);
 bool solarpds_volume_undo(void);
 esp_err_t solarpds_files_start(const char *at);
+// Waits until whoever has the card is done with it, and lets nobody have it again.
+void solarpds_files_end(void);
 // Who may write to the log of a store from now on: see `empty_log` in `app/src/serve.rs`. Whoever
 // may not gets the error `EROFS`.
 enum solarpds_who { EVERYBODY, ONLY_ME, NOBODY };
@@ -76,6 +78,7 @@ struct solarpds_seen {
     uint8_t bssid[6];
     uint8_t channel;
     int8_t signal; // in dBm
+    bool fits;     // whether it has WPA2 or WPA3 and a password, so that the board could join it
 };
 
 // Starts the radio, which is in no network then. Before all others that are about it.
@@ -94,6 +97,11 @@ bool solarpds_wifi_lost(uint32_t wait_ms);
 void solarpds_wifi_leave(void);
 // The board's address. Whether it has one.
 bool solarpds_wifi_address(uint8_t ip[4]);
+// Opens an access point of the board's own, at 192.168.4.1, in place of being in a network. For
+// good, until the chip starts again.
+int solarpds_wifi_open(const char *ssid, const char *password);
+// Whether somebody is in it who knew the password.
+bool solarpds_wifi_has_guest(void);
 void solarpds_heap(struct solarpds_heap *on_chip, struct solarpds_heap *outside);
 // How much of this thread's stack has never been used.
 uint32_t solarpds_stack_left(void);
@@ -107,10 +115,16 @@ int solarpds_ask_time(const char *server, uint32_t wait_ms);
 // Has the chip run slower from now on while it has nothing to do, and sleep as well if `sleep`.
 // It stays in the network. 0 if that is so.
 int solarpds_save_power(bool sleep);
-// Starts the chip again, after a while.
+// Why the chip started: the power came or anything else, something was wrong, somebody wants the
+// setup, that was shut and not done, something was wrong after that, or it was done.
+enum solarpds_start { POWER, ANEW, SETUP, SETUP_SHUT, ANEW_AND_SHUT, AFTER_SETUP };
+enum solarpds_start solarpds_started_for(void);
+// Starts the chip again since something is wrong, after a while and not while the button is down.
 void solarpds_restart(void);
-// Whether that was why it started this time.
-bool solarpds_began_anew(void);
+// Starts it again at once, for this. What is being written to the card is finished first. The button
+// must not be down: on this chip it is also the one that says, while the chip starts, that it is to
+// wait for another program.
+void solarpds_restart_for(enum solarpds_start what);
 
 // The T-Dongle's display and coloured LED: `display.c`. For a board that has neither, these do
 // nothing, and the one that starts them gives the error `ESP_ERR_NOT_SUPPORTED`.
@@ -130,6 +144,8 @@ void solarpds_led(bool on);
 enum solarpds_news { NEWS_BUTTON = 1, NEWS_SAID = 2, NEWS_STORE = 4 };
 uint32_t solarpds_wait(uint32_t ms);
 void solarpds_news(uint32_t of);
+// Whether the button is down now. Never on a board without one, or before it was started.
+bool solarpds_button_is_down(void);
 
 // Rust's side: `app/src/lib.rs`. It is told what is wrong if the card cannot be used, and shows
 // that for as long as there is until the chip starts again.

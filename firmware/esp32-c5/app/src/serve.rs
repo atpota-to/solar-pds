@@ -239,6 +239,19 @@ fn close_writes(path: &str, store: &Store) -> Result<(), Error> {
     with_room(path, || store.set_power(PowerState::Waking, None, now()))
 }
 
+/// Ends writing, since the chip is about to start again: who was being answered has a moment for it,
+/// and then the store is left as at a start, when all this is done once more.
+pub fn end() {
+    solarpds_store::hold_writes(true);
+    std::thread::sleep(Duration::from_secs(1));
+    board::log_for(Who::OnlyMe);
+    let path = format!("{CARD}/solar.db");
+    let closed = Store::open_untidied(path.as_ref()).and_then(|store| close_writes(&path, &store));
+    if let Err(error) = closed {
+        println!("the store is left as it is: {error}");
+    }
+}
+
 /// Waits until the chip knows the time, which it does not when it starts. Before that nobody
 /// is answered: what is signed or handed out is dated, and no certificate can be checked.
 fn learn_time(settings: &Settings) -> Result<(), String> {

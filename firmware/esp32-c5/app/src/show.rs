@@ -27,6 +27,13 @@ const EVENT: usize = 64 * 1024;
 /// are open meanwhile, and whoever asks is answered.
 const QUIET: Duration = Duration::from_secs(600);
 
+/// How long the button is to be held for the setup, and after how much of that the screen says so.
+const HOLD: Duration = Duration::from_secs(5);
+const HOLDS: Duration = Duration::from_millis(1500);
+
+/// What the screen says once that is over.
+const LET_GO: &str = "let go for Wi-Fi setup";
+
 /// How long a reading of the battery is shown: see `Power::charge`.
 const DAY_MICROS: u64 = 86_400_000_000;
 
@@ -86,6 +93,8 @@ pub trait Board {
     fn has_room(&self) -> bool;
     /// Whether the clock is known to be ahead, for which the server refuses writes.
     fn is_ahead(&self) -> bool;
+    /// Whether the button is down.
+    fn is_held(&self) -> bool;
 }
 
 /// What the screen has on it.
@@ -110,6 +119,12 @@ pub struct Show {
     lit_until: Duration,
     /// Until when the board's address is shown, if it is.
     address: Option<Duration>,
+    /// Since when the button is held, if it is.
+    held: Option<Duration>,
+    /// What the screen says while it is.
+    hint: Option<&'static str>,
+    /// Whether it was held for long enough and let go: somebody wants the setup.
+    pub wants_setup: bool,
     /// Who has just posted, and until when that is shown.
     posted: Option<(String, Duration)>,
     /// Whether the store is to be looked at, and not before when.
@@ -137,6 +152,9 @@ impl Show {
             shown: Shown::Unknown,
             lit_until: if lit { LIT } else { Duration::ZERO },
             address: None,
+            held: None,
+            hint: None,
+            wants_setup: false,
             posted: None,
             asks: false,
             next: Duration::ZERO,
@@ -163,7 +181,9 @@ impl Show {
             // While it is lit, each press shows the other of the two.
             let is_lit = matches!(self.shown, Shown::This(_));
             self.address = (is_lit && self.address.is_none()).then_some(self.lit_until);
+            self.held = Some(now);
         }
+        let holds = self.hold(now, board);
         if said.serves != self.said.serves {
             self.busy = now;
         }
@@ -240,6 +260,7 @@ impl Show {
         let looks = self.asks && said.serves.is_some() && said.trouble.is_none();
         let lit = matches!(self.shown, Shown::This(_));
         [
+            holds,
             self.posted.as_ref().map(|(_, until)| *until),
             self.address.filter(|_| lit),
             (lit && self.screen == Screen::Short).then_some(self.lit_until),
@@ -254,6 +275,28 @@ impl Show {
         .map(|at| at.saturating_sub(now))
     }
 
+    /// Looks for how long the button is held, and says when to look again. It counts once it is let
+    /// go, and only if the screen has said so by then: the chip must not start while it is down.
+    fn hold(&mut self, now: Duration, board: &impl Board) -> Option<Duration> {
+        let since = self.held?;
+        if !board.is_held() {
+            self.wants_setup = self.hint == Some(LET_GO) && self.screen != Screen::Off;
+            self.held = None;
+            self.hint = self.wants_setup.then_some("starting again");
+            return None;
+        }
+        self.lit_until = now + LIT;
+        let (hint, next) = if now >= since + HOLD {
+            (Some(LET_GO), None)
+        } else if now >= since + HOLDS {
+            (Some("hold on for Wi-Fi setup"), Some(since + HOLD))
+        } else {
+            (None, Some(since + HOLDS))
+        };
+        self.hint = hint;
+        next
+    }
+
     /// Whether there was nothing to do for so long that it naps, if it is awake.
     fn naps(&self, now: Duration) -> bool {
         now >= self.busy + self.quiet
@@ -262,6 +305,7 @@ impl Show {
     /// Has the screen show what it is to, if it does not yet.
     fn show(&mut self, now: Duration, board: &mut impl Board) {
         let look = match &self.posted {
+            _ if let Some(hint) = self.hint => words(Mood::Waking, hint),
             _ if self.address.is_some()
                 && let Net::Joined { name, address } = &self.said.net =>
             {
@@ -437,6 +481,7 @@ mod tests {
         is_broken: bool,
         is_full: bool,
         is_ahead: bool,
+        is_held: bool,
     }
 
     impl Board for Told {
@@ -462,6 +507,9 @@ mod tests {
         }
         fn is_ahead(&self) -> bool {
             self.is_ahead
+        }
+        fn is_held(&self) -> bool {
+            self.is_held
         }
     }
 
@@ -781,6 +829,49 @@ mod tests {
         scene.pass(10);
         assert_eq!(scene.turn(BUTTON), "Awake 10.0.0.7 home");
         assert_eq!(scene.pass(100), "20 s: Awake alice.test awake");
+    }
+
+    #[test]
+    fn to_hold_the_button_for_long_asks_for_the_setup() {
+        let mut scene = Scene::new("hold", Screen::Short, true, true);
+        scene.serve();
+        scene.pass(100);
+        // Let go too early, it was a press like any other.
+        scene.board.is_held = true;
+        assert_eq!(scene.turn(BUTTON), "Awake alice.test awake");
+        assert_eq!(scene.pass(4), "1 s: Waking hold on for Wi-Fi setup");
+        scene.board.is_held = false;
+        assert_eq!(scene.turn(News::default()), "Awake alice.test awake");
+        assert!(!scene.show.wants_setup);
+        assert_eq!(scene.pass(100), "17 s: dark");
+        // Only once it is let go is it asked for, however long that takes.
+        scene.board.is_held = true;
+        assert_eq!(scene.turn(BUTTON), "Awake alice.test awake");
+        assert_eq!(
+            scene.pass(60),
+            "1 s: Waking hold on for Wi-Fi setup; 5 s: Waking let go for Wi-Fi setup"
+        );
+        assert!(!scene.show.wants_setup);
+        scene.board.is_held = false;
+        assert_eq!(scene.turn(News::default()), "Waking starting again");
+        assert!(scene.show.wants_setup);
+
+        // If nobody was told that it is time, since this thread was busy, nothing happens.
+        let mut scene = Scene::new("hold-busy", Screen::Short, true, true);
+        scene.board.is_held = true;
+        scene.turn(BUTTON);
+        scene.now += Duration::from_secs(20);
+        scene.board.is_held = false;
+        scene.turn(News::default());
+        assert!(!scene.show.wants_setup);
+        // Nor does it if the display does not work, since nobody could read what is on it then.
+        let mut scene = Scene::new("hold-broken", Screen::Short, true, true);
+        (scene.board.is_broken, scene.board.is_held) = (true, true);
+        scene.turn(BUTTON);
+        scene.pass(10);
+        scene.board.is_held = false;
+        scene.turn(News::default());
+        assert!(!scene.show.wants_setup);
     }
 
     #[test]

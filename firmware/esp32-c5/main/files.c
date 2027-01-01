@@ -1265,6 +1265,11 @@ static FRESULT empty_gone(void)
     return res;
 }
 
+void solarpds_files_end(void)
+{
+    pthread_mutex_lock(&lock);
+}
+
 esp_err_t solarpds_files_start(const char *at)
 {
     // What the card is read into has to be on the chip; the names need not be.

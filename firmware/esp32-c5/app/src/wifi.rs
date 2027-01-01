@@ -7,6 +7,9 @@ use crate::which::{self, Network, No, Place, Radio, Seen};
 use crate::{board, screen};
 use std::time::{Duration, Instant};
 
+/// What the screen says if no network is known and the setup is shut: see `portal.rs`.
+pub const NONE: &str = "no Wi-Fi is set: hold the button";
+
 /// Joins one of the known networks, and stays in one of them from now on.
 pub fn join(settings: &Settings) -> Result<(), String> {
     let (known, mut wrong) = which::known(|name| settings.get(name));
@@ -14,6 +17,7 @@ pub fn join(settings: &Settings) -> Result<(), String> {
         println!("wifi: {what}");
     }
     if known.is_empty() {
+        screen::trouble(NONE);
         return Err(wrong.swap_remove(0));
     }
     let mut chip = Chip {

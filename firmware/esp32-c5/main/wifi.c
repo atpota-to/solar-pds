@@ -1,5 +1,6 @@
 // The radio: what networks there are, joining one, and whether that is lost. Which one is joined,
-// and what is done when it is lost, is for Rust to say: `app/src/which.rs`.
+// and what is done when it is lost, is for Rust to say: `app/src/which.rs`. And a network of the
+// board's own, while it is set up: `app/src/portal.rs`.
 
 #include <string.h>
 
@@ -25,6 +26,8 @@ static const char *TAG = "wifi";
 static EventGroupHandle_t state;
 static esp_ip4_addr_t address;
 static uint8_t reason; // why it was last lost
+static uint8_t guest[6]; // whoever last got an address in the board's own network
+static volatile bool had_guest;
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -43,6 +46,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         // It is still let in, and the address ran out: whoever gives them is gone.
         ESP_LOGW(TAG, "no address any more");
         esp_wifi_disconnect();
+    } else if (base == IP_EVENT && id == IP_EVENT_ASSIGNED_IP_TO_CLIENT) {
+        memcpy(guest, ((const ip_event_assigned_ip_to_client_t *)data)->mac, sizeof guest);
+        had_guest = true;
     }
 }
 
@@ -92,6 +98,8 @@ int solarpds_wifi_look(struct solarpds_seen *out, int most)
         memcpy(seen->bssid, one.bssid, sizeof seen->bssid);
         seen->channel = one.primary;
         seen->signal = one.rssi;
+        seen->fits = one.authmode == WIFI_AUTH_WPA2_PSK || one.authmode == WIFI_AUTH_WPA_WPA2_PSK
+            || one.authmode == WIFI_AUTH_WPA3_PSK || one.authmode == WIFI_AUTH_WPA2_WPA3_PSK;
     }
     esp_wifi_clear_ap_list();
     return count;
@@ -156,4 +164,37 @@ bool solarpds_wifi_address(uint8_t ip[4])
 {
     memcpy(ip, &address.addr, 4);
     return state && (xEventGroupGetBits(state) & HAS_ADDRESS);
+}
+
+int solarpds_wifi_open(const char *ssid, const char *password)
+{
+    wifi_config_t config = { .ap = {
+        .ssid_len = strlen(ssid),
+        .channel = 1, // of 2.4 GHz, which every phone has
+        .max_connection = 2,
+        .authmode = WIFI_AUTH_WPA2_PSK,
+    } };
+    ESP_RETURN_ON_FALSE(strlen(ssid) <= sizeof config.ap.ssid
+                            && strlen(password) < sizeof config.ap.password,
+                        ESP_ERR_INVALID_ARG, TAG, "the name or password is too long");
+    memcpy(config.ap.ssid, ssid, strlen(ssid));
+    memcpy(config.ap.password, password, strlen(password));
+    ESP_RETURN_ON_FALSE(esp_netif_create_default_wifi_ap(), ESP_FAIL, TAG, "access point");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_AP), TAG, "mode");
+    return esp_wifi_set_config(WIFI_IF_AP, &config);
+}
+
+bool solarpds_wifi_has_guest(void)
+{
+    // Whoever only tries the password is in the list as well, and gets no address.
+    wifi_sta_list_t all;
+    if (!had_guest || esp_wifi_ap_get_sta_list(&all) != ESP_OK) {
+        return false;
+    }
+    for (int n = 0; n < all.num; n++) {
+        if (memcmp(all.sta[n].mac, guest, sizeof guest) == 0) {
+            return true;
+        }
+    }
+    return false;
 }

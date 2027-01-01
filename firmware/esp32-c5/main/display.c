@@ -18,7 +18,6 @@
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "esp_sleep.h"
-#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -298,6 +297,11 @@ uint32_t solarpds_wait(uint32_t ms)
     return atomic_exchange(&what, 0);
 }
 
+bool solarpds_button_is_down(void)
+{
+    return has_button && gpio_get_level(PIN_BUTTON) == 0;
+}
+
 #else // The XIAO has neither a display nor such an LED.
 
 void solarpds_display_quiet(void) {}
@@ -316,10 +320,9 @@ uint32_t solarpds_wait(uint32_t ms)
 {
     return 0;
 }
+bool solarpds_button_is_down(void)
+{
+    return false;
+}
 
 #endif
-
-bool solarpds_began_anew(void)
-{
-    return esp_reset_reason() == ESP_RST_SW;
-}
