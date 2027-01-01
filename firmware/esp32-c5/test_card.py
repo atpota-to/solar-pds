@@ -504,6 +504,89 @@ class Cards(unittest.TestCase):
             card.put(self.store, self.card)
         self.assertEqual(self.posts(self.store), 1)
 
+    def asks(self, text):
+        with open(self.on_card("solarpds.txt"), "wb") as file:
+            file.write(text)
+
+    def settings(self):
+        with open(self.on_card("solarpds.txt"), "rb") as file:
+            return file.read()
+
+    def test_a_store_that_comes_or_goes_ends_the_asking(self):
+        """The line that has the board make an account would have it make another one later."""
+        before, after = b"# mine\r\nssid = Home\r\n", b"\r\npassword = new_account = x # \xc3\xa9"
+        line = b"new_account=alice.example.com"
+        for does, words in ((self.put, "was put on this card"),
+                            (lambda: card.take(self.card, self.store, anywhere=True),
+                             "was taken from this card")):
+            self.asks(b"\xef\xbb\xbf" + before + line + after)
+            said = does()
+            self.assertIn("alice.example.com", said)
+            there = self.settings()
+            self.assertTrue(there.startswith(b"\xef\xbb\xbf" + before) and there.endswith(after), there)
+            note = there[3 + len(before):-len(after)].decode()
+            self.assertRegex(note, "^# .*alice.example.com.*" + words + "[^\r\n]*$")
+            self.assertFalse(os.path.exists(self.on_card("solarpds.txt.new")))
+        # Nothing is written where nobody asks, whatever is in the file.
+        for text in (b"\xff\xfe no text", b"", b"# new_account = a.example.com\n"):
+            self.asks(text)
+            self.put()
+            self.assertEqual(self.settings(), text)
+            card.take(self.card, self.store, anywhere=True)
+            self.assertEqual(self.settings(), text)
+
+    def test_a_card_that_keeps_its_settings_keeps_its_store(self):
+        line = b"new_account = alice.example.com\n"
+        self.asks(line)
+        replace = os.replace
+
+        def refuses(here, there):
+            if there.endswith("solarpds.txt"):
+                raise OSError(30, "Read-only file system")
+            replace(here, there)
+
+        with mock.patch("os.replace", refuses), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(OSError):
+                self.put()
+        self.assertEqual(sorted(os.listdir(self.card)), ["solarpds.txt"])
+        self.assertEqual(self.posts(self.store), 1)
+        self.put()
+        self.asks(line)
+        with mock.patch("os.replace", refuses), contextlib.redirect_stderr(io.StringIO()):
+            self.refuses("Read-only", card.take, self.card, self.store)
+        self.assertTrue(os.path.exists(self.on_card("solar.db")))
+
+    def test_keys_that_are_still_on_the_card_are_named(self):
+        words, said = "account-keys.txt is on the card", io.StringIO()
+        self.assertNotIn(words, self.put())
+        with open(self.on_card("account-keys.txt"), "w") as file:
+            file.write("recovery key: z3v\n")
+        self.assertIn(words, card.copy(self.card, os.path.join(self.home, "copy"), anywhere=True))
+        self.assertIn(words, card.take(self.card, self.store, anywhere=True))
+        self.assertIn(words, self.put())
+        with contextlib.redirect_stdout(said):
+            card.settings(self.card, ["ssid=home"], anywhere=True)
+        self.assertIn(words, said.getvalue())
+        self.assertNotIn("z3v", said.getvalue())
+
+    def test_asking_for_an_account_where_one_was(self):
+        def said(given):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                card.settings(self.card, [given], anywhere=True)
+            return out.getvalue()
+
+        asks = "new_account=alice.example.com"
+        self.assertNotIn("note", said(asks))
+        for left in ("solar.db-wal", "SOLAR.DB.old", "account-keys.txt"):
+            with open(self.on_card(left), "w") as file:
+                file.write("x")
+            self.assertIn(f"`{left}` is on the card", said(asks))
+            self.assertNotIn(f"`{left}` is", said("led=off"))
+            os.remove(self.on_card(left))
+        os.mkdir(self.on_card("taken"))
+        self.assertIn("`taken` is on the card", said(asks))
+
     def test_settings(self):
         path, said = self.on_card("solarpds.txt"), io.StringIO()
 
@@ -529,6 +612,11 @@ class Cards(unittest.TestCase):
         with contextlib.redirect_stdout(said):
             card.settings(self.card, ["new_account=Alice-2.example.com"], anywhere=True)
         self.assertIn("new_account = Alice-2.example.com", lines())
+        # With a mark at the start, as some editors make it.
+        with open(path, "w", encoding="utf-8-sig") as file:
+            file.write("ssid = home\nled = off\n")
+        card.settings(self.card, ["ssid=other"], anywhere=True)
+        self.assertEqual(lines(), ["ssid = other", "led = off"])
         self.refuses("full, slower or sleep", card.settings, self.card, ["power=slow"])
         self.refuses("short, on or off", card.settings, self.card, ["screen=yes"])
         self.refuses("on or off", card.settings, self.card, ["led=dim"])
