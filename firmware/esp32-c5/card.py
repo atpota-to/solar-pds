@@ -61,6 +61,8 @@ KNOWN = {
     "ssid": "the Wi-Fi network",
     "password": "and its password",
     "hostname": "the server's public name, without https://",
+    "new_account": "the handle of an account that the board makes by itself, if there is no store on the "
+                   "card",
     "relays": "relays to ask to read this server, with spaces between",
     "power": "while there is nothing to do: full, slower or sleep. Neither of the last two has been "
              "tried on a board",
@@ -608,6 +610,10 @@ def settings(card, given, anywhere=False):
         # The board would not start with these, and only its log would say why.
         if name == "hostname" and value and not re.fullmatch(r"[A-Za-z0-9.-]+", value):
             stop("`hostname` is a name like pds.example.com, without https:// and with nothing after it")
+        # What the board makes of this is public for good.
+        if name == "new_account" and value and not re.fullmatch(
+                r"([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]([A-Za-z0-9-]*[A-Za-z0-9])?", value):
+            stop("`new_account` is a handle like alice.example.com, without @")
         if name == "power" and value not in ("", "full", "slower", "sleep"):
             stop("`power` is full, slower or sleep")
         if name == "screen" and value not in ("", "short", "on", "off"):

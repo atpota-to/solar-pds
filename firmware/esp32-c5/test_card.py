@@ -524,6 +524,11 @@ class Cards(unittest.TestCase):
         self.assertNotIn("typed", said.getvalue())
         self.refuses("cannot be set", card.settings, self.card, ["ssid=a\nb"])
         self.refuses("without https://", card.settings, self.card, ["hostname=https://pds.example.com"])
+        for handle in ("alice", "@alice.example.com", "https://alice.example.com", "alice.example.com/"):
+            self.refuses("a handle like", card.settings, self.card, [f"new_account={handle}"])
+        with contextlib.redirect_stdout(said):
+            card.settings(self.card, ["new_account=Alice-2.example.com"], anywhere=True)
+        self.assertIn("new_account = Alice-2.example.com", lines())
         self.refuses("full, slower or sleep", card.settings, self.card, ["power=slow"])
         self.refuses("short, on or off", card.settings, self.card, ["screen=yes"])
         self.refuses("on or off", card.settings, self.card, ["led=dim"])
