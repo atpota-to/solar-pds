@@ -45,10 +45,12 @@ bool solarpds_volume_owes(void);
 // What FatFs does to its folders from the first of these to the second is one change: after a
 // cut either all of it is there or nothing. It is for a few sectors, and for whoever has locked
 // out all others. In place of the second, or after it if it fails, the third has all of it
-// forgotten, and says whether it was too much for one change.
+// forgotten, and says whether it was too much for one change. That takes a journal, and the last
+// says whether the card has one: without it, what was written of a change stays.
 esp_err_t solarpds_volume_hold(void);
 esp_err_t solarpds_volume_release(void);
 bool solarpds_volume_undo(void);
+bool solarpds_volume_undoes(void);
 esp_err_t solarpds_files_start(const char *at);
 // Who may write to the log of a store from now on: see `empty_log` in `app/src/serve.rs`. Whoever
 // may not gets the error `EROFS`.

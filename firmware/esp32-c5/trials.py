@@ -396,8 +396,8 @@ def text_of(card, name):
 # name it gives to: see `renaming` in `app/src/files.rs`.
 OLD, NEW = b"o" * 90_000, b"n" * 70_000
 RENAMES = {
-    "new": ((NEW, b"", None), (NEW, b"", None)),
-    "open": ((NEW, b"", None), (NEW, b"", None)),
+    "new": ((NEW, b"", None), (NEW, None)),
+    "open": ((NEW, b"", None), (NEW, None)),
     "onto": ((NEW, b"", None), (OLD, NEW)),
     "both-open": ((NEW, b"", None), (OLD, NEW)),
     "delete": ((NEW,), (OLD, b"", None)),

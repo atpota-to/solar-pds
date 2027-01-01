@@ -657,6 +657,11 @@ esp_err_t solarpds_volume_release(void)
     return commit();
 }
 
+bool solarpds_volume_undoes(void)
+{
+    return journal;
+}
+
 bool solarpds_volume_undo(void)
 {
     bool was = too_large;
