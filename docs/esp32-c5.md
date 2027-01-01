@@ -35,8 +35,8 @@ Each finding below is marked with how it is known:
 ```
 firmware/esp32-c5/run.py            # sets up, builds and boots
 firmware/esp32-c5/trials.py         # the card's file system, the store on it, what kills do to
-                                    # both, the server, a wrong clock, a damaged store, card.py
-                                    # and more than one Wi-Fi network
+                                    # both, the server, a wrong clock, a damaged store, card.py,
+                                    # more than one Wi-Fi network, and the setup with a phone
 firmware/esp32-c5/card.py           # moves a store to a card and back
 firmware/esp32-c5/on_a_board.py     # tries a real board
 ```
@@ -423,7 +423,7 @@ and how full the battery is:
 | yawns | `winding down` |
 | eyes closed, `z z` | `asleep` |
 | grins, with sparks | `posted!`, with the handle of whoever has posted |
-| worried | what is wrong: `no card`, `the card cannot be read`, `no settings on the card` or what is wrong with them, `no Wi-Fi`, `the clock is not known`, `no store on the card`, `the store cannot be read`, or `no writes:` and why |
+| worried | what is wrong: `no card`, `the card cannot be read`, what is wrong with the settings, `no Wi-Fi`, `no Wi-Fi is set: hold the button`, `the clock is not known`, `no store on the card`, `the store cannot be read`, or `no writes:` and why |
 
 Each network that it tries is named, with `joining Wi-Fi` under it. If one is there and does not let
 the board in, and no other does, the worried sun says `no Wi-Fi: wrong password?`. `no Wi-Fi` also
@@ -453,6 +453,8 @@ records wakes it. Signing in does not, and neither does the button, or nobody wh
 of the network that it is in. So in the dark press twice, and with `screen = on` once. Another
 press goes back, and so do 20 seconds.
 
+**To hold the button** for five seconds opens [the setup for Wi-Fi](#the-setup-with-a-phone).
+
 The picture is upright with the plug to its left, as in a port on a computer's right side. In a port on
 the left side it is upside down, and `turned = yes` turns it round. What goes wrong before the settings
 were read, such as `no card`, is always shown the first way.
@@ -480,8 +482,8 @@ on without it.
 **What was tried.** `trials.py face` attaches [`display.py`](../firmware/esp32-c5/display.py) to the
 emulator, which does with the pins what the display, the LED and the button would. Every picture
 that came was, pixel for pixel, one that [`face.rs`](../firmware/esp32-c5/app/src/face.rs) draws on
-x86-64 for what the board was at, and it was lit and dark at the times above (run). Five kinds of
-trouble that keep the server from starting (no card, a card without FAT, no settings, no Wi-Fi, no
+x86-64 for what the board was at, and it was lit and dark at the times above (run). Four kinds of
+trouble that keep the server from starting (no card, a card without FAT, no Wi-Fi, no
 store) were each shown, and shown again after the board had started again. The other faces, a reading
 of the battery that gets too old, a clock that is ahead, a store that cannot be read for a while, and
 a display that fails were tried on x86-64 only.
@@ -516,7 +518,7 @@ With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | 4,148,128 bytes, 50% of the 8,323,072 there is room for |
+| program in flash | 4,183,760 bytes, 50% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |
@@ -527,9 +529,9 @@ With the store and the server, as built for the T-Dongle (run):
 | the least that was ever free, in bytes | on the chip | outside |
 | --- | --- | --- |
 | the store's trial, without Wi-Fi and without the screen | 144,384 | 4,423,068 |
-| reading, one request at a time | 52,964 | 5,502,732 |
-| reading, 10 connections and 2 firehose readers | 50,228 | 4,105,812 |
-| reading, after 400 connections in quick succession | 50,228 | 3,085,104 |
+| reading, one request at a time | 52,964 | 5,502,776 |
+| reading, 10 connections and 2 firehose readers | 50,144 | 4,111,852 |
+| reading, after 400 connections in quick succession | 50,144 | 3,088,600 |
 | writing with an app password | 45,224 | 5,039,684 |
 | after an app has signed in with OAuth, with TLS to its back end | 45,224 | 4,712,372 |
 | posts, timelines, exports and pages from seven connections at once | 38,668 | 3,870,044 |
@@ -540,10 +542,14 @@ from. The outside RAM of the third row is mostly stacks waiting to be given back
 
 The screen has its part in that. It takes about 4 KB on the chip all the time, of which 2.5 are the
 strip that goes to the display, and 49 KB outside for two threads. While it looks at the store it
-takes more: the least that was free on the chip after one post was 46,936 bytes with `screen = on`,
-and 57,752 with the screen and the LED off, when none of it is started (run). It makes the program
+takes more: the least that was free on the chip after one post was 46,840 bytes with `screen = on`,
+and 57,736 with the screen and the LED off, when none of it is started (run). It makes the program
 about 25 KB larger. That more than one Wi-Fi network can be known makes it 14 KB larger, and takes
 about half a kilobyte on the chip.
+
+[The setup with a phone](#the-setup-with-a-phone) makes the program 36 KB larger, and takes next to
+nothing while the board serves, since it is a start by itself. With it open at least 72,188 bytes were free on
+the chip, and 66,716 after twelve requests at once beside three connections that said nothing (run).
 
 A real radio in a busy place may take more of the chip's memory than the emulator's does.
 Wi-Fi's code is left in the flash for that reason, which gave back 12 KB. That power can be
@@ -554,7 +560,7 @@ as fast as the rest, which the real one is not.
 
 ## living without a command line
 
-The board has no command line, and its button only lights the screen. What `solarpds` does on Linux
+The board has no command line, and its button only lights the screen and opens the setup for Wi-Fi. What `solarpds` does on Linux
 is done on a computer, with the card in it, and everyday things are done on the server's own
 pages. The computer needs `solarpds` from this repository, and Python.
 
@@ -625,7 +631,7 @@ places, so do not use that card any more.
 | make an account, bring one here, delete one, the first password or one for whoever lost theirs, another key, `renew` | with the card in a computer |
 | move an account to another server that fetches it by itself | not tried; with the card in a computer and `solarpds serve` there it is as in [moving.md](moving.md) |
 | receive an account from another Solar PDS with `move-out` | the same |
-| another Wi-Fi network, or [one more](#more-than-one-network) | `card.py set` or any text editor, with the card in a computer |
+| another Wi-Fi network, or [one more](#more-than-one-network) | [a phone](#the-setup-with-a-phone); or `card.py set` or any text editor, with the card in a computer |
 | another name for the server | not tried, and more than a setting, since the accounts' DIDs name the old one: see below |
 | a copy | `card.py copy`, with the card in a computer |
 
@@ -741,6 +747,74 @@ answered before and after was in the store, the same chip went on, and had its t
 connections free again (run). That a board goes from one network to another, with another address,
 is put together from that and from reading ESP-IDF. So is that it takes the strongest access point.
 For both it takes two access points and a board, and nobody has tried it.
+
+### the setup with a phone
+
+The T-Dongle can be told its networks with a phone as well, with the card left where it is:
+
+1. Hold the button. The screen says `hold on for Wi-Fi setup`, and after five seconds `let go for
+   Wi-Fi setup`. Let go. If you do so sooner, it was a short press and nothing else happens.
+2. The board starts again, looks at what networks there are, and then has one of its own, called
+   `Solar`. The screen shows a code for it, with the password beside. Point the phone's camera at the
+   code, or choose `Solar` in the phone's list and type the password.
+3. Once the phone is in, the screen shows a code for the page, `http://192.168.4.1`. Many phones ask
+   whether to stay in a network without internet: stay. Some may show the page by themselves, as in a
+   hotel.
+4. The page lists the networks that the board knows, and has buttons to change their order and to remove
+   one. Below are those that it has seen, and a place for another name. To give one a new password, add it
+   again. Each change is on the card at once.
+5. Press `Start the board`. The screen says which network it joins. If it says
+   `no Wi-Fi: wrong password?`, hold the button again.
+
+The setup is over after ten minutes, or when the button is pressed, and the board starts as usual.
+Until then it is no server: the store is not opened, and who asks for it from outside gets no answer.
+
+It opens by itself if the card has no `solarpds.txt`, or none of the networks there can be used. Once
+that is over it stays shut until the power was gone, and the screen says
+`no Wi-Fi is set: hold the button`. The page asks for networks and for nothing else: if the card does
+not say `hostname` either, the board says so after that, and it takes a computer.
+
+**Who can get in.** Whoever can see the screen while it is open. That a network is away never opens it,
+or anybody who can disturb the radio could have it opened. The password is another one each time: nine
+signs out of 32, which makes one of about 35 million million. It is on the screen and not in the log.
+Without a screen, on the XIAO or with `screen = off`, the setup stays shut, and the networks go into the
+file as [above](#more-than-one-network).
+
+What you type is encrypted by that password and by nothing else, since the page is plain HTTP. Somebody
+near who records what is in the air while you do it can read it if they saw the screen, or if they work
+the password out afterwards, which would take one graphics card some months (estimated). The text file
+has neither risk.
+
+The page has the names of the networks and never their passwords. Its buttons send along a number that
+only the page knows, so another site that the phone has open cannot press them.
+
+**What it does to the file.** Comments, all other settings and the way that lines end stay. The networks
+are numbered from the first on, and lines of a network that could not be used are taken out. A name or password
+that would not fit on a line by itself is refused, and the whole text is read again as the board would
+read it before it is written. The new file is written beside the old one, as `solarpds.txt.new`, and
+then takes its name. If the power goes, the old one is there or the new one; the other can be left
+beside it until the next change, with passwords in it like the first. If the file is not written in
+UTF-8, or has a line without a `=`, the page says so and changes nothing.
+
+**Why a code of its own.** The server's pages draw codes of 41 squares a side, which would get one
+pixel each here. This one has 25, with three pixels each, and holds 32 letters: a name of five and a
+password of nine are the longest that fit ([`code.rs`](../firmware/esp32-c5/app/src/code.rs)).
+
+**What was tried.** In the emulator, which joins the board's network with the right password or a wrong
+one (run): `trials.py setup` holds the button while it serves, gets through the page, and has the board
+join what was put there and serve, with every post before and after in the store. It opens and shuts by
+itself, with 25 seconds in place of ten minutes, and by the button, and stays shut without a screen.
+What phones ask for to find out whether there is internet leads to the page. The passwords are not in the
+log. The writing of the file was cut off 102 times, after the first sector, the second and so on, with
+three kinds of damage to the last one: the old file was there or the new one, whole. Chromium, set up as
+a phone would be, came from the address that Apple's phones ask for to the page, and all its buttons did
+what they say. The answers to questions about names, which lead a phone there, are only tested
+on a computer, since the emulator does not pass such questions on.
+
+Nobody has tried it with a phone. In pictures worked out on a computer, blurred and turned a little, two
+programs read this code from one and a half pixels of the camera for each of the display's on. One with
+a pixel for each square took three. Glare, and what a phone makes of a code with so little light around
+it, are not in that.
 
 ## what else is known
 
@@ -965,6 +1039,8 @@ Not seen on a board yet: the LED, the button, the current that it draws, `turned
 - Whether Wi-Fi, the card and the outside RAM get in each other's way, and whether the card
   bears the chip's sleep.
 - Whether the LED's pins are right.
+- Whether a phone reads the code of the setup off the screen, stays in a network without internet, and
+  shows the page by itself.
 - Whether it goes from one Wi-Fi network to another, takes the strongest access point of one, and how long
   it takes to see that one is gone.
 - Whether the card and the display bear each other on the same wires when both are busy, and whether the button wakes the
