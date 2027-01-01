@@ -39,9 +39,24 @@ pub enum Screen {
     Off,
 }
 
+/// How it is with the network.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Net {
+    /// Nothing was said of it yet.
+    #[default]
+    Unknown,
+    /// The one of this name is tried.
+    Joining(String),
+    /// The board is in this one, and has this address there. That is also what is said for the
+    /// first while after it was lost.
+    Joined { name: String, address: String },
+}
+
 /// What the rest of the program has said of how it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Said {
+    /// How it is with the network.
+    pub net: Net,
     /// What is wrong, if something is.
     pub trouble: Option<String>,
     /// What it is doing, until it serves.
@@ -93,6 +108,8 @@ pub struct Show {
     is: Look,
     shown: Shown,
     lit_until: Duration,
+    /// Until when the board's address is shown, if it is.
+    address: Option<Duration>,
     /// Who has just posted, and until when that is shown.
     posted: Option<(String, Duration)>,
     /// Whether the store is to be looked at, and not before when.
@@ -119,6 +136,7 @@ impl Show {
             is: words(Mood::Waking, "starting"),
             shown: Shown::Unknown,
             lit_until: if lit { LIT } else { Duration::ZERO },
+            address: None,
             posted: None,
             asks: false,
             next: Duration::ZERO,
@@ -139,8 +157,12 @@ impl Show {
         news: News,
         board: &mut impl Board,
     ) -> Option<Duration> {
+        self.address = self.address.filter(|until| *until > now);
         if news.button {
             self.lit_until = now + LIT;
+            // While it is lit, each press shows the other of the two.
+            let is_lit = matches!(self.shown, Shown::This(_));
+            self.address = (is_lit && self.address.is_none()).then_some(self.lit_until);
         }
         if said.serves != self.said.serves {
             self.busy = now;
@@ -157,6 +179,24 @@ impl Show {
                 trouble: Some(what),
                 ..
             } => self.is = words(Mood::Trouble, what),
+            Said {
+                net: Net::Joining(name),
+                serves: None,
+                ..
+            } => {
+                self.is = Look {
+                    name: name.clone(),
+                    ..words(Mood::Waking, "joining Wi-Fi")
+                }
+            }
+            Said {
+                net: Net::Joining(_),
+                ..
+            } => {
+                // Nobody can write anything. Once it is in one there is news.
+                self.asks = false;
+                self.is = words(Mood::Trouble, "no Wi-Fi");
+            }
             Said { serves: None, .. } => self.is = words(Mood::Waking, said.step),
             _ if self.asks && self.next <= now && !board.has_room() => {
                 // The server needs what there is, and what is new can wait.
@@ -201,6 +241,7 @@ impl Show {
         let lit = matches!(self.shown, Shown::This(_));
         [
             self.posted.as_ref().map(|(_, until)| *until),
+            self.address.filter(|_| lit),
             (lit && self.screen == Screen::Short).then_some(self.lit_until),
             self.again.filter(|_| lit || self.is.mood == Mood::Trouble),
             (lit && self.is.mood == Mood::Awake && !self.naps(now))
@@ -221,6 +262,16 @@ impl Show {
     /// Has the screen show what it is to, if it does not yet.
     fn show(&mut self, now: Duration, board: &mut impl Board) {
         let look = match &self.posted {
+            _ if self.address.is_some()
+                && let Net::Joined { name, address } = &self.said.net =>
+            {
+                Look {
+                    mood: self.is.mood,
+                    name: address.clone(),
+                    words: name.clone(),
+                    battery: None,
+                }
+            }
             Some((who, _)) if self.is.mood != Mood::Trouble => Look {
                 mood: Mood::Posted,
                 name: who.clone(),
@@ -651,6 +702,85 @@ mod tests {
         assert_eq!(scene.turn(News::default()), "Trouble writes stay closed");
         assert_eq!(scene.pass(100), "20 s: dark");
         assert_eq!(scene.wakes, None);
+    }
+
+    #[test]
+    fn the_network_is_named_while_it_is_joined_and_trouble_if_it_is_lost() {
+        let mut scene = Scene::new("network", Screen::Short, true, true);
+        scene.said.step = "looking for Wi-Fi";
+        assert_eq!(scene.turn(News::default()), "Waking looking for Wi-Fi");
+        for name in ["phone", "home"] {
+            scene.said.net = Net::Joining(name.into());
+            let told = scene.turn(News::default());
+            assert_eq!(told, format!("Waking {name} joining Wi-Fi"));
+        }
+        let home = Net::Joined {
+            name: "home".into(),
+            address: "192.168.1.23".into(),
+        };
+        scene.said.net = home.clone();
+        scene.said.step = "asking the time";
+        assert_eq!(scene.turn(News::default()), "Waking asking the time");
+        scene.serve();
+        assert_eq!(scene.pass(100), "20 s: dark");
+        // It is lost, and for a while only which ones are tried is news.
+        for (name, told) in [("phone", "Trouble no Wi-Fi"), ("home", "")] {
+            scene.said.net = Net::Joining(name.into());
+            assert_eq!(scene.turn(News::default()), told);
+            assert_eq!(scene.turn(STORE), "");
+        }
+        assert_eq!(scene.pass(100), "20 s: dark");
+        assert_eq!(scene.wakes, None);
+        assert_eq!(scene.turn(BUTTON), "Trouble no Wi-Fi");
+        // There is no address to show.
+        assert_eq!(scene.turn(BUTTON), "");
+        assert_eq!(scene.pass(100), "20 s: dark");
+        scene.said.net = home;
+        assert_eq!(scene.turn(News::default()), "Awake alice.test awake");
+        assert_eq!(scene.pass(100), "20 s: dark");
+        assert_eq!(scene.wakes, None);
+    }
+
+    #[test]
+    fn a_second_press_shows_the_address() {
+        let mut scene = Scene::new("address", Screen::Short, true, true);
+        scene.said.net = Net::Joined {
+            name: "home".into(),
+            address: "192.168.1.23".into(),
+        };
+        scene.serve();
+        scene.pass(100);
+        // In the dark the first press lights it, as ever.
+        assert_eq!(scene.turn(BUTTON), "Awake alice.test awake");
+        scene.pass(5);
+        assert_eq!(scene.turn(BUTTON), "Awake 192.168.1.23 home");
+        assert_eq!(scene.pass(100), "20 s: dark");
+        assert_eq!(scene.wakes, None);
+        // It begins with the face again, and a third press goes back to that.
+        assert_eq!(scene.turn(BUTTON), "Awake alice.test awake");
+        scene.pass(1);
+        assert_eq!(scene.turn(BUTTON), "Awake 192.168.1.23 home");
+        // A post waits behind it, with the LED lit.
+        assert_eq!(scene.write(BOB, "app.bsky.feed.post"), "");
+        assert_eq!(scene.pass(3), "1 s: led");
+        assert_eq!(scene.turn(BUTTON), "Posted bob.test posted!");
+        scene.pass(100);
+        // What is wrong does as well.
+        scene.said.trouble = Some("no writes".into());
+        assert_eq!(scene.turn(News::default()), "Trouble no writes");
+        assert_eq!(scene.turn(BUTTON), "Trouble 192.168.1.23 home");
+        assert_eq!(scene.pass(100), "20 s: dark");
+
+        // If it is lit all the time one press is enough, and it goes back by itself.
+        let mut scene = Scene::new("address-on", Screen::On, true, true);
+        scene.said.net = Net::Joined {
+            name: "home".into(),
+            address: "10.0.0.7".into(),
+        };
+        scene.serve();
+        scene.pass(10);
+        assert_eq!(scene.turn(BUTTON), "Awake 10.0.0.7 home");
+        assert_eq!(scene.pass(100), "20 s: Awake alice.test awake");
     }
 
     #[test]

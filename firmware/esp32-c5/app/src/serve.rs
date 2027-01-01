@@ -2,7 +2,7 @@
 //! (`solarpds wake`) is done here at each start: the network, the time, a look at the store.
 
 use crate::settings::Settings;
-use crate::{CARD, board, board::Who, report, screen};
+use crate::{CARD, board, board::Who, report, screen, wifi};
 use rusqlite::{Connection, OpenFlags};
 use solarpds_server::identity::{Place, Settling, at_its_host, everybody, is_asked};
 use solarpds_server::{App, Config, Crawl, Failed, Limits};
@@ -45,18 +45,12 @@ fn now() -> u64 {
     u64::try_from(now.as_micros()).unwrap_or(u64::MAX)
 }
 
-/// Joins the network and serves until the power goes. If the network is not there, the chip
-/// starts again after a while, and so tries until it is.
+/// Joins a network and serves until the power goes. If there is none, the chip starts again after a
+/// while, and so tries until there is. If it is lost later, the server goes on: `which.rs`.
 pub fn for_ever(settings: &Settings) -> Result<(), String> {
     let hostname = settings.need("hostname")?;
     screen::step("looking for Wi-Fi");
-    let ip = board::join_wifi(
-        settings.need("ssid")?,
-        settings.need("password")?,
-        Duration::from_secs(30),
-    )
-    .inspect_err(|_| screen::trouble("no Wi-Fi"))?;
-    println!("wifi: connected, address {ip}");
+    wifi::join(settings)?;
     report("with Wi-Fi");
     screen::step("asking the time");
     learn_time(settings)?;
@@ -138,7 +132,7 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     println!("SERVING: {hostname}");
     screen::serves(hostname, app.events().clone());
     open_writes_beside(settings, closed.is_ok())?;
-    say_each_minute(format!("SERVING: {hostname} at http://{ip}"))?;
+    say_each_minute(format!("SERVING: {hostname}"))?;
     Err(solarpds_server::serve(listener, app, limits()).to_string())
 }
 
@@ -163,6 +157,10 @@ fn say_each_minute(who: String) -> Result<(), String> {
     let say = move || {
         loop {
             std::thread::sleep(Duration::from_secs(60));
+            let who = board::address().map_or_else(
+                || format!("{who}, in no network"),
+                |address| format!("{who} at http://{address}"),
+            );
             let card = board::card_use();
             println!(
                 "{who}; {}; the card has {} MB, at {} kHz; it is {}",

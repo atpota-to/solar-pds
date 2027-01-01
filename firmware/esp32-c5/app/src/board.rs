@@ -36,6 +36,27 @@ pub struct CardUse {
     pub khz: u32,
 }
 
+/// An access point that was seen.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct AccessPoint {
+    name: [[u8; 11]; 3], // 33 bytes, for which there is no `Default`
+    /// Its address.
+    pub bssid: [u8; 6],
+    /// Its channel, or 0 for none.
+    pub channel: u8,
+    /// How strong it is, in dBm.
+    pub signal: i8,
+}
+
+impl AccessPoint {
+    /// The name of its network. None if that is hidden.
+    pub fn name(&self) -> &[u8] {
+        let name = self.name.as_flattened();
+        name.split(|byte| *byte == 0).next().unwrap_or_default()
+    }
+}
+
 /// ESP-IDF's `ESP_ERR_TIMEOUT`.
 const TIMEOUT: c_int = 0x107;
 /// ESP-IDF's `ESP_ERR_NOT_SUPPORTED`.
@@ -57,12 +78,17 @@ unsafe extern "C" {
     fn solarpds_mend(database: *const c_char) -> bool;
     fn solarpds_restart();
     fn solarpds_save_power(sleep: bool) -> c_int;
+    fn solarpds_wifi_start() -> c_int;
+    fn solarpds_wifi_look(out: *mut AccessPoint, most: c_int) -> c_int;
     fn solarpds_wifi_join(
         ssid: *const c_char,
         password: *const c_char,
+        at: *mut AccessPoint,
         wait_ms: u32,
-        ip: *mut [u8; 4],
     ) -> c_int;
+    fn solarpds_wifi_lost(wait_ms: u32) -> bool;
+    fn solarpds_wifi_leave();
+    fn solarpds_wifi_address(ip: *mut [u8; 4]) -> bool;
     fn solarpds_heap(on_chip: *mut Heap, outside: *mut Heap);
     fn solarpds_stack_left() -> u32;
     fn solarpds_set_clock(unix_seconds: i64) -> c_int;
@@ -233,17 +259,68 @@ pub fn stack_left() -> u32 {
     unsafe { solarpds_stack_left() }
 }
 
-/// Joins a Wi-Fi network and waits for an address.
-pub fn join_wifi(ssid: &str, password: &str, wait: Duration) -> Result<Ipv4Addr, String> {
-    let ssid = CString::new(ssid).map_err(|_| "a zero in the network's name")?;
-    let password = CString::new(password).map_err(|_| "a zero in the network's password")?;
-    let wait = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
-    let mut ip = [0; 4];
-    // SAFETY: both strings end in a zero and outlive the call; `ip` is four bytes.
-    match unsafe { solarpds_wifi_join(ssid.as_ptr(), password.as_ptr(), wait, &mut ip) } {
-        0 => Ok(Ipv4Addr::from(ip)),
-        error => Err(format!("no Wi-Fi: ESP-IDF's error {error:#x}")),
+/// Starts the radio. The other calls that are about it come after this one.
+pub fn wifi_start() -> Result<(), String> {
+    // SAFETY: it takes nothing.
+    match unsafe { solarpds_wifi_start() } {
+        0 => Ok(()),
+        error => Err(format!("starting Wi-Fi: ESP-IDF's error {error:#x}")),
     }
+}
+
+/// How many access points are looked at, the strongest.
+const SEEN: usize = 24;
+
+/// Looks at what networks there are.
+pub fn wifi_look() -> Vec<AccessPoint> {
+    let mut seen = vec![AccessPoint::default(); SEEN];
+    // SAFETY: there is room for as many as it is told.
+    let count = unsafe { solarpds_wifi_look(seen.as_mut_ptr(), SEEN as c_int) };
+    seen.truncate(usize::try_from(count).unwrap_or_default());
+    seen
+}
+
+/// Tries once to join a network, and waits for an address. If `at` has a channel, at that access
+/// point, and else at the strongest: then it says which that is. The error is ESP-IDF's.
+pub fn wifi_join(
+    ssid: &str,
+    password: &str,
+    at: &mut AccessPoint,
+    wait: Duration,
+) -> Result<(), i32> {
+    /// ESP-IDF's `ESP_ERR_INVALID_ARG`.
+    const INVALID: i32 = 0x102;
+    let ssid = CString::new(ssid).map_err(|_| INVALID)?;
+    let password = CString::new(password).map_err(|_| INVALID)?;
+    let wait = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: both strings end in a zero and outlive the call, and `at` is laid out as it expects.
+    match unsafe { solarpds_wifi_join(ssid.as_ptr(), password.as_ptr(), at, wait) } {
+        0 => Ok(()),
+        error => Err(error),
+    }
+}
+
+/// Waits until the network is lost, for this long at most if that is given. `false` if it is not:
+/// then the time is over, or the board has another address.
+pub fn wifi_lost(most: Option<Duration>) -> bool {
+    let ms = most.map_or(u32::MAX, |most| {
+        u32::try_from(most.as_millis()).map_or(u32::MAX - 1, |ms| ms.min(u32::MAX - 1))
+    });
+    // SAFETY: it takes a number.
+    unsafe { solarpds_wifi_lost(ms) }
+}
+
+/// Leaves the network.
+pub fn wifi_leave() {
+    // SAFETY: it takes nothing.
+    unsafe { solarpds_wifi_leave() }
+}
+
+/// The address that the board has in the network that it is in.
+pub fn address() -> Option<Ipv4Addr> {
+    let mut ip = [0; 4];
+    // SAFETY: it writes the four bytes that there are.
+    unsafe { solarpds_wifi_address(&mut ip) }.then(|| Ipv4Addr::from(ip))
 }
 
 /// Sets the time of day.
