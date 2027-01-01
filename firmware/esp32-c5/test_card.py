@@ -527,6 +527,7 @@ class Cards(unittest.TestCase):
         self.refuses("full, slower or sleep", card.settings, self.card, ["power=slow"])
         self.refuses("short, on or off", card.settings, self.card, ["screen=yes"])
         self.refuses("on or off", card.settings, self.card, ["led=dim"])
+        self.refuses("yes or no", card.settings, self.card, ["turned=left"])
 
 
 def passes(program_there):

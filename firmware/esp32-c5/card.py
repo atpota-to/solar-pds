@@ -66,6 +66,7 @@ KNOWN = {
              "tried on a board",
     "screen": "the T-Dongle's screen: short, which is lit for a while when there is something to see, "
               "on or off; short if this is empty",
+    "turned": "yes has the screen the other way up, for a USB port on the other side of the computer",
     "led": "its coloured LED: off, or on for a post, which it is if this is empty",
     "time_server": "who is asked for the time; pool.ntp.org if this is empty",
     "trust_clock": "yes opens writes although something in the store is dated later than now",
@@ -611,6 +612,8 @@ def settings(card, given, anywhere=False):
             stop("`power` is full, slower or sleep")
         if name == "screen" and value not in ("", "short", "on", "off"):
             stop("`screen` is short, on or off")
+        if name == "turned" and value not in ("", "yes", "no"):
+            stop("`turned` is yes or no")
         if name == "led" and value not in ("", "on", "off"):
             stop("`led` is on or off")
         if "\n" in value or "\r" in value or not name or name.startswith("#"):

@@ -13,7 +13,7 @@ mod common;
 
 use common::TempDir;
 use serde_json::{Value, json};
-use solarpds_repo::{Curve, SigningKey};
+use solarpds_repo::{Curve, SigningKey, datetime};
 use solarpds_store::{PowerState, Store};
 use std::process::{Command, Output};
 
@@ -132,7 +132,7 @@ fn a_birth_date_is_kept_shown_changed_and_taken_out() {
     assert_eq!(done(&dir, &[]), said);
 
     // Sixteen, or seventeen if the year ends while this runs.
-    let year = 1970 + now() / 1_000_000 / 31_556_952;
+    let year: u64 = datetime(now())[..4].parse().unwrap();
     let young = format!("{}-01-01", year - 16);
     let said = done(&dir, &[&young]);
     assert!(
