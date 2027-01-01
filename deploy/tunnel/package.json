@@ -1,0 +1,16 @@
+{
+  "name": "solarpds-tunnel",
+  "description": "The far end of a Solar PDS board's tunnel, for Cloudflare. README.md has the steps.",
+  "private": true,
+  "type": "module",
+  "license": "MIT OR Apache-2.0",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "cloudflare": {
+    "bindings": {
+      "TUNNEL_KEY": {
+        "description": "The key that the board brings. Let your password manager make **40 letters and digits**, paste them here, and write the same into `solarpds.txt` on the card as `tunnel_key`."
+      }
+    }
+  }
+}
