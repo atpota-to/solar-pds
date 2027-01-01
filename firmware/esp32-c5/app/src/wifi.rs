@@ -5,7 +5,16 @@ use crate::settings::Settings;
 use crate::show::Net;
 use crate::which::{self, Network, No, Place, Radio, Seen};
 use crate::{board, screen};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
+
+/// How often a network was joined, or the board got another address.
+static JOINED: AtomicU32 = AtomicU32::new(0);
+
+/// The network that the board is in: another number each time one was joined.
+pub fn is_in() -> Option<u32> {
+    board::address().map(|_| JOINED.load(Ordering::Relaxed))
+}
 
 /// Joins one of the known networks, and stays in one of them from now on.
 pub fn join(settings: &Settings) -> Result<(), String> {
@@ -136,6 +145,7 @@ fn says_joined(network: &Network) {
     let Some(address) = board::address() else {
         return;
     };
+    JOINED.fetch_add(1, Ordering::Relaxed);
     println!("wifi: connected, address {address}, in {:?}", network.name);
     screen::network(Net::Joined {
         name: network.name.clone(),

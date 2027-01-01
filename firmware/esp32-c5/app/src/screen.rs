@@ -4,6 +4,7 @@
 use crate::face::{self, Look, Mood};
 use crate::settings::Settings;
 use crate::show::{Board, Net, News, Said, Screen, Show};
+use crate::tunnel::Way;
 use crate::{CARD, board};
 use solarpds_server::Events;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,6 +20,7 @@ const ROOM_ON_THE_CHIP: u32 = 64 * 1024;
 /// What was last said of how the server is.
 static SAID: Mutex<Said> = Mutex::new(Said {
     net: Net::Unknown,
+    way: Way::None,
     trouble: None,
     step: "starting",
     serves: None,
@@ -40,6 +42,11 @@ pub fn step(what: &'static str) {
 /// How it is with the network.
 pub fn network(net: Net) {
     say(|said| said.net = net);
+}
+
+/// How it is with the tunnel.
+pub fn way(way: Way) {
+    say(|said| said.way = way);
 }
 
 /// Something is wrong.

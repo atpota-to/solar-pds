@@ -690,6 +690,15 @@ mod tests {
     }
 
     #[test]
+    fn what_is_said_of_the_tunnel_is_shown_whole() {
+        for words in crate::tunnel::WORDS {
+            let (size, lines) = fit(words, BOTTOM - TOP);
+            assert_eq!(lines.concat().replace(' ', ""), words.replace(' ', ""));
+            assert!(words.len() > 40 || size == HIGH_ONLY || size == LARGE, "{words}");
+        }
+    }
+
+    #[test]
     fn the_battery_shows_how_full_it_is() {
         let yellow = |percent| {
             let picture = draw(&look(Mood::Awake, "a.b", "", Some(percent)));

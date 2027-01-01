@@ -70,6 +70,7 @@ Nothing here can reach the internet: see `run.py`.
 
 import argparse
 import base64
+import collections
 import concurrent.futures
 import contextlib
 import filecmp
@@ -87,6 +88,7 @@ import shutil
 import signal
 import socket
 import sqlite3
+import statistics
 import struct
 import subprocess
 import sys
@@ -761,7 +763,10 @@ class Connection:
         head = [f"{method} {path} HTTP/1.1", f"Host: {self.host}", *lines]
         if body:
             head += [f"Content-Type: {kind or 'application/json'}", f"Content-Length: {len(body)}"]
-        self.socket.sendall("\r\n".join([*head, "", ""]).encode() + body)
+        try:
+            self.socket.sendall("\r\n".join([*head, "", ""]).encode() + body)
+        except OSError:
+            pass  # it can have been answered before all of it was sent
         status = int(self.file.readline().split()[1])
         headers = {}
         while line := self.file.readline().strip().decode():
@@ -776,7 +781,10 @@ class Connection:
                 self.file.readline()
             self.file.readline()
             return status, headers, b"".join(pieces)
-        return status, headers, self.file.read(int(headers.get("content-length", 0)))
+        body = self.file.read(size := int(headers.get("content-length", 0)))
+        if len(body) < size:
+            raise ValueError(f"{len(body)} bytes came of {size}")
+        return status, headers, body
 
     def subscribe(self, cursor):
         """Becomes a reader of the firehose, from now on if there is no cursor."""
@@ -786,7 +794,7 @@ class Connection:
             "Upgrade: websocket", "Sec-WebSocket-Version: 13",
             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==")
         if status != 101:
-            sys.exit(f"serve: the firehose answered {status}")
+            raise ValueError(f"the firehose answered {status}")
 
     def frame(self):
         """The next frame of the firehose, as its kind and what it holds."""
@@ -1102,11 +1110,11 @@ def command(*words):
 class Account:
     """An account made on this computer, as whoever has a board would."""
 
-    def __init__(self, store, directory=None):
+    def __init__(self, store, directory=None, hostname=HOSTNAME):
         self.handle = "alice.example.com"
         if directory:
             made = command("create-account", store, "--handle", self.handle, "--hostname",
-                           HOSTNAME, "--plc", directory, "--any-handle")
+                           hostname, "--plc", directory, "--any-handle")
             self.did = re.search(r"did:plc:\w+", made)[0]
         else:
             self.did = "did:plc:poststotheboard222222222"
@@ -2231,7 +2239,7 @@ def networks():
     return not wrong
 
 
-PUBLIC = "pds.example.com"
+PUBLIC = far.PUBLIC
 
 
 class FromOutside(Connection):
@@ -2259,44 +2267,289 @@ def asked_once(path="/xrpc/_health", *lines, **more):
 
 class Reader:
     """Somebody who reads the firehose, and comes back after each cut with the last number that they
-    have. What they get twice or in another order, or not at all, is wrong."""
+    have. What they get twice or in another order is wrong, and so is what they do not get."""
 
-    def __init__(self, who, cursor=0):
-        self.who, self.at, self.wrong, self.posts, self.joins = who, cursor, [], set(), 0
-        self.ends = False
+    def __init__(self, who):
+        self.who, self.at, self.wrong, self.posts, self.joins = who, 0, [], set(), 0
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
-        while not self.ends:
-            try:
-                with contextlib.closing(FromOutside(self.who, patience=90)) as connection:
-                    status = connection.ask(
-                        f"/xrpc/com.atproto.sync.subscribeRepos?cursor={self.at}",
-                        "Connection: Upgrade", "Upgrade: websocket", "Sec-WebSocket-Version: 13",
-                        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==")[0]
-                    if status == 101:
-                        self.joins += 1
-                        while not self.ends:
-                            self.take(*connection.frame())
-            except (OSError, ValueError, IndexError, EOFError):
-                pass
+        while True:
+            with contextlib.suppress(OSError, ValueError, IndexError, EOFError), \
+                    contextlib.closing(FromOutside(self.who, patience=100)) as connection:
+                connection.subscribe(self.at)
+                self.joins += 1
+                while True:
+                    self.take(*connection.frame())
             time.sleep(0.5)
 
     def take(self, kind, body):
-        if kind == 8 or not body:
+        if kind == 8:
             raise EOFError
-        if kind != 2:
-            return
         # The number of an event is in its second part, under `seq`.
         at = body.find(b"cseq")
-        if at < 0:
+        if kind != 2 or at < 0:
             return
-        first, more = body[at + 4] & 31, body[at + 5:at + 13]
-        number = first if first < 24 else int.from_bytes(more[:1 << (first - 24)])
-        if number != self.at + 1 and self.at:
+        number = int.from_bytes(body[at + 5:at + 13]) if body[at + 4] == 0x1b else body[at + 4]
+        if number <= self.at:
             self.wrong.append(f"event {number} came after {self.at}")
         self.at = number
         self.posts.update(re.findall(rb"app\.bsky\.feed\.post/(\w+)", body))
+
+
+class Poster:
+    """Somebody who posts through the tunnel, one after the other, and signs in again when it breaks
+    off. Each text is sent once, so that it can be seen if something between sends it twice."""
+
+    def __init__(self, account, name):
+        self.account, self.name = account, name
+        self.made, self.sent, self.ends = [], 0, False
+        self.thread = threading.Thread(target=self.write, daemon=True)
+        self.thread.start()
+
+    def write(self):
+        while not self.ends:
+            try:
+                session = Session(FromOutside("192.0.2.7"), self.account)
+                with contextlib.closing(session.connection):
+                    session.sign_in()
+                    while not self.ends:
+                        self.sent += 1
+                        self.made.append(session.create(text=f"{self.name} {self.sent}"))
+            except (OSError, ValueError, IndexError, KeyError):
+                time.sleep(0.5)
+
+    def stop(self):
+        self.ends = True
+        self.thread.join(200)
+
+
+class Taker:
+    """Somebody who takes the same answer over and over. One that looks whole has to be."""
+
+    def __init__(self, path):
+        self.path, self.whole, self.cut, self.wrong, self.ends = path, 0, 0, [], False
+        status, self.wanted = asked_once(path)
+        if status != 200:
+            self.wrong.append(f"{path}: {status}")
+        self.thread = threading.Thread(target=self.take, daemon=True)
+        self.thread.start()
+
+    def take(self):
+        while not self.ends:
+            status, said = asked_once(self.path)
+            if status == 200 and said != self.wanted:
+                self.wrong.append(f"an answer of {len(said)} bytes of {len(self.wanted)} looked whole")
+            self.whole += status == 200
+            self.cut += status != 200
+            time.sleep(0.2 if status == 200 else 1)
+
+    def stop(self):
+        self.ends = True
+        self.thread.join(200)
+        print(f"tunnel: a repo of {len(self.wanted)} bytes came {self.whole} times whole, and "
+              f"{self.cut} times not")
+        return self.wrong
+
+
+def tunnel(rounds):
+    """The server behind its own tunnel: `far.py` has the other end of it."""
+    world = the_world(at=("127.0.0.1", 8443))
+    there = far.FarEnd(os.path.join(WORK, "far"), 8787)
+    link = far.Link(8787, 8443)
+    far.on_to_tls()
+    folder, card, port = os.path.join(WORK, "tunnel"), os.path.join(WORK, "tunnel.img"), 18130
+    a_store(folder)
+    store = os.path.join(folder, "solar.db")
+    account = Account(store, world.directory, PUBLIC)
+    give_pages(store, account.did)
+    settings = {
+        "job": "serve", "hostname": PUBLIC, "ssid": run.SSID, "password": run.PASSWORD,
+        "tunnel_key": far.KEY, "tunnel": far.TUNNEL, "time_server": "time.example.com",
+        "plc": "https://plc.example.com", "relays": "relay.example.com", "watch": "yes"}
+    run.make_card(card, settings)
+    put_on(card, folder)
+    wrong, made, blobs = [], [], []
+
+    def answers(since, patience=120):
+        """In how many seconds after this moment it answers at its public name."""
+        while time.monotonic() < since + patience:
+            if asked_once()[0] == 200:
+                return time.monotonic() - since
+            time.sleep(0.2)
+        wrong.append(f"it did not answer again within {patience} s")
+        return patience
+
+    def joined():
+        return board.said().count(f"the tunnel: {far.TUNNEL} is there")
+
+    def say(what):
+        opened = re.findall("^open: (.*) at most", board.said(), re.M)[-1:]
+        print(f"tunnel: {what}:", *lows(board.said()), *opened, flush=True)
+
+    with Served(in_the_world(card, port), "writes are open", os.path.join(WORK, "tunnel.log")) as board:
+        print(f"tunnel: it answers {answers(time.monotonic()):.1f} s after writes are open")
+        say("with the tunnel open")
+        # Nobody in the same Wi-Fi is answered, who could say that they are anybody.
+        with contextlib.suppress(OSError, IndexError):
+            wrong.append(f"port 80 is open: {Connection(port).ask('/xrpc/_health')[0]}")
+
+        session = Session(FromOutside(), account)
+        session.sign_in()
+        readers = [Reader(f"203.0.113.{n}") for n in range(2)]
+        made += [session.create(text=f"post {n}") for n in range(30)]
+        took = sorted(session.took)
+        print(f"tunnel: half of 30 posts were answered within {took[15] * 1000:.0f} ms")
+        for number, size in enumerate((20_000, 900_000)):
+            begun = time.monotonic()
+            post, blob = session.create_with_image(size, number)
+            middle = time.monotonic()
+            status, said = asked_once(
+                f"/xrpc/com.atproto.sync.getBlob?did={account.did}&cid={blob[0]}")
+            if (status, said) != (200, blob[1]):
+                wrong.append(f"an image of {size} bytes does not come back: {status}, {len(said)}")
+            print(f"tunnel: an image of {size} bytes went in within {middle - begun:.2f} s and came out "
+                  f"within {time.monotonic() - middle:.2f} s")
+            made.append(post)
+            blobs.append(blob)
+        # An app that signs in with OAuth.
+        browser, origin = FromOutside(), f"https://{PUBLIC}"
+        let_in(world.app, browser, origin, account)
+        app = Session(browser, account, lambda connection, path, method, body, kind:
+                      world.app.ask(connection, origin, path, method, body, kind))
+        made.append(app.create(text="from an app that signed in with OAuth"))
+        # What the board asks of others can lead back to it, through the tunnel that the same board has
+        # to keep going meanwhile.
+        status, said = asked_once("/xrpc/com.atproto.identity.resolveHandle?handle=" + far.BACK)
+        if not link.back or status not in (200, 400):
+            wrong.append(f"a question that leads back to the board: {status} {said[:200]}, {link.back}")
+        say("after writing, and with two readers")
+
+        # More at once than it has places for.
+        begun = time.monotonic()
+        with concurrent.futures.ThreadPoolExecutor(36) as pool:
+            got = list(pool.map(lambda _: asked_once()[0], range(36)))
+        print(f"tunnel: of 36 at once, {got.count(200)} were answered, in "
+              f"{time.monotonic() - begun:.1f} s; the others: {sorted(set(got) - {200})}")
+        # Some who ask for a lot and take nothing, and some who begin and say no more.
+        slow = [FromOutside(f"198.51.100.{n}") for n in range(20, 24)]
+        for one in slow[:2]:
+            one.socket.sendall(f"GET /xrpc/com.atproto.sync.getRepo?did={IMPORTED} HTTP/1.1\r\n"
+                               f"Host: {PUBLIC}\r\n\r\n".encode())
+        for one in slow[2:]:
+            one.socket.sendall(f"POST /xrpc/com.atproto.server.createSession HTTP/1.1\r\nHost: {PUBLIC}"
+                               "\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{"
+                               .encode())
+        time.sleep(1)
+        begun = time.monotonic()
+        got = [asked_once()[0] for _ in range(10)]
+        if got != [200] * 10:
+            wrong.append(f"beside some who are slow: {got}")
+        print(f"tunnel: beside four who are slow, ten answers took {time.monotonic() - begun:.1f} s")
+        for one in slow:
+            one.close()
+        # Who may not send much is told before all of it was sent.
+        begun = time.monotonic()
+        status, _ = asked_once("/xrpc/com.atproto.repo.uploadBlob", method="POST",
+                               body=bytes(5_000_000), kind="image/png")
+        print(f"tunnel: 5 MB from a stranger: {status} after {time.monotonic() - begun:.1f} s")
+        if status not in (0, 401, 413):
+            wrong.append(f"5 MB from a stranger: {status}")
+        say("after all that")
+        sessions = joined()
+        if sessions != 1:
+            wrong.append(f"the tunnel was opened {sessions} times so far")
+
+        for _ in range(4):
+            with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                got = list(pool.map(lambda _: asked_once()[0], range(100)))
+            if got != [200] * 100:
+                wrong.append(f"100 one after another, eight at a time: {sorted(set(got))}")
+            time.sleep(1)
+            say("after a hundred more")
+        wrong += finished_reading(readers, made, "before the cuts")
+
+        # The way is slow, or silent, or cut. Meanwhile some write and some read.
+        posters = [Poster(account, f"poster {n}") for n in range(2)]
+        link.rate = 2000
+        time.sleep(1)
+        begun = time.monotonic()
+        status, said = asked_once()
+        print(f"tunnel: at 2 KB/s an answer took {time.monotonic() - begun:.1f} s: {status}")
+        time.sleep(60)
+        link.rate = None
+        answers(time.monotonic())
+        link.silent = True
+        time.sleep(5)
+        link.silent = False
+        print(f"tunnel: it answers {answers(time.monotonic()):.1f} s after a silence of 5 s")
+        if joined() != sessions:
+            wrong.append("a slow link or a short silence ended the tunnel")
+        for seconds in (70, 200):
+            link.silent = True
+            time.sleep(seconds)
+            link.silent = False
+            print(f"tunnel: it answers {answers(time.monotonic()):.1f} s after one of {seconds} s",
+                  flush=True)
+        taker = Taker(f"/xrpc/com.atproto.sync.getRepo?did={IMPORTED}")
+        took = []
+        for number in range(rounds):
+            time.sleep(random.uniform(0, 5))
+            link.cut(random.choice(("rst", "fin")))
+            took.append(answers(time.monotonic()))
+        print(f"tunnel: {rounds} cuts, and it answered again after {statistics.median(took):.0f} s at the "
+              f"median and {max(took):.0f} s at most")
+        if max(took) > 92:
+            wrong.append("it took longer than 90 s after a cut")
+        wrong += taker.stop()
+        say("after the cuts")
+        there.stop()
+        time.sleep(5)
+        there.start()
+        print(f"tunnel: it answers {answers(time.monotonic(), 150):.1f} s after the far end started again")
+        for one in posters:
+            one.stop()
+            made += one.made
+        print(f"tunnel: {sum(len(one.made) for one in posters)} of {sum(one.sent for one in posters)} "
+              "posts were answered meanwhile")
+        wrong += finished_reading(readers, made, "after the cuts")
+        said = board.said()
+        print("tunnel: of its stack,", re.findall("the tunnel: its stack has (.*)", said)[-1])
+        if re.search(r"secret|" + re.escape(far.KEY), said):
+            wrong.append("the key is in the log")
+    there.stop()
+    wrong += fell(said) + re.findall("^DONE: .*", said, re.M)
+    read = os.path.join(WORK, "tunnel-read")
+    os.mkdir(read)
+    with finished(card):
+        wrong += check_card(card, stopped=True)
+        wrong += check_store(card, read, account, made, blobs)
+        wrong += sent_twice(os.path.join(read, "solar.db"), account)
+    print("\n".join(wrong) or "tunnel: what was answered is there, once, and the readers missed nothing")
+    return not wrong
+
+
+def finished_reading(readers, made, when):
+    """What is wrong with what the readers got, once they had time to get all of it."""
+    wanted = {uri.rsplit("/", 1)[1].encode() for uri, _ in made if "feed.post" in uri}
+    until, wrong = time.monotonic() + 30, []
+    while time.monotonic() < until and any(wanted - one.posts for one in readers):
+        time.sleep(0.2)
+    for one in readers:
+        if wanted - one.posts:
+            wrong.append(f"{when}: a reader lacks {len(wanted - one.posts)} posts of {len(wanted)}")
+        wrong += one.wrong
+    print(f"tunnel: {when}: {len(readers)} readers, who came", *[one.joins for one in readers], "times")
+    return wrong
+
+
+def sent_twice(store, account):
+    """Texts that are in the store more than once."""
+    car = os.path.join(os.path.dirname(store), "repo.car")
+    with open(car, "rb") as file:
+        texts = re.findall(rb"dtext[\x60-\x7b](?:[\x18-\x1b].)?(poster \d+ \d+)", file.read())
+    return [f"{text.decode()} is there {count} times"
+            for text, count in collections.Counter(texts).items() if count > 1]
 
 
 def card_use(said):
@@ -2320,14 +2573,14 @@ def main():
         "fail": lambda: fail(given.rounds), "posts": lambda: posts(given.rounds // 2),
         "live": live, "clock": clock, "damaged": damaged, "refused": refused, "full": full,
         "pulled": pulled, "face": lambda: face(given.rounds),
-        "wifi": networks,
+        "wifi": networks, "tunnel": lambda: tunnel(given.rounds // 6),
         "serve": lambda: serve(given.power)}
     trials = given.trials or list(known)
     for trial in trials:
         if trial not in known:
             parser.error(f"there is no trial `{trial}`")
     prepare()
-    if {"live", "clock"} & set(trials):
+    if {"live", "clock", "tunnel"} & set(trials):
         board = run.built_for()
         with run.for_tests():
             run.build(board, run.an_authority_more())

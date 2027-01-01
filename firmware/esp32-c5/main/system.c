@@ -189,6 +189,7 @@ esp_err_t solarpds_system_start(void)
 #define FAR 300
 
 static SemaphoreHandle_t answered;
+static bool known; // whether a time server has said what time it is
 static esp_timer_handle_t again; // asks once more, from a thread that is not the network's
 
 static void ask_again(void *unused)
@@ -200,7 +201,6 @@ static void ask_again(void *unused)
 // Whether the answer is one to what was asked, lwIP has looked at: see `CMakeLists.txt`.
 void sntp_sync_time(struct timeval *said)
 {
-    static bool known;
     static int64_t off_before;
     struct timeval now;
     gettimeofday(&now, NULL);
@@ -219,6 +219,12 @@ void sntp_sync_time(struct timeval *said)
     known = true;
     off_before = 0;
     xSemaphoreGive(answered);
+}
+
+bool solarpds_time_said(int64_t unix_seconds)
+{
+    struct timeval now = {.tv_sec = unix_seconds};
+    return !known && unix_seconds >= EARLIEST && settimeofday(&now, NULL) == 0;
 }
 
 int solarpds_ask_time(const char *server, uint32_t wait_ms)

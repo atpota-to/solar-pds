@@ -5,6 +5,7 @@ held up and slowed. All of it is on this computer, in a network that has nothing
 What workerd does is not all that Cloudflare does: see `docs/esp32-c5.md`.
 """
 
+import atexit
 import collections
 import os
 import select
@@ -18,12 +19,13 @@ import time
 
 import run
 
-WORKERD = os.environ.get("SOLARPDS_WORKERD", os.path.join(run.TOOLS, "workerd", "workerd"))
 # The program. It can be another one, to try that.
 PROGRAM = os.environ.get("SOLARPDS_FAR", os.path.join(run.ROOT, "deploy", "tunnel", "far.js"))
 AUTHORITY = os.path.join(run.ROOT, "crates", "fetch", "tests", "tls", "authority.der")
 ADDRESS = "1.2.3.4"  # as in `world.py`
 TUNNEL = "tunnel.example.com"
+PUBLIC = "pds.example.com"
+BACK = "back.example.com"
 KEY = "the-key-of-a-tunnel-that-is-a-test-1"
 
 CONFIG = """using Workerd = import "/workerd/workerd.capnp";
@@ -36,7 +38,7 @@ const config :Workerd.Config = (
 const far :Workerd.Worker = (
   modules = [(name = "far.js", esModule = embed "far.js")],
   compatibilityDate = "2026-12-01",
-  compatibilityFlags = ["request_signal_passthrough"],
+  compatibilityFlags = ["request_signal_passthrough", "no_web_socket_compression"],
   bindings = [
     (name = "TUNNEL_KEY", text = "%s"),
     (name = "BOARD", durableObjectNamespace = "Board")],
@@ -55,6 +57,7 @@ class FarEnd:
         shutil.copy(PROGRAM, os.path.join(folder, "far.js"))
         import world  # not before the packages that it needs can be found
         world.server_pem(os.path.join(folder, "server.pem"))
+        atexit.register(self.stop)
         self.start()
 
     def start(self, key=KEY):
@@ -62,7 +65,7 @@ class FarEnd:
         with open(config, "w") as file:
             file.write(CONFIG % (self.port, key))
         with open(os.path.join(self.folder, "far.log"), "ab") as log:
-            self.process = subprocess.Popen([WORKERD, "serve", config], stdout=log, stderr=log)
+            self.process = subprocess.Popen([run.WORKERD, "serve", config], stdout=log, stderr=log)
         until = time.monotonic() + 30
         while time.monotonic() < until:
             try:
@@ -105,6 +108,7 @@ class Link:
         self.delay = 0        # how long all of it is on its way, in seconds
         self.passed = 0       # bytes that went through, both ways
         self.refuses = False  # new connections of boards end at once
+        self.back = 0         # how many asked for a name that leads to the board, and is not its own
         server = socket.create_server((ADDRESS, 443), backlog=128)
         threading.Thread(target=self.serve, args=(server,), daemon=True).start()
 
@@ -123,9 +127,10 @@ class Link:
                 first += more
             name = name_asked(first)
             is_board = name == TUNNEL
+            self.back += name == BACK
             if is_board and self.refuses:
                 return client.close()
-            port = self.far if is_board or name == "pds.example.com" or not self.world else self.world
+            port = self.far if name in (TUNNEL, PUBLIC, BACK) or not self.world else self.world
             there = socket.create_connection(("127.0.0.1", port), timeout=10)
         except (OSError, IndexError):
             return client.close()
@@ -165,8 +170,8 @@ class Pair:
             now = time.monotonic()
             silent = link is not None and link.silent
             rate = link.rate if link else None
-            if rate:
-                allowance = [min(one + (now - last) * rate, rate / 5 + 1) for one in allowance]
+            allowance = [min(one + (now - last) * rate, rate / 5 + 1) if rate else 0
+                         for one in allowance]
             last = now
             size = [sum(len(some) for _, some in waits) for waits in self.waits]
             reads = [self.sides[n] for n in (0, 1)

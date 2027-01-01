@@ -152,6 +152,11 @@ bool solarpds_wifi_lost(uint32_t wait_ms)
     return bits & LOST;
 }
 
+void solarpds_wifi_awake(bool yes)
+{
+    esp_wifi_set_ps(yes ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+}
+
 bool solarpds_wifi_address(uint8_t ip[4])
 {
     memcpy(ip, &address.addr, 4);

@@ -1,5 +1,5 @@
 //! What Rust asks of the C parts of the firmware (`main/solarpds.h`): keep the two alike.
-//! All the `unsafe` in the firmware is in this file.
+//! All the `unsafe` in the firmware is in this file, and in `poll.rs`, which a computer runs as well.
 
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::net::Ipv4Addr;
@@ -89,6 +89,9 @@ unsafe extern "C" {
     fn solarpds_wifi_lost(wait_ms: u32) -> bool;
     fn solarpds_wifi_leave();
     fn solarpds_wifi_address(ip: *mut [u8; 4]) -> bool;
+    fn solarpds_wifi_awake(yes: bool);
+    fn solarpds_time_said(unix_seconds: i64) -> bool;
+    fn solarpds_open(files: *mut u32, sockets: *mut u32, connections: *mut u32);
     fn solarpds_heap(on_chip: *mut Heap, outside: *mut Heap);
     fn solarpds_stack_left() -> u32;
     fn solarpds_set_clock(unix_seconds: i64) -> c_int;
@@ -314,6 +317,28 @@ pub fn wifi_lost(most: Option<Duration>) -> bool {
 pub fn wifi_leave() {
     // SAFETY: it takes nothing.
     unsafe { solarpds_wifi_leave() }
+}
+
+/// Has the radio stay awake between two packets, or sleep as it does by itself.
+pub fn wifi_awake(yes: bool) {
+    // SAFETY: it takes a `bool` and keeps nothing. The radio was started before this is called.
+    unsafe { solarpds_wifi_awake(yes) }
+}
+
+/// Sets the clock by what somebody says who is no time server, as long as none has answered.
+/// Returns whether it was set.
+pub fn time_said(unix_seconds: u64) -> bool {
+    // SAFETY: it takes a number and keeps nothing.
+    i64::try_from(unix_seconds).is_ok_and(|now| unsafe { solarpds_time_said(now) })
+}
+
+/// How many files are open, how many sockets, and how many connections the network's side has, with
+/// those that are over and keep their place for a while.
+pub fn open() -> (u32, u32, u32) {
+    let (mut files, mut sockets, mut connections) = (0, 0, 0);
+    // SAFETY: these are places for the three numbers that it writes.
+    unsafe { solarpds_open(&mut files, &mut sockets, &mut connections) };
+    (files, sockets, connections)
 }
 
 /// The address that the board has in the network that it is in.

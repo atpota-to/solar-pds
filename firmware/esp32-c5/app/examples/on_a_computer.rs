@@ -74,6 +74,10 @@ impl tunnel::Ground for Here {
     fn time(&self, now: u64) {
         println!("the far end's time: {now}");
     }
+
+    fn out_of_reach(&self, since: std::time::Duration) {
+        println!("out of reach for {since:?}");
+    }
 }
 
 /// Keeps a tunnel open.

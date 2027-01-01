@@ -94,6 +94,9 @@ bool solarpds_wifi_lost(uint32_t wait_ms);
 void solarpds_wifi_leave(void);
 // The board's address. Whether it has one.
 bool solarpds_wifi_address(uint8_t ip[4]);
+// Has the radio stay awake between two packets, or sleep as it does by itself. Asleep it hears of
+// what comes only with the access point's next sign, which is a tenth of a second and more.
+void solarpds_wifi_awake(bool yes);
 void solarpds_heap(struct solarpds_heap *on_chip, struct solarpds_heap *outside);
 // How much of this thread's stack has never been used.
 uint32_t solarpds_stack_left(void);
@@ -104,6 +107,12 @@ esp_err_t solarpds_system_start(void);
 // this long for an answer: 0 if one came. The server is the one of the first call, and is asked
 // at once by each.
 int solarpds_ask_time(const char *server, uint32_t wait_ms);
+// Sets the time of day by what somebody else says, as long as no time server has answered. Whether
+// it was set: not if that was long ago.
+bool solarpds_time_said(int64_t unix_seconds);
+// For a test: how many files are open, how many sockets, and how many connections lwIP has, with
+// those that are over and keep their place for a while.
+void solarpds_open(uint32_t *files, uint32_t *sockets, uint32_t *connections);
 // Has the chip run slower from now on while it has nothing to do, and sleep as well if `sleep`.
 // It stays in the network. 0 if that is so.
 int solarpds_save_power(bool sleep);

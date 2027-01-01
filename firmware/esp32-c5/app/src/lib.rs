@@ -4,12 +4,15 @@
 mod board;
 mod face;
 mod files;
+mod frames;
+mod poll;
 mod screen;
 mod serve;
 mod settings;
 mod show;
 mod sqlite;
 mod trial;
+mod tunnel;
 mod which;
 mod wifi;
 

@@ -529,6 +529,32 @@ class Cards(unittest.TestCase):
         self.refuses("on or off", card.settings, self.card, ["led=dim"])
         self.refuses("yes or no", card.settings, self.card, ["turned=left"])
 
+    def test_a_tunnel(self):
+        def set_(*given):
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                card.settings(self.card, list(given), anywhere=True)
+            return said.getvalue()
+
+        key = "0123456789abcdef" * 2
+        # The key is asked for as a password is, and never shown.
+        self.assertIn("there is no `tunnel_key`", set_("tunnel=tunnel.example.com"))
+        with mock.patch("getpass.getpass", return_value=key) as asked:
+            self.assertEqual(set_("tunnel_key"), "")
+        self.assertIn("tunnel_key, the secret", asked.call_args[0][0])
+        with open(self.on_card("solarpds.txt")) as file:
+            self.assertIn(f"\ntunnel_key = {key}\n", file.read())
+        said = set_()
+        self.assertIn("tunnel_key = (not shown)", said)
+        self.assertIn("tunnel = tunnel.example.com", said)
+        self.assertNotIn(key, said)
+        self.assertEqual(set_("home=yes"), "")
+        for given, why in ((f"tunnel_key={key[1:]}", "32 signs or more"),
+                           (f"tunnel_key={key} {key}", "no space"), (f"tunnel_key={key}é", "ASCII"),
+                           ("tunnel=https://tunnel.example.com", "without https://"),
+                           ("home=true", "yes or no")):
+            self.refuses(why, card.settings, self.card, [given])
+
     def test_several_networks(self):
         def set_(*given):
             said = io.StringIO()

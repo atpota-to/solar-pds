@@ -5,9 +5,9 @@
 
 With no word it does all three. Each can be named by itself:
 
-    setup   gets ESP-IDF, its compiler, its Python packages and the emulator, in the
-            versions of `versions.toml` and `python.txt`, and looks at the hashes of
-            all but the Python packages. About 4 GB, in the folder `SOLARPDS_ESP`
+    setup   gets ESP-IDF, its compiler, its Python packages, the emulator and, for one of
+            the trials, workerd, in the versions of `versions.toml` and `python.txt`, and looks at the hashes of
+            all but the Python packages. Over 4 GB, in the folder `SOLARPDS_ESP`
             names or `.espressif` here. Also has cargo get the crates. What is there
             already is left, and if this was cut off, the next one gets the rest. This
             is the only step that uses the internet.
@@ -61,6 +61,7 @@ APP_ROOM = 0x7F0000  # as in partitions.csv
 IDF = os.path.join(TOOLS, "esp-idf")
 VENV = os.path.join(TOOLS, "venv")
 EMULATOR = os.path.join(TOOLS, "emulator", "esp-emu")
+WORKERD = os.path.join(TOOLS, "workerd", "workerd")
 
 # The boards: what each is called in `main/Kconfig.projbuild`, and the pin that selects its card.
 BOARDS = {"t-dongle": ("T_DONGLE", 23), "xiao": ("XIAO", 25)}
@@ -164,26 +165,28 @@ def setup():
     env = {**os.environ, "IDF_PATH": IDF, "IDF_TOOLS_PATH": os.path.join(TOOLS, "tools")}
     run([python, os.path.join(IDF, "tools", "idf_tools.py"), "--non-interactive", "install",
          f"--targets={CHIP}", *idf["tools"]], env=env)
-    get_emulator(wanted["emulator"])
+    get(EMULATOR, wanted["emulator"])
+    get(WORKERD, wanted["workerd"])
     run(["rustup", "toolchain", "install", rust(), "--profile", "minimal", "--component", "rust-src"])
     # As in `build`: without this it leaves out what the standard library is made with.
     run(["cargo", f"+{rust()}", "fetch", "--locked"], cwd=os.path.join(HERE, "app"),
         env={**os.environ, "RUSTC_BOOTSTRAP": "1"})
 
 
-def get_emulator(wanted):
-    if os.path.exists(EMULATOR):
-        said = run([EMULATOR, "--version"], stdout=subprocess.PIPE, text=True).stdout.split()
-        if said[-1] != wanted["version"]:
-            sys.exit(f"{EMULATOR} is {said[-1]} and not {wanted['version']}")
+def get(program, wanted):
+    """Gets a program that is one file of an archive, unless it is there."""
+    if os.path.exists(program):
+        said = run([program, "--version"], stdout=subprocess.PIPE, text=True).stdout
+        if wanted["version"] not in said.split():
+            sys.exit(f"{program} is not {wanted['version']}, but: {said}")
         return
     machine = platform.machine()
     if machine not in wanted["files"]:
-        sys.exit(f"no emulator is named in versions.toml for {machine}")
+        sys.exit(f"versions.toml names none for {machine}: {program}")
     name, sha256 = wanted["files"][machine]
-    folder = os.path.dirname(EMULATOR)
+    folder, itself = os.path.split(program)
     os.makedirs(folder, exist_ok=True)
-    archive = os.path.join(folder, name)
+    archive = os.path.join(folder, os.path.basename(name))
     with urllib.request.urlopen(f"{wanted['url']}/{name}") as answer, open(archive, "wb") as file:
         shutil.copyfileobj(answer, file)
     with open(archive, "rb") as file:
@@ -193,10 +196,10 @@ def get_emulator(wanted):
         sys.exit(f"{name} has the hash {found} and not {sha256}")
     # It gets its name once all of it is there, for whoever is stopped here.
     with tarfile.open(archive) as files:
-        inside = [one for one in files if one.isfile() and one.name.endswith("/esp-emu")]
-        inside[0].name = os.path.basename(EMULATOR) + ".part"
+        inside = [one for one in files if one.isfile() and one.name.endswith(f"/{itself}")]
+        inside[0].name = itself + ".part"
         files.extract(inside[0], folder, filter="data")
-    os.replace(EMULATOR + ".part", EMULATOR)
+    os.replace(program + ".part", program)
     os.remove(archive)
 
 

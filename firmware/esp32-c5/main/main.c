@@ -3,18 +3,23 @@
 // Nothing here or in Rust writes to the chip's own flash. While that is written the outside
 // RAM cannot be reached, and a thread whose stack is there would crash.
 
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <sys/select.h>
 #include <sys/time.h>
 
 #include "esp_freertos_hooks.h"
 #include "esp_heap_caps.h"
+#include "esp_netif.h"
 #include "esp_pm.h"
 #include "esp_private/esp_clk.h"
 #include "esp_pthread.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "lwip/priv/tcp_priv.h"
+#include "lwip/sockets.h"
 
 #include "solarpds.h"
 
@@ -118,6 +123,28 @@ void solarpds_heap(struct solarpds_heap *on_chip, struct solarpds_heap *outside)
 uint32_t solarpds_stack_left(void)
 {
     return uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
+}
+
+static esp_err_t count_connections(void *count)
+{
+    for (const struct tcp_pcb *one = tcp_active_pcbs; one; one = one->next) {
+        ++*(uint32_t *)count;
+    }
+    for (const struct tcp_pcb *one = tcp_tw_pcbs; one; one = one->next) {
+        ++*(uint32_t *)count;
+    }
+    return ESP_OK;
+}
+
+void solarpds_open(uint32_t *files, uint32_t *sockets, uint32_t *connections)
+{
+    *files = *sockets = *connections = 0;
+    for (int fd = 0; fd < FD_SETSIZE; fd++) {
+        if (fcntl(fd, F_GETFL) != -1) {
+            ++*(fd < LWIP_SOCKET_OFFSET ? files : sockets);
+        }
+    }
+    esp_netif_tcpip_exec(count_connections, connections); // the lists are for that thread alone
 }
 
 int solarpds_set_clock(int64_t unix_seconds)

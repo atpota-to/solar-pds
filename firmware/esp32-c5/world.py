@@ -106,6 +106,7 @@ class Clock:
     def __init__(self):
         self.ahead = 0
         self.knows = True
+        self.silent = False
         self.asked = 0
         in_background(self.serve)
 
@@ -115,6 +116,8 @@ class Clock:
             while True:
                 asked, who = server.recvfrom(512)
                 self.asked += 1
+                if self.silent:
+                    continue
                 right = time.time() + self.ahead + 2_208_988_800 if self.knows else 0
                 for now, to in ((right + 315_360_000, b"others.."), (right, asked[40:48])):
                     stamp = struct.pack(">II", int(now) % 2**32, int(now % 1 * 2**32))

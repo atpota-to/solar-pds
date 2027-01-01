@@ -2,6 +2,7 @@
 //! (`solarpds wake`) is done here at each start: the network, the time, a look at the store.
 
 use crate::settings::Settings;
+use crate::tunnel::{self, Far, Ground, Way};
 use crate::{CARD, board, board::Who, report, screen, wifi};
 use rusqlite::{Connection, OpenFlags};
 use solarpds_server::identity::{Place, Settling, at_its_host, everybody, is_asked};
@@ -53,7 +54,8 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     wifi::join(settings)?;
     report("with Wi-Fi");
     screen::step("asking the time");
-    learn_time(settings)?;
+    let far = far(settings, hostname);
+    learn_time(settings, far.as_ref())?;
 
     screen::step("opening the store");
     let path = format!("{CARD}/solar.db");
@@ -118,7 +120,11 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
         let request = move |relay: &str| request_crawl(relay, &named);
         app.set_crawl(Crawl::new(hostname, relays, Box::new(request)));
     }
-    let listener = TcpListener::bind("0.0.0.0:80").map_err(said("port 80"))?;
+    // With a tunnel all that is asked comes from this board itself. Whoever else is in the network
+    // could say that they come from any address, which the server believes of who is near.
+    let is_hidden = far.is_some() && settings.get("home") != Some("yes");
+    let near = if is_hidden { "127.0.0.1:80" } else { "0.0.0.0:80" };
+    let listener = TcpListener::bind(near).map_err(said("port 80"))?;
     report("with the store open");
     if settings.get("watch").is_some() {
         watch()?;
@@ -133,6 +139,9 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     screen::serves(hostname, app.events().clone());
     open_writes_beside(settings, closed.is_ok())?;
     say_each_minute(format!("SERVING: {hostname}"))?;
+    if let Some(far) = far {
+        keep_tunnel(far, settings.get("watch").is_some())?;
+    }
     Err(solarpds_server::serve(listener, app, limits()).to_string())
 }
 
@@ -149,6 +158,72 @@ fn writes_are(what: &str, trouble: Option<&str>) {
     if let Ok(mut said) = WRITES.lock() {
         what.clone_into(&mut said);
     }
+}
+
+/// Where the tunnel goes, if the settings want one that there can be.
+fn far(settings: &Settings, hostname: &str) -> Option<Far> {
+    let key = settings.get("tunnel_key")?;
+    if key.len() < tunnel::SHORTEST_KEY {
+        println!("the tunnel: `tunnel_key` is too short, so there is none");
+        let why = "no tunnel: its key is too short";
+        screen::way(Way::Shut { why, lasts: true });
+        return None;
+    }
+    Some(Far {
+        name: settings.get("tunnel").unwrap_or(hostname).to_owned(),
+        port: 443,
+        key: key.to_owned(),
+        server: ([127, 0, 0, 1], 80).into(),
+    })
+}
+
+/// This board, for the tunnel.
+struct Here {
+    /// For a test: whether to say how much of the stack was never used.
+    watched: bool,
+}
+
+impl Ground for Here {
+    fn network(&self) -> Option<u32> {
+        wifi::is_in()
+    }
+
+    fn stay_awake(&self, yes: bool) {
+        board::wifi_awake(yes);
+        if self.watched && !yes {
+            println!("the tunnel: its stack has {} left", board::stack_left());
+        }
+    }
+
+    fn way(&self, is: Way) {
+        screen::way(is);
+    }
+
+    fn time(&self, millis: u64) {
+        let time = millis / 1000;
+        // By less it is not worth a jump.
+        if time.abs_diff(now() / 1_000_000) > 1 && board::time_said(time) {
+            println!("the time: {}, from the tunnel", solarpds_repo::datetime(now()));
+        }
+    }
+
+    fn out_of_reach(&self, since: Duration) {
+        out_of_reach(since);
+    }
+}
+
+/// Has a thread keep the tunnel open.
+fn keep_tunnel(far: Far, watched: bool) -> Result<(), String> {
+    let keep = move || {
+        if let Err(error) = tunnel::for_ever(&far, &Here { watched }) {
+            println!("{error}");
+        }
+    };
+    std::thread::Builder::new()
+        .stack_size(64 * 1024)
+        .spawn(keep)
+        .map(|_| ())
+        .map_err(said("a thread for the tunnel"))
 }
 
 /// Says every minute how things are. The board's USB port is there once it has power, and what
@@ -239,17 +314,40 @@ fn close_writes(path: &str, store: &Store) -> Result<(), Error> {
     with_room(path, || store.set_power(PowerState::Waking, None, now()))
 }
 
+/// Nothing outside answered for so long in this network, though the board has an address in it. What
+/// another known network would be tried for begins here, and nowhere else.
+fn out_of_reach(since: Duration) {
+    if since >= Duration::from_secs(3 * 60) {
+        println!("wifi: nothing outside answers in this network, for {} s", since.as_secs());
+    }
+}
+
 /// Waits until the chip knows the time, which it does not when it starts. Before that nobody
 /// is answered: what is signed or handed out is dated, and no certificate can be checked.
-fn learn_time(settings: &Settings) -> Result<(), String> {
+///
+/// Some networks let nothing out but what a browser asks for, and no question to a time server. With
+/// a tunnel its far end is asked as well then.
+fn learn_time(settings: &Settings, far: Option<&Far>) -> Result<(), String> {
     if let Some(time) = settings.get("time") {
         // For a test.
         return board::set_clock(time.parse().map_err(|_| "`time` is not a number")?);
     }
     let server = settings.get("time_server").unwrap_or(TIME_SERVER);
+    let begun = Instant::now();
     while !board::ask_time(server, Duration::from_secs(30))? {
         println!("the time: {server} has not answered yet, and is asked again");
+        if let Some(Far { name, .. }) = far {
+            match tunnel::time_at(name) {
+                Ok(time) if board::time_said(time) => {
+                    let time = solarpds_repo::datetime(now());
+                    return Ok(println!("the time: {time}, from {name}, until a time server answers"));
+                }
+                Ok(time) => println!("the time: {name} says {time}, which cannot be"),
+                Err(error) => println!("the time: {name}: {error}"),
+            }
+        }
         screen::trouble("the clock is not known");
+        out_of_reach(begun.elapsed());
     }
     println!(
         "the time: {}, from {server}",
@@ -507,10 +605,12 @@ fn request_crawl(relay: &str, hostname: &str) -> Result<(), Failed> {
 }
 
 /// For a test: says how much memory is left each time it is less than ever before, and every
-/// ten seconds. This wakes the chip four times a second.
+/// ten seconds, and how much is open each time that is more than ever before. This wakes the chip
+/// four times a second.
 fn watch() -> Result<(), String> {
     let look = || {
         let mut before = (u32::MAX, u32::MAX);
+        let mut most = (0, 0, 0);
         for turn in 0_u32.. {
             let (on_chip, outside) = board::heap();
             let now = (on_chip.lowest, outside.lowest);
@@ -519,6 +619,13 @@ fn watch() -> Result<(), String> {
                 before = now;
             } else if turn % 40 == 0 {
                 report("now");
+            }
+            let open = board::open();
+            let now = (most.0.max(open.0), most.1.max(open.1), most.2.max(open.2));
+            if now != most {
+                most = now;
+                let (files, sockets, connections) = most;
+                println!("open: {files} files, {sockets} sockets, {connections} connections at most");
             }
             std::thread::sleep(Duration::from_millis(250));
         }

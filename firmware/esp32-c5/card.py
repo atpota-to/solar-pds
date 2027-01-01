@@ -20,11 +20,11 @@ the computer that is asleep, so `solarpds` writes nothing in it. A board asks no
 writes in whatever store is on its card. So such a copy may go on a card only if the store
 that it was made of is never used again.
 
-`set` asks for a value that is left out, and does not show what is typed for a password. An
-empty value takes the setting away.
+`set` asks for a value that is left out, and does not show what is typed for a password or for
+the tunnel's key. An empty value takes the setting away.
 
-What is on the card can be read by whoever has it: the accounts' keys, and the names and
-passwords of the Wi-Fi networks. The same goes for every copy.
+What is on the card can be read by whoever has it: the accounts' keys, the names and passwords
+of the Wi-Fi networks, and the tunnel's key. The same goes for every copy.
 
 Needs nothing but Python 3.9 with SQLite 3.37 or later in it. It has been tried on Linux only.
 """
@@ -69,6 +69,10 @@ KNOWN = {
     "turned": "yes has the screen the other way up, for a USB port on the other side of the computer",
     "led": "its coloured LED: off, or on for a post, which it is if this is empty",
     "time_server": "who is asked for the time; pool.ntp.org if this is empty",
+    "tunnel_key": "the secret that the board and its own tunnel share, the same as TUNNEL_KEY there, "
+                  "32 signs or more. With it the board dials out, and no router has to let anything in",
+    "tunnel": "the name that the board dials; `hostname` if this is empty",
+    "home": "yes has a board with a tunnel serve the network that it is in as well, over plain HTTP",
     "trust_clock": "yes opens writes although something in the store is dated later than now",
 }
 # The same for more networks, in the order that the board tries them in (`app/src/which.rs`).
@@ -76,6 +80,11 @@ MORE = ("2", "3", "4", "5")
 for which in MORE:
     KNOWN[f"ssid{which}"] = "another Wi-Fi network, for when those before it are not there"
     KNOWN[f"password{which}"] = "and its password"
+
+
+def is_secret(name):
+    """Whether what this setting says is not to be seen on a screen."""
+    return name.startswith("password") or name == "tunnel_key"
 
 
 def stop(why):
@@ -597,7 +606,7 @@ def settings(card, given, anywhere=False):
         if not given:
             for line in lines:
                 name = line.split("=")[0].strip()
-                print(f"{name} = (not shown)" if name.startswith("password") else line)
+                print(f"{name} = (not shown)" if is_secret(name) else line)
             return
     elif not any(one.split("=")[0].strip() == "job" for one in given):
         given = ["job=serve", *(given or ["ssid", "password", "hostname"])]
@@ -606,7 +615,7 @@ def settings(card, given, anywhere=False):
         name = name.strip()
         if not equals:
             about = f"{name}, {KNOWN[name]}" if name in KNOWN else name
-            asks = getpass.getpass if name.startswith("password") else input
+            asks = getpass.getpass if is_secret(name) else input
             value = asks(f"{about}: ")
         value = value.strip()
         if name not in KNOWN:
@@ -618,8 +627,13 @@ def settings(card, given, anywhere=False):
                 8 <= len(value.encode()) <= 63 or re.fullmatch("[0-9A-Fa-f]{64}", value)):
             stop(f"`{name}` is not 8 to 63 signs long, as the password of a network is")
         # The board would not start with these, and only its log would say why.
-        if name == "hostname" and value and not re.fullmatch(r"[A-Za-z0-9.-]+", value):
-            stop("`hostname` is a name like pds.example.com, without https:// and with nothing after it")
+        if name in ("hostname", "tunnel") and value and not re.fullmatch(r"[A-Za-z0-9.-]+", value):
+            stop(f"`{name}` is a name like pds.example.com, without https:// and with nothing after it")
+        if name == "tunnel_key" and value and not re.fullmatch("[!-~]{32,}", value):
+            stop("`tunnel_key` is 32 signs or more, all of them ASCII and with no space in it. A good one "
+                 "comes from: openssl rand -hex 32")
+        if name == "home" and value not in ("", "yes", "no"):
+            stop("`home` is yes or no")
         if name == "power" and value not in ("", "full", "slower", "sleep"):
             stop("`power` is full, slower or sleep")
         if name == "screen" and value not in ("", "short", "on", "off"):
@@ -648,6 +662,8 @@ def settings(card, given, anywhere=False):
         if len(both & there) == 1:
             print(f"note: there is no `{(both - there).pop()}`, and without it the board passes over that "
                   "network")
+    if there & {"tunnel", "home"} and "tunnel_key" not in there:
+        print("note: there is no `tunnel_key`, and without it there is no tunnel")
 
 
 def main():

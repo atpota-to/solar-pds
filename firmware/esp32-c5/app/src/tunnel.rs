@@ -77,6 +77,9 @@ pub trait Ground {
     fn way(&self, is: Way);
     /// The far end has said what time it is, in milliseconds since 1970.
     fn time(&self, now: u64);
+    /// Nothing outside answered for so long, in the network that it is in now. This is said after each
+    /// try.
+    fn out_of_reach(&self, since: Duration);
 }
 
 /// Why there is no connection any more, or none was made.
@@ -84,6 +87,8 @@ pub trait Ground {
 enum Over {
     /// Something that can pass, and how to say it on a small screen.
     Lost(&'static str, String),
+    /// The same, but it has answered, with this.
+    Odd(String),
     /// The far end does not keep to what was agreed.
     Broken(&'static str),
     /// A person has to do something.
@@ -96,12 +101,33 @@ enum Over {
 
 const TAKEN: &str = "another board has the name. If you have only one, change the key";
 
+/// All that the screen can say of it, which has to fit there.
+#[cfg(test)]
+pub const WORDS: [&str; 15] = [
+    TAKEN,
+    "dialling",
+    "the tunnel was cut",
+    "the tunnel is out of step",
+    "the tunnel does not answer",
+    "no way to the tunnel",
+    "the tunnel refuses",
+    "the tunnel's name is not found",
+    "the tunnel's name cannot be one",
+    "the tunnel's key is refused",
+    "the tunnel's key was changed",
+    "the tunnel has no key at Cloudflare",
+    "there is no tunnel at that name",
+    "too many requests came today",
+    "no tunnel: its key is too short",
+];
+
 impl Over {
     /// What to say of it on the screen.
     fn why(&self) -> &'static str {
         match self {
             Over::Lost(why, _) | Over::Refused(why) => why,
-            Over::Broken(_) => "the far end is out of step",
+            Over::Odd(_) => "the tunnel refuses",
+            Over::Broken(_) => "the tunnel is out of step",
             Over::Replaced | Over::Taken => TAKEN,
         }
     }
@@ -112,6 +138,7 @@ impl fmt::Display for Over {
         match self {
             Over::Lost(why, what) if !what.is_empty() => write!(f, "{why}: {what}"),
             Over::Broken(what) => write!(f, "{}: {what}", self.why()),
+            Over::Odd(what) => write!(f, "{}: {what}", self.why()),
             other => f.write_str(other.why()),
         }
     }
@@ -142,6 +169,7 @@ pub fn for_ever(far: &Far, ground: &impl Ground) -> Result<(), String> {
     loop {
         // Until the board is in a network there is nothing to try, and the screen says that.
         let Some(network) = ground.network() else {
+            waits.reached = Instant::now();
             std::thread::sleep(Duration::from_secs(1));
             continue;
         };
@@ -165,11 +193,14 @@ pub fn for_ever(far: &Far, ground: &impl Ground) -> Result<(), String> {
         let wait = waits.after(&over, opened.map(|opened| opened.elapsed()), random());
         ground.way(waits.way());
         println!("the tunnel: {over}. Again in {:.1} s", wait.as_secs_f32());
+        // What is nobody's fault but this network's, which perhaps leads nowhere.
+        ground.out_of_reach(waits.reached.elapsed());
         let until = Instant::now() + wait;
         while let Some(left) = until.checked_duration_since(Instant::now()) {
             // In another network it can be another matter.
             if ground.network().is_some_and(|now| now != network) {
                 waits.again();
+                waits.reached = Instant::now();
                 break;
             }
             std::thread::sleep(left.min(Duration::from_secs(1)));
@@ -187,6 +218,8 @@ struct Waits {
     lasts: bool,
     /// Since when there is no tunnel.
     shut: Instant,
+    /// When the far end was there last, whatever it said.
+    reached: Instant,
 }
 
 impl Waits {
@@ -197,6 +230,7 @@ impl Waits {
             why: None,
             lasts: false,
             shut: Instant::now(),
+            reached: Instant::now(),
         }
     }
 
@@ -220,7 +254,10 @@ impl Waits {
                 self.again();
             }
         }
-        let passes = matches!(over, Over::Lost(..) | Over::Broken(_));
+        let passes = matches!(over, Over::Lost(..) | Over::Odd(_) | Over::Broken(_));
+        if opened.is_some() || !matches!(over, Over::Lost(..)) {
+            self.reached = Instant::now();
+        }
         (self.why, self.lasts) = (Some(over.why()), !passes);
         let wait = match over {
             _ if passes => {
@@ -331,7 +368,7 @@ impl Link {
                 return Ok(byte);
             }
             let Some(left) = until.checked_duration_since(Instant::now()) else {
-                return Err(Over::Lost("the far end does not answer", String::new()));
+                return Err(Over::Lost("the tunnel does not answer", String::new()));
             };
             let mut one = [Wait::new(&self.tcp, true, self.tls.wants_write())];
             poll(&mut one, left).map_err(lost)?;
@@ -390,6 +427,10 @@ fn open(
     if accepts.is_none() || accepts != solarpds_http::websocket::accept_key(&nonce).as_deref() {
         return Err(lost("whoever answers does not know WebSockets"));
     }
+    // None was asked for, and with one the messages could come packed.
+    if header(&head, "sec-websocket-extensions").is_some() {
+        return Err(lost("whoever answers wants an extension"));
+    }
     let window = number(&head, "x-tunnel-window").and_then(|window| u32::try_from(window).ok());
     let window = window.ok_or_else(|| lost("whoever answers is no tunnel"))?;
     let session = Session {
@@ -416,7 +457,7 @@ fn connect(far: &Far) -> Result<TcpStream, Over> {
         match made {
             Ok(tcp) => return Ok(tcp),
             Err(error) => {
-                last = Over::Lost("no way to the far end", format!("{address}: {error}"));
+                last = Over::Lost("no way to the tunnel", format!("{address}: {error}"));
             }
         }
     }
@@ -448,13 +489,13 @@ fn number(head: &str, name: &str) -> Option<u64> {
 fn refusal(status: &str, said: &str) -> Over {
     match status {
         "403" if said.contains("\"WrongKey\"") => Over::Refused("the tunnel's key is refused"),
-        "503" if said.contains("\"NoKey\"") => Over::Refused("the far end has no key"),
+        "503" if said.contains("\"NoKey\"") => Over::Refused("the tunnel has no key at Cloudflare"),
         "409" => Over::Taken,
         "404" => Over::Refused("there is no tunnel at that name"),
-        "429" => Over::Refused("the far end has had too many requests today"),
+        "429" => Over::Refused("too many requests came today"),
         _ => {
             let said = solarpds_fetch::printable(said.as_bytes(), 200);
-            Over::Lost("the far end refuses", format!("{status} {said}"))
+            Over::Odd(format!("{status} {said}"))
         }
     }
 }
@@ -624,7 +665,8 @@ impl Session {
 
     /// Waits until there is something to do, for this long at most.
     fn wait(&mut self, mut most: Duration) -> Result<(), Over> {
-        // While TLS has something to send nothing is taken from the server.
+        // While TLS has something to send nothing is taken from the server, but it is noticed who has
+        // something: whoever is not noticed has no turn, and the others can go on for minutes.
         let sends = self.link.tls.wants_write();
         let can_go_on = !sends && (self.streams.has_news() || self.streams.is_owing());
         if can_go_on || (self.is_behind && !self.streams.is_full()) {
@@ -637,7 +679,7 @@ impl Session {
         }
         let first = all.len();
         let wants = |one: &crate::frames::Stream<TcpStream>| {
-            let reads = !sends && !one.has_news && one.has_room();
+            let reads = !one.has_news && one.has_room();
             (reads, one.has_more())
         };
         for one in self.streams.iter_mut() {
@@ -759,12 +801,12 @@ mod tests {
         let key = r#"{"error":"WrongKey","message":"That is not the key"}"#;
         assert!(matches!(refused("403", key), Over::Refused(_)));
         // Somebody else on the way can say that too, and that can pass.
-        assert!(matches!(refused("403", "<html>"), Over::Lost(..)));
+        assert!(matches!(refused("403", "<html>"), Over::Odd(_)));
         assert!(matches!(refused("503", "{\"error\":\"NoKey\"}"), Over::Refused(_)));
-        assert!(matches!(refused("503", ""), Over::Lost(..)));
+        assert!(matches!(refused("503", ""), Over::Odd(_)));
         assert_eq!(refused("409", ""), Over::Taken);
         let noise = refused("200", "a\u{1b}[2J").to_string();
-        assert_eq!(noise, "the far end refuses: 200 a\\u{1b}[2J");
+        assert_eq!(noise, "the tunnel refuses: 200 a\\u{1b}[2J");
     }
 
     #[test]
