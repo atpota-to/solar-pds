@@ -23,10 +23,14 @@ const PIECE = 16_384 // what one frame carries at most
 const WINDOW = 65_536 // what this end holds of one answer
 const LEAST = 4_096 // below this much room an upload waits for more, so that frames are not tiny
 const MOST = 2 ** 31 - 1 // the room that the board may give in all
-const SMALL = 32_768 // a body up to this size is collected before the board hears of it
+const SMALL = 32_768 // a body up to this size is gathered before the board hears of it
 const EVENT = 8 << 20 // the largest message for a reader
 const GIVEN = 8 << 20 // what a reader is given in one connection
-const UNREAD = 64 << 20 // what all readers together may have been given and not read
+// Cloudflare gives the object 128 MB. Readers may come to hold UNREAD and, each of
+// the five, GIVEN more, which makes 88 MB. With the 16 MB of LEFT some 20 MB stay
+// free for the streams, which take less than 1 MB, and for the program.
+const UNREAD = 48 << 20 // once readers were given this much in all, no more are let in
+const LEFT = 16 << 20 // what may wait for clients whose place was given back already
 
 // Times, in milliseconds.
 const ALIVE = 75_000 // a board that says nothing for this long is gone
@@ -34,16 +38,32 @@ const TICK = 10_000 // how often that is looked at while something is under way
 const SLOW = 30_000 // how long a small body may take
 const PATIENCE = 10_000 // how long a request waits for a place on the board
 const AGAIN = 250 // how often those who wait are looked at
-const STALL = 2_000 // a client that keeps its stream waiting this long may lose its place
+const STALL = 2_000 // a client that is late by this much may lose its place
 const SILENT = 100_000 // and so may one whose answer has not begun by then
+const GONE = 30_000 // and if it has no place any more, what waits for it is dropped when it is this late
 const REMEMBER = 60_000 // how long a slow client goes after the others
 const LEAVING = 60_000 // how long readers that were closed may take to go
+const STAY = 60_000 // how long a reader keeps its place for certain
+
+// A client is late by the time that the board's stream has waited for it, less what
+// its bytes have paid for. Single pauses say little: a byte now and then ends each of
+// them, and behind a buffer an honest client takes nothing for seconds and then a
+// megabyte at once.
+//
+// RATE is 64 kbit/s, which a phone has with hardly any signal. Six clients at that
+// speed take 48 KB/s, near to what a board can carry on a slow link, so whoever wants
+// to hold all places has to pay for them with about all that there is. SAVED is for
+// the buffer: Linux keeps up to 4 MiB for a client and lets go on only when a third
+// of it has been read, which takes a minute at 22 KB/s.
+const RATE = 8 // bytes for each millisecond
+const SAVED = 60_000 // the most that a client can have paid for beforehand
 
 // Numbers.
 const SHARE = 4 // places that one address may have
 const QUEUE = 128 // requests that may wait, a quarter of them from one address
-const SAID = 20 // messages a reader may send, which has nothing to say
 
+// The one address at which the server speaks WebSocket.
+const NEWS = '/xrpc/com.atproto.sync.subscribeRepos'
 // The address that Cloudflare gives for a request from anybody's Worker.
 const WORKERS = '2a06:98c0:3600::103'
 
@@ -57,6 +77,7 @@ const say = (status, error, message, more = {}) =>
       'content-type': 'application/json',
       'cache-control': 'no-store',
       'access-control-allow-origin': '*',
+      'access-control-expose-headers': 'retry-after',
       ...more,
     },
   })
@@ -64,6 +85,7 @@ const away = () =>
   say(503, 'ServiceUnavailable', 'This server is not connected at the moment', { 'retry-after': '30' })
 const lost = () =>
   say(502, 'UpstreamFailure', 'The server went away before it had answered. What was asked may have been done')
+const nokey = () => say(503, 'NoKey', 'TUNNEL_KEY is missing or shorter than 32 characters')
 
 // ---------------------------------------------------------------------------
 // The Worker: who may come in, and with which headers.
@@ -77,9 +99,20 @@ async function knows(request, key) {
   return crypto.subtle.timingSafeEqual(one, other)
 }
 
+/** The key, or nothing if there is none that will do. */
+function keyOf(env) {
+  const key = (env.TUNNEL_KEY ?? '').trim()
+  return key.length < 32 ? '' : key
+}
+
+/** When this version of the Worker was made. Each change of the key makes another. */
+const versionOf = (env) => Date.parse(env.VERSION?.timestamp) || 0
+
 /** Which key it is, in a form that gives nothing of it away. */
+const NONE = 'none'
 const marks = new Map()
 async function mark(key) {
+  if (!key) return NONE
   if (!marks.has(key)) {
     const bytes = new Uint8Array(await hash(`solarpds tunnel ${key}`), 0, 16)
     marks.set(key, [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join(''))
@@ -97,18 +130,49 @@ function counts(address, site) {
   return all.slice(0, 4).map((part) => parseInt(part, 16).toString(16)).join(':')
 }
 
-/** A small body, or null if it did not come whole in time. */
-async function collected(request, size) {
+/** Waits for something from the client, but not for ever. Gives null if it did not come. */
+async function inTime(what) {
   let timer
   const late = new Promise((done) => { timer = setTimeout(done, SLOW, null) })
   try {
-    const body = await Promise.race([request.arrayBuffer(), late])
-    return body?.byteLength === size ? body : null
+    return await Promise.race([what, late])
   } catch {
     return null
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** The first bytes of a body that does not say how long it is: all of it, if they are no more than SMALL. */
+async function begun(body) {
+  const reader = body.getReader({ mode: 'byob' })
+  const { value } = await reader.read(new Uint8Array(SMALL + 1), { min: SMALL + 1 })
+  reader.releaseLock()
+  return value ?? new Uint8Array(0)
+}
+
+/** Puts the first bytes of a body in front of the rest again. */
+async function joined(some, rest, writable) {
+  const writer = writable.getWriter()
+  await writer.write(some)
+  writer.releaseLock()
+  await rest.pipeTo(writable)
+}
+
+/**
+ * For a web page, when the server cannot be asked. Its browser asks whether it may
+ * send something, and only if it may does the page get to read why it cannot be done.
+ */
+function preflight(request) {
+  const wanted = /^[ -~]+$/.exec(request.headers.get('access-control-request-headers') ?? '')?.[0]
+  return new Response(null, {
+    status: 204,
+    headers: {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET, HEAD, POST, OPTIONS',
+      ...(wanted && { 'access-control-allow-headers': wanted }),
+    },
+  })
 }
 
 // What is between the client and Cloudflare only, and what nobody but this
@@ -118,68 +182,96 @@ const DROPPED = new Set(['connection', 'keep-alive', 'proxy-connection', 'te', '
 const OURS = /^(cf-|x-forwarded-|x-tunnel-|sec-websocket-)/
 
 export default {
-  async fetch(request, env) {
-    const key = (env.TUNNEL_KEY ?? '').trim()
-    if (key.length < 32) return say(503, 'NoKey', 'TUNNEL_KEY is missing or shorter than 32 characters')
-    const url = new URL(request.url)
-    const headers = new Headers()
-    const more = { headers, redirect: 'manual', signal: request.signal }
-
-    if (url.pathname.startsWith('/.tunnel/')) {
-      if (url.pathname !== PATH) return say(404, 'NotFound', 'This far end speaks version 1')
-      if (!(await knows(request, key))) return say(403, 'WrongKey', 'That is not the key')
-      if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
-        return say(426, 'NoUpgrade', 'A board comes by WebSocket', { upgrade: 'websocket' })
-      }
-      // The key stays here. The object is told which one it was.
-      for (const [name, value] of request.headers) if (name.startsWith('x-tunnel-')) headers.set(name, value)
-      headers.set('upgrade', 'websocket')
-      headers.set('x-tunnel-mark', await mark(key))
-      return ask(env, new Request(request.url, more))
-    }
-    if (url.protocol === 'http:') {
-      url.protocol = 'https:'
-      return new Response(null, { status: 308, headers: { location: url.href } })
-    }
-    // A name of the board's own. Whoever asks there first would settle where
-    // the object lives, so nobody else gets as far as the object.
-    if (url.hostname.startsWith('tunnel.')) return say(404, 'NotFound', 'Only a board is answered here')
-
-    for (const [name, value] of request.headers) {
-      if (!DROPPED.has(name) && !OURS.test(name)) headers.append(name, value)
-    }
-    const from = request.headers.get('cf-connecting-ip') ?? ''
-    if (from) headers.set('x-forwarded-for', from)
-    headers.set('x-tunnel-who', counts(from, request.headers.get('cf-worker')))
-    headers.set('x-tunnel-mark', await mark(key))
-    // Cloudflare writes its own list over the client's, and keeps that here.
-    const takes = request.cf?.clientAcceptEncoding
-    if (takes) headers.set('accept-encoding', takes)
-    if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') headers.set('upgrade', 'websocket')
-
-    if (request.method === 'GET' || request.method === 'HEAD') {
-      // Neither has a body, so a length would promise what never comes.
-      headers.delete('content-length')
-      return ask(env, new Request(request.url, { ...more, method: request.method }))
-    }
-    // A sign-in or a post is collected first. A client that is slow with it
-    // then takes no place on the board.
-    const size = Number(request.headers.get('content-length') ?? NaN)
-    if (request.body && size > 0 && size <= SMALL) {
-      const body = await collected(request, size)
-      if (!body) return say(408, 'RequestTimeout', 'The request did not come whole')
-      return ask(env, new Request(request.url, { ...more, method: request.method, body }))
-    }
-    return ask(env, new Request(request, more))
+  async fetch(request, env, ctx) {
+    const answer = await asked(request, env, ctx)
+    const first = request.method === 'OPTIONS' && request.headers.has('access-control-request-method')
+    return first && answer.status >= 500 ? preflight(request) : answer
   },
 }
 
-/** Asks the object. If it breaks down, its error is not for the client. */
+async function asked(request, env, ctx) {
+  const key = keyOf(env), url = new URL(request.url), headers = new Headers()
+  const more = { headers, redirect: 'manual', signal: request.signal }
+  const ours = async () => {
+    headers.set('x-tunnel-mark', await mark(key))
+    headers.set('x-tunnel-version', String(versionOf(env)))
+  }
+  if (!key) {
+    // There may be a board that came while there was a key. The object lets go of it.
+    await ours()
+    await ask(env, new Request(new URL('/', url), { headers }))
+    return nokey()
+  }
+  if (url.pathname.startsWith('/.tunnel/')) {
+    if (url.pathname !== PATH) return say(404, 'NotFound', 'This far end speaks version 1')
+    if (!(await knows(request, key))) return say(403, 'WrongKey', 'That is not the key')
+    if (!websocket(request)) return say(426, 'NoUpgrade', 'A board comes by WebSocket', { upgrade: 'websocket' })
+    // The key stays here. The object is told which one it was.
+    for (const [name, value] of request.headers) if (name.startsWith('x-tunnel-')) headers.set(name, value)
+    headers.set('upgrade', 'websocket')
+    await ours()
+    return ask(env, new Request(request.url, more))
+  }
+  if (url.protocol === 'http:') {
+    url.protocol = 'https:'
+    return new Response(null, { status: 308, headers: { location: url.href } })
+  }
+  // A name of the board's own. Whoever asks there first would settle where
+  // the object lives, so nobody else gets as far as the object.
+  if (url.hostname.startsWith('tunnel.')) return say(404, 'NotFound', 'Only a board is answered here')
+
+  for (const [name, value] of request.headers) {
+    if (!DROPPED.has(name) && !OURS.test(name)) headers.append(name, value)
+  }
+  const from = request.headers.get('cf-connecting-ip') ?? ''
+  if (from) headers.set('x-forwarded-for', from)
+  headers.set('x-tunnel-who', counts(from, request.headers.get('cf-worker')))
+  await ours()
+  // Cloudflare writes its own list over the client's, and keeps that here.
+  const takes = request.cf?.clientAcceptEncoding
+  if (takes) headers.set('accept-encoding', takes)
+
+  if (request.method === 'GET' || request.method === 'HEAD') {
+    // Neither has a body, so a length would promise what never comes.
+    headers.delete('content-length')
+    // Anywhere else the server would not hear of the wish for a WebSocket, and
+    // the request would have one of the few places for readers for nothing.
+    if (request.method === 'GET' && url.pathname === NEWS && websocket(request)) headers.set('upgrade', 'websocket')
+    return ask(env, new Request(request.url, { ...more, method: request.method }))
+  }
+  if (!request.body) return ask(env, new Request(request, more))
+  // A sign-in or a post is gathered first. A client that is slow with it
+  // then takes no place on the board.
+  const late = () => say(408, 'RequestTimeout', 'The request did not come whole')
+  const length = request.headers.get('content-length')
+  if (length === null) {
+    const some = await inTime(begun(request.body))
+    if (!some) return late()
+    if (some.length > SMALL) {
+      const { readable, writable } = new IdentityTransformStream()
+      ctx.waitUntil(joined(some, request.body, writable).catch((why) => writable.abort(why)).catch(() => {}))
+      return ask(env, new Request(request.url, { ...more, method: request.method, body: readable }))
+    }
+    headers.set('content-length', String(some.length))
+    return ask(env, new Request(request.url, { ...more, method: request.method, body: some.length ? some : null }))
+  }
+  if (Number(length) <= SMALL) {
+    const body = await inTime(request.arrayBuffer())
+    if (body?.byteLength !== Number(length)) return late()
+    return ask(env, new Request(request.url, { ...more, method: request.method, body: body.byteLength ? body : null }))
+  }
+  return ask(env, new Request(request, more))
+}
+
+const websocket = (request) => request.headers.get('upgrade')?.toLowerCase() === 'websocket'
+
+/** Asks the object. If it breaks down, or Cloudflare does not let it run, its error is not for the client. */
 async function ask(env, request) {
   try {
     return await env.BOARD.getByName('board').fetch(request)
   } catch {
-    return lost()
+    return say(503, 'ServiceUnavailable', 'Cloudflare broke this off, or the free requests of the day are used up. ' +
+      'What was asked may have been done', { 'retry-after': '60' })
   }
 }
 
@@ -199,27 +291,56 @@ class Stream {
     this.broken = null // or it never will, and why
     this.came = null // wakes whoever waits for more of the answer
     this.gave = null // wakes whoever waits for room
-    this.asked = Date.now()
+    this.asked = Date.now() // when it was sent to the board, or when the board last took something of it
     this.begun = false // the head of the answer is here
-    this.slow = 0 // since when it has waited for its client, or 0
+    this.waits = 0 // how many times over it is waiting for its client
+    this.since = 0 // since when, or 0
+    this.behind = 0 // the time it has waited before that, less what the client's bytes have paid for
+    this.writer = null // the client's end, while an answer is under way
+    this.answer = null // and what of it came
     this.reader = null // the socket of a reader, once it has one
   }
 
-  /** Waits for the client, and notes since when. */
+  /** Waits for the client, and counts for how long. An upload and its answer may both wait at once. */
   async client(what) {
-    this.slow = Date.now()
+    if (!this.waits++) this.since = Date.now()
     try {
       return await what
     } finally {
-      this.slow = 0
+      if (!--this.waits) {
+        this.behind += Date.now() - this.since
+        this.since = 0
+      }
     }
   }
 
-  /** How early its turn is to give its place to somebody who waits. Infinity if it may keep it. */
-  turn(now, stall) {
-    if (this.slow) return now - this.slow >= stall ? this.slow : Infinity
+  /** The client has sent or taken so many bytes. */
+  paid(count) {
+    this.behind = Math.max(-SAVED, this.behind - count / RATE)
+  }
+
+  /** By how much its client is late. */
+  late(now) {
+    return this.behind + (this.since && now - this.since)
+  }
+
+  /** What speaks for giving its place to somebody who waits, more of it for a later client. 0 if it may stay. */
+  spare(now, stall) {
+    const late = this.late(now)
+    if (late >= stall) return late
     // The client of one that has no answer for so long may have left.
-    return !this.begun && now - this.asked >= SILENT ? now : Infinity
+    return !this.begun && now - this.asked >= SILENT ? 1 : 0
+  }
+
+  /** What is kept here for the client, in bytes. Of the piece that it is to take now, the most that it can be. */
+  kept() {
+    return this.queue.reduce((sum, some) => sum + some.length, this.answer.rest.length + (this.since ? PIECE : 0))
+  }
+
+  /** Lets go of an answer that its client does not take. The client sees that it was cut. */
+  drop() {
+    this.queue.length = 0
+    this.writer?.abort(new Error('not taken')).catch(() => {})
   }
 
   put(some) {
@@ -348,6 +469,7 @@ class Answer {
       if (!this.rest.length) await this.more()
       const some = this.take(Math.min(count, this.rest.length))
       await this.stream.client(writer.write(some))
+      this.stream.paid(some.length)
       count -= some.length
     }
   }
@@ -383,6 +505,7 @@ export class Board extends DurableObject {
     super(ctx, env)
     this.streams = new Map()
     this.waiting = []
+    this.left = new Set() // streams without a place, whose clients still have to take what came
     this.slow = new Map() // who lost a place for being slow, and when
     this.heard = 0
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
@@ -400,6 +523,30 @@ export class Board extends DurableObject {
       // The first part of a message was in the memory that is gone.
       if (is.mid || !this.board) this.close(stream)
     }
+    // Nothing that came is looked at before this is done. So a board that came with
+    // a key which was taken back gets no more of its news out.
+    ctx.blockConcurrencyWhile(async () => {
+      const key = await mark(keyOf(env)), version = versionOf(env)
+      // This may have been started as an older version once more, while the newer one spreads.
+      if (this.board && this.is.version > version) [this.key, this.version] = [this.is.mark, this.is.version]
+      else this.goBy(key, version)
+    })
+  }
+
+  // The key. It is changed while this runs, and not everywhere at once. So each
+  // request says which one its Worker has and how new that Worker is, and the newest counts.
+
+  goBy(key, version) {
+    this.key = key
+    this.version = version
+    if (this.board && this.is.mark !== key) this.lose('another key', 4003)
+  }
+
+  /** Whether a request came with the key that counts. */
+  goes(given) {
+    const key = given.get('x-tunnel-mark'), version = Number(given.get('x-tunnel-version'))
+    if (version > this.version) this.goBy(key, version)
+    return key === this.key && key !== NONE
   }
 
   // The board's socket.
@@ -438,6 +585,8 @@ export class Board extends DurableObject {
     this.timer ??= setTimeout(() => {
       this.timer = null
       if (this.board && !this.alive()) this.lose('silent', 1001)
+      const now = Date.now()
+      for (const stream of this.left) if (stream.late(now) >= GONE) stream.drop()
       if (this.busy()) this.tick()
     }, TICK)
   }
@@ -450,7 +599,8 @@ export class Board extends DurableObject {
   }
 
   busy() {
-    return this.waiting.length > 0 || [...this.streams.values()].some((stream) => !stream.reader || stream.part)
+    return this.waiting.length > 0 || this.left.size > 0 ||
+      [...this.streams.values()].some((stream) => !stream.reader || stream.part)
   }
 
   /** The board is gone, or has to go. */
@@ -471,6 +621,7 @@ export class Board extends DurableObject {
     this.streams.delete(stream.id)
     stream.end(why)
     if (stream.reader) this.leave(stream, 1001, 'come back with your cursor')
+    if (stream.writer) this.leftover(stream)
     this.turns()
     this.rest()
     return true
@@ -481,6 +632,21 @@ export class Board extends DurableObject {
     if (this.streams.get(stream.id) !== stream) return
     this.reset(stream.id, reason)
     this.over(stream, new Error('closed'))
+  }
+
+  /** A stream has no place any more, and its client has not taken all of it. There is a limit to what may wait so. */
+  leftover(stream) {
+    this.left.add(stream)
+    this.tick()
+    let all = 0
+    for (const each of this.left) all += each.kept()
+    if (all <= LEFT) return
+    const now = Date.now()
+    for (const each of [...this.left].sort((one, other) => other.late(now) - one.late(now))) {
+      all -= each.kept()
+      each.drop()
+      if (all <= LEFT) return
+    }
   }
 
   // Places. The board carries only a few requests at once, so the others wait.
@@ -529,13 +695,19 @@ export class Board extends DurableObject {
         one.done(this.begin(one))
         continue
       }
-      if (one.upgrade) continue // the server itself decides which reader goes
       const stall = this.slow.has(one.who) ? 4 * STALL : STALL
-      const [turn, first] = full.map((stream) => [stream.turn(now, stall), stream]).sort(([a], [b]) => a - b)[0]
-      if (turn < Infinity) {
+      // Only what the server has answered with a 101 is a reader. It is not measured by what it
+      // takes, since there may be no news. Who has been there longest goes, and has a cursor to come back with.
+      const [spare, first] = full.map((stream) => [stream.reader ? 0 : stream.spare(now, stall), stream])
+        .sort(([a], [b]) => b - a)[0]
+      const oldest = full.filter((stream) => stream.reader && now - stream.is.since >= STAY)
+        .sort((a, b) => a.is.since - b.is.since)[0]
+      if (spare) {
         this.slow.set(first.who, now)
+        first.drop()
         return this.close(first) // which comes back here
       }
+      if (oldest) return this.close(oldest)
     }
     if (this.waiting.length) {
       this.again ??= setTimeout(() => {
@@ -561,8 +733,12 @@ export class Board extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url), given = request.headers
+    if (!this.goes(given)) {
+      if (this.key === NONE) return nokey()
+      if (url.pathname === PATH) return say(403, 'WrongKey', 'That key was changed')
+      return say(503, 'ServiceUnavailable', 'The key is being changed', { 'retry-after': '30' })
+    }
     if (url.pathname === PATH) return this.welcome(given)
-    if (this.board && this.is.mark !== given.get('x-tunnel-mark')) this.lose('another key', 4003)
     if (this.board && !this.alive()) this.lose('silent', 1001)
     if (!this.board) return away()
     const upgrade = given.get('upgrade') === 'websocket'
@@ -625,6 +801,7 @@ export class Board extends DurableObject {
       for (;;) {
         const all = new Uint8Array(4 + (await stream.space()))
         const { value, done } = await stream.client(reader.read(all.subarray(front, all.length - back)))
+        stream.paid(value?.length ?? 0)
         await stream.space() // it may have been answered meanwhile
         if (done) break
         const frame = new Uint8Array(value.buffer, 0, front + value.length + back)
@@ -635,7 +812,6 @@ export class Board extends DurableObject {
         send(frame)
       }
       if (chunked) send(text.encode('    0\r\n\r\n'))
-      stream.asked = Date.now()
     } catch {
       // Either the stream is over, which the answer shows, or the client has gone.
       if (!stream.broken && !stream.ended) this.close(stream)
@@ -658,13 +834,19 @@ export class Board extends DurableObject {
       return new Response(answer.take(length), how)
     }
     const { readable, writable } = length === null ? new IdentityTransformStream() : new FixedLengthStream(length)
-    const writer = writable.getWriter()
+    const writer = (stream.writer = writable.getWriter())
+    stream.answer = answer
     writer.closed.catch(() => this.close(stream)) // the client has gone
     // One that was cut is broken off, so that the client sees that it is not whole.
     this.ctx.waitUntil(answer.body(length, writer)
       .then(() => writer.close(), (why) => writer.abort(why))
       .catch(() => {})
-      .finally(() => this.close(stream)))
+      .finally(() => {
+        stream.writer = null
+        this.left.delete(stream)
+        this.close(stream)
+        this.rest()
+      }))
     return new Response(readable, how)
   }
 
@@ -684,6 +866,7 @@ export class Board extends DurableObject {
       since: Date.now(),
       next: 1,
       mark,
+      version: this.version,
       streams: within('x-tunnel-streams', 1, 64, 6),
       readers: within('x-tunnel-readers', 1, 64, 5),
       window: within('x-tunnel-window', HEAD, 1 << 20, HEAD),
@@ -714,7 +897,7 @@ export class Board extends DurableObject {
     this.ctx.acceptWebSocket(server, ['reader'])
     stream.reader = server
     stream.part = null
-    stream.is = { id: stream.id, who: stream.who, sent: 0, said: 0, mid: false, over: 0 }
+    stream.is = { id: stream.id, who: stream.who, since: Date.now(), sent: 0, mid: false, over: 0 }
     server.serializeAttachment(stream.is)
     // What came behind the head is the first of its news.
     this.credit(stream, answer.held)
@@ -810,10 +993,9 @@ export class Board extends DurableObject {
 
   webSocketMessage(socket, message) {
     if (socket === this.board) return this.frame(message)
-    // A reader has nothing to say that the server needs, and each message costs the owner.
+    // A reader has nothing to say here. A message may be of 32 MB, and has cost its part by now.
     const stream = this.readerOf(socket)
     if (!stream) return
-    if (++stream.is.said <= SAID) return socket.serializeAttachment(stream.is)
     this.leave(stream, 1008, 'a reader only listens')
     this.close(stream)
   }
@@ -851,6 +1033,7 @@ export class Board extends DurableObject {
       this.news(stream, some)
     } else if (type === CREDIT) {
       stream.room += new DataView(message).getUint32(4)
+      stream.asked = this.heard
       if (stream.room > MOST) return this.close(stream, BROKEN)
       stream.wake()
     } else if (type === END) {
