@@ -36,6 +36,7 @@ Each finding below is marked with how it is known:
 firmware/esp32-c5/run.py            # sets up, builds and boots
 firmware/esp32-c5/trials.py         # the card's file system, the store on it, what kills do to
                                     # both, the server, a wrong clock, a damaged store, card.py
+                                    # and more than one Wi-Fi network
 firmware/esp32-c5/card.py           # moves a store to a card and back
 firmware/esp32-c5/on_a_board.py     # tries a real board
 ```
@@ -424,6 +425,10 @@ and how full the battery is:
 | grins, with sparks | `posted!`, with the handle of whoever has posted |
 | worried | what is wrong: `no card`, `the card cannot be read`, `no settings on the card` or what is wrong with them, `no Wi-Fi`, `the clock is not known`, `no store on the card`, `the store cannot be read`, or `no writes:` and why |
 
+Each network that it tries is named, with `joining Wi-Fi` under it. If one is there and does not let
+the board in, and no other does, the worried sun says `no Wi-Fi: wrong password?`. `no Wi-Fi` also
+comes while it serves, half a minute after the network was lost, and goes once the board is in one.
+
 The handle is the one of the owner of the box, or of the first account if there is no owner. A long
 one is written smaller, over up to six lines, or four beside a battery, and cut if that is not enough. An account without a
 handle is shown as the server's name.
@@ -443,6 +448,10 @@ records wakes it. Signing in does not, and neither does the button, or nobody wh
 - when somebody posts. Likes, follows and the rest do not light it;
 - when the button is pressed. It is the one that is marked BOOT. Do not hold it while plugging the
   board in: that is for [writing the firmware](#trying-it-on-a-board).
+
+**The board's address** is there when the button is pressed while the screen is lit, with the name
+of the network that it is in. So in the dark press twice, and with `screen = on` once. Another
+press goes back, and so do 20 seconds.
 
 The picture is upright with the plug to its left, as in a port on a computer's right side. In a port on
 the left side it is upside down, and `turned = yes` turns it round. What goes wrong before the settings
@@ -507,23 +516,23 @@ With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | 4,133,616 bytes, 50% of the 8,323,072 there is room for |
+| program in flash | 4,148,128 bytes, 50% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |
-| at the start | 221,579 | 126,976 | 6,949,968 |
-| with Wi-Fi connected | 139,159 | 63,488 | 6,879,580 |
-| with the store open | 129,655 | 63,488 | 6,688,396 |
+| at the start | 221,603 | 126,976 | 6,950,036 |
+| with Wi-Fi connected | 138,639 | 63,488 | 6,837,364 |
+| with the store open | 129,359 | 63,488 | 6,672,028 |
 
 | the least that was ever free, in bytes | on the chip | outside |
 | --- | --- | --- |
 | the store's trial, without Wi-Fi and without the screen | 144,384 | 4,423,068 |
-| reading, one request at a time | 54,028 | 5,519,460 |
-| reading, 10 connections and 2 firehose readers | 50,764 | 4,088,620 |
-| reading, after 400 connections in quick succession | 50,764 | 3,102,500 |
-| writing with an app password | 45,732 | 4,854,312 |
-| after an app has signed in with OAuth, with TLS to its back end | 45,732 | 4,728,980 |
-| posts, timelines, exports and pages from seven connections at once | 41,328 | 3,808,912 |
+| reading, one request at a time | 52,964 | 5,502,732 |
+| reading, 10 connections and 2 firehose readers | 50,228 | 4,105,812 |
+| reading, after 400 connections in quick succession | 50,228 | 3,085,104 |
+| writing with an app password | 45,224 | 5,039,684 |
+| after an app has signed in with OAuth, with TLS to its back end | 45,224 | 4,712,372 |
+| posts, timelines, exports and pages from seven connections at once | 38,668 | 3,870,044 |
 
 These include the 64 KB on the chip that ESP-IDF is told to keep for the radio and for
 what the card's hardware reads into, and which the program's ordinary memory does not come
@@ -531,9 +540,10 @@ from. The outside RAM of the third row is mostly stacks waiting to be given back
 
 The screen has its part in that. It takes about 4 KB on the chip all the time, of which 2.5 are the
 strip that goes to the display, and 49 KB outside for two threads. While it looks at the store it
-takes more: the least that was free on the chip after one post was 47,464 bytes with `screen = on`,
-and 58,296 with the screen and the LED off, when none of it is started (run). It makes the program
-about 25 KB larger.
+takes more: the least that was free on the chip after one post was 46,936 bytes with `screen = on`,
+and 57,752 with the screen and the LED off, when none of it is started (run). It makes the program
+about 25 KB larger. That more than one Wi-Fi network can be known makes it 14 KB larger, and takes
+about half a kilobyte on the chip.
 
 A real radio in a busy place may take more of the chip's memory than the emulator's does.
 Wi-Fi's code is left in the flash for that reason, which gave back 12 KB. That power can be
@@ -615,7 +625,7 @@ places, so do not use that card any more.
 | make an account, bring one here, delete one, the first password or one for whoever lost theirs, another key, `renew` | with the card in a computer |
 | move an account to another server that fetches it by itself | not tried; with the card in a computer and `solarpds serve` there it is as in [moving.md](moving.md) |
 | receive an account from another Solar PDS with `move-out` | the same |
-| another Wi-Fi network | `card.py set`, with the card in a computer |
+| another Wi-Fi network, or [one more](#more-than-one-network) | `card.py set` or any text editor, with the card in a computer |
 | another name for the server | not tried, and more than a setting, since the accounts' DIDs name the old one: see below |
 | a copy | `card.py copy`, with the card in a computer |
 
@@ -635,6 +645,7 @@ this has been tried with a card.
 | --- | --- |
 | `job` | `serve`, which it is if nothing is said |
 | `ssid`, `password` | the Wi-Fi network, with WPA2 or WPA3 |
+| `ssid2`, `password2` to `ssid5`, `password5` | [more of them](#more-than-one-network), for when those before are not there |
 | `hostname` | the server's public name, without `https://` |
 | `relays` | relays that are asked to read it, with spaces between; nobody is asked if it is not there |
 | `services` | other services that apps may be passed on to, as `did#service=https://…` |
@@ -661,10 +672,75 @@ then asked every minute, and writes open once the time is right. `trials.py cloc
 (run). A store that was once written with a clock far ahead would stay closed until that day:
 `solarpds renew` helps with the posts, and `trust_clock = yes` opens writes regardless.
 
-**The network.** If it is not there the board starts again every 40 seconds or so until it
-is. If it goes away later, the board joins again by itself. The board asks for an address with
-the name `solarpds`, which most routers show. Give it a fixed one there, for the machine that
-passes requests on.
+**The network.** If none that it knows is there, the board starts again every 50 seconds or so
+until one is. If it is lost later, the board joins one again by itself and the server goes on. The
+board asks for an address with the name `solarpds`, which most routers show. Give it a fixed one
+there, for the machine that passes requests on.
+
+### more than one network
+
+The board can know five. `card.py set CARD ssid2=Phone password2` asks for the password of a
+second. With nothing but a text editor it is done like this:
+
+1. Unplug the board once it says `awake`, and put the card in a computer.
+2. Open `solarpds.txt` on it with an editor for plain text, such as Notepad. TextEdit on a Mac does it after
+   Format, Make Plain Text.
+3. Add two lines for each network. Its name has to be written as the router has it, with the same capitals
+   and spaces. Spaces at the ends do not count, and nothing goes around a name or a password:
+
+   ```
+   ssid = Home
+   password = the password of Home
+   ssid2 = Phone
+   password2 = the password of Phone
+   ```
+
+4. Save it as plain text in UTF-8 under the same name, eject the card, and put it back in the board.
+
+What counts is the number and not where a line stands. Numbers may be left out. If a network has a
+new password, or will have one soon, put its name there twice, with both passwords. A name without
+its password is passed over, and so is a password that is shorter than 8 signs or longer than 63,
+or a name of more than 32 bytes. The log says which setting is wrong and never what it says;
+`card.py set` says it before the card is back in the board.
+
+**Which one it joins.** The board looks at what is there, on 2.4 and 5 GHz, for about 5 seconds.
+Then it tries the ones that it knows and has seen, in the order of their numbers, and after those
+the others, since a name can be hidden. Of several access points with one name it takes the
+strongest. Each network has 20 seconds, in which it is tried more than once, and less if it refuses
+the password twice. So one with an old password or a dead router does not keep the board from the
+next. A start with a single network takes about 5 seconds longer for that look: in the emulator
+it was 6.2 seconds from the radio's start to an address, and 1.1 before (run).
+
+**When one is lost.** That one is tried by itself for half a minute, and then all of them, over and
+over, with 10 seconds in between. The chip does not start again. A network that works is never left
+for one with a lower number: to have the board go back to that, unplug it and plug it in. It only
+knows a network as lost if the access point is gone, cuts it off, or has given no address again
+when the old one had run out. If Wi-Fi is there and the internet behind it is not, the board stays.
+
+Every open connection ends with the network, even if the same one is back a moment later: ESP-IDF
+takes the address away at once, and its network stack gives up whatever used it (read). The board
+can tell nobody, so an app, a relay or a proxy on the other end finds out when it next sends
+something, or when it loses patience. A request that was answered is kept. One that was not may
+have been done or not, as with any server that is cut off. New connections are taken as soon as the
+board has an address, on whatever address that is. A relay that is being asked to read the server
+at that moment is asked again like after any other failure, and the time server 15 seconds after an
+hourly question that failed, then less and less often, up to every two and a half minutes (read).
+
+**What a second network is good for.** The server is found under its public name, and whatever
+holds that name passes requests on to the board's address: see [who can see
+what](#who-can-see-what). If that machine is on the first network, or has the board's old address,
+it does not reach the board on another. Then the board is awake and nobody gets to it. So more
+networks help if each of them leads to that machine, such as two access points of one home, or if
+it moves with the board, such as a small router that goes along.
+
+**What was tried.** The emulator has one access point, with one name. `trials.py wifi` has the
+board know it as the last of two, and twice with the wrong password first; has it know none that
+lets it in, and then the screen and the log say so and no password is in the log; and drops it for
+10 seconds and for a minute while somebody posts and reads the firehose. Every post that was
+answered before and after was in the store, the same chip went on, and had its twelve places for
+connections free again (run). That a board goes from one network to another, with another address,
+is put together from that and from reading ESP-IDF. So is that it takes the strongest access point.
+For both it takes two access points and a board, and nobody has tried it.
 
 ## what else is known
 
@@ -694,7 +770,7 @@ included. So can anyone who can listen on the network between the two. How to se
 in [trying-it.md](trying-it.md), with the board's address where that has `127.0.0.1:583`.
 
 Whoever takes the card out has the accounts' signing keys. Nothing on it is encrypted.
-The name and password of the Wi-Fi network are on it as well, in `solarpds.txt`. A card that
+The names and passwords of the Wi-Fi networks are on it as well, in `solarpds.txt`. A card that
 `take` has emptied still has the store in the folder `taken` until the next `put`. A `put` that
 stops half way clears away what it had copied, unless the card or the computer is gone by then: a
 file `solar.db.new` on a card has the keys as well. What is deleted from a card can often be read
@@ -775,8 +851,9 @@ The bar: under 60 mA, most writes under 2 seconds, and no damaged store after tw
    The screen goes from `looking for Wi-Fi` to the handle with `awake`, and is dark 20 seconds later.
    If the start takes longer than that, as it may the first time, it goes dark in between and is lit
    again once the board is awake.
-   Press the button: it should be lit again for as long.
-5. **Time the writes**, with the address from the log:
+   Press the button: it should be lit again for as long. Press it once more while it is lit, and it shows the
+   board's address.
+5. **Time the writes**, with the address from the screen or the log:
 
    ```sh
    ./on_a_board.py time http://192.168.1.20 try
@@ -888,6 +965,8 @@ Not seen on a board yet: the LED, the button, the current that it draws, `turned
 - Whether Wi-Fi, the card and the outside RAM get in each other's way, and whether the card
   bears the chip's sleep.
 - Whether the LED's pins are right.
+- Whether it goes from one Wi-Fi network to another, takes the strongest access point of one, and how long
+  it takes to see that one is gone.
 - Whether the card and the display bear each other on the same wires when both are busy, and whether the button wakes the
   chip from its sleep.
 - Whether the chip keeps time between two answers of the time server. If it does not, sign-in codes

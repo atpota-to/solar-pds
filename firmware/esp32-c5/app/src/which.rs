@@ -110,10 +110,16 @@ pub fn known<'a>(get: impl Fn(&str) -> Option<&'a str>) -> (Vec<Network>, Vec<St
         let (ssid, password) = lines(number);
         match (get(&ssid), get(&password)) {
             (None, None) => {}
-            (Some(_), None) => wrong.push(format!("the settings have `{ssid}` and no `{password}`")),
-            (None, Some(_)) => wrong.push(format!("the settings have `{password}` and no `{ssid}`")),
+            (Some(_), None) => {
+                wrong.push(format!("the settings have `{ssid}` and no `{password}`"))
+            }
+            (None, Some(_)) => {
+                wrong.push(format!("the settings have `{password}` and no `{ssid}`"))
+            }
             (Some(name), Some(_)) if name.len() > 32 => {
-                wrong.push(format!("`{ssid}` is longer than the 32 bytes that a name can have"));
+                wrong.push(format!(
+                    "`{ssid}` is longer than the 32 bytes that a name can have"
+                ));
             }
             (Some(_), Some(secret)) if !is_password(secret) => {
                 wrong.push(format!("`{password}` is not 8 to 63 signs long"));
@@ -370,7 +376,10 @@ mod tests {
     impl Air {
         fn at(&self, name: &str) -> Option<(usize, &'static str, bool)> {
             let now = self.now.as_secs();
-            let is = self.there.iter().position(|one| one.0 == name && one.3 <= now && now < one.4);
+            let is = self
+                .there
+                .iter()
+                .position(|one| one.0 == name && one.3 <= now && now < one.4);
             is.map(|at| (at, self.there[at].1, self.there[at].2))
         }
 
@@ -388,13 +397,21 @@ mod tests {
         fn look(&mut self) -> Vec<Seen> {
             self.now += Duration::from_secs(4);
             let names: Vec<_> = self.there.iter().map(|one| one.0).collect();
-            let there = names.into_iter().filter_map(|name| Some((name, self.at(name)?.0)));
+            let there = names
+                .into_iter()
+                .filter_map(|name| Some((name, self.at(name)?.0)));
             there.map(|(name, at)| seen(name, at as u8, -50)).collect()
         }
 
-        fn join(&mut self, network: &Network, at: Option<Place>, most: Duration) -> Result<Place, No> {
+        fn join(
+            &mut self,
+            network: &Network,
+            at: Option<Place>,
+            most: Duration,
+        ) -> Result<Place, No> {
             assert!(!most.is_zero() && self.joined.is_none());
-            self.said.push(format!("join {} {}", network.name, network.password));
+            self.said
+                .push(format!("join {} {}", network.name, network.password));
             self.now += Duration::from_secs(if at.is_some() { 1 } else { 4 });
             if self.bad_luck > 0 {
                 self.bad_luck -= 1;
@@ -473,7 +490,10 @@ mod tests {
         // A dead router costs its time and no more. What was not seen is tried as well.
         let known = [network("dead", "x"), network("home", "right")];
         let mut air = Air {
-            there: vec![("dead", "x", false, 0, EVER), ("home", "right", true, 8, EVER)],
+            there: vec![
+                ("dead", "x", false, 0, EVER),
+                ("home", "right", true, 8, EVER),
+            ],
             ..Air::default()
         };
         assert_eq!(join(&known, &mut air), Ok((1, place(1))));
@@ -482,7 +502,12 @@ mod tests {
         // None: each was tried, more than once if there was time, and then it is over.
         let mut air = Air::default();
         assert_eq!(join(&known, &mut air), Err(No::Absent));
-        let tried = |name: &str| air.said.iter().filter(|said| **said == format!("join {name}")).count();
+        let tried = |name: &str| {
+            air.said
+                .iter()
+                .filter(|said| **said == format!("join {name}"))
+                .count()
+        };
         assert!(tried("dead x") > 1 && tried("home right") > 1);
         assert!(air.now >= START && air.now < START * 2, "{:?}", air.now);
 
