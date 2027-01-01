@@ -46,6 +46,20 @@ def from_base64url(text):
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
+def server_pem(path):
+    """Writes the key and the certificate of `*.example.com` to this file, and returns its name."""
+    tls = os.path.join(run.ROOT, "crates", "fetch", "tests", "tls")
+    with open(os.path.join(tls, "server.der"), "rb") as file:
+        certificate = ssl.DER_cert_to_PEM_cert(file.read())
+    with open(os.path.join(tls, "server.key.der"), "rb") as file:
+        key = serialization.load_der_private_key(file.read(), None).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()).decode()
+    with open(path, "w") as file:
+        file.write(key + certificate)
+    return path
+
+
 def add_address():
     """Gives this network the address behind the names."""
     SIOCSIFADDR, SIOCSIFFLAGS, IFF_UP = 0x8916, 0x8914, 1
@@ -127,7 +141,7 @@ def cbor(value):
 class World:
     """All of it, and what it was asked."""
 
-    def __init__(self, scope):
+    def __init__(self, scope, at=(ADDRESS, 443)):
         self.operations = {}  # by DID, as the directory gives them at `/log/audit`
         self.asked = []       # the host and the path of each request that came over TLS
         self.crawls = []      # the host names that the relay was asked to read
@@ -141,19 +155,9 @@ class World:
         # directory without TLS.
         self.directory = "http://127.0.0.1:2582"
         self.start(("127.0.0.1", 2582), None)
-        tls = os.path.join(run.ROOT, "crates", "fetch", "tests", "tls")
         settings = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        with open(os.path.join(tls, "server.der"), "rb") as file:
-            certificate = ssl.DER_cert_to_PEM_cert(file.read())
-        with open(os.path.join(tls, "server.key.der"), "rb") as file:
-            key = serialization.load_der_private_key(file.read(), None).private_bytes(
-                serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                serialization.NoEncryption()).decode()
-        both = os.path.join(run.BUILD, "server.pem")
-        with open(both, "w") as file:
-            file.write(key + certificate)
-        settings.load_cert_chain(both)
-        self.start((ADDRESS, 443), settings)
+        settings.load_cert_chain(server_pem(os.path.join(run.BUILD, "server.pem")))
+        self.start(at, settings)
 
     def start(self, at, tls):
         world = self

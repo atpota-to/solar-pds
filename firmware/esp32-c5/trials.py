@@ -97,6 +97,7 @@ import zlib
 
 import card as card_tool
 import display
+import far
 import on_a_board
 import run
 import test_card
@@ -749,6 +750,7 @@ WRITTEN = "did:plc:trialtrialtrialtrialtria"
 
 class Connection:
     """One connection to a server on this computer, for one request after another."""
+    host = HOSTNAME
 
     def __init__(self, port):
         self.socket = socket.create_connection(("127.0.0.1", port), timeout=60)
@@ -756,7 +758,7 @@ class Connection:
 
     def ask(self, path, *lines, method="GET", body=b"", kind=None):
         """Sends a request, and returns the answer's status, its headers and its body."""
-        head = [f"{method} {path} HTTP/1.1", f"Host: {HOSTNAME}", *lines]
+        head = [f"{method} {path} HTTP/1.1", f"Host: {self.host}", *lines]
         if body:
             head += [f"Content-Type: {kind or 'application/json'}", f"Content-Length: {len(body)}"]
         self.socket.sendall("\r\n".join([*head, "", ""]).encode() + body)
@@ -1333,12 +1335,12 @@ def let_in(app, connection, origin, account):
 
 
 @functools.cache
-def the_world():
+def the_world(**where):
     """The small internet, which there can only be one of."""
     sys.path += glob.glob(os.path.join(run.VENV, "lib", "python*", "site-packages"))
     from world import APPVIEW, World
     return World("atproto repo:app.bsky.feed.post blob:image/* "
-                 f"rpc:app.bsky.feed.getTimeline?aud={APPVIEW}#bsky_appview")
+                 f"rpc:app.bsky.feed.getTimeline?aud={APPVIEW}#bsky_appview", **where)
 
 
 def in_the_world(card, port):
@@ -2227,6 +2229,74 @@ def networks():
         wrong = [what for one in [pool.submit(job) for job in jobs] for what in one.result()]
     print("\n".join(wrong) or "wifi: each time it was in the network that it was to be in")
     return not wrong
+
+
+PUBLIC = "pds.example.com"
+
+
+class FromOutside(Connection):
+    """A connection of somebody at this address to the server's public name, and so through the
+    tunnel."""
+    host = PUBLIC
+
+    def __init__(self, who="198.51.100.5", patience=100):
+        there = socket.create_connection((far.ADDRESS, 443), timeout=patience)
+        self.socket = far.client().wrap_socket(there, server_hostname=PUBLIC)
+        self.file, self.who = self.socket.makefile("rb"), who
+
+    def ask(self, path, *lines, **more):
+        return super().ask(path, f"CF-Connecting-IP: {self.who}", *lines, **more)
+
+
+def asked_once(path="/xrpc/_health", *lines, **more):
+    """The status and the body of one answer on a connection of its own, or none if it breaks off."""
+    try:
+        with contextlib.closing(FromOutside()) as connection:
+            return connection.ask(path, *lines, **more)[::2]
+    except (OSError, ValueError, IndexError) as error:
+        return 0, repr(error).encode()
+
+
+class Reader:
+    """Somebody who reads the firehose, and comes back after each cut with the last number that they
+    have. What they get twice or in another order, or not at all, is wrong."""
+
+    def __init__(self, who, cursor=0):
+        self.who, self.at, self.wrong, self.posts, self.joins = who, cursor, [], set(), 0
+        self.ends = False
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        while not self.ends:
+            try:
+                with contextlib.closing(FromOutside(self.who, patience=90)) as connection:
+                    status = connection.ask(
+                        f"/xrpc/com.atproto.sync.subscribeRepos?cursor={self.at}",
+                        "Connection: Upgrade", "Upgrade: websocket", "Sec-WebSocket-Version: 13",
+                        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==")[0]
+                    if status == 101:
+                        self.joins += 1
+                        while not self.ends:
+                            self.take(*connection.frame())
+            except (OSError, ValueError, IndexError, EOFError):
+                pass
+            time.sleep(0.5)
+
+    def take(self, kind, body):
+        if kind == 8 or not body:
+            raise EOFError
+        if kind != 2:
+            return
+        # The number of an event is in its second part, under `seq`.
+        at = body.find(b"cseq")
+        if at < 0:
+            return
+        first, more = body[at + 4] & 31, body[at + 5:at + 13]
+        number = first if first < 24 else int.from_bytes(more[:1 << (first - 24)])
+        if number != self.at + 1 and self.at:
+            self.wrong.append(f"event {number} came after {self.at}")
+        self.at = number
+        self.posts.update(re.findall(rb"app\.bsky\.feed\.post/(\w+)", body))
 
 
 def card_use(said):

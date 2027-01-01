@@ -18,6 +18,7 @@ crate-type = ["staticlib"]
 [dependencies]
 solarpds-drisl = { path = "../../../crates/drisl" }
 solarpds-fetch = { path = "../../../crates/fetch" }
+solarpds-http = { path = "../../../crates/http" }
 solarpds-repo = { path = "../../../crates/repo" }
 solarpds-server = { path = "../../../crates/server" }
 solarpds-store = { path = "../../../crates/store" }
@@ -25,8 +26,13 @@ solarpds-syntax = { path = "../../../crates/syntax" }
 # The same as the store has: to tell SQLite which kind of system it is on, and to tell its
 # errors apart.
 rusqlite = { version = "0.43", default-features = false }
-# Not used here by name. The random numbers of `ring` come from ESP-IDF with this.
+# The random numbers of `ring` come from ESP-IDF with this.
 ring = { version = "0.17", default-features = false, features = ["less-safe-getrandom-espidf"] }
+# For the tunnel: the same as the crate `fetch` has, and what it takes to wait for several
+# connections at once.
+libc = "0.2"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+webpki-roots = "1"
 
 # Keep in step with the main workspace's release profile. `strip` is left out: what is
 # not used goes when ESP-IDF links the program, and that needs the symbols.
