@@ -4,7 +4,7 @@
 use crate::face::Mood;
 use crate::first::{self, ASKS, Done, First, Outside, Step, Wait};
 use crate::settings::{Settings, nearly};
-use crate::{CARD, board, board::Who, report, screen};
+use crate::{CARD, board, board::Who, report, screen, wifi};
 use rusqlite::{Connection, OpenFlags};
 use solarpds_drisl::Value;
 use solarpds_repo::plc::State;
@@ -54,18 +54,12 @@ fn now() -> u64 {
     u64::try_from(now.as_micros()).unwrap_or(u64::MAX)
 }
 
-/// Joins the network and serves until the power goes. If the network is not there, the chip
-/// starts again after a while, and so tries until it is.
+/// Joins a network and serves until the power goes. If there is none, the chip starts again after a
+/// while, and so tries until there is. If it is lost later, the server goes on: `which.rs`.
 pub fn for_ever(settings: &Settings) -> Result<(), String> {
     let hostname = settings.need("hostname")?;
     screen::step("looking for Wi-Fi");
-    let ip = board::join_wifi(
-        settings.need("ssid")?,
-        settings.need("password")?,
-        Duration::from_secs(30),
-    )
-    .inspect_err(|_| screen::trouble("no Wi-Fi"))?;
-    println!("wifi: connected, address {ip}");
+    wifi::join(settings)?;
     report("with Wi-Fi");
     screen::step("asking the time");
     learn_time(settings)?;
@@ -178,7 +172,7 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     println!("SERVING: {hostname}");
     screen::serves(hostname, app.events().clone());
     open_writes_beside(settings, closed.is_ok())?;
-    say_each_minute(format!("SERVING: {hostname} at http://{ip}"))?;
+    say_each_minute(format!("SERVING: {hostname}"))?;
     Err(solarpds_server::serve(listener, app, limits()).to_string())
 }
 
@@ -227,6 +221,10 @@ fn say_each_minute(who: String) -> Result<(), String> {
     let say = move || {
         loop {
             std::thread::sleep(Duration::from_secs(60));
+            let who = board::address().map_or_else(
+                || format!("{who}, in no network"),
+                |address| format!("{who} at http://{address}"),
+            );
             let card = board::card_use();
             println!(
                 "{who}; {}; {}the card has {} MB, at {} kHz; it is {}",
@@ -304,6 +302,19 @@ pub fn empty_log(path: &str) -> Result<Connection, String> {
 fn close_writes(path: &str, store: &Store) -> Result<(), Error> {
     with_room(path, || store.checkpoint())?; // see `empty_log`
     with_room(path, || store.set_power(PowerState::Waking, None, now()))
+}
+
+/// Ends writing, since the chip is about to start again: who was being answered has a moment for it,
+/// and then the store is left as at a start, when all this is done once more.
+pub fn end() {
+    solarpds_store::hold_writes(true);
+    std::thread::sleep(Duration::from_secs(1));
+    board::log_for(Who::OnlyMe);
+    let path = format!("{CARD}/solar.db");
+    let closed = Store::open_untidied(path.as_ref()).and_then(|store| close_writes(&path, &store));
+    if let Err(error) = closed {
+        println!("the store is left as it is: {error}");
+    }
 }
 
 /// Waits until the chip knows the time, which it does not when it starts. Before that nobody

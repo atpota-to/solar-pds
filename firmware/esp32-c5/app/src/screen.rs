@@ -3,8 +3,8 @@
 
 use crate::face::{self, Look, Mood};
 use crate::settings::Settings;
-use crate::show::{Board, News, Said, Screen, Show};
-use crate::{CARD, board};
+use crate::show::{Board, Net, News, Said, Screen, Show};
+use crate::{CARD, board, board::Start, serve};
 use solarpds_server::Events;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,6 +18,7 @@ const ROOM_ON_THE_CHIP: u32 = 64 * 1024;
 
 /// What was last said of how the server is.
 static SAID: Mutex<Said> = Mutex::new(Said {
+    net: Net::Unknown,
     trouble: None,
     step: "starting",
     serves: None,
@@ -35,6 +36,11 @@ fn say(change: impl FnOnce(&mut Said)) {
 /// The server is starting, and is at this. Whatever was wrong is no more.
 pub fn step(what: &'static str) {
     say(|said| (said.step, said.trouble) = (what, None));
+}
+
+/// How it is with the network.
+pub fn network(net: Net) {
+    say(|said| said.net = net);
 }
 
 /// Something is wrong.
@@ -96,6 +102,15 @@ fn thread(stack: usize, act: impl FnOnce() + Send + 'static) {
 
 /// Starts it all, as the settings say. Without settings, as it is without them.
 pub fn start(settings: Option<&Settings>) {
+    begin(settings, true);
+}
+
+/// Starts it without a card, and so without settings, and without a setup that could change them.
+pub fn start_without_card() {
+    begin(None, false);
+}
+
+fn begin(settings: Option<&Settings>, has_setup: bool) {
     let get = |name| settings.and_then(|settings| settings.get(name));
     let screen = match get("screen") {
         None | Some("short") => Screen::Short,
@@ -130,8 +145,10 @@ pub fn start(settings: Option<&Settings>) {
         }
         // If the chip starts again and again since something is wrong, that is not shown each time,
         // but what is wrong is.
-        let lit = !board::began_anew();
+        let lit = !matches!(board::started_for(), Start::Anew | Start::AnewAndShut);
         let mut show = Show::new(screen, led, lit, format!("{CARD}/solar.db"));
+        show.waits = board::started_for() == Start::AfterSetup;
+        show.has_setup = has_setup;
         if let Some(quiet) = quiet {
             show.quiet = Duration::from_secs(quiet);
         }
@@ -144,6 +161,13 @@ pub fn start(settings: Option<&Settings>) {
                 .unwrap_or_default();
             let time = u64::try_from(time.as_micros()).unwrap_or(u64::MAX);
             let most = show.turn(begun.elapsed(), time, &said, news, &mut Dongle);
+            if show.wants_setup {
+                if said.serves.is_some() {
+                    serve::end();
+                }
+                println!("somebody holds the button: the chip starts again for the setup");
+                board::restart_for(Start::Setup);
+            }
             if watched {
                 println!("the face: its stack has {} left", board::stack_left());
             }
@@ -200,5 +224,9 @@ impl Board for Dongle {
 
     fn is_ahead(&self) -> bool {
         solarpds_fetch::clock::ahead().is_some()
+    }
+
+    fn is_held(&self) -> bool {
+        board::button_is_down()
     }
 }

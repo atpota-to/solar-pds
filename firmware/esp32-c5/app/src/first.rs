@@ -34,7 +34,7 @@
 //!
 //! It knows nothing of the chip, so that a computer can go through all of it: `on_a_computer.rs`.
 
-use crate::{rewrite, settings};
+use crate::rewrite;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use solarpds_drisl::Value;
 use solarpds_repo::plc::{self, State};
@@ -900,9 +900,8 @@ impl First<'_> {
         // Before the marks go, by which the next start knows that this is still to do.
         self.note_in_settings(&handle, &account)
             .map_err(Wait::made(SETTINGS))?;
-        // What a cut can leave of either. The one has the same keys, and the other the Wi-Fi's password.
         for name in [FILE, SETTINGS] {
-            remove(&format!("{}/{name}.new", self.card)).map_err(Wait::made(name))?;
+            rewrite::tidy(&format!("{}/{name}", self.card)).map_err(Wait::made(name))?;
         }
         self.outside.at(Step::Noted, &handle);
         marks.clear().map_err(Wait::made("the store"))?;
@@ -944,7 +943,7 @@ impl First<'_> {
             "The board has made the account {handle}, {}, and took out the line that asked for it.",
             account.did
         );
-        let new = settings::with_note(&text, ASKS, &note)?;
+        let new = rewrite::with_note(&text, ASKS, &note)?;
         if new == text {
             return Ok(());
         }
@@ -1271,7 +1270,7 @@ mod tests {
         /// nothing if the power went.
         fn start_at(&self, hostname: &str, turns: u32) -> Option<Result<Done, Wait>> {
             let run = || {
-                let settings = settings::Settings::read(&self.path(SETTINGS)).unwrap();
+                let settings = crate::settings::Settings::read(&self.path(SETTINGS)).unwrap();
                 let asked = settings.get(ASKS);
                 if let Some(Wait { why, .. }) = (asked.is_some() && self.has_no_store())
                     .then(|| make_store(&self.folder).unwrap())
@@ -1510,8 +1509,12 @@ mod tests {
         fs::create_dir(card.path("solar.db.blobs")).unwrap();
         refuses("solar.db.blobs");
         fs::remove_dir(card.path("solar.db.blobs")).unwrap();
-        // With all of it gone and the line there, a person has asked for another.
+        // With all of it gone and the line there, a person has asked for another. What the board writes
+        // without a store, or an editor beside the settings, says nothing of one.
         fs::write(card.path(FILE), "").unwrap();
+        for other in ["wifi.last", "solarpds.txt.new", "solarpds.txt~"] {
+            fs::write(card.path(other), "x").unwrap();
+        }
         card.start_as(ALICE, HOSTNAME, 1).unwrap().unwrap();
         assert_eq!(card.world.has.borrow().len(), 2);
     }

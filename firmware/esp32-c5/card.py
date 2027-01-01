@@ -23,11 +23,11 @@ that it was made of is never used again.
 A card can also have the board make an account, with the setting `new_account`. `put` and `take`
 take that line out, so that an account that there is never leads to a second one.
 
-`set` asks for a value that is left out, and does not show what is typed for `password`. An
+`set` asks for a value that is left out, and does not show what is typed for a password. An
 empty value takes the setting away.
 
-What is on the card can be read by whoever has it: the accounts' keys, and the name and
-password of the Wi-Fi network. The same goes for every copy.
+What is on the card can be read by whoever has it: the accounts' keys, and the names and
+passwords of the Wi-Fi networks. The same goes for every copy.
 
 Needs nothing but Python 3.9 with SQLite 3.37 or later in it. It has been tried on Linux only.
 """
@@ -77,6 +77,11 @@ KNOWN = {
     "time_server": "who is asked for the time; pool.ntp.org if this is empty",
     "trust_clock": "yes opens writes although something in the store is dated later than now",
 }
+# The same for more networks, in the order that the board tries them in (`app/src/which.rs`).
+MORE = ("2", "3", "4", "5")
+for which in MORE:
+    KNOWN[f"ssid{which}"] = "another Wi-Fi network, for when those before it are not there"
+    KNOWN[f"password{which}"] = "and its password"
 
 
 def stop(why):
@@ -659,7 +664,7 @@ def settings(card, given, anywhere=False):
         if not given:
             for line in lines:
                 name = line.split("=")[0].strip()
-                print(f"{name} = (not shown)" if name == "password" else line)
+                print(f"{name} = (not shown)" if name.startswith("password") else line)
             return
     elif not any(one.split("=")[0].strip() == "job" for one in given):
         given = ["job=serve", *(given or ["ssid", "password", "hostname"])]
@@ -668,10 +673,17 @@ def settings(card, given, anywhere=False):
         name = name.strip()
         if not equals:
             about = f"{name}, {KNOWN[name]}" if name in KNOWN else name
-            value = getpass.getpass(f"{about}: ") if name == "password" else input(f"{about}: ")
+            asks = getpass.getpass if name.startswith("password") else input
+            value = asks(f"{about}: ")
         value = value.strip()
         if name not in KNOWN:
             print(f"note: `{name}` is not among the settings that are usual: {', '.join(KNOWN)}")
+        # The board would pass over such a network.
+        if re.fullmatch("ssid[2-5]?", name) and len(value.encode()) > 32:
+            stop(f"`{name}` is longer than the 32 bytes that the name of a network can have")
+        if re.fullmatch("password[2-5]?", name) and value and not (
+                8 <= len(value.encode()) <= 63 or re.fullmatch("[0-9A-Fa-f]{64}", value)):
+            stop(f"`{name}` is not 8 to 63 signs long, as the password of a network is")
         # The board would not start with these, and only its log would say why.
         if name == "hostname" and value and not re.fullmatch(r"[A-Za-z0-9.-]+", value):
             stop("`hostname` is a name like pds.example.com, without https:// and with nothing after it")
@@ -702,6 +714,12 @@ def settings(card, given, anywhere=False):
     synced(card)
     if said := keys_on(card):
         print(said.strip())
+    there = {line.split("=")[0].strip() for line in lines if line.partition("=")[2].strip()}
+    for which in ("", *MORE):
+        both = {f"ssid{which}", f"password{which}"}
+        if len(both & there) == 1:
+            print(f"note: there is no `{(both - there).pop()}`, and without it the board passes over that "
+                  "network")
 
 
 def main():

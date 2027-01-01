@@ -36,6 +36,29 @@ pub struct CardUse {
     pub khz: u32,
 }
 
+/// An access point that was seen.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct AccessPoint {
+    name: [[u8; 11]; 3], // 33 bytes, for which there is no `Default`
+    /// Its address.
+    pub bssid: [u8; 6],
+    /// Its channel, or 0 for none.
+    pub channel: u8,
+    /// How strong it is, in dBm.
+    pub signal: i8,
+    /// Whether the board could join it, with a password.
+    pub fits: bool,
+}
+
+impl AccessPoint {
+    /// The name of its network. None if that is hidden.
+    pub fn name(&self) -> &[u8] {
+        let name = self.name.as_flattened();
+        name.split(|byte| *byte == 0).next().unwrap_or_default()
+    }
+}
+
 /// ESP-IDF's `ESP_ERR_TIMEOUT`.
 const TIMEOUT: c_int = 0x107;
 /// ESP-IDF's `ESP_ERR_NOT_SUPPORTED`.
@@ -48,6 +71,23 @@ pub const SAID: u32 = 2;
 /// Something may have been written to the store.
 pub const STORE: u32 = 4;
 
+/// Why the chip started, as `enum solarpds_start` of the C side has it, in the same order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// The power came, or there is nothing known of it.
+    Power,
+    /// [`restart`] was called.
+    Anew,
+    /// Somebody wants the setup.
+    Setup,
+    /// That was shut and not done, and is not to open by itself again.
+    SetupShut,
+    /// [`restart`] was called after that, and the same holds.
+    AnewAndShut,
+    /// It was done.
+    AfterSetup,
+}
+
 unsafe extern "C" {
     fn solarpds_card_use(out: *mut CardUse);
     fn solarpds_card_cut_after(sectors: u32, left: c_int);
@@ -56,26 +96,40 @@ unsafe extern "C" {
     fn solarpds_card_unread(sector: u32);
     fn solarpds_mend(database: *const c_char) -> bool;
     fn solarpds_restart();
+    fn solarpds_restart_for(what: c_int);
+    fn solarpds_started_for() -> c_int;
     fn solarpds_save_power(sleep: bool) -> c_int;
+    fn solarpds_wifi_start() -> c_int;
+    fn solarpds_wifi_look(out: *mut AccessPoint, most: c_int) -> c_int;
     fn solarpds_wifi_join(
         ssid: *const c_char,
         password: *const c_char,
+        at: *mut AccessPoint,
         wait_ms: u32,
-        ip: *mut [u8; 4],
     ) -> c_int;
     fn solarpds_wifi_awake(awake: bool);
+    fn solarpds_wifi_wait(wait_ms: u32) -> c_int;
+    fn solarpds_wifi_no_use();
+    fn solarpds_wifi_leave();
+    fn solarpds_wifi_address(ip: *mut [u8; 4]) -> bool;
+    fn solarpds_wifi_open(
+        ssid: *const c_char,
+        password: *const c_char,
+        ip: *const [u8; 4],
+    ) -> c_int;
+    fn solarpds_wifi_has_guest() -> bool;
     fn solarpds_heap(on_chip: *mut Heap, outside: *mut Heap);
     fn solarpds_stack_left() -> u32;
     fn solarpds_set_clock(unix_seconds: i64) -> c_int;
     fn solarpds_ask_time(server: *const c_char, wait_ms: u32) -> c_int;
     fn solarpds_files_log_for(who: c_int);
-    fn solarpds_began_anew() -> bool;
     fn solarpds_face_start(screen: bool, round: bool) -> c_int;
     fn solarpds_screen_show(picture: *const u8) -> c_int;
     fn solarpds_screen_dark();
     fn solarpds_led(on: bool);
     fn solarpds_wait(ms: u32) -> u32;
     fn solarpds_news(of: u32);
+    fn solarpds_button_is_down() -> bool;
 }
 
 /// The free heap on the chip, and in the RAM outside it.
@@ -151,16 +205,30 @@ pub fn log_for(who: Who) {
     unsafe { solarpds_files_log_for(who as c_int) }
 }
 
-/// Starts the chip again, after ten seconds.
+/// Starts the chip again since something is wrong, after some seconds and not while the button is
+/// down.
 pub fn restart() {
-    // SAFETY: it takes nothing. The card was written to last by whoever failed.
+    // SAFETY: it takes nothing. What is being written to the card is finished first.
     unsafe { solarpds_restart() }
 }
 
-/// Whether the chip started this time because [`restart`] was called.
-pub fn began_anew() -> bool {
-    // SAFETY: it takes nothing, and only says something.
-    unsafe { solarpds_began_anew() }
+/// Starts the chip again at once, for this, or as soon as the button is up.
+pub fn restart_for(what: Start) {
+    // SAFETY: it takes one of the numbers that the C side has names for, in the same order.
+    unsafe { solarpds_restart_for(what as c_int) }
+}
+
+/// Why the chip started this time.
+pub fn started_for() -> Start {
+    // SAFETY: it takes nothing, and returns one of those numbers.
+    match unsafe { solarpds_started_for() } {
+        1 => Start::Anew,
+        2 => Start::Setup,
+        3 => Start::SetupShut,
+        4 => Start::AnewAndShut,
+        5 => Start::AfterSetup,
+        _ => Start::Power,
+    }
 }
 
 /// Gets ready for [`wait`], and if `screen` starts the display. If `round`, what it is given is
@@ -219,6 +287,12 @@ pub fn news(of: u32) {
     unsafe { solarpds_news(of) }
 }
 
+/// Whether the button is down now.
+pub fn button_is_down() -> bool {
+    // SAFETY: it takes nothing and looks at a pin.
+    unsafe { solarpds_button_is_down() }
+}
+
 /// Has the chip run slower from now on while it has nothing to do, and sleep too if `sleep`.
 pub fn save_power(sleep: bool) -> Result<(), String> {
     // SAFETY: it takes a `bool` and keeps nothing.
@@ -240,17 +314,113 @@ pub fn stack_left() -> u32 {
     unsafe { solarpds_stack_left() }
 }
 
-/// Joins a Wi-Fi network and waits for an address.
-pub fn join_wifi(ssid: &str, password: &str, wait: Duration) -> Result<Ipv4Addr, String> {
-    let ssid = CString::new(ssid).map_err(|_| "a zero in the network's name")?;
-    let password = CString::new(password).map_err(|_| "a zero in the network's password")?;
-    let wait = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
-    let mut ip = [0; 4];
-    // SAFETY: both strings end in a zero and outlive the call; `ip` is four bytes.
-    match unsafe { solarpds_wifi_join(ssid.as_ptr(), password.as_ptr(), wait, &mut ip) } {
-        0 => Ok(Ipv4Addr::from(ip)),
-        error => Err(format!("no Wi-Fi: ESP-IDF's error {error:#x}")),
+/// Starts the radio. The other calls that are about it come after this one.
+pub fn wifi_start() -> Result<(), String> {
+    // SAFETY: it takes nothing.
+    match unsafe { solarpds_wifi_start() } {
+        0 => Ok(()),
+        error => Err(format!("starting Wi-Fi: ESP-IDF's error {error:#x}")),
     }
+}
+
+/// How many access points are looked at, the strongest.
+const SEEN: usize = 64;
+
+/// Looks at what networks there are.
+pub fn wifi_look() -> Vec<AccessPoint> {
+    let mut seen = vec![AccessPoint::default(); SEEN];
+    // SAFETY: there is room for as many as it is told.
+    let count = unsafe { solarpds_wifi_look(seen.as_mut_ptr(), SEEN as c_int) };
+    seen.truncate(usize::try_from(count).unwrap_or_default());
+    if seen.len() == SEEN {
+        println!(
+            "wifi: there are so many access points that only the strongest {SEEN} are looked at"
+        );
+    }
+    seen
+}
+
+/// Tries once to join a network, and waits for an address. If `at` has a channel, at that access
+/// point, and else at the strongest: then it says which that is. The error is ESP-IDF's.
+pub fn wifi_join(
+    ssid: &str,
+    password: &str,
+    at: &mut AccessPoint,
+    wait: Duration,
+) -> Result<(), i32> {
+    /// ESP-IDF's `ESP_ERR_INVALID_ARG`.
+    const INVALID: i32 = 0x102;
+    let ssid = CString::new(ssid).map_err(|_| INVALID)?;
+    let password = CString::new(password).map_err(|_| INVALID)?;
+    let wait = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: both strings end in a zero and outlive the call, and `at` is laid out as it expects.
+    match unsafe { solarpds_wifi_join(ssid.as_ptr(), password.as_ptr(), at, wait) } {
+        0 => Ok(()),
+        error => Err(error),
+    }
+}
+
+/// What [`wifi_wait`] has seen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Wifi {
+    /// The network is lost.
+    Lost,
+    /// [`wifi_no_use`] was called.
+    NoUse,
+    /// The time is over, or the board has another address.
+    Else,
+}
+
+/// Waits until the network is lost or said to be of no use, for this long at most if that is given.
+pub fn wifi_wait(most: Option<Duration>) -> Wifi {
+    let ms = most.map_or(u32::MAX, |most| {
+        u32::try_from(most.as_millis()).map_or(u32::MAX - 1, |ms| ms.min(u32::MAX - 1))
+    });
+    // SAFETY: it takes a number.
+    match unsafe { solarpds_wifi_wait(ms) } {
+        1 => Wifi::Lost,
+        2 => Wifi::NoUse,
+        _ => Wifi::Else,
+    }
+}
+
+/// Says that the network that the board is in is of no use. It has to have been in one.
+pub fn wifi_no_use() {
+    // SAFETY: it takes nothing.
+    unsafe { solarpds_wifi_no_use() }
+}
+
+/// Leaves the network.
+pub fn wifi_leave() {
+    // SAFETY: it takes nothing.
+    unsafe { solarpds_wifi_leave() }
+}
+
+/// The address that the board has in the network that it is in.
+pub fn address() -> Option<Ipv4Addr> {
+    let mut ip = [0; 4];
+    // SAFETY: it writes the four bytes that there are.
+    unsafe { solarpds_wifi_address(&mut ip) }.then(|| Ipv4Addr::from(ip))
+}
+
+/// Opens a network of the board's own, in which it has this address, until the chip starts again. The
+/// radio has to have been started, and the board be in no network.
+pub fn wifi_open(ssid: &str, password: &str, address: Ipv4Addr) -> Result<(), String> {
+    let zero = |_| "a zero in the network's name or password";
+    let ssid = CString::new(ssid).map_err(zero)?;
+    let password = CString::new(password).map_err(zero)?;
+    let ip = address.octets();
+    // SAFETY: both strings end in a zero, and they and the address outlive the call.
+    match unsafe { solarpds_wifi_open(ssid.as_ptr(), password.as_ptr(), &raw const ip) } {
+        0 => Ok(()),
+        error => Err(format!("opening a network: ESP-IDF's error {error:#x}")),
+    }
+}
+
+/// Whether somebody is in the board's own network who knew its password.
+pub fn wifi_has_guest() -> bool {
+    // SAFETY: it takes nothing.
+    unsafe { solarpds_wifi_has_guest() }
 }
 
 /// Sets the time of day.

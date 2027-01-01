@@ -451,6 +451,7 @@ dependencies = [
  "rusqlite",
  "solarpds-drisl",
  "solarpds-fetch",
+ "solarpds-http",
  "solarpds-repo",
  "solarpds-server",
  "solarpds-store",

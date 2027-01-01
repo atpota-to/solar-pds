@@ -519,6 +519,8 @@ fn what_is_taken_back_for_a_space_that_nobody_here_writes_in_is_not_written_down
     );
     eve.publish(&world);
     let home = start(&world, "home.test", &[&ben]);
+    // As it starts it writes down what it serves as, and answers only after that.
+    assert_eq!(home.server.ask("GET", "_health", "", "").status, 200);
     let db = rusqlite::Connection::open(&home.server.path).unwrap();
     let state = || -> (i64, i64) {
         let of = |sql: &str| db.query_row(sql, [], |row| row.get(0)).unwrap();

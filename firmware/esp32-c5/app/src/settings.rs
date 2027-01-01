@@ -99,70 +99,9 @@ pub fn nearly<'a>(settings: &'a Settings, name: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-/// The text of the file without the setting `name`. Where it was there is a comment that says `note`,
-/// which is one line. All else stays as it is: other settings, comments, empty lines, and how the
-/// lines end. If nothing there says `name`, this is the same text.
-///
-/// `rewrite::put` puts it in the place of the file.
-pub fn with_note(text: &str, name: &str, note: &str) -> Result<String, String> {
-    if note.contains(char::is_control) {
-        return Err("the note is not one line".into());
-    }
-    let before = Settings::parse(text)?;
-    let (mark, rest) = text.split_at(text.len() - text.trim_start_matches(MARK).len());
-    let mut out = mark.to_owned();
-    let mut is_noted = false;
-    for line in rest.split_inclusive('\n') {
-        if setting(line)?.is_none_or(|(one, _)| one != name) {
-            out.push_str(line);
-        } else if !is_noted {
-            is_noted = true;
-            let ends = &line[line.trim_end_matches(['\r', '\n']).len()..];
-            out.push_str(&format!("# {note}{ends}"));
-        }
-    }
-    // Whatever was there, this is what the board will read.
-    if Settings::parse(&out)? != before.without(|one| one == name) {
-        return Err("the file would not say what it is to say".into());
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    const FILE: &str = "# my board\n\nssid = Home\npassword=a = b # c\n  new_account =  \
-                        alice.example.com \n# relays\nrelays = relay.example.com\n";
-
-    #[test]
-    fn a_setting_becomes_a_note_and_all_else_stays() {
-        let of = |text: &str| with_note(text, "new_account", "it is made").unwrap();
-        assert_eq!(
-            of(FILE),
-            FILE.replace("  new_account =  alice.example.com \n", "# it is made\n")
-        );
-        // Nothing is left to do after that.
-        assert_eq!(of(&of(FILE)), of(FILE));
-        for same in [
-            "",
-            "ssid = Home",
-            "# new_account = a.example.com\n",
-            "\u{feff}\n",
-        ] {
-            assert_eq!(of(same), same);
-        }
-        // With a mark at the start, other ends of lines, none at the last, twice, and empty.
-        assert_eq!(
-            of("\u{feff}new_account = a.example.com\r\nled = off\r\nnew_account="),
-            "\u{feff}# it is made\r\nled = off\r\n"
-        );
-        assert_eq!(of("led = off\nnew_account = x"), "led = off\n# it is made");
-        // A name that only begins like it is another.
-        assert_eq!(of("new_accounts = 2\n"), "new_accounts = 2\n");
-        assert!(with_note(FILE, "new_account", "two\nlines").is_err());
-        assert!(with_note("no setting\n", "new_account", "x").is_err());
-    }
 
     #[test]
     fn a_name_that_is_nearly_right_is_found() {
