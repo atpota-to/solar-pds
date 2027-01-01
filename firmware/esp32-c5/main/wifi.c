@@ -80,8 +80,7 @@ int solarpds_wifi_look(struct solarpds_seen *out, int most)
     const wifi_scan_config_t all = {
         .show_hidden = true,
         // On most channels of 5 GHz it only listens, for this long. An access point says ten times
-        // a second that it is there. One that is missed is joined as one that was not seen: then
-        // ESP-IDF looks by itself, and listens three times as long.
+        // a second that it is there. One that is missed is there for the next look, some seconds later.
         .scan_time = { .active = { .max = 120 }, .passive = 120 },
         .max_scan_ap_num = most,
     };

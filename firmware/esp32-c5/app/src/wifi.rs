@@ -72,7 +72,8 @@ impl Radio for Chip {
         if self.has_nothing() {
             seen.clear();
         }
-        let seen = seen.iter().map(|one| Seen {
+        // One of a known name that is open, or asks for a user's name as well, is another network.
+        let seen = seen.iter().filter(|one| one.fits).map(|one| Seen {
             name: one.name().to_owned(),
             place: Place {
                 bssid: one.bssid,
@@ -154,8 +155,9 @@ fn why(number: i32) -> No {
         201 | 210..=212 => No::Absent,
         // How a wrong password ends depends on the access point.
         2 | 14 | 15 | 202 | 204 => No::Refused,
-        // `ESP_ERR_NOT_FOUND`
+        // `ESP_ERR_NOT_FOUND` and `ESP_ERR_TIMEOUT`
         0x105 => No::Silent,
+        0x107 => No::Late,
         other => No::Other(other),
     }
 }

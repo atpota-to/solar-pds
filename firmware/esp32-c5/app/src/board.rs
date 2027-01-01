@@ -312,7 +312,7 @@ pub fn wifi_start() -> Result<(), String> {
 }
 
 /// How many access points are looked at, the strongest.
-const SEEN: usize = 24;
+const SEEN: usize = 64;
 
 /// Looks at what networks there are.
 pub fn wifi_look() -> Vec<AccessPoint> {
@@ -320,6 +320,11 @@ pub fn wifi_look() -> Vec<AccessPoint> {
     // SAFETY: there is room for as many as it is told.
     let count = unsafe { solarpds_wifi_look(seen.as_mut_ptr(), SEEN as c_int) };
     seen.truncate(usize::try_from(count).unwrap_or_default());
+    if seen.len() == SEEN {
+        println!(
+            "wifi: there are so many access points that only the strongest {SEEN} are looked at"
+        );
+    }
     seen
 }
 
