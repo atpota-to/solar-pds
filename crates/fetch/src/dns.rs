@@ -140,7 +140,7 @@ fn ask(name: &str, deadline: Instant, servers: &[SocketAddr]) -> Result<Vec<Stri
                 return Err(why);
             };
             let until = Instant::now() + (left / tries.max(1)).min(TRY);
-            match ask_one(server, &question, long, until) {
+            match ask_one(server, &question, long, until, texts) {
                 Ok(texts) => return Ok(texts),
                 Err(e) => why = e,
             }
@@ -148,6 +148,57 @@ fn ask(name: &str, deadline: Instant, servers: &[SocketAddr]) -> Result<Vec<Stri
         }
     }
     Err(why)
+}
+
+/// Whether the name servers say that a name has no address, neither an IPv4 nor an IPv6 one.
+/// Where nobody says so, in the few seconds that this takes at most, it may have one.
+///
+/// This is for ESP-IDF, where the standard library gives every lookup that failed the same
+/// empty reason, and lwIP knows no more.
+#[cfg(target_os = "espidf")]
+pub(crate) fn has_no_address(name: &str) -> bool {
+    lacks_address(name, Instant::now() + TRY, &servers(Path::new(RESOLV_CONF)))
+}
+
+#[cfg(any(test, target_os = "espidf"))]
+fn lacks_address(name: &str, deadline: Instant, servers: &[SocketAddr]) -> bool {
+    const A: u16 = 1;
+    const AAAA: u16 = 28;
+    let Some(question) = question(name) else {
+        return false;
+    };
+    // The kind of record is the last of the question but for the class.
+    let (named, _) = question.split_at(question.len().saturating_sub(4));
+    [A, AAAA].iter().all(|kind| {
+        let asked = [named, &kind.to_be_bytes(), &IN.to_be_bytes()].concat();
+        let has = |answer: &[u8], question| has_record(answer, question, *kind);
+        servers.iter().any(|server| {
+            let share = left(deadline).unwrap_or_default() / servers.len().max(1) as u32;
+            let until = Instant::now() + share;
+            matches!(ask_one(*server, &asked, true, until, has), Ok(false))
+        })
+    })
+}
+
+/// Whether there is a record of this kind in an answer, whoever's it is: one of another name is
+/// there only for an alias.
+#[cfg(any(test, target_os = "espidf"))]
+fn has_record(answer: &[u8], question: usize, kind: u16) -> Result<bool, Error> {
+    match answer.get(3).map(|flags| flags & 15) {
+        Some(0) => {}
+        Some(3) => return Ok(false),
+        _ => return Err(Error::Answer("the name server failed or refused")),
+    }
+    let mut at = HEADER + question;
+    let mut next = || {
+        name_at(answer, &mut at)?;
+        let is_one = number(answer, at)? == kind && number(answer, at + 2)? == IN;
+        at += 10 + usize::from(number(answer, at + 8)?);
+        (at <= answer.len()).then_some(is_one)
+    };
+    (0..number(answer, 6).unwrap_or_default())
+        .try_fold(false, |has, _| Some(has | next()?))
+        .ok_or(Error::Answer("the name server's answer could not be read"))
 }
 
 /// The question part of a packet: the name, then that its TXT records are
@@ -193,13 +244,15 @@ fn packet(question: &[u8], long: bool) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Asks one server, once, waiting no longer than `until`.
-fn ask_one(
+/// Asks one server, once, waiting no longer than `until`. `read` is given its answer, and how
+/// long the question was.
+fn ask_one<T>(
     server: SocketAddr,
     question: &[u8],
     long: bool,
     until: Instant,
-) -> Result<Vec<String>, Error> {
+    read: impl Fn(&[u8], usize) -> Result<T, Error>,
+) -> Result<T, Error> {
     let packet = packet(question, long)?;
     // A socket for this question alone, on a port the system picks. Being
     // connected, it is given only what comes from the server, and hears at
@@ -223,9 +276,9 @@ fn ask_one(
         let answer = room.get(..length).unwrap_or_default();
         if is_answer(answer, &packet, question) {
             return if is_cut_short(answer) {
-                ask_over_tcp(server, &packet, question, until)
+                ask_over_tcp(server, &packet, question, until, read)
             } else {
-                texts(answer, question.len())
+                read(answer, question.len())
             };
         }
     }
@@ -234,12 +287,13 @@ fn ask_one(
 
 /// Asks the same over TCP, where an answer may be 65,535 bytes. Each packet
 /// has its length in front of it.
-fn ask_over_tcp(
+fn ask_over_tcp<T>(
     server: SocketAddr,
     packet: &[u8],
     question: &[u8],
     until: Instant,
-) -> Result<Vec<String>, Error> {
+    read: impl Fn(&[u8], usize) -> Result<T, Error>,
+) -> Result<T, Error> {
     let mut stream = Timed {
         stream: TcpStream::connect_timeout(&server, left(until)?)?,
         io: TRY,
@@ -257,7 +311,7 @@ fn ask_over_tcp(
     if !is_answer(&answer, packet, question) || is_cut_short(&answer) {
         return Err(Error::Answer("the name server answered something else"));
     }
-    texts(&answer, question.len())
+    read(&answer, question.len())
 }
 
 /// Whether `answer` is an answer, to the packet sent: the same number, and
@@ -1003,6 +1057,56 @@ mod tests {
         assert_eq!(asked.len(), 2);
         assert_eq!((asked[0][11], asked[1][11]), (1, 0));
         assert_eq!(asked[0].len(), asked[1].len() + 11);
+    }
+
+    #[test]
+    fn a_name_has_no_address_only_if_a_server_says_so() {
+        // What there is for each of the two kinds of address.
+        let says = |v4: u8, v6: u8, records: bool| {
+            name_server(move |_, packet| {
+                let kind = packet[HEADER + 15 + 1];
+                assert!(kind == 1 || kind == 28, "{kind}");
+                let other = b"\x01b\xc0\x0e".as_slice();
+                let alias: Raw = (ASKED, CNAME, other);
+                let (rcode, address): (_, Raw) = match kind {
+                    1 => (v4, (other, 1, &[192, 0, 2, 1])),
+                    _ => (v6, (other, 28, &[0x20; 16])),
+                };
+                let has = records && rcode == 0;
+                let all = if has {
+                    vec![alias, address]
+                } else {
+                    vec![alias]
+                };
+                vec![reply(packet, rcode, &all)]
+            })
+            .0
+        };
+        let lacks = |servers: &[SocketAddr]| lacks_address("a.example.com", soon(3_000), servers);
+        // There is no such name, or there is one and only an alias that leads to nothing.
+        assert!(lacks(&[says(3, 3, false)]));
+        assert!(lacks(&[says(0, 0, false)]));
+        // One of the two kinds is enough to have one.
+        assert!(!lacks(&[says(0, 0, true)]));
+        assert!(!lacks(&[says(0, 3, true)]));
+        assert!(!lacks(&[says(3, 0, true)]));
+        // A server that fails or is silent says nothing, and another one can.
+        assert!(!lacks(&[says(2, 2, false)]));
+        assert!(!lacks(&[says(3, 2, false)]));
+        let silent = name_server(|_, _| Vec::new()).0;
+        assert!(!lacks(&[silent]));
+        assert!(lacks(&[silent, says(3, 3, false)]));
+        assert!(!lacks(&[]));
+        // Nor is anything said of what is no name, or of an answer that cannot be read.
+        assert!(!lacks_address("a..b", soon(3_000), &[says(3, 3, false)]));
+        let short = name_server(|_, packet| vec![reply(packet, 0, &[(ASKED, 1, &[])])]);
+        assert!(!lacks(&[short.0]));
+        let cut = name_server(|_, packet| {
+            let mut answer = reply(packet, 0, &[(ASKED, 16, &[1, 2, 3])]);
+            answer.truncate(answer.len() - 1);
+            vec![answer]
+        });
+        assert!(!lacks(&[cut.0]));
     }
 
     #[test]
