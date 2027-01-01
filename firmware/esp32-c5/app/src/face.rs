@@ -1,6 +1,8 @@
 //! The face that the T-Dongle's screen shows: a sun, whose server it is, and how that is. It is
 //! drawn here with nothing of the board, so that a computer can draw the same: `on_a_computer.rs`.
 
+use crate::code::Modules;
+
 /// How wide the picture is, in pixels.
 pub const WIDTH: i32 = 160;
 /// How high.
@@ -55,13 +57,23 @@ const PAPER: Colour = colour(0xf2, 0xf0, 0xe9);
 pub struct Picture {
     bytes: Vec<u8>,
     /// Whether something was to be drawn beside it.
-    beside: bool,
+    pub beside: bool,
 }
 
 /// Whether a point is in something that is drawn. Points and lengths are in eighths of a pixel.
 type Place = (i32, i32);
 
 impl Picture {
+    /// One with nothing on it.
+    fn blank() -> Picture {
+        Picture {
+            bytes: INK
+                .to_be_bytes()
+                .repeat(usize::try_from(WIDTH * HEIGHT).unwrap_or_default()),
+            beside: false,
+        }
+    }
+
     /// The pixels, as they go to the display.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
@@ -84,6 +96,15 @@ impl Picture {
             u16::try_from((sum + 8) / 16).unwrap_or_default() << shift
         });
         pixel.copy_from_slice(&(mixed[0] | mixed[1] | mixed[2]).to_be_bytes());
+    }
+
+    /// Fills a part so wide and so high, from its upper left corner, all in pixels.
+    fn block(&mut self, (x, y): (i32, i32), (wide, high): (i32, i32), colour: Colour) {
+        for y in y..y + high {
+            for x in x..x + wide {
+                self.put(x, y, colour, 16);
+            }
+        }
     }
 
     /// Draws what `within` says is in it, of what lies between two corners. Of each pixel 16
@@ -162,6 +183,33 @@ impl Picture {
     }
 }
 
+/// Where the upper left corner of a code is, in pixels, and how large each of its modules.
+pub const CODE: (i32, i32) = (4, 2);
+pub const MODULE: i32 = 3;
+
+/// A code on a light ground, and beside it what is there for people to read: twice at most a word
+/// for what it is, and below that in larger letters what it is, and at the bottom the same in small.
+pub fn with_code(code: &Modules, said: &[(&str, &str)], last: (&str, &str)) -> Picture {
+    let side = i32::try_from(code.len()).unwrap_or_default();
+    let light = 2 * CODE.0 + MODULE * side;
+    let mut picture = Picture::blank();
+    picture.block((0, 0), (light, HEIGHT), PAPER);
+    for (y, row) in (0..).zip(code) {
+        for x in (0..side).filter(|x| row >> x & 1 == 1) {
+            let at = (CODE.0 + MODULE * x, CODE.1 + MODULE * y);
+            picture.block(at, (MODULE, MODULE), INK);
+        }
+    }
+    let left = light + 5;
+    for (top, (what, is)) in [2, 31].into_iter().zip(said) {
+        picture.text((left, top), SMALL, what, YELLOW);
+        picture.text((left, top + HIGH), HIGH_ONLY, is, PAPER);
+    }
+    picture.text((left, 60), SMALL, last.0, YELLOW);
+    picture.text((left, 60 + HIGH + 1), SMALL, last.1, PAPER);
+    picture
+}
+
 /// Whether a point is as near to the line between two others as half its width.
 fn is_near(point: Place, from: Place, to: Place, width: i32) -> bool {
     let (along, off) = (
@@ -182,12 +230,7 @@ fn is_near(point: Place, from: Place, to: Place, width: i32) -> bool {
 
 /// Draws the picture.
 pub fn draw(look: &Look) -> Picture {
-    let mut picture = Picture {
-        bytes: INK
-            .to_be_bytes()
-            .repeat(usize::try_from(WIDTH * HEIGHT).unwrap_or_default()),
-        beside: false,
-    };
+    let mut picture = Picture::blank();
     sun(&mut picture, look.mood);
     beside_it(&mut picture, look);
     picture
@@ -405,17 +448,7 @@ fn fit(text: &str, high: i32) -> (Size, Vec<String>) {
 /// is longer is broken anywhere if `anywhere`, and else there is no way.
 fn broken(text: &str, wide: usize, anywhere: bool) -> Option<Vec<String>> {
     let mut lines: Vec<String> = Vec::new();
-    // What the font does not have is drawn as one sign, and counts as one.
-    let text: String = text
-        .chars()
-        .map(|sign| {
-            if (' '..='~').contains(&sign) {
-                sign
-            } else {
-                UNKNOWN
-            }
-        })
-        .collect();
+    let text: String = text.chars().filter_map(plainer).collect();
     for word in text.split_whitespace() {
         let mut starts = true;
         let mut rest = word;
@@ -439,8 +472,28 @@ fn broken(text: &str, wide: usize, anywhere: bool) -> Option<Vec<String>> {
     Some(lines)
 }
 
-/// What stands for a sign that is not in the font.
+/// What stands for a sign that is not in the font, and is like none that is.
 const UNKNOWN: char = '?';
+
+/// The letters of Latin-1, from U+00C0 on, without what is above, below and through them.
+const LATIN: &[u8; 64] = b"AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+
+/// A sign as the font has it: names of networks have letters with marks, and the quotes that a
+/// phone makes round. A mark that comes after its letter is left out.
+fn plainer(sign: char) -> Option<char> {
+    Some(match sign {
+        ' '..='~' => sign,
+        '\u{2018}' | '\u{2019}' => '\'',
+        '\u{201c}' | '\u{201d}' => '"',
+        '\u{300}'..='\u{36f}' => return None,
+        '\u{c0}'..='\u{ff}' => {
+            let at = u32::from(sign) - 0xc0;
+            let letter = usize::try_from(at).ok().and_then(|at| LATIN.get(at));
+            letter.map_or(UNKNOWN, |letter| char::from(*letter))
+        }
+        _ => UNKNOWN,
+    })
+}
 
 /// How a sign is drawn: its rows from the top, and in each of them five bits from the left.
 fn drawn(sign: char) -> [u8; 8] {
@@ -675,7 +728,38 @@ mod tests {
         assert!(cut.ends_with(".."), "{cut}");
         assert_eq!(lines("the clock is not known", 72).0, LARGE);
         assert_eq!(lines("winding down", 2 * HIGH).0, HIGH_ONLY);
+        // What is said while a board makes its account.
+        for words in [
+            "pds.example.com does not lead here yet",
+            "alice.example.com is somebody's already",
+            "the directory does not answer",
+            "the directory refuses the account",
+            "account made: its password is on the card",
+            "account made: take the keys off the card",
+            "no account yet: take the old keys off the card",
+            "no account yet: the clock is ahead",
+            "no account: it was begun for alice.example.com",
+            "no account: one was begun on a computer",
+            "no store on the card, but taken",
+            "no store on the card, but solar.db-wal",
+            "no store on the card, but account-keys.txt",
+            "the setting is written new_account",
+        ] {
+            assert_eq!(lines(words, 72).0, HIGH_ONLY, "{words}");
+        }
+        for words in ["checking names", "making keys", "publishing"] {
+            assert_ne!(lines(words, 2 * HIGH).0, SMALL, "{words}");
+        }
         assert_eq!(lines("", 50), (LARGE, String::new()));
+        // Names of networks have more signs than the font.
+        for (name, is) in [
+            ("K\u{fc}che", "Kuche"),
+            ("Ku\u{308}che", "Kuche"),
+            ("Anna\u{2019}s \u{c0}\u{df}\u{e0}\u{ff}", "Anna's|Asay"),
+            ("\u{201c}\u{d7}\u{f7}\u{201d} \u{2600}", "\"x/\" ?"),
+        ] {
+            assert_eq!(lines(name, 50).1, is);
+        }
     }
 
     #[test]
@@ -686,6 +770,18 @@ mod tests {
                 let picture = draw(&look(Mood::Trouble, "", words, battery));
                 assert!(!picture.beside, "{words:?} is drawn beside the picture");
             }
+        }
+    }
+
+    #[test]
+    fn what_is_said_of_the_tunnel_is_shown_whole() {
+        for words in crate::tunnel::WORDS {
+            let (size, lines) = fit(words, BOTTOM - TOP);
+            assert_eq!(lines.concat().replace(' ', ""), words.replace(' ', ""));
+            assert!(
+                words.len() > 40 || size == HIGH_ONLY || size == LARGE,
+                "{words}"
+            );
         }
     }
 

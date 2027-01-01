@@ -425,30 +425,49 @@ static FRESULT let_go(struct node *node)
     return res;
 }
 
-// Opens a file by itself, or makes it, and sees to it that it is in its folder.
-static FRESULT open_file(const char *path, BYTE how, FIL **out)
+// Lets go of a file that there is not after all, since the change that made it was undone.
+static void forget(FIL **file)
+{
+    (*file)->flag &= (BYTE)~(FA_MODIFIED | FA_DIRTY);
+    f_close(*file);
+    free(*file);
+    *file = NULL;
+}
+
+// Opens a file by itself, or makes it within a change that is begun, and sees to it that it is in
+// its folder.
+static FRESULT open_within(const char *path, BYTE how, FIL **out)
 {
     *out = heap_caps_malloc(sizeof(FIL), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (!*out) {
         return FR_NOT_ENOUGH_CORE;
     }
-    bool makes = how != FA_OPEN_EXISTING, open = false;
+    FRESULT res = f_open(*out, path, FA_READ | FA_WRITE | how);
+    if (res != FR_OK) {
+        free(*out);
+        *out = NULL;
+        return res;
+    }
+    res = sync_entry(*out);
+    if (res != FR_OK) {
+        forget(out);
+    }
+    return res;
+}
+
+// The same, with a change of its own for a file that is made.
+static FRESULT open_file(const char *path, BYTE how, FIL **out)
+{
+    bool makes = how != FA_OPEN_EXISTING;
+    *out = NULL;
     FRESULT res = makes ? begin() : FR_OK;
     if (res == FR_OK) {
-        res = f_open(*out, path, FA_READ | FA_WRITE | how);
-        open = res == FR_OK;
-        res = open ? sync_entry(*out) : res;
+        res = open_within(path, how, out);
         res = makes ? end(res) : res;
     }
-    if (res == FR_OK) {
-        return FR_OK;
+    if (res != FR_OK && *out) {
+        forget(out);
     }
-    if (open) {
-        (*out)->flag &= (BYTE)~(FA_MODIFIED | FA_DIRTY); // there is no such file
-        f_close(*out);
-    }
-    free(*out);
-    *out = NULL;
     return res;
 }
 
@@ -486,43 +505,55 @@ static FRESULT set_data(FIL *file, struct data data)
 // 4. what it had is given up, or goes to an entry in `/gone` if somebody has it open;
 // 5. the old name goes, with nothing left behind it.
 //
-// The second and the third are one change to the card. If the power goes after any other, what
-// can be left over is an empty file, or room that is nobody's.
+// The first three are one change to the card. So whoever finds the new name finds the file, and
+// never an empty one that nobody has written. If the power goes after one of the others, what can be
+// left over is an empty file under the old name, or room that is nobody's.
 static FRESULT rename_file(const char *from, const char *to)
 {
     struct node *mover = open_at(from), *other = open_at(to);
     FIL *old = mover ? mover->file : NULL, *new = other ? other->file : NULL, *kept = NULL;
     char aside[NAME];
     FILINFO info;
-    bool made = !other && f_stat(to, &info) == FR_NO_FILE;
+    FRESULT res = other ? FR_OK : f_stat(to, &info);
+    bool makes = res == FR_NO_FILE;
+    if (res != FR_OK && !makes) {
+        return res; // whether there is one is not known
+    }
     if (mover) {
         forgive(old);
     }
     if (other) {
         forgive(new);
     }
-    FRESULT res = mover ? settle(old) : open_file(from, FA_OPEN_EXISTING, &old);
-    if (res == FR_OK) {
-        res = other ? settle(new) : open_file(to, FA_OPEN_ALWAYS, &new);
+    res = mover ? settle(old) : open_file(from, FA_OPEN_EXISTING, &old);
+    if (res == FR_OK && !makes) {
+        res = other ? settle(new) : open_file(to, FA_OPEN_EXISTING, &new);
     }
     if (res == FR_OK && other) {
         snprintf(aside, sizeof aside, GONE "/%u", ++gone_so_far);
         res = open_file(aside, FA_CREATE_ALWAYS, &kept);
     }
-    struct data ours, theirs, none = {0};
+    struct data ours, theirs = {0}, none = {0};
     if (res == FR_OK) {
         ours = data_of(old);
-        theirs = data_of(new);
+        theirs = makes ? none : data_of(new);
         res = begin();
         if (res == FR_OK) {
-            res = set_data(old, none);
+            res = makes ? open_within(to, FA_CREATE_NEW, &new) : FR_OK;
+            if (res == FR_OK) {
+                res = set_data(old, none);
+            }
             if (res == FR_OK) {
                 res = set_data(new, ours);
             }
             res = end(res);
             if (res != FR_OK) {
                 // The card has it so already, unless it has no journal.
-                set_data(new, theirs);
+                if (new && makes && solarpds_volume_undoes()) {
+                    forget(&new);
+                } else if (new) {
+                    set_data(new, theirs);
+                }
                 set_data(old, ours);
             }
         }
@@ -534,7 +565,7 @@ static FRESULT rename_file(const char *from, const char *to)
         }
         if (new && !other) {
             close_for_good(new);
-            if (made) {
+            if (makes) {
                 delete(to);
             }
         }
@@ -1263,6 +1294,11 @@ static FRESULT empty_gone(void)
     }
     f_closedir(&dir);
     return res;
+}
+
+void solarpds_files_end(void)
+{
+    pthread_mutex_lock(&lock);
 }
 
 esp_err_t solarpds_files_start(const char *at)

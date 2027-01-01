@@ -17,3 +17,13 @@ version = "1.6.0"
 [emulator.files]
 x86_64 = ["esp-emu-1.6.0-x86_64-unknown-linux-gnu.tar.gz", "702c6b3e10eeca2634c4a760cb7f03997a47cbf30c58fc155c95f7b610402dec"]
 aarch64 = ["esp-emu-1.6.0-aarch64-unknown-linux-gnu.tar.gz", "c13ae18cf8733aa95242a3c232b281b597ab5bc36b80d0fdf0bdf66149217f3f"]
+
+# What Cloudflare runs programs with, for `trials.py tunnel` alone.
+[workerd]
+url = "https://registry.npmjs.org/@cloudflare"
+version = "2026-12-29"
+
+# The SHA-256 of files whose SHA-512 is the one that npm gives.
+[workerd.files]
+x86_64 = ["workerd-linux-64/-/workerd-linux-64-1.20261229.1.tgz", "5a8895b05c9f44443dbfe35cc5a945d0f8b8ab5e578144a73bed075f5b393af7"]
+aarch64 = ["workerd-linux-arm64/-/workerd-linux-arm64-1.20261229.1.tgz", "10808d65661b6b3c12dc867b0c2b82b6a7961db96bc1cd2b5669eaadd280aa12"]

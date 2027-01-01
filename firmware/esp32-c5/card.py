@@ -20,11 +20,14 @@ the computer that is asleep, so `solarpds` writes nothing in it. A board asks no
 writes in whatever store is on its card. So such a copy may go on a card only if the store
 that it was made of is never used again.
 
-`set` asks for a value that is left out, and does not show what is typed for `password`. An
-empty value takes the setting away.
+A card can also have the board make an account, with the setting `new_account`. `put` and `take`
+take that line out, so that an account that there is never leads to a second one.
 
-What is on the card can be read by whoever has it: the accounts' keys, and the name and
-password of the Wi-Fi network. The same goes for every copy.
+`set` asks for a value that is left out, and does not show what is typed for a password or for
+the tunnel's key. An empty value takes the setting away.
+
+What is on the card can be read by whoever has it: the accounts' keys, the names and passwords
+of the Wi-Fi networks, and the tunnel's key. The same goes for every copy.
 
 Needs nothing but Python 3.9 with SQLite 3.37 or later in it. It has been tried on Linux only.
 """
@@ -46,6 +49,8 @@ import time
 NAME = "solar.db"  # on the card
 TAKEN = "taken"  # the folder there for what `take` has taken
 SETTINGS = "solarpds.txt"
+KEYS = "account-keys.txt"  # what the board writes of an account that it has made
+ASKS = "new_account"  # the setting that has it make one
 LARGEST = 2**31 - 1  # what the firmware can have in one file
 # A folder has room for 65,536 entries on FAT, and the name of a blob takes six.
 MOST_BLOBS = 10_900
@@ -61,6 +66,7 @@ KNOWN = {
     "ssid": "the Wi-Fi network",
     "password": "and its password",
     "hostname": "the server's public name, without https://",
+    ASKS: "the handle of an account that the board makes by itself, if the card never had a store",
     "relays": "relays to ask to read this server, with spaces between",
     "power": "while there is nothing to do: full, slower or sleep. Neither of the last two has been "
              "tried on a board",
@@ -69,8 +75,22 @@ KNOWN = {
     "turned": "yes has the screen the other way up, for a USB port on the other side of the computer",
     "led": "its coloured LED: off, or on for a post, which it is if this is empty",
     "time_server": "who is asked for the time; pool.ntp.org if this is empty",
+    "tunnel_key": "the secret that the board and its own tunnel share, the same as TUNNEL_KEY there, "
+                  "32 signs or more. With it the board dials out, and no router has to let anything in",
+    "tunnel": "the name that the board dials; `hostname` if this is empty",
+    "home": "yes has a board with a tunnel serve the network that it is in as well, over plain HTTP",
     "trust_clock": "yes opens writes although something in the store is dated later than now",
 }
+# The same for more networks, in the order that the board tries them in (`app/src/which.rs`).
+MORE = ("2", "3", "4", "5")
+for which in MORE:
+    KNOWN[f"ssid{which}"] = "another Wi-Fi network, for when those before it are not there"
+    KNOWN[f"password{which}"] = "and its password"
+
+
+def is_secret(name):
+    """Whether what this setting says is not to be seen on a screen."""
+    return name.startswith("password") or name == "tunnel_key"
 
 
 def stop(why):
@@ -334,6 +354,63 @@ def clear_away(there):
               "The next `put` clears it away", file=sys.stderr)
 
 
+def in_place_of(path, text):
+    """Puts this in the place of a file, which is all of the old one or all of the new one if the card
+    is taken out meanwhile."""
+    try:
+        with open(path + ".new", "wb") as file:
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(path + ".new", path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.remove(path + ".new")
+        raise
+
+
+def ask_no_more(card, what):
+    """Takes the line out of the settings that has the board make an account, and leaves a comment there
+    which says for whom that was and `what` has come between. All else in the file stays as it is.
+    Returns what there is to say."""
+    path, handles = os.path.join(card, SETTINGS), []
+    if not os.path.exists(path):
+        return ""
+    with open(path, "rb") as file:
+        lines = file.read().splitlines(keepends=True)
+    for at, line in enumerate(lines):
+        mark = b"\xef\xbb\xbf" if at == 0 and line.startswith(b"\xef\xbb\xbf") else b""
+        name, equals, value = line[len(mark):].partition(b"=")
+        if equals and name.strip() == ASKS.encode():
+            handles.append(value.strip().decode(errors="replace"))
+            end = line[len(line.rstrip(b"\r\n")):]
+            lines[at] = mark + f"# `{ASKS}` was here, for {handles[-1]}, until a store {what}.".encode() + end
+    if not handles:
+        return ""
+    in_place_of(path, b"".join(lines))
+    synced(card)
+    return (f"\nnote: the settings asked the board to make the account {handles[-1]}, and do not any more. "
+            "To ask again is for a card that never had a store")
+
+
+def keys_on(card):
+    """What there is to say if the keys that the board writes down are still on the card."""
+    path = os.path.join(card, KEYS)
+    if not os.path.isfile(path) or not os.path.getsize(path):
+        return ""
+    return (f"\nnote: {KEYS} is on the card, with the recovery key of an account. Copy it to a place that "
+            "only you can open, delete it from the card, and empty the Trash while the card is still in")
+
+
+def trace(card):
+    """What says that the card had a store before, if anything does: `trace` in `app/src/first.rs`."""
+    for name in os.listdir(card):
+        low = name.lower()
+        if low.startswith(NAME) or low == TAKEN or low == KEYS and keys_on(card):
+            return name
+    return None
+
+
 def put(store, card, anywhere=False):
     """Moves a store to a card. Returns what there is to say."""
     card, store = card_of(card, anywhere), os.path.abspath(store)
@@ -365,6 +442,7 @@ def put(store, card, anywhere=False):
                 copies.blobs(store + ".blobs", there + ".blobs.new", to_card)
             copies.file(store, there + ".new", hold=True)
             copies.look()
+            asked = ask_no_more(card, "was put on this card")
             home, name = os.path.split(store)
             kept = tempfile.mkdtemp(
                 prefix=f"{name}-put-on-a-card-{time.strftime('%Y-%m-%d')}-", dir=home)
@@ -409,7 +487,7 @@ def put(store, card, anywhere=False):
                  "copy of one that is still in use, do not start the board with this card")
     if not os.path.exists(os.path.join(card, SETTINGS)):
         said += "\nthe card has no settings yet: card.py set"
-    return said
+    return said + asked + keys_on(card)
 
 
 def store_on(card):
@@ -480,6 +558,7 @@ def take(card, store, anywhere=False):
                 missing(database, here)
             synced(folder)
             whole = True
+            asked = ask_no_more(card, "was taken from this card")
             # As in `put`: in one place or in none.
             move([NAME + end for end in ("", "-wal", ".blobs")], card, taken)
         except BaseException as error:
@@ -525,7 +604,7 @@ def take(card, store, anywhere=False):
               file=sys.stderr)
         raise
     return (f"the store is {store}. The card still has all of it, keys too, in the folder `{TAKEN}`, "
-            "until the next `put`")
+            "until the next `put`" + asked + keys_on(card))
 
 
 @contextlib.contextmanager
@@ -580,19 +659,21 @@ def copy(card, folder, anywhere=False):
         shutil.rmtree(part, ignore_errors=True)
         raise
     return (f"a copy of the store is in {folder}, with the accounts' keys in it. It is asleep: if you "
-            "ever have to use it, docs/power.md says how, under `after a copy is put back`")
+            "ever have to use it, docs/power.md says how, under `after a copy is put back`"
+            + keys_on(card))
 
 
 def settings(card, given, anywhere=False):
     card = card_of(card, anywhere)
     path, lines = os.path.join(card, SETTINGS), []
     if os.path.exists(path):
-        with open(path, encoding="utf-8") as file:
+        # Some editors put a mark at the start.
+        with open(path, encoding="utf-8-sig") as file:
             lines = file.read().splitlines()
         if not given:
             for line in lines:
                 name = line.split("=")[0].strip()
-                print(f"{name} = (not shown)" if name == "password" else line)
+                print(f"{name} = (not shown)" if is_secret(name) else line)
             return
     elif not any(one.split("=")[0].strip() == "job" for one in given):
         given = ["job=serve", *(given or ["ssid", "password", "hostname"])]
@@ -601,13 +682,32 @@ def settings(card, given, anywhere=False):
         name = name.strip()
         if not equals:
             about = f"{name}, {KNOWN[name]}" if name in KNOWN else name
-            value = getpass.getpass(f"{about}: ") if name == "password" else input(f"{about}: ")
+            asks = getpass.getpass if is_secret(name) else input
+            value = asks(f"{about}: ")
         value = value.strip()
         if name not in KNOWN:
             print(f"note: `{name}` is not among the settings that are usual: {', '.join(KNOWN)}")
+        # The board would pass over such a network.
+        if re.fullmatch("ssid[2-5]?", name) and len(value.encode()) > 32:
+            stop(f"`{name}` is longer than the 32 bytes that the name of a network can have")
+        if re.fullmatch("password[2-5]?", name) and value and not (
+                8 <= len(value.encode()) <= 63 or re.fullmatch("[0-9A-Fa-f]{64}", value)):
+            stop(f"`{name}` is not 8 to 63 signs long, as the password of a network is")
         # The board would not start with these, and only its log would say why.
-        if name == "hostname" and value and not re.fullmatch(r"[A-Za-z0-9.-]+", value):
-            stop("`hostname` is a name like pds.example.com, without https:// and with nothing after it")
+        if name in ("hostname", "tunnel") and value and not re.fullmatch(r"[A-Za-z0-9.-]+", value):
+            stop(f"`{name}` is a name like pds.example.com, without https:// and with nothing after it")
+        if name == "tunnel_key" and value and not re.fullmatch("[!-~]{32,}", value):
+            stop("`tunnel_key` is 32 signs or more, all of them ASCII and with no space in it. A good one "
+                 "comes from: openssl rand -hex 32")
+        if name == "home" and value not in ("", "yes", "no"):
+            stop("`home` is yes or no")
+        # What the board makes of this is public for good.
+        if name == ASKS and value and not re.fullmatch(
+                r"([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]([A-Za-z0-9-]*[A-Za-z0-9])?", value):
+            stop("`new_account` is a handle like alice.example.com, without @")
+        if name == ASKS and value and (found := trace(card)):
+            print(f"note: `{found}` is on the card. The board makes no account where there was one before: "
+                  "docs/esp32-c5.md says under `a first account` what it goes by")
         if name == "power" and value not in ("", "full", "slower", "sleep"):
             stop("`power` is full, slower or sleep")
         if name == "screen" and value not in ("", "short", "on", "off"):
@@ -624,12 +724,18 @@ def settings(card, given, anywhere=False):
         if value:
             about = [f"# {KNOWN[name]}"] if name in KNOWN and not old else []
             lines[at:at] = [*about, f"{name} = {value}"]
-    with open(path + ".new", "w", encoding="utf-8", newline="\n") as file:
-        file.write("".join(line + "\n" for line in lines))
-        file.flush()
-        os.fsync(file.fileno())
-    os.replace(path + ".new", path)
+    in_place_of(path, "".join(line + "\n" for line in lines).encode())
     synced(card)
+    if said := keys_on(card):
+        print(said.strip())
+    there = {line.split("=")[0].strip() for line in lines if line.partition("=")[2].strip()}
+    for which in ("", *MORE):
+        both = {f"ssid{which}", f"password{which}"}
+        if len(both & there) == 1:
+            print(f"note: there is no `{(both - there).pop()}`, and without it the board passes over that "
+                  "network")
+    if there & {"tunnel", "home"} and "tunnel_key" not in there:
+        print("note: there is no `tunnel_key`, and without it there is no tunnel")
 
 
 def main():

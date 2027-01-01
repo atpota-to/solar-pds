@@ -38,13 +38,28 @@ CONFIG_FATFS_ALLOC_PREFER_EXTRAM=n
 CONFIG_WL_SECTOR_SIZE_512=y
 
 # The network. A socket for each of 12 connections, for the listener, for one that is turned
-# away, and for 16 others: strangers' apps that are looked at, and what is asked of others.
-# What is left of ESP-IDF's 64 is for files.
-CONFIG_LWIP_MAX_SOCKETS=30
+# away, and for 16 others: strangers' apps that are looked at, and what is asked of others. The
+# tunnel has one to its far end and one for each of 11 streams, of which 5 are for readers of the
+# firehose, and while those are there as many fewer others can be. What is left of ESP-IDF's 64 is
+# for files: 19 were open at most while 12 took or sent an image.
+CONFIG_LWIP_MAX_SOCKETS=38
 # Connections that are ending count among the first, and those that nobody has picked up yet
-# among the second. One more than fits is cut off without a word.
-CONFIG_LWIP_MAX_ACTIVE_TCP=40
+# among the second. One more than fits is cut off without a word. A stream of the tunnel has both
+# ends of its connection here.
+CONFIG_LWIP_MAX_ACTIVE_TCP=64
 CONFIG_LWIP_TCP_ACCEPTMBOX_SIZE=16
+# What goes from one end of such a connection to the other waits for the network's thread. By
+# default no more than 8 packets of all of them may, and one more is lost: it comes again after
+# a second and a half, and then after twice as long each time.
+CONFIG_LWIP_LOOPBACK_MAX_PBUFS=0
+# How much of one connection can be on its way, in place of 5,760 bytes. All that comes through the
+# tunnel is one connection to a far end that is some hundredths of a second away. In the emulator,
+# with 20, 60 and 100 ms for the way there and back, an image came out at 427, 261 and 183 KB a
+# second, and with 5,760 at 177, 72 and 46. It lies in the RAM outside the chip. As many packets have
+# to have a place in the box that they wait in.
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=23040
+CONFIG_LWIP_TCP_WND_DEFAULT=23040
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=18
 # One for each name that is looked up (`CMakeLists.txt`), and a few more.
 CONFIG_LWIP_MAX_UDP_PCBS=24
 # The code of Wi-Fi stays in the flash. In the RAM on the chip it would be faster than the

@@ -1,0 +1,4 @@
+# What npm and wrangler leave here. `.dev.vars` would have the key in it.
+node_modules/
+.wrangler/
+.dev.vars

@@ -447,14 +447,18 @@ dependencies = [
 name = "solarpds-esp32-c5"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "ring",
  "rusqlite",
+ "rustls",
  "solarpds-drisl",
  "solarpds-fetch",
+ "solarpds-http",
  "solarpds-repo",
  "solarpds-server",
  "solarpds-store",
  "solarpds-syntax",
+ "webpki-roots",
 ]
 
 [[package]]

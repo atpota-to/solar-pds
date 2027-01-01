@@ -137,8 +137,12 @@ class Display:
     def press(self, seconds=0.3):
         """Somebody presses the button for so long."""
         for level in (0, 1):
-            self.send(message((6, message((1, BUTTON), (2, level)))))
+            self.button(level)
             time.sleep(seconds)
+
+    def button(self, level):
+        """The button goes down, which is 0, or up."""
+        self.send(message((6, message((1, BUTTON), (2, level)))))
 
     def close(self):
         if self.socket:
