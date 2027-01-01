@@ -3,7 +3,7 @@
 
 use crate::settings::Settings;
 use crate::tunnel::{self, Far, Ground, Way};
-use crate::{CARD, board, board::Who, report, screen, wifi};
+use crate::{CARD, board, board::Time, board::Who, report, screen, wifi};
 use rusqlite::{Connection, OpenFlags};
 use solarpds_server::identity::{Place, Settling, at_its_host, everybody, is_asked};
 use solarpds_server::{App, Config, Crawl, Failed, Limits};
@@ -14,6 +14,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How much memory SQLite may keep pages in, in KiB. It has 2 MiB on Linux.
 const CACHE_KIB: u32 = 512;
+
+/// After how long in which nobody has answered a network may be one of no use.
+const NO_USE: Duration = Duration::from_secs(3 * 60);
 
 /// Who is asked for the time if the settings name nobody: volunteers' servers, a near one.
 const TIME_SERVER: &str = "pool.ntp.org";
@@ -140,7 +143,13 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     open_writes_beside(settings, closed.is_ok())?;
     say_each_minute(format!("SERVING: {hostname}"))?;
     if let Some(far) = far {
-        keep_tunnel(far, settings.get("watch").is_some())?;
+        keep_tunnel(
+            far,
+            Here {
+                time_server: time_server(settings).to_owned(),
+                watched: settings.get("watch").is_some(),
+            },
+        )?;
     }
     Err(solarpds_server::serve(listener, app, limits()).to_string())
 }
@@ -179,6 +188,8 @@ fn far(settings: &Settings, hostname: &str) -> Option<Far> {
 
 /// This board, for the tunnel.
 struct Here {
+    /// Who is asked for the time.
+    time_server: String,
     /// For a test: whether to say how much of the stack was never used.
     watched: bool,
 }
@@ -207,15 +218,26 @@ impl Ground for Here {
         }
     }
 
-    fn out_of_reach(&self, since: Duration) {
-        out_of_reach(since);
+    fn out_of_reach(&self, network: u32, since: Duration) {
+        // If there is another known network, the board leaves this one for a moment. So not while it has
+        // a connection to anybody: the one socket is the listener's.
+        let (_, sockets, _) = board::open();
+        if since < NO_USE || sockets > 1 {
+            return;
+        }
+        // It can be that only the far end is away.
+        let time = board::ask_time(&self.time_server, Duration::from_secs(10));
+        if time.is_ok_and(|time| time == Time::Silent) {
+            println!("the tunnel: nobody has answered in this network for {} s", since.as_secs());
+            wifi::no_use(network);
+        }
     }
 }
 
 /// Has a thread keep the tunnel open.
-fn keep_tunnel(far: Far, watched: bool) -> Result<(), String> {
+fn keep_tunnel(far: Far, here: Here) -> Result<(), String> {
     let keep = move || {
-        if let Err(error) = tunnel::for_ever(&far, &Here { watched }) {
+        if let Err(error) = tunnel::for_ever(&far, &here) {
             println!("{error}");
         }
     };
@@ -314,11 +336,16 @@ fn close_writes(path: &str, store: &Store) -> Result<(), Error> {
     with_room(path, || store.set_power(PowerState::Waking, None, now()))
 }
 
-/// Nothing outside answered for so long in this network, though the board has an address in it. What
-/// another known network would be tried for begins here, and nowhere else.
-fn out_of_reach(since: Duration) {
-    if since >= Duration::from_secs(3 * 60) {
-        println!("wifi: nothing outside answers in this network, for {} s", since.as_secs());
+/// Ends writing, since the chip is about to start again: who was being answered has a moment for it,
+/// and then the store is left as at a start, when all this is done once more.
+pub fn end() {
+    solarpds_store::hold_writes(true);
+    std::thread::sleep(Duration::from_secs(1));
+    board::log_for(Who::OnlyMe);
+    let path = format!("{CARD}/solar.db");
+    let closed = Store::open_untidied(path.as_ref()).and_then(|store| close_writes(&path, &store));
+    if let Err(error) = closed {
+        println!("the store is left as it is: {error}");
     }
 }
 
@@ -332,9 +359,15 @@ fn learn_time(settings: &Settings, far: Option<&Far>) -> Result<(), String> {
         // For a test.
         return board::set_clock(time.parse().map_err(|_| "`time` is not a number")?);
     }
-    let server = settings.get("time_server").unwrap_or(TIME_SERVER);
-    let begun = Instant::now();
-    while !board::ask_time(server, Duration::from_secs(30))? {
+    let server = time_server(settings);
+    // The network that nobody has answered in so far, and since when.
+    let mut silent = (wifi::is_in(), Instant::now());
+    loop {
+        let mut is_silent = match board::ask_time(server, Duration::from_secs(30))? {
+            Time::Known => break,
+            Time::Unknown => false,
+            Time::Silent => true,
+        };
         println!("the time: {server} has not answered yet, and is asked again");
         if let Some(Far { name, .. }) = far {
             match tunnel::time_at(name) {
@@ -342,18 +375,32 @@ fn learn_time(settings: &Settings, far: Option<&Far>) -> Result<(), String> {
                     let time = solarpds_repo::datetime(now());
                     return Ok(println!("the time: {time}, from {name}, until a time server answers"));
                 }
-                Ok(time) => println!("the time: {name} says {time}, which cannot be"),
+                Ok(time) => {
+                    println!("the time: {name} says {time}, which cannot be");
+                    is_silent = false;
+                }
                 Err(error) => println!("the time: {name}: {error}"),
             }
         }
         screen::trouble("the clock is not known");
-        out_of_reach(begun.elapsed());
+        let network = wifi::is_in();
+        if !is_silent || network != silent.0 {
+            silent = (network, Instant::now());
+        } else if silent.1.elapsed() >= NO_USE
+            && let Some(network) = network
+        {
+            wifi::no_use(network);
+        }
     }
     println!(
         "the time: {}, from {server}",
         solarpds_repo::datetime(now())
     );
     Ok(())
+}
+
+fn time_server(settings: &Settings) -> &str {
+    settings.get("time_server").unwrap_or(TIME_SERVER)
 }
 
 /// What keeps writes closed.

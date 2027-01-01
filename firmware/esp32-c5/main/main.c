@@ -9,6 +9,7 @@
 #include <sys/select.h>
 #include <sys/time.h>
 
+#include "esp_attr.h"
 #include "esp_freertos_hooks.h"
 #include "esp_heap_caps.h"
 #include "esp_netif.h"
@@ -41,8 +42,19 @@ static bool count_idle(void)
     return true;
 }
 
+// What the next start is for, in memory that keeps what it has while the chip starts again. After
+// the power came it has anything, so a number is told from that by what is added.
+#define ADDED 0x501a7000
+static RTC_NOINIT_ATTR uint32_t next;
+static enum solarpds_start started_for;
+
 void app_main(void)
 {
+    if (esp_reset_reason() == ESP_RST_SW && next >= ADDED && next <= ADDED + AFTER_SETUP) {
+        started_for = next - ADDED;
+    }
+    next = 0;
+
     // For every thread made from here on: its stack is in the outside RAM.
     esp_pthread_cfg_t threads = esp_pthread_get_default_config();
     threads.stack_size = MAIN_STACK;
@@ -71,9 +83,38 @@ void app_main(void)
 
 void solarpds_restart(void)
 {
-    printf("starting again in ten seconds\n");
-    vTaskDelay(pdMS_TO_TICKS(10000));
+    // After a start of this kind the screen is dark again and again, and what is wrong is only on it
+    // until the next. Otherwise it is read for the first time, and gets all its time.
+    int seconds = started_for == ANEW || started_for == ANEW_AND_SHUT ? 10 : 20;
+    printf("starting again in %d seconds\n", seconds);
+    vTaskDelay(pdMS_TO_TICKS(1000 * seconds));
+    // Somebody who holds the button may be asking for the setup. The thread that has the button then
+    // starts the chip for that, and has half a second for it once it is let go.
+    for (int up = 0; up < 2; up++) {
+        if (solarpds_button_is_down()) {
+            up = -1;
+        }
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+    // Once the setup was shut it does not open by itself until the power was gone.
+    bool is_shut = started_for == SETUP_SHUT || started_for == ANEW_AND_SHUT;
+    solarpds_restart_for(is_shut ? ANEW_AND_SHUT : ANEW);
+}
+
+void solarpds_restart_for(enum solarpds_start what)
+{
+    solarpds_files_end();
+    // The chip may look at the button as it starts, and if that is down wait for another program.
+    while (solarpds_button_is_down()) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    next = ADDED + what;
     esp_restart();
+}
+
+enum solarpds_start solarpds_started_for(void)
+{
+    return started_for;
 }
 
 int solarpds_save_power(bool sleep)

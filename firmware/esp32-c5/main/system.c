@@ -190,6 +190,7 @@ esp_err_t solarpds_system_start(void)
 
 static SemaphoreHandle_t answered;
 static bool known; // whether a time server has said what time it is
+static bool odd;   // whether it has answered since it was asked, but not with a time
 static esp_timer_handle_t again; // asks once more, from a thread that is not the network's
 
 static void ask_again(void *unused)
@@ -207,6 +208,7 @@ void sntp_sync_time(struct timeval *said)
     int64_t off = (int64_t)said->tv_sec - now.tv_sec;
     if (said->tv_sec < EARLIEST || (said->tv_sec >= NO_TIME && said->tv_sec < NO_TIME + DAY)) {
         ESP_LOGW(TAG, "the time server does not know the time: it says %lld", (int64_t)said->tv_sec);
+        odd = true;
         return;
     }
     if (known && llabs(off) > FAR && llabs(off - off_before) > FAR) {
@@ -244,7 +246,11 @@ int solarpds_ask_time(const char *server, uint32_t wait_ms)
         ESP_RETURN_ON_ERROR(esp_netif_sntp_init(&config), TAG, "the time");
     } else {
         xSemaphoreTake(answered, 0); // an earlier answer
+        odd = false;
         sntp_restart();
     }
-    return xSemaphoreTake(answered, pdMS_TO_TICKS(wait_ms)) ? ESP_OK : ESP_ERR_TIMEOUT;
+    if (xSemaphoreTake(answered, pdMS_TO_TICKS(wait_ms))) {
+        return ESP_OK;
+    }
+    return odd ? ESP_ERR_INVALID_RESPONSE : ESP_ERR_TIMEOUT;
 }

@@ -2,13 +2,17 @@
 //! (`main/main.c`). What it is to do is in `solarpds.txt` there: see `settings.rs`.
 
 mod board;
+mod code;
 mod face;
 mod files;
 mod frames;
 mod poll;
+mod portal;
+mod rewrite;
 mod screen;
 mod serve;
 mod settings;
+mod setup;
 mod show;
 mod sqlite;
 mod trial;
@@ -25,7 +29,7 @@ const CARD: &str = "/card";
 /// whoever listens: then there is only the screen to do.
 fn main(wrong: Option<&str>) {
     if let Some(wrong) = wrong {
-        screen::start(None);
+        screen::start_without_card();
         screen::trouble(wrong);
         board::restart();
         return;
@@ -44,11 +48,16 @@ fn main(wrong: Option<&str>) {
 
 fn run() -> Result<(), String> {
     let path = format!("{CARD}/solarpds.txt");
-    let settings = Settings::read(&path).inspect_err(|_| {
+    let settings = Settings::read(&path);
+    let is_missing = settings.is_err() && std::fs::exists(&path).is_ok_and(|is_there| !is_there);
+    if portal::is_wanted(&settings, is_missing) {
+        portal::open(&path, settings.as_ref().ok());
+    }
+    let settings = settings.inspect_err(|_| {
         screen::start(None);
         // If it is there, what is wrong with it is shown.
-        if let Ok(false) = std::fs::exists(&path) {
-            screen::trouble("no settings on the card");
+        if is_missing {
+            screen::trouble(wifi::NONE);
         }
     })?;
     // The other jobs are for tests, and have a screen only if they are given one.
@@ -79,6 +88,16 @@ fn run() -> Result<(), String> {
             })
         }
         "files" => files::a_few(CARD),
+        "rewrite" => {
+            let new = which::Network {
+                name: settings.need("new")?.to_owned(),
+                password: settings.need("new_password")?.to_owned(),
+            };
+            let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            let text = rewrite::with(Some(&text), &[new], None)?;
+            cut(&settings, "cut_from_first_write")?;
+            rewrite::put(&path, &text).map_err(|error| error.to_string())
+        }
         "rename" => files::renaming(CARD, settings.need("kind")?, || {
             cut(&settings, "cut_from_first_write")
         }),

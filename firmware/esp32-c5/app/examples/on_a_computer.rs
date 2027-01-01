@@ -2,13 +2,16 @@
 //!
 //!     on_a_computer files DIR | all DIR | steps DIR COUNT | left DIR
 //!     | advance DIR STEP
-//!     | face MOOD NAME WORDS [PERCENT]
+//!     | face MOOD NAME WORDS [PERCENT] | join NAME PASSWORD LINE LINE | open ADDRESS
 //!     | tunnel URL KEY PORT
 //!
-//! `face` writes what the screen shows to where the output goes, as the display gets it:
-//! `trials.py face` makes PNGs of such. `tunnel` joins the far end at this URL, which begins with
-//! `https://`, with the server that listens at this port of this computer, until it is stopped.
+//! `face`, `join` and `open` write what the screen shows to where the output goes, as the display
+//! gets it: `trials.py face` makes PNGs of such. The last two of them are for the setup. `tunnel`
+//! joins the far end at this URL, which begins with `https://`, with the server that listens at this
+//! port of this computer, until it is stopped.
 
+#[path = "../src/code.rs"]
+mod code;
 #[path = "../src/face.rs"]
 mod face;
 #[path = "../src/files.rs"]
@@ -17,6 +20,16 @@ mod files;
 mod frames;
 #[path = "../src/poll.rs"]
 mod poll;
+#[cfg(test)]
+#[path = "../src/rewrite.rs"]
+mod rewrite;
+#[cfg(test)]
+#[allow(dead_code, reason = "only the firmware reads the file")]
+#[path = "../src/settings.rs"]
+mod settings;
+#[cfg(test)]
+#[path = "../src/setup.rs"]
+mod setup;
 #[cfg(test)]
 #[path = "../src/show.rs"]
 mod show;
@@ -52,8 +65,13 @@ fn face(mood: &str, name: &str, words: &str, battery: Option<&str>) -> Result<()
         words: words.to_owned(),
         battery: battery.map_err(|_| "the battery is not a number of percent")?,
     };
+    show(&face::draw(&look))
+}
+
+/// Writes a picture's pixels to the output.
+fn show(picture: &face::Picture) -> Result<(), String> {
     std::io::stdout()
-        .write_all(face::draw(&look).bytes())
+        .write_all(picture.bytes())
         .map_err(|error| error.to_string())
 }
 
@@ -75,7 +93,7 @@ impl tunnel::Ground for Here {
         println!("the far end's time: {now}");
     }
 
-    fn out_of_reach(&self, since: std::time::Duration) {
+    fn out_of_reach(&self, _: u32, since: std::time::Duration) {
         println!("out of reach for {since:?}");
     }
 }
@@ -107,6 +125,12 @@ fn main() {
         ["face", mood, name, words] => face(mood, name, words, None),
         ["face", mood, name, words, battery] => face(mood, name, words, Some(battery)),
         ["tunnel", url, key, port] => keep_tunnel(url, key, port),
+        ["join", name, password, last, line] => code::join(name, password, (last, line))
+            .ok_or("that is too long for a code".into())
+            .and_then(|picture| show(&picture)),
+        ["open", address] => code::open(address)
+            .ok_or("that is too long for a code".into())
+            .and_then(|picture| show(&picture)),
         _ => Err("see the top of on_a_computer.rs".into()),
     });
     if let Err(error) = done {

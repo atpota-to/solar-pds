@@ -77,9 +77,9 @@ pub trait Ground {
     fn way(&self, is: Way);
     /// The far end has said what time it is, in milliseconds since 1970.
     fn time(&self, now: u64);
-    /// Nothing outside answered for so long, in the network that it is in now. This is said after each
-    /// try.
-    fn out_of_reach(&self, since: Duration);
+    /// The far end has not answered for so long in this network. This is said after each try, and
+    /// not if it has refused, or was there and was lost a moment ago.
+    fn out_of_reach(&self, network: u32, since: Duration);
 }
 
 /// Why there is no connection any more, or none was made.
@@ -193,8 +193,7 @@ pub fn for_ever(far: &Far, ground: &impl Ground) -> Result<(), String> {
         let wait = waits.after(&over, opened.map(|opened| opened.elapsed()), random());
         ground.way(waits.way());
         println!("the tunnel: {over}. Again in {:.1} s", wait.as_secs_f32());
-        // What is nobody's fault but this network's, which perhaps leads nowhere.
-        ground.out_of_reach(waits.reached.elapsed());
+        ground.out_of_reach(network, waits.reached.elapsed());
         let until = Instant::now() + wait;
         while let Some(left) = until.checked_duration_since(Instant::now()) {
             // In another network it can be another matter.
@@ -259,17 +258,15 @@ impl Waits {
             self.reached = Instant::now();
         }
         (self.why, self.lasts) = (Some(over.why()), !passes);
+        self.yields |= *over == Over::Replaced;
         let wait = match over {
-            _ if passes => {
+            Over::Replaced | Over::Taken => MINUTE,
+            // A key that is refused as well: it may be on its way to all the places of the far end.
+            _ => {
                 let now = self.next;
                 self.next = (now * 2).min(MINUTE);
                 now
             }
-            Over::Replaced => {
-                self.yields = true;
-                MINUTE
-            }
-            _ => MINUTE,
         };
         // Half of it up to one and a half, so that not all boards come back at once.
         wait / 2 + wait * u32::from(u16::from_le_bytes(chance)) / 65_536
@@ -845,5 +842,11 @@ mod tests {
         let Way::Shut { lasts: false, .. } = waits.way() else {
             panic!("it may pass");
         };
+        // A key that is refused is said at once, and tried again like all else.
+        let changed = Over::Refused("another key");
+        assert_eq!(waits.after(&changed, Some(MINUTE), middle), second);
+        let (why, lasts) = ("another key", true);
+        assert_eq!(waits.way(), Way::Shut { why, lasts });
+        assert_eq!(waits.after(&changed, None, middle), second * 2);
     }
 }
