@@ -59,7 +59,9 @@ Needs `run.py setup` and `run.py build` first, and builds what it compares with 
     wifi    several networks in the settings, of which the emulator has one: the right one last, its
             name twice with two passwords, and none. Then it is lost for a while in which somebody
             posts and the firehose is read: what was answered before and after has to be there. And
-            the button has to show the address.
+            the button has to show the address. A start that follows has to be shorter if it can go to
+            where the board was. And somebody says that the network is of no use, with no other there:
+            the board has to look and to go on serving.
     setup   the board's own network, which the emulator joins as a phone would, and the page there:
             opened with the button while it serves, and by itself where there is no network in the
             settings or there are none; changed, done, and then it has to join what was put there
@@ -2149,11 +2151,22 @@ def networks():
             print("\n".join("    " + line for line in re.findall("^wifi: .*", said, re.M)))
             if any(secret in said for secret in (run.PASSWORD, *secrets)):
                 scene.wrong.append("a password is in the log")
-        return [f"{name}: {what}" for what in scene.wrong]
+        wrong = [f"{name}: {what}" for what in scene.wrong]
+        # Once more: if that was the first network it goes there without a look at all there is.
+        with Scene(f"{name}-again", port, None, "SERVING: ", scene.card, None) as again:
+            again.looks |= {drawn(state, handle, state) for state in ("waking", "awake")}
+            again.shows("once it serves", "awake", handle, "awake")
+            took = since_the_radio(again.board.said(), "sta ip: ")
+            print(f"wifi: {name}: at the next start {took} s after it")
+            if (took is None or took > 3) != (len(tried) > 1 or "ssid5" in settings):
+                again.wrong.append(f"it took {took} s")
+        return wrong + [f"{name}, again: {what}" for what in again.wrong]
 
     def none_right():
         settings = {"password": wrong_one, "ssid2": "another", "password2": secrets[1]}
-        with Scene("none", 18120, settings, "DONE: ", battery=None) as scene:
+        # Where there is only WPA2 a wrong password takes ten seconds to be one.
+        with Scene("none", 18120, settings, "DONE: ", battery=None,
+                   more=("--wifi-auth", "wpa2-psk")) as scene:
             scene.shows("when there is none", "trouble", "", "no Wi-Fi: wrong password?", patience=90)
             until = time.monotonic() + 120
             while scene.screen.starts < 2 and time.monotonic() < until:
@@ -2167,6 +2180,43 @@ def networks():
             if any(secret in said for secret in (wrong_one, *secrets)):
                 scene.wrong.append("a password is in the log")
         return [f"none: {what}" for what in scene.wrong]
+
+    def no_use():
+        """Somebody says again and again that the network is of no use. Another one is known and is
+        not there, so the board looks for it, once, and comes back, and goes on answering."""
+        settings = {"ssid2": "another", "password2": secrets[1], "no_use_after": 25}
+        with Scene("no-use", 18126, settings, "writes are open") as scene:
+            scene.looks.add(drawn("posted", handle, "posted!"))
+            session, made, gaps = None, [], []
+            until = last = time.monotonic()
+            until += 90
+            while time.monotonic() < until:
+                try:
+                    if not session:
+                        session = Session(Connection(scene.port), scene.account)
+                        session.connection.socket.settimeout(3)
+                        session.sign_in()
+                    made.append(session.create(text=f"post {len(made)}"))
+                    gaps.append(time.monotonic() - last)
+                    last = time.monotonic()
+                except (OSError, IndexError, ValueError):
+                    # As in `lost`, a connection that there was does not outlive it.
+                    session = session and session.connection.close()
+                time.sleep(0.3)
+            said = scene.board.said()
+            if max(gaps) > 25 or len([gap for gap in gaps if gap > 5]) > 1:
+                scene.wrong.append(f"nobody was answered for {sorted(gaps)[-3:]} s")
+            times = said.count("is said to be of no use")
+            if times < 3 or said.count("wifi: connected") != 2 or 'joining "another"' in said:
+                scene.wrong.append("it did something else: " + "; ".join(
+                    re.findall("^wifi: .*", said, re.M)))
+            print(f"wifi: no use: said {times} times, and {len(made)} posts were answered, with one "
+                  f"gap of {max(gaps):.1f} s;", *lows(said))
+        folder = os.path.join(WORK, "wifi-no-use-read")
+        os.mkdir(folder)
+        with finished(scene.card):
+            scene.wrong += check_store(scene.card, folder, scene.account, made, [])
+        return [f"no use: {what}" for what in scene.wrong]
 
     def lost(name, port, seconds, is_told):
         """The network goes away for so long, soon after it was joined."""
@@ -2231,7 +2281,7 @@ def networks():
                                       "ssid5": run.SSID, "password5": run.PASSWORD}, [run.SSID]),
         lambda: joins("twice", 18123, {"password": wrong_one, "ssid2": run.SSID,
                                        "password2": run.PASSWORD}, [run.SSID] * 2),
-        none_right,
+        none_right, no_use,
         lambda: lost("short", 18124, 10, False), lambda: lost("long", 18125, 60, True)]
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         wrong = [what for one in [pool.submit(job) for job in jobs] for what in one.result()]
@@ -2245,8 +2295,9 @@ class Phone:
     def __init__(self, port):
         self.port, self.page, self.status = port, "", None
 
-    def ask(self, path="/", body=b"", host="192.168.4.1", method=None):
+    def ask(self, path="/", body=b"", host=None, method=None):
         """One request in a connection of its own. Returns the status, the headers and the page."""
+        host = host or SETUP_AT
         connection = Connection(self.port)
         connection.socket.settimeout(20)
         try:
@@ -2273,17 +2324,22 @@ class Phone:
                 time.sleep(0.5)
 
     def press(self, does, **fields):
-        """Presses a button of the page that was last looked at, and looks at what comes of it."""
-        token = re.search('name=token value="([0-9a-f]+)"', self.page)
-        body = urllib.parse.urlencode({"token": token and token[1], "do": does, **fields}).encode()
-        status, headers, page = self.ask(body=body)
-        if does == "done":
-            return status, page.decode()
-        return status, headers.get("location"), self.look()
+        """Presses a button of the page that is there, with these fields filled in. Returns what
+        the page says of it."""
+        said = re.search('name=token value="([0-9a-f]+)".*?name=changes value=([0-9]+)', self.page)
+        token, changes = said.groups() if said else ("", "")
+        fields = {"name": "", "other": "", "password": "", **fields}
+        body = urllib.parse.urlencode({"token": token, "changes": changes, "do": does, **fields})
+        self.status, _, page = self.ask(body=body.encode())
+        self.page = page.decode()
+        return html.unescape(" ".join(re.findall("<p class=says.*?>(.*?)</p>", self.page)))
 
     def knows(self):
         """The networks that the page lists, in order."""
         return [html.unescape(name) for name in re.findall("<li><b>(.*?)</b>", self.page)]
+
+
+SETUP_AT = "10.77.5.1"  # the board's address in its own network, if the settings say so
 
 
 @functools.cache
@@ -2301,7 +2357,7 @@ def read_password(picture):
         left = 88 + 6 * place
         return b"".join(of[2 * (160 * y + left):2 * (160 * y + left + 6)] for y in range(40, 58))
 
-    drawn_as = {letter(coded("join", "Solar", sign * 9, "192.168.4.1"), 0): sign for sign in signs}
+    drawn_as = {letter(coded("join", "Solar", sign * 9, "", ""), 0): sign for sign in signs}
     return "".join(drawn_as.get(letter(picture, place), "?") for place in range(9))
 
 
@@ -2309,10 +2365,12 @@ def setup():
     """The board's own network, and the page that is there."""
     os.makedirs(os.path.join(WORK, "face"), exist_ok=True)
     handle, secret = "alice.example.com", "phonetest"  # as long as those that the board makes
-    join, page = coded("join", "Solar", secret, "192.168.4.1"), coded("open", "192.168.4.1")
+    join, page = coded("join", "Solar", secret, "then open", SETUP_AT), coded("open", SETUP_AT)
+    stops = coded("join", "Solar", secret, "the button", "stops this")
+    known = {"setup_password": secret, "setup_address": SETUP_AT}
     phone_joins = ("--wifi-fw-ap-password", secret)
     hints = [("waking", "", words) for words in
-             ("looking for networks", "starting again", "hold on for Wi-Fi setup",
+             ("looking for networks", "starting again", "the time is over", "hold on for Wi-Fi setup",
               "let go for Wi-Fi setup")]
     none_set = ("trouble", "", "no Wi-Fi is set: hold the button")
 
@@ -2349,7 +2407,7 @@ def setup():
         goes on posting."""
         # Each start of the chip sets the clock to the same time, which is behind by then.
         settings = {"ssid2": "another", "password2": "the secret of another", "trust_clock": "yes",
-                    "setup_password": secret}
+                    **known}
         made = []
         with Scene("hold", 18130, settings, "writes are open", more=phone_joins) as scene:
             scene.looks |= {drawn("posted", handle, "posted!"), drawn("waking", "another", "joining Wi-Fi")}
@@ -2362,15 +2420,22 @@ def setup():
             scene.shows("after a short press", "awake", handle, "awake")
             expect(scene, "a short press opened it", "SETUP: " not in scene.board.said())
             scene.looks.add(drawn("awake", "192.168.4.2", run.SSID))  # a press while it is lit
-            hold(scene)
+            scene.looks |= {drawn(*hint) for hint in hints}
+            # Pressed again right after it was let go, while what is written is brought to its end.
+            for level, seconds in ((0, 7), (1, 0.3), (0, 6)):
+                scene.screen.button(level)
+                time.sleep(seconds)
+            expect(scene, "it started while the button was down", scene.board.said().count("rst:0x") == 1)
+            scene.screen.button(1)
             if not until(scene, "^SETUP: open"):
                 return [f"hold: {what}" for what in scene.wrong]
-            has(scene, "as it opens", join)
+            scene.looks |= {join, stops}
             phone = Phone(scene.port)
             phone.look()
             has(scene, "once the phone is in", page)
             expect(scene, f"it lists {phone.knows()}", phone.knows() == [run.SSID, "another"])
-            expect(scene, "the page does not have what was seen", "<option>myssid</option>" in phone.page)
+            expect(scene, "the page does not have what was seen",
+                   '<option value="myssid">myssid</option>' in phone.page)
             with open(os.path.join(WORK, "setup.html"), "w", encoding="utf-8") as file:
                 file.write(phone.page)
             secrets = (run.PASSWORD, "the secret of another", secret)
@@ -2380,28 +2445,29 @@ def setup():
                                ("/generate_204", "connectivitycheck.gstatic.com")):
                 status, headers, _ = phone.ask(path, host=host)
                 expect(scene, f"{host}: {status}", (status, headers.get("location"))
-                       == (303, "http://192.168.4.1/"))
+                       == (303, f"http://{SETUP_AT}/"))
             for path in ("/xrpc/_health", "/xrpc/com.atproto.sync.listRepos", "/account"):
                 expect(scene, f"{path} is answered", phone.ask(path)[0] == 404)
             # A form of another site's, without the token.
-            phone.ask(body=b"do=remove&n=0&is=myssid")
+            phone.ask(body=b"do=remove-0&changes=0")
             phone.look()
             expect(scene, "a form without the token did something", phone.knows() == [run.SSID, "another"])
+            kitchen = "K\u00fcche & <b>"
             steps = [
-                ("remove", {"n": 0, "is": run.SSID}, ["another"]),
-                ("add", {"name": run.SSID, "other": "", "password": "not this"}, ["another", run.SSID]),
-                ("add", {"name": "", "other": "K\u00fcche & <b>", "password": "a = b # c"},
-                 ["another", run.SSID, "K\u00fcche & <b>"]),
-                ("add", {"name": run.SSID, "other": "", "password": run.PASSWORD},
-                 ["another", run.SSID, "K\u00fcche & <b>"]),
-                ("up", {"n": 2, "is": "K\u00fcche & <b>"}, ["another", "K\u00fcche & <b>", run.SSID]),
-                ("add", {"name": run.SSID, "other": "", "password": "x\nhostname = y"},
-                 ["another", "K\u00fcche & <b>", run.SSID]),
+                ("remove-0", {}, ["another"], "myssid was removed."),
+                ("add", {"name": run.SSID, "password": "not this"}, ["another", run.SSID], "was added"),
+                ("add", {"other": kitchen, "password": "a = b # c"},
+                 ["another", run.SSID, kitchen], f"{kitchen} was added."),
+                ("add", {"name": run.SSID, "password": run.PASSWORD},
+                 ["another", run.SSID, kitchen], "another password now"),
+                ("up-2", {}, ["another", kitchen, run.SSID], "tried earlier"),
+                ("add", {"name": run.SSID, "password": "x\nhostname = y"},
+                 ["another", kitchen, run.SSID], "Not done: myssid: "),
             ]
-            for does, fields, wanted in steps:
-                status, to, _ = phone.press(does, **fields)
-                expect(scene, f"{does} {fields}: {status}, {to}, {phone.knows()}",
-                       status == 303 and phone.knows() == wanted)
+            for does, fields, wanted, says in steps:
+                said = phone.press(does, **fields)
+                expect(scene, f"{does} {fields}: {phone.status}, {said}, {phone.knows()}",
+                       phone.status == 200 and phone.knows() == wanted and says in said)
             # Several at once, and some that say nothing, as phones have them.
             silent = [Connection(scene.port) for _ in range(3)]
             with concurrent.futures.ThreadPoolExecutor(4) as pool:
@@ -2409,8 +2475,8 @@ def setup():
             expect(scene, f"at once: {answers}", answers == [200] * 12)
             for one in silent:
                 one.close()
-            status, said = phone.press("done")
-            expect(scene, f"done: {status} {said}", status == 200 and "starts again" in said)
+            phone.press("done")
+            expect(scene, f"done: {phone.page}", "starts again" in phone.page)
             until(scene, "^writes are open", 2)
             scene.shows("after it", "awake", handle, "awake")
             session = Session(Connection(scene.port), scene.account)
@@ -2431,7 +2497,7 @@ def setup():
             f"job = serve\nhostname = {HOSTNAME}\nssid = another\npassword = the secret of another\n"
             f"ssid2 = K\u00fcche & <b>\npassword2 = a = b # c\nssid3 = {run.SSID}\n"
             f"password3 = {run.PASSWORD}\ntime = ") and len(re.findall("^ssid", text, re.M)) == 3
-            and text.rstrip("\n").endswith(f"\nsetup_password = {secret}"))
+            and text.rstrip("\n").endswith(f"\nsetup_address = {SETUP_AT}"))
         # It starts again for the setup and after it, and no more.
         starts = [what for what in scene.wrong if what.startswith("rst:0xc (SW_CPU)")]
         scene.wrong = [what for what in scene.wrong if what not in starts]
@@ -2440,9 +2506,9 @@ def setup():
 
     def with_no_network():
         """It opens by itself, shuts by itself and stays so, and then somebody holds the button."""
-        settings = {"ssid": "", "password": "", "setup_password": secret, "setup_for": 25}
+        settings = {"ssid": "", "password": "", **known, "setup_for": 25}
         with Scene("none", 18131, settings, "SETUP: open", more=phone_joins) as scene:
-            scene.looks |= {drawn(*hint) for hint in hints} | {page}
+            scene.looks |= {drawn(*hint) for hint in hints} | {page, stops}
             has(scene, "as it opens", join)
             until(scene, "^SETUP: shut, since its time is over")
             scene.shows("once it is shut", *none_set)
@@ -2462,7 +2528,12 @@ def setup():
             phone = Phone(scene.port)
             phone.look()
             expect(scene, f"it lists {phone.knows()}", phone.knows() == [])
-            phone.press("add", name=run.SSID, other="", password=run.PASSWORD)
+            # It stays open while somebody uses the page, and with nothing to start with.
+            for _ in range(3):
+                time.sleep(10)
+                said = phone.press("done")
+                expect(scene, f"with no network: {said}", "knows no network yet" in said)
+            phone.press("add", name=run.SSID, password=run.PASSWORD)
             phone.press("done")
             until(scene, "^writes are open")
             scene.looks.add(drawn(*none_set))
@@ -2474,10 +2545,50 @@ def setup():
             scene.account = None
         return [f"none: {what}" for what in scene.wrong]
 
+    def with_a_wrong_password():
+        """A card that says neither a network nor the server's name. The phone gives both, with a
+        mistake in the password: the screen is lit until it says so. Then somebody does what the
+        phone's last page says."""
+        settings = {"ssid": "", "password": "", "hostname": "", **known}
+        more = (*phone_joins, "--wifi-auth", "wpa2-psk")
+        wrong = ("trouble", "", "no Wi-Fi: wrong password?")
+        with Scene("wrong", 18134, settings, "SETUP: open", more=more) as scene:
+            scene.looks |= {drawn(*hint) for hint in hints} | {join, stops, page}
+            phone = Phone(scene.port)
+            phone.look()
+            expect(scene, "it does not ask for the name", "name=hostname" in phone.page)
+            said = phone.press("done", name=run.SSID, password="mypasswort", hostname="")
+            expect(scene, f"without a name: {said}", "cannot start without the server's name" in said
+                   and phone.knows() == [run.SSID])
+            phone.press("done", hostname=HOSTNAME)
+            expect(scene, f"done: {phone.page}", "wrong password?" in phone.page)
+            until(scene, '^wifi: joining "myssid"')
+            scene.shows("as it joins", "waking", run.SSID, "joining Wi-Fi")
+            scene.shows("once it was refused", *wrong)
+            (joins, _), *between, (says, _) = scene.screen.seen[
+                1 + max(at for at, (_, one) in enumerate(scene.screen.seen)
+                        if one == drawn("waking", "", "looking for Wi-Fi")):]
+            expect(scene, "it was dark before it said so", says - joins > 20 and not between)
+            print(f"setup: {says - joins:.1f} s after it began to join it said that the password is wrong")
+            hold(scene)
+            until(scene, "^SETUP: open", 2)
+            phone.look()
+            expect(scene, "it asks for the name again", "name=hostname" not in phone.page)
+            phone.press("done", name=run.SSID, password=run.PASSWORD)
+            until(scene, "^writes are open")
+            scene.shows("after it", "awake", handle, "awake")
+            no_secrets(scene, "mypasswort")
+            scene.wrong += [line for line in re.findall("^DONE: .*", scene.board.said(), re.M)
+                            if "is the password right?" not in line]
+            scene.account = None
+        text = text_of(scene.card, "solarpds.txt").decode()
+        expect(scene, f"the file is {text}", f"\nhostname = {HOSTNAME}\nssid = {run.SSID}\n" in text)
+        return [f"wrong: {what}" for what in scene.wrong]
+
     def with_no_settings():
-        """It opens by itself, each time with another password, which is on the screen and nowhere
-        else."""
-        passwords = []
+        """It opens by itself, each time at another address and with another password, which is on the
+        screen and nowhere else."""
+        passwords, addresses = [], []
         for turn in range(2):
             card = os.path.join(WORK, f"setup-no-settings-{turn}.img")
             run.make_card(card, {})
@@ -2487,13 +2598,17 @@ def setup():
                 time.sleep(15)
                 picture = scene.screen.picture()
                 passwords.append(read_password(picture))
-                has(scene, f"with the password {passwords[-1]}",
-                    coded("join", "Solar", passwords[-1], "192.168.4.1"), 1)
+                addresses.append(re.search("^SETUP: open .* at ([0-9.]+),", scene.board.said(), re.M)[1])
+                for last in (("the button", "stops this"), ("then open", addresses[-1])):
+                    has(scene, f"with the password {passwords[-1]}",
+                        coded("join", "Solar", passwords[-1], *last), 12)
                 scene.looks |= {drawn(*hint) for hint in hints}
                 expect(scene, "the password is in the log", passwords[-1] not in scene.board.said())
             if scene.wrong:
                 return [f"no settings: {what}" for what in scene.wrong]
-        return [] if passwords[0] != passwords[1] else ["no settings: the same password twice"]
+        print(f"setup: with no settings it was at {' and '.join(addresses)}")
+        return ([] if passwords[0] != passwords[1] and addresses[0] != addresses[1]
+                else ["no settings: the same password or address twice"])
 
     def without_a_screen():
         """Then it stays shut, since nobody could be told the password."""
@@ -2532,7 +2647,8 @@ def setup():
               f"{found.count(True)} it was the new one, and else the old one, whole")
         return wrong
 
-    jobs = [while_it_serves, with_no_network, with_no_settings, without_a_screen, cuts]
+    jobs = [while_it_serves, with_no_network, with_a_wrong_password, with_no_settings,
+            without_a_screen, cuts]
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         wrong = [what for one in [pool.submit(job) for job in jobs] for what in one.result()]
     print("\n".join(wrong) or "setup: it opened and shut when it was to, and the board joined what it "

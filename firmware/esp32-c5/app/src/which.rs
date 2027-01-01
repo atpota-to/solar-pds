@@ -389,10 +389,9 @@ fn again(
 }
 
 /// Looks at what there is, and tries each network once that is there, in the order of the settings,
-/// but for those that are tried last.
-/// Then, if there is one that does not say its name, one of those that were not seen, each time the
-/// next: to look for one takes as long as to look at all there is twice. If none can be joined, it
-/// says why of the last that was there, and how many such there are.
+/// but for those that are tried last. Then, if there is one that does not say its name, one of those
+/// that were not seen, each time the next: to look for one takes as long as to look at all there is
+/// twice. If none can be joined, it says why of the last that was there, and how many such there are.
 fn round(
     known: &[Network],
     radio: &mut impl Radio,

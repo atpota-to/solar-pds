@@ -714,6 +714,9 @@ mod tests {
         for says in ["No network yet", "saw none"] {
             assert!(look(&mut of(Ok(None), &[])).contains(says));
         }
+        // A browser makes one space of two in what it shows, and sends the value.
+        let page = look(&mut of(Ok(None), &[b"two  spaces"]));
+        assert!(page.contains("<option value=\"two  spaces\">"));
     }
 
     #[test]
