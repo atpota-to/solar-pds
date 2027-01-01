@@ -428,6 +428,8 @@ and how full the battery is:
 Each network that it tries is named, with `joining Wi-Fi` under it. If one is there and does not let
 the board in, and no other does, the worried sun says `no Wi-Fi: wrong password?`. `no Wi-Fi` also
 comes while it serves, half a minute after the network was lost, and goes once the board is in one.
+The screen's letters are those of ASCII: in the name of a network `ü` is shown as `u`, a round quote as
+a straight one, and what is no Latin letter as `?`. The name itself is kept and compared as it is.
 
 The handle is the one of the owner of the box, or of the first account if there is no owner. A long
 one is written smaller, over up to six lines, or four beside a battery, and cut if that is not enough. An account without a
@@ -443,17 +445,22 @@ records wakes it. Signing in does not, and neither does the button, or nobody wh
 
 **When it is lit.** With `screen = short`, which it is if nothing is said, for 20 seconds each time:
 
-- at the start, unless the board started again by itself since something was wrong;
-- when the state changes, when something goes wrong and when that is over;
+- at the start, unless the board started again by itself since something was wrong. After
+  [the setup](#the-setup-with-a-phone) it stays lit until the board is in a network or says why not;
+- when the state changes, when something goes wrong and when that is over. If the server cannot start, the
+  board starts again after 20 seconds, and from then on after 10. So the message comes back for 10
+  seconds each time, and a press of the button shows it at once;
 - when somebody posts. Likes, follows and the rest do not light it;
 - when the button is pressed. It is the one that is marked BOOT. Do not hold it while plugging the
   board in: that is for [writing the firmware](#trying-it-on-a-board).
 
 **The board's address** is there when the button is pressed while the screen is lit, with the name
 of the network that it is in. So in the dark press twice, and with `screen = on` once. Another
-press goes back, and so do 20 seconds.
+press goes back, and so do 20 seconds. If another network is there that did not take its password,
+it says that as well: `wrong password for Home?`.
 
-**To hold the button** for five seconds opens [the setup for Wi-Fi](#the-setup-with-a-phone).
+**To hold the button** for five seconds opens [the setup for Wi-Fi](#the-setup-with-a-phone). Without
+a card that can be read there is none.
 
 The picture is upright with the plug to its left, as in a port on a computer's right side. In a port on
 the left side it is upside down, and `turned = yes` turns it round. What goes wrong before the settings
@@ -518,20 +525,20 @@ With the store and the server, as built for the T-Dongle (run):
 
 | | |
 | --- | --- |
-| program in flash | 4,183,760 bytes, 50% of the 8,323,072 there is room for |
+| program in flash | 4,210,128 bytes, 51% of the 8,323,072 there is room for |
 
 | free, in bytes | on the chip | largest piece of it | outside |
 | --- | --- | --- | --- |
-| at the start | 221,603 | 126,976 | 6,950,036 |
-| with Wi-Fi connected | 138,639 | 63,488 | 6,837,364 |
-| with the store open | 129,359 | 63,488 | 6,672,028 |
+| at the start | 221,583 | 126,976 | 6,950,036 |
+| with Wi-Fi connected | 138,607 | 63,488 | 6,837,332 |
+| with the store open | 129,307 | 63,488 | 6,671,972 |
 
 | the least that was ever free, in bytes | on the chip | outside |
 | --- | --- | --- |
 | the store's trial, without Wi-Fi and without the screen | 144,384 | 4,423,068 |
-| reading, one request at a time | 52,964 | 5,502,776 |
-| reading, 10 connections and 2 firehose readers | 50,144 | 4,111,852 |
-| reading, after 400 connections in quick succession | 50,144 | 3,088,600 |
+| reading, one request at a time | 52,984 | 5,502,776 |
+| reading, 10 connections and 2 firehose readers | 50,192 | 4,124,828 |
+| reading, after 400 connections in quick succession | 50,192 | 3,084,444 |
 | writing with an app password | 45,224 | 5,039,684 |
 | after an app has signed in with OAuth, with TLS to its back end | 45,224 | 4,712,372 |
 | posts, timelines, exports and pages from seven connections at once | 38,668 | 3,870,044 |
@@ -542,14 +549,14 @@ from. The outside RAM of the third row is mostly stacks waiting to be given back
 
 The screen has its part in that. It takes about 4 KB on the chip all the time, of which 2.5 are the
 strip that goes to the display, and 49 KB outside for two threads. While it looks at the store it
-takes more: the least that was free on the chip after one post was 46,840 bytes with `screen = on`,
-and 57,736 with the screen and the LED off, when none of it is started (run). It makes the program
-about 25 KB larger. That more than one Wi-Fi network can be known makes it 14 KB larger, and takes
+takes more: the least that was free on the chip after one post was 46,920 bytes with `screen = on`,
+and 57,152 with the screen and the LED off, when none of it is started (run). It makes the program
+about 25 KB larger. That more than one Wi-Fi network can be known makes it 33 KB larger, and takes
 about half a kilobyte on the chip.
 
-[The setup with a phone](#the-setup-with-a-phone) makes the program 36 KB larger, and takes next to
-nothing while the board serves, since it is a start by itself. With it open at least 72,188 bytes were free on
-the chip, and 66,716 after twelve requests at once beside three connections that said nothing (run).
+[The setup with a phone](#the-setup-with-a-phone) makes the program 43 KB larger, and takes next to
+nothing while the board serves, since it is a start by itself. With it open at least 65,352 bytes were free on
+the chip, and 59,964 after twelve requests at once beside three connections that said nothing (run).
 
 A real radio in a busy place may take more of the chip's memory than the emulator's does.
 Wi-Fi's code is left in the flash for that reason, which gave back 12 KB. That power can be
@@ -710,18 +717,52 @@ or a name of more than 32 bytes. The log says which setting is wrong and never w
 `card.py set` says it before the card is back in the board.
 
 **Which one it joins.** The board looks at what is there, on 2.4 and 5 GHz, for about 5 seconds.
-Then it tries the ones that it knows and has seen, in the order of their numbers, and after those
-the others, since a name can be hidden. Of several access points with one name it takes the
-strongest. Each network has 20 seconds, in which it is tried more than once, and less if it refuses
-the password twice. So one with an old password or a dead router does not keep the board from the
-next. A start with a single network takes about 5 seconds longer for that look: in the emulator
-it was 6.2 seconds from the radio's start to an address, and 1.1 before (run).
+Then it tries the ones that it knows and has seen, in the order of their numbers. If several access
+points have the name, it asks the strongest first and then each of the others: a neighbour's router
+or an old repeater can have the same name and another password. Those that are open, or have less
+than WPA2, or ask for a user's name as well, are left out. The strongest has 20 seconds to let the
+board in and give it an address, or 30 if the board knows no other network, and each of the others 12.
+If there is only one, it is asked twice. So one with an old password or a dead router does not keep the
+board from the next, and the password is only called wrong if all with that name refused it.
 
-**When one is lost.** That one is tried by itself for half a minute, and then all of them, over and
-over, with 10 seconds in between. The chip does not start again. A network that works is never left
-for one with a lower number: to have the board go back to that, unplug it and plug it in. It only
-knows a network as lost if the access point is gone, cuts it off, or has given no address again
-when the old one had run out. If Wi-Fi is there and the internet behind it is not, the board stays.
+It remembers where it was in the file `wifi.last` on the card: the network's name, which access point it was,
+on which channel, and how strong. If that was the first network of the list, the next start goes
+there without a look. If that fails within 5 seconds it looks. It looks as well if the access point was
+much weaker the last time, by 15 dB or more. In the emulator it was 6.2 seconds from the radio's start
+to an address at the first start with a card, and 1.1 at the second (run).
+
+**A network that hides its name** is asked for by name, which takes 11.5 seconds in the emulator. The
+board only does that if it sees an access point that does not say its name, and for one network each time
+round. Everybody near can read the names that it asks for, as with a phone that knows a hidden network. By
+ESP-IDF's documentation a hidden one may not be found on channels 12 to 14, or on the
+channels of 5 GHz where radar comes first (read). One that says its name is found on all of them.
+
+**When one is lost.** The access point that the board was at is asked first, then that network by
+itself for half a minute, and then all of them, over and over, with 10 seconds in between. Such a round
+takes 5 seconds if none is there, and some 12 more if one hides its name. The chip does not start
+again. The board only knows a network as lost if the access point is gone, cuts it off, or has
+given no address again when the old one had run out.
+
+A network that was lost three times in ten minutes counts as one that comes and goes. The board then
+looks for the other ones that it knows, and joins the first that is there and lets it in. If none
+does, it goes back. For ten minutes it does not look again for that reason, and if everything is
+lost in that time, the one that came and went is tried after the others.
+
+Apart from that a network that works is never left for one with a lower number: to have the board go
+back to that, unplug it and plug it in. If Wi-Fi is there and the internet behind it is not, the board
+stays. At a start that means that it does not serve: it waits for the time server, whichever
+other networks there are. `wifi::no_use` in [`wifi.rs`](../firmware/esp32-c5/app/src/wifi.rs) is there
+for a part of the program that finds out that a network is of no use: the board then does the same as with
+one that comes and goes. Nothing calls it yet but a trial.
+
+**Who can draw the board away.** Whoever knows the password of any network on the list can open one with
+that name and password near the board, and disturb the one that it is in. After some 40
+seconds the board is in theirs, and stays for as long as that is there. What they get is what anybody
+in your own network has, [the plain HTTP](#who-can-see-what), and they can answer the board's questions
+for names and the time. So put only networks on the list whose password is private, and no café's. If
+a router only does WPA3, the board does not remember that, and would take WPA2 under the same name:
+whoever offers that can record how the board says that it knows the password, and try to guess it from
+there. A long password that nobody would guess is safe from that.
 
 Every open connection ends with the network, even if the same one is back a moment later: ESP-IDF
 takes the address away at once, and its network stack gives up whatever used it (read). The board
@@ -740,13 +781,19 @@ networks help if each of them leads to that machine, such as two access points o
 it moves with the board, such as a small router that goes along.
 
 **What was tried.** The emulator has one access point, with one name. `trials.py wifi` has the
-board know it as the last of two, and twice with the wrong password first; has it know none that
-lets it in, and then the screen and the log say so and no password is in the log; and drops it for
-10 seconds and for a minute while somebody posts and reads the firehose. Every post that was
-answered before and after was in the store, the same chip went on, and had its twelve places for
-connections free again (run). That a board goes from one network to another, with another address,
-is put together from that and from reading ESP-IDF. So is that it takes the strongest access point.
-For both it takes two access points and a board, and nobody has tried it.
+board know it as the last of two, and twice with the wrong password first, each time at two starts with the
+same card; has it know none that lets it in, and then the screen and the log say so and no
+password is in the log; and drops it for 10 seconds and for a minute while somebody posts and reads the
+firehose. Every post that was answered before and after was in the store, the same chip went on, and
+had its twelve places for connections free again. It also has a thread say every 25 seconds that the
+network is of no use: the board looked for the other one that it knew once, was back 7 seconds later,
+and did not look again in that minute and a half (run).
+
+What it does with several access points, with hidden names, with networks that come and go, and how long each
+of these takes, is only tested on a computer, against a model of the radio that has the emulator's
+times ([`which.rs`](../firmware/esp32-c5/app/src/which.rs)). That a board goes from one network to
+another, with another address, is put together from that and from reading ESP-IDF. For that it takes
+two access points and a board, and nobody has tried it.
 
 ### the setup with a phone
 
@@ -756,23 +803,28 @@ The T-Dongle can be told its networks with a phone as well, with the card left w
    Wi-Fi setup`. Let go. If you do so sooner, it was a short press and nothing else happens.
 2. The board starts again, looks at what networks there are, and then has one of its own, called
    `Solar`. The screen shows a code for it, with the password beside. Point the phone's camera at the
-   code, or choose `Solar` in the phone's list and type the password.
-3. Once the phone is in, the screen shows a code for the page, `http://192.168.4.1`. Many phones ask
-   whether to stay in a network without internet: stay. Some may show the page by themselves, as in a
-   hotel.
-4. The page lists the networks that the board knows, and has buttons to change their order and to remove
-   one. Below are those that it has seen, and a place for another name. To give one a new password, add it
-   again. Each change is on the card at once.
-5. Press `Start the board`. The screen says which network it joins. If it says
-   `no Wi-Fi: wrong password?`, hold the button again.
+   code, or choose `Solar` in the phone's list and type the password. Both are always needed: a `Solar`
+   that asks for no password is not the board's.
+3. Once the phone is in, the screen shows a code for the page, and its address, such as
+   `http://10.77.5.1`. Many phones ask whether to stay in a network without internet: stay. Some may
+   show the page by themselves, as in a hotel.
+4. Choose a network from those that the board saw, or type its name as the router has it, and give its
+   password. To give one a new password, add it again. Below are the networks that the board knows, with
+   buttons to change their order and to remove one. Each change is on the card at once. If the card does not
+   say `hostname` the page asks for that as well.
+5. Press `Start the board`. What is typed and not yet added is added then. The screen says which
+   network it joins, and stays lit until it is in one. That can take a minute. If it says
+   `no Wi-Fi: wrong password?`, hold the button again. The password of `Solar` is a new one then. If the
+   phone says that it is wrong, it still has the last one: have it forget `Solar`.
 
-The setup is over after ten minutes, or when the button is pressed, and the board starts as usual.
-Until then it is no server: the store is not opened, and who asks for it from outside gets no answer.
+If something is refused, the page says why, and what was typed is still there. The setup is over ten
+minutes after the page was last used, after an hour in any case, and when the button is pressed; the
+board then starts with what is on the card. Until then it is no server: the store is not
+opened, and who asks for it from outside gets no answer.
 
-It opens by itself if the card has no `solarpds.txt`, or none of the networks there can be used. Once
-that is over it stays shut until the power was gone, and the screen says
-`no Wi-Fi is set: hold the button`. The page asks for networks and for nothing else: if the card does
-not say `hostname` either, the board says so after that, and it takes a computer.
+It opens by itself if the card has no `solarpds.txt`, or none of the networks there can be used. If
+that ends without one, it stays shut until the power was gone, and the screen says
+`no Wi-Fi is set: hold the button`.
 
 **Who can get in.** Whoever can see the screen while it is open. That a network is away never opens it,
 or anybody who can disturb the radio could have it opened. The password is another one each time: nine
@@ -780,13 +832,18 @@ signs out of 32, which makes one of about 35 million million. It is on the scree
 Without a screen, on the XIAO or with `screen = off`, the setup stays shut, and the networks go into the
 file as [above](#more-than-one-network).
 
-What you type is encrypted by that password and by nothing else, since the page is plain HTTP. Somebody
-near who records what is in the air while you do it can read it if they saw the screen, or if they work
-the password out afterwards, which would take one graphics card some months (estimated). The text file
-has neither risk.
+What you type is encrypted by the radio and by nothing else, since the page is plain HTTP. The board's
+network takes WPA3 and WPA2. With WPA3 a recording of the air is of no use afterwards, even to somebody
+who knows the password. With a phone that only does WPA2, somebody near who records it can read what
+you typed if they saw the screen, or if they work the password out afterwards. At 2.5 million tries a
+second, which is about one fast graphics card, all there are would take 163 days, and half of that on average
+(estimated). The text file has neither risk.
 
 The page has the names of the networks and never their passwords. Its buttons send along a number that
-only the page knows, so another site that the phone has open cannot press them.
+only the page knows, so another site that the phone has open cannot press them. The board has another
+address at each setup, so no page comes up in its place that the phone has kept from
+somebody else's network. Names with signs in them that cannot be seen are left out of the list, since
+one could look just like yours; they can still be typed.
 
 **What it does to the file.** Comments, all other settings and the way that lines end stay. The networks
 are numbered from the first on, and lines of a network that could not be used are taken out. A name or password
@@ -794,7 +851,8 @@ that would not fit on a line by itself is refused, and the whole text is read ag
 read it before it is written. The new file is written beside the old one, as `solarpds.txt.new`, and
 then takes its name. If the power goes, the old one is there or the new one; the other can be left
 beside it until the next change, with passwords in it like the first. If the file is not written in
-UTF-8, or has a line without a `=`, the page says so and changes nothing.
+UTF-8, or has a line without a `=`, the page says so and changes nothing. A `hostname` that the file
+had before the setup is never changed: [that takes more](#living-without-a-command-line).
 
 **Why a code of its own.** The server's pages draw codes of 41 squares a side, which would get one
 pixel each here. This one has 25, with three pixels each, and holds 32 letters: a name of five and a
@@ -803,12 +861,16 @@ password of nine are the longest that fit ([`code.rs`](../firmware/esp32-c5/app/
 **What was tried.** In the emulator, which joins the board's network with the right password or a wrong
 one (run): `trials.py setup` holds the button while it serves, gets through the page, and has the board
 join what was put there and serve, with every post before and after in the store. It opens and shuts by
-itself, with 25 seconds in place of ten minutes, and by the button, and stays shut without a screen.
+itself, with 25 seconds in place of ten minutes and later if the page is used, and by the button, and
+stays shut without a screen. With a card that says neither a network nor `hostname`, and a mistake in
+the password, the screen was lit for the 48 seconds until it said so, and after another setup the board
+served. The emulator joins with WPA2, and the board's network takes that beside WPA3. If the button is
+pressed again while the board ends what it was writing, it waits until that is up before it starts.
 What phones ask for to find out whether there is internet leads to the page. The passwords are not in the
 log. The writing of the file was cut off 102 times, after the first sector, the second and so on, with
 three kinds of damage to the last one: the old file was there or the new one, whole. Chromium, set up as
-a phone would be, came from the address that Apple's phones ask for to the page, and all its buttons did
-what they say. The answers to questions about names, which lead a phone there, are only tested
+a phone would be and with scripts off, came from the address that Apple's phones ask for to the page, and
+all its buttons did what they say, in its light look and its dark one. The answers to questions about names, which lead a phone there, are only tested
 on a computer, since the emulator does not pass such questions on.
 
 Nobody has tried it with a phone. In pictures worked out on a computer, blurred and turned a little, two
@@ -1040,9 +1102,11 @@ Not seen on a board yet: the LED, the button, the current that it draws, `turned
   bears the chip's sleep.
 - Whether the LED's pins are right.
 - Whether a phone reads the code of the setup off the screen, stays in a network without internet, and
-  shows the page by itself.
-- Whether it goes from one Wi-Fi network to another, takes the strongest access point of one, and how long
-  it takes to see that one is gone.
+  shows the page by itself. Whether phones with WPA3 and those without both get into the board's network:
+  the emulator joins it with WPA2 and cannot try WPA3.
+- Whether it goes from one Wi-Fi network to another, takes the strongest access point of one and the
+  next if that refuses, finds a network that hides its name, and how long it takes to see that one is gone.
+- How long a start takes that goes where the board was at last, without a look.
 - Whether the card and the display bear each other on the same wires when both are busy, and whether the button wakes the
   chip from its sleep.
 - Whether the chip keeps time between two answers of the time server. If it does not, sign-in codes
