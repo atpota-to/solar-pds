@@ -29,7 +29,6 @@ AUTHORITY = os.path.join(run.ROOT, "crates", "fetch", "tests", "tls", "authority
 ADDRESS = "1.2.3.4"  # as in `world.py`
 TUNNEL = "tunnel.example.com"
 PUBLIC = "pds.example.com"
-BACK = "back.example.com"
 KEY = "the-key-of-a-tunnel-that-is-a-test-1"
 
 CONFIG = """using Workerd = import "/workerd/workerd.capnp";
@@ -112,7 +111,6 @@ class Link:
         self.delay = 0        # how long all of it is on its way, in seconds
         self.passed = 0       # bytes that went through, both ways
         self.refuses = False  # new connections of boards end at once
-        self.back = 0         # how many asked for a name that leads to the board, and is not its own
         server = socket.create_server((ADDRESS, 443), backlog=128)
         threading.Thread(target=self.serve, args=(server,), daemon=True).start()
 
@@ -131,7 +129,6 @@ class Link:
                 first += more
             name = name_asked(first)
             is_board = name.startswith("tunnel")
-            self.back += name == BACK
             if is_board and self.refuses:
                 return client.close()
             port = self.ports.get(name, self.world)

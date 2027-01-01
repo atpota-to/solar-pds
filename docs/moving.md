@@ -317,6 +317,16 @@ and `goat blob upload` there.
 
 ## my board died
 
+**If you have `account-keys.txt`** from [a board that made its own
+account](esp32-c5.md#a-first-account), you have a recovery key, which is the second row
+below. `recover` takes that file as it is: write `--key account-keys.txt` where it says
+`recovery.key`. The `<did>` is in the file, behind `DID:`. Your posts come back only from a
+file of the repo, such as the one that the server's page `/account` lets you download while
+it is there. Without one, write `--empty-repo`. If the card still works, `card.py take` has
+the store off it with all that is in it, and no recovery key is needed. If the board is
+well and somebody else has changed your DID, go to [having an account
+back](#having-an-account-back): that has to be within 72 hours.
+
 What can be done goes by what you have.
 
 | you have | then |
@@ -453,6 +463,9 @@ store.db <did> revoke <name>` for every one that there is, your own too, and `so
 sessions store.db <did> revoke-all`.
 
 ### another recovery key
+
+On a board the store is on the card: `card.py take` brings it to the computer for this, and `put` takes it
+back.
 
 ```sh
 solarpds plc key new.key

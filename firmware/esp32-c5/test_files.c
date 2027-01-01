@@ -739,8 +739,6 @@ static void rename_one(int from, int to)
         model->loose[from] = true;
         if (has(from, file) && has(to, had)) {
             model->loose[from] = false; // nothing has changed
-        } else if (has(from, file) && had == NONE && is_empty(to)) {
-            model->file[to] = new_file();
         } else if (has(from, NONE) && has(to, file)) {
             model->file[to] = file;
             model->file[from] = NONE;
@@ -1126,10 +1124,11 @@ static void look(void)
         }
     }
     if (renames) {
-        bool made = model->had == NONE && is_empty(to);
-        if (can_have(from, file, &one) && (made || can_have(to, model->had, &other))) {
+        // A name that was not there has the file or is not there. An empty one would be taken for
+        // the file by whoever only looks whether there is one.
+        if (can_have(from, file, &one) && can_have(to, model->had, &other)) {
             settle(from, one);
-            settle(to, made ? new_file() : other);
+            settle(to, other);
         } else if ((is_empty(from) || has(from, NONE)) && still_has(to, file)) {
             settle(to, file);
             settle(from, is_empty(from) ? new_file() : NONE);

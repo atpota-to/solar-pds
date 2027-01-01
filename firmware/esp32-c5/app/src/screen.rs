@@ -24,6 +24,7 @@ static SAID: Mutex<Said> = Mutex::new(Said {
     trouble: None,
     step: "starting",
     serves: None,
+    first: None,
 });
 
 /// Whether there is somebody to tell.
@@ -49,9 +50,33 @@ pub fn way(way: Way) {
     say(|said| said.way = way);
 }
 
+/// What was last said of the tunnel.
+pub fn way_is() -> Way {
+    SAID.lock().map(|said| said.way).unwrap_or_default()
+}
+
 /// Something is wrong.
 pub fn trouble(what: &str) {
     say(|said| said.trouble = Some(what.to_owned()));
+}
+
+/// What there is to say of the account that the board makes by itself: under `name`, if there is
+/// one. `mood` is how the sun looks.
+pub fn first(mood: Mood, name: &str, words: &str) {
+    say(|said| {
+        said.trouble = None;
+        said.first = Some(Look {
+            mood,
+            name: name.to_owned(),
+            words: words.to_owned(),
+            battery: None,
+        });
+    });
+}
+
+/// There is nothing to say of that.
+pub fn no_first() {
+    say(|said| (said.trouble, said.first) = (None, None));
 }
 
 /// The program ends with this error. If it was said what is wrong, that is shorter.

@@ -275,7 +275,17 @@ impl Reach {
 /// The addresses the system gives for a name.
 fn system_lookup(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     let found = (host, port).to_socket_addrs();
-    found.map(Iterator::collect).map_err(or_no_address)
+    let found = found.map(Iterator::collect).map_err(or_no_address);
+    // There the library has no words for why.
+    #[cfg(target_os = "espidf")]
+    let found = found.map_err(|e| {
+        if dns::has_no_address(host) {
+            io::Error::new(io::ErrorKind::NotFound, "the name has no address")
+        } else {
+            e
+        }
+    });
+    found
 }
 
 /// A failed lookup, of the kind `NotFound` if it is that the name has no address. The

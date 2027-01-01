@@ -45,10 +45,12 @@ bool solarpds_volume_owes(void);
 // What FatFs does to its folders from the first of these to the second is one change: after a
 // cut either all of it is there or nothing. It is for a few sectors, and for whoever has locked
 // out all others. In place of the second, or after it if it fails, the third has all of it
-// forgotten, and says whether it was too much for one change.
+// forgotten, and says whether it was too much for one change. That takes a journal, and the last
+// says whether the card has one: without it, what was written of a change stays.
 esp_err_t solarpds_volume_hold(void);
 esp_err_t solarpds_volume_release(void);
 bool solarpds_volume_undo(void);
+bool solarpds_volume_undoes(void);
 esp_err_t solarpds_files_start(const char *at);
 // Waits until whoever has the card is done with it, and lets nobody have it again.
 void solarpds_files_end(void);
@@ -102,7 +104,8 @@ void solarpds_wifi_leave(void);
 // The board's address. Whether it has one.
 bool solarpds_wifi_address(uint8_t ip[4]);
 // Has the radio stay awake between two packets, or sleep as it does by itself. Asleep it hears of
-// what comes only with the access point's next sign, which is a tenth of a second and more.
+// what comes only with the access point's next sign, which is a tenth of a second and more. And
+// Espressif promises true random numbers only while it is awake.
 void solarpds_wifi_awake(bool yes);
 // Opens an access point of the board's own, at this address, in place of being in a network. For
 // good, until the chip starts again.

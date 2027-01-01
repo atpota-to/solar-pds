@@ -68,6 +68,14 @@ pub enum Way {
     Shut { why: &'static str, lasts: bool },
 }
 
+/// Before it was tried for the first time.
+pub const DIALLING: Way = Way::Shut {
+    why: DIALS,
+    lasts: false,
+};
+
+const DIALS: &str = "dialling";
+
 /// What the tunnel needs of a board.
 pub trait Ground {
     /// The network that it is in: another number each time one was joined. Nothing if it is in none.
@@ -191,7 +199,8 @@ pub fn for_ever(far: &Far, ground: &impl Ground) -> Result<(), String> {
             Err(over) => over,
         };
         let wait = waits.after(&over, opened.map(|opened| opened.elapsed()), random());
-        ground.way(waits.way());
+        let mut said = waits.way();
+        ground.way(said);
         println!("the tunnel: {over}. Again in {:.1} s", wait.as_secs_f32());
         ground.out_of_reach(network, waits.reached.elapsed());
         let until = Instant::now() + wait;
@@ -203,6 +212,11 @@ pub fn for_ever(far: &Far, ground: &impl Ground) -> Result<(), String> {
                 break;
             }
             std::thread::sleep(left.min(Duration::from_secs(1)));
+            // It may have been long enough by now to be worth saying.
+            if waits.way() != said {
+                said = waits.way();
+                ground.way(said);
+            }
         }
     }
 }
@@ -240,7 +254,7 @@ impl Waits {
     /// How it is while there is none.
     fn way(&self) -> Way {
         Way::Shut {
-            why: self.why.unwrap_or("dialling"),
+            why: self.why.unwrap_or(DIALS),
             lasts: self.lasts || self.shut.elapsed() >= MINUTE,
         }
     }

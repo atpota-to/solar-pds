@@ -3,6 +3,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::net::Ipv4Addr;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 /// Free heap, in bytes.
@@ -392,10 +393,30 @@ pub fn wifi_leave() {
     unsafe { solarpds_wifi_leave() }
 }
 
-/// Has the radio stay awake between two packets, or sleep as it does by itself.
-pub fn wifi_awake(yes: bool) {
-    // SAFETY: it takes a `bool` and keeps nothing. The radio was started before this is called.
-    unsafe { solarpds_wifi_awake(yes) }
+/// Who can need the radio to stay awake.
+#[derive(Clone, Copy)]
+pub enum For {
+    Keys = 1,
+    Tunnel = 2,
+}
+
+/// Has the radio stay awake between two packets for as long as anybody needs that. Otherwise it
+/// sleeps as it does by itself.
+pub fn wifi_awake(whom: For, yes: bool) {
+    static WANTED: Mutex<u8> = Mutex::new(0);
+    // It is held until the radio was told, so that the last who says something is the last heard.
+    let mut wanted = WANTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let before = *wanted != 0;
+    if yes {
+        *wanted |= whom as u8;
+    } else {
+        *wanted &= !(whom as u8);
+    }
+    let now = *wanted != 0;
+    if now != before {
+        // SAFETY: it takes a `bool` and keeps nothing. The radio was started before this is called.
+        unsafe { solarpds_wifi_awake(now) }
+    }
 }
 
 /// Sets the clock by what somebody says who is no time server, as long as none has answered.

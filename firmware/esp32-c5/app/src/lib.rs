@@ -5,6 +5,7 @@ mod board;
 mod code;
 mod face;
 mod files;
+mod first;
 mod frames;
 mod poll;
 mod portal;
@@ -48,6 +49,9 @@ fn main(wrong: Option<&str>) {
 
 fn run() -> Result<(), String> {
     let path = format!("{CARD}/solarpds.txt");
+    if let Err(error) = rewrite::tidy(&path) {
+        println!("{path}.new: {error}"); // the board can do without that
+    }
     let settings = Settings::read(&path);
     let is_missing = settings.is_err() && std::fs::exists(&path).is_ok_and(|is_there| !is_there);
     if portal::is_wanted(&settings, is_missing) {
@@ -108,6 +112,7 @@ fn run() -> Result<(), String> {
                 board::refuse(seconds);
             }
             unread(&settings)?;
+            cut(&settings, "cut_from_start")?;
             serve::for_ever(&settings)
         }
         job => Err(format!("there is no job `{job}`")),

@@ -16,6 +16,9 @@ mod code;
 mod face;
 #[path = "../src/files.rs"]
 mod files;
+#[cfg(test)]
+#[path = "../src/first.rs"]
+mod first;
 #[path = "../src/frames.rs"]
 mod frames;
 #[path = "../src/poll.rs"]

@@ -10,7 +10,8 @@
 > reached it over the internet. All else is from Espressif's emulator, which says whether
 > the code is right and nothing about power, real speed or what a real card does. There it serves an account: it learns the time, answers over
 > Wi-Fi, takes posts and images, lets an app sign in with OAuth, asks other servers over
-> TLS, and is asked by a relay. The store comes to the same CIDs and commits as on x86-64,
+> TLS, and is asked by a relay. It also makes [a first account by
+> itself](#a-first-account), which no board has done yet. The store comes to the same CIDs and commits as on x86-64,
 > and has come through every stop in the middle of a write that was tried. What to do with
 > a real board is under [trying it on a board](#trying-it-on-a-board).
 
@@ -35,9 +36,9 @@ Each finding below is marked with how it is known:
 ```
 firmware/esp32-c5/run.py            # sets up, builds and boots
 firmware/esp32-c5/trials.py         # the card's file system, the store on it, what kills do to
-                                    # both, the server, a wrong clock, a damaged store, card.py,
-                                    # more than one Wi-Fi network, the setup with a phone, and
-                                    # a tunnel of its own
+                                    # both, the server, a wrong clock, a damaged store, a first
+                                    # account, card.py, more than one Wi-Fi network, the setup
+                                    # with a phone, and a tunnel of its own
 firmware/esp32-c5/card.py           # moves a store to a card and back
 firmware/esp32-c5/on_a_board.py     # tries a real board
 ```
@@ -53,7 +54,7 @@ nobody.
 The folder is a workspace of its own. Nothing in the root workspace depends on it, and the
 usual build and tests do not see it. CI does not build it.
 
-`trials.py` builds a second firmware for `live`, `clock` and `tunnel`, in `build/tests-only`, which also trusts the
+For `live`, `clock`, `first` and `tunnel` `trials.py` builds a second firmware, in `build/tests-only`, which also trusts the
 certificate authority of the repository's tests. Its key is in the repository for all to
 use, so that one must never go on a board. `build/firmware.bin` does not have it.
 
@@ -159,6 +160,11 @@ If the power goes meanwhile the next start finishes the change, or finds it inco
 leaves everything as it was. A sector that cannot be read after a cut is written first. If the
 card fails meanwhile, the change is finished before anything else is written, and one that
 failed before it was whole is taken back. A computer sees an ordinary FAT32 card.
+
+A rename makes the new name and gives it the file in one such change. Until now a new name was there as an
+empty file first, and a cut between the two left it so: in the test on a computer 25 of 32 cards had that
+once it was looked for, and none of 1,200 since (run). What a cut can still leave is an empty file under the
+old name.
 
 - It needs FAT32 with at least 32 reserved sectors, which is what formatting programs make.
   Without them it says so in the log and goes on without a journal.
@@ -290,12 +296,12 @@ board starts again every ten seconds and serves nobody.
 | the card fails now and then, and the firmware goes on | 100 | 590 | 0 | 0 |
 
 `trials.py rename` goes through the operations that change a folder (renaming, deleting,
-shortening) and stops each after its first sector, its second, and so on to its end: 288
+shortening) and stops each after its first sector, its second, and so on to its end: 252
 stops, a third of them with the last sector as it was, a third with noise in it and a third with a
 part of it written. A name always had what it had before or what it was to have. Where a stop of
 the first kind left a whole change in the journal, a computer also wrote a file to a copy of the card
-before the next start, and the file was there afterwards. Of these 48 changes the board
-gave up 45.
+before the next start, and the file was there afterwards. Of these 42 changes the board
+gave up 40.
 
 `trials.py posts` does the same to the running server while somebody posts over Wi-Fi. In
 50 cuts, a third of each kind, every one of the 540 posts and images that had been
@@ -312,18 +318,16 @@ written and synced, `fsck.fat` has to find nothing that does harm, and no file m
 the card that is free or another's. A card that takes no
 writes has to start as well, with every file to be read, and one that begins to refuse them while
 files are open has to go on giving all that was written, even if a file that takes most of the card
-is being emptied just then. In the last full run 400 cards, each started up to 20
-times, went through 4,982 cuts, and in a longer one with the same code 2,800 cards went through
-35,413. Nothing was wrong in either.
+is being emptied just then. Since a rename became one change, 1,200 cards, each started up to 20
+times, went through 15,008 cuts, and nothing was wrong.
 
 [`test_sqlite.c`](../firmware/esp32-c5/test_sqlite.c) puts SQLite on top of that, built with the
 chip's options. It writes, deletes and reads back posts under the same failures and cuts. Every
 post that was told to be written has to be there after the next start, and SQLite's longer check
 has to find nothing. After a cut the sector that was being written is sometimes one that cannot be
 read. The test also makes each sector of a store with seven posts unreadable in turn, without a
-cut. The store then has to stay shut, or to have all of the posts but the last. In the last full run
-1,200 cards went through 6,864 cuts, and in a longer one 2,400 cards took 1.4 million posts and went
-through 14,268. No answered post was missing and no store was damaged.
+cut. The store then has to stay shut, or to have all of the posts but the last. On the same files
+3,600 cards went through 20,523 cuts. No answered post was missing and no store was damaged.
 
 The first version of the journal failed the first of these tests within seconds, and so did the
 second once the test had been made harder. A third passed it and still lost posts that had been
@@ -425,7 +429,7 @@ and how full the battery is:
 | yawns | `winding down` |
 | eyes closed, `z z` | `asleep` |
 | grins, with sparks | `posted!`, with the handle of whoever has posted |
-| worried | what is wrong: `no card`, `the card cannot be read`, what is wrong with the settings, `no Wi-Fi`, `no Wi-Fi is set: hold the button`, `the clock is not known`, `no store on the card`, `the store cannot be read`, `no writes:` and why, or what is wrong with [the tunnel](#a-tunnel-of-its-own) |
+| worried | what is wrong: `no card`, `the card cannot be read`, what is wrong with the settings, `no Wi-Fi`, `no Wi-Fi is set: hold the button`, `the clock is not known`, `no store on the card` and what was found in its place, `the store cannot be read`, `no writes:` and why, what is in the way of [a first account](#a-first-account), or what is wrong with [the tunnel](#a-tunnel-of-its-own) |
 
 Each network that it tries is named, with `joining Wi-Fi` under it. If one is there and does not let
 the board in, and no other does, the worried sun says `no Wi-Fi: wrong password?`. `no Wi-Fi` also
@@ -542,6 +546,7 @@ With the store and the server, as built for the T-Dongle (run):
 | reading, one request at a time | 52,984 | 5,502,776 |
 | reading, 10 connections and 2 firehose readers | 50,192 | 4,124,828 |
 | reading, after 400 connections in quick succession | 50,192 | 3,084,444 |
+| making [a first account](#a-first-account), with TLS to its own name and to the directory | 42,460 | 4,885,856 |
 | writing with an app password | 45,224 | 5,039,684 |
 | after an app has signed in with OAuth, with TLS to its back end | 45,224 | 4,712,372 |
 | posts, timelines, exports and pages from seven connections at once | 38,668 | 3,870,044 |
@@ -574,6 +579,9 @@ The board has no command line, and its button only lights the screen and opens t
 is done on a computer, with the card in it, and everyday things are done on the server's own
 pages. The computer needs `solarpds` from this repository, and Python.
 
+A new account needs none of that: the board can [make its first one itself](#a-first-account).
+For an account that is there already, or for more than one:
+
 ```sh
 solarpds create-account store.db …       # or move-in, as in moving.md
 firmware/esp32-c5/card.py put store.db /media/you/CARD
@@ -587,7 +595,7 @@ writes `solarpds.txt`. `take` brings the store back for the next command, and `c
 while it stays on the card. All of that has been done in turn with the emulator, on Linux (run):
 written on the chip, copied, taken home, written at home, given a new password, put back with
 settings that `set` wrote, and written on the chip again.
-[`test_card.py`](../firmware/esp32-c5/test_card.py) has 31 tests of what can go wrong on the way (run).
+[`test_card.py`](../firmware/esp32-c5/test_card.py) has 35 tests of what can go wrong on the way (run).
 No real card has been mounted for any of it.
 
 **Before you unplug the board to take the card out**, see that nobody is writing, and that the log or
@@ -638,7 +646,8 @@ places, so do not use that card any more.
 | see who is signed in, sign an app out, make and revoke app passwords, download the posts | in a browser, at the server's `/account` |
 | a new password, another handle, the birth date, sign-in codes, the account off and on | in a browser, at [`/account/settings`](oauth.md#settings). |
 | see the machine, its memory and everybody's last write | in a browser, at `/box`, for the owner of the box: the first account in the store, or the one that `solarpds owner` names |
-| make an account, bring one here, delete one, the first password or one for whoever lost theirs, another key, `renew` | with the card in a computer |
+| make the first account | [by the board itself](#a-first-account), or with the card in a computer |
+| make another, bring one here, delete one, the first password of those or one for whoever lost theirs, another key, `renew` | with the card in a computer |
 | move an account to another server that fetches it by itself | not tried; with the card in a computer and `solarpds serve` there it is as in [moving.md](moving.md) |
 | receive an account from another Solar PDS with `move-out` | the same |
 | another Wi-Fi network, or [one more](#more-than-one-network) | [a phone](#the-setup-with-a-phone); or `card.py set` or any text editor, with the card in a computer |
@@ -664,6 +673,7 @@ this has been tried with a card.
 | `ssid2`, `password2` to `ssid5`, `password5` | [more of them](#more-than-one-network), for when those before are not there |
 | `hostname` | the server's public name, without `https://` |
 | `tunnel_key`, `tunnel`, `home` | [a tunnel of its own](#a-tunnel-of-its-own) for that name; none if there is no `tunnel_key` |
+| `new_account` | the handle of the account that the board makes [by itself](#a-first-account), if the card never had a store. The board takes the line out once that is done |
 | `relays` | relays that are asked to read it, with spaces between; nobody is asked if it is not there |
 | `services` | other services that apps may be passed on to, as `did#service=https://…` |
 | `time_server` | `pool.ntp.org` if it is not there |
@@ -855,7 +865,8 @@ are numbered from the first on, and lines of a network that could not be used ar
 that would not fit on a line by itself is refused, and the whole text is read again as the board would
 read it before it is written. The new file is written beside the old one, as `solarpds.txt.new`, and
 then takes its name. If the power goes, the old one is there or the new one; the other can be left
-beside it until the next change, with passwords in it like the first. If the file is not written in
+beside it, with passwords in it like the first, and the next start deletes it. The line for [a first
+account](#a-first-account) stays where it is. If the file is not written in
 UTF-8, or has a line without a `=`, the page says so and changes nothing. A `hostname` that the file
 had before the setup is never changed: [that takes more](#living-without-a-command-line).
 
@@ -961,6 +972,151 @@ of a proof than a time server's: it only has to be near enough for the certifica
 the far end for up to 10 seconds and is then told to come back. One address gets four of these
 places at most.
 
+## a first account
+
+Nobody needs `solarpds` for this, and no board has done it yet. What is said here was seen in the
+emulator, with a PLC directory of its own (run), where nothing else is said. Put one file on a card with FAT32, `solarpds.txt`:
+
+```
+ssid = the name of your Wi-Fi
+password = its password
+hostname = pds.example.com
+new_account = pds.example.com
+relays = bsky.network
+```
+
+It has to be plain text in UTF-8. Notepad writes that on Windows 10 and 11. TextEdit on a Mac does after
+Format, Make Plain Text; what it writes otherwise is rich text, and the board says so. Nothing goes around a
+name or a password, and quotation marks that an editor has bent are other signs than straight ones. Disk
+Utility on a Mac calls FAT32 `MS-DOS (FAT)`. None of these programs was tried here.
+
+`hostname` has to lead to the board by then, with HTTPS: see [who can see what](#who-can-see-what).
+`new_account` is the handle. The server's own name is the one that needs nothing else. Another name of
+yours will do too, and needs a DNS record afterwards. The card must have no file or folder whose name
+begins with `solar.db`, and none of the other things [named below](#which-card-gets-an-account).
+
+A phone can say a part of it. If the file names no network, [the setup](#the-setup-with-a-phone) opens by
+itself and asks for one, and for `hostname` too if that is not there. Who is to have an account it does not
+ask, so the line `new_account` has to be on the card before. The phone can give the name of the server
+once: if it was wrong, it takes a computer to put it right.
+
+The board makes an empty store, serves, and opens writes. Then the screen says where it is, under
+the handle:
+
+| the screen | what the board does |
+| --- | --- |
+| `checking names` | asks for `hostname` over HTTPS and sees that the answer is its own; then sees that the handle leads to nobody, by DNS and by HTTPS, as other servers would |
+| `making keys` | once the directory has answered, makes the keys and writes `account-keys.txt`, which has what is the owner's. All of them and the signed operation go into the store |
+| `publishing` | sends the operation to the directory, and reads back what it has |
+| `account made: its password is on the card` | nothing more: the account is there, with its password, and is the one that may open `/box`. The words stay until the board is unplugged |
+
+If the screen is dark, press the button. The log says `the account is made` as well, and again every
+minute.
+
+Once the directory has taken the operation the DID is public, for good: the account can be switched off or
+deleted here, and its DID stays in the directory. So nothing is sent before the names are right, the
+clock is not ahead, and the file with the keys is on the card.
+
+Then unplug the board and put the card in a computer. **Copy `account-keys.txt` to the computer, delete it
+from the card, and empty the Trash while the card is still in.** On a Mac a file that was deleted from a
+card stays on it until then. Keep the copy where only you can open it, and a second one somewhere else.
+It has:
+
+- the password, which signs you in at `/account` and wherever an app sends you to the server;
+- the recovery key, which stands above the server's key in the DID. With it the account can be
+  [had back](moving.md#my-board-died) when the card is gone, and what somebody else did to the
+  DID can be undone for 72 hours. The store keeps it until the account is made and not after that, so
+  nobody else has a copy then. If you lose it while the board works, [put another in its
+  place](moving.md#another-recovery-key). `solarpds recover --key` takes the file as it is;
+- the DID, and the DNS record that is still to be made if the handle is not `hostname`.
+
+The log has neither the password nor the key. Until the file is gone each start has the screen say
+`account made: take the keys off the card` for 20 seconds, and `card.py` says it too. Whoever
+has the card afterwards still has the keys that the board signs with, and may be able to read the
+deleted file.
+
+### what is in the way
+
+If something is, the sun is worried and the screen says what. The log says more, and what to do. The
+board goes on serving and tries again every minute, or after ten if the directory has refused. A relay is
+asked about a minute after the account is there.
+
+| the screen | what it means |
+| --- | --- |
+| `pds.example.com does not lead here yet` | nobody answers there, or not this board. If what stands in front of the board answers 502 or the like, it does not reach the board: it has to go to the board's address, which is in the log each minute |
+| `alice.example.com is somebody's already` | the handle leads to an account. That is remembered, and the handle is taken only once it is clear that it leads to nobody |
+| `whose is alice.example.com? nobody says` | neither DNS nor the web can be asked. If that is so three times in a row, the board takes the handle, and says so in the log |
+| `the directory does not answer`, `the directory refuses the account` | the log has what it said |
+| `no account yet: the clock is ahead` | the time server was wrong. It is asked again each minute |
+| `no account yet: take the old keys off the card` | `account-keys.txt` is there from another account, and is never written over |
+| `no account: it was begun for alice.example.com` | see [below](#if-the-power-goes-meanwhile) |
+| `account made, but` and why | the account is there, and something after that is not done, such as a change to `solarpds.txt` |
+
+**If the router does not lead back.** The board asks for its own public name as anybody would. With a tunnel
+that goes out to the internet and comes back. Some home routers do not let a machine inside reach their own
+public address. If `https://pds.example.com` opens on a phone with its Wi-Fi off and the board still says that
+nobody answers there, this is why. Any of these is a way round it, and none has been tried with a
+board:
+
+- a tunnel in place of an open port;
+- a name server at home that gives the local address of whatever holds the public name and its
+  certificate, if the router tells the board to ask that one;
+- an account that is made on a computer, with `solarpds create-account` and [`card.py
+  put`](#living-without-a-command-line). The board does not ask for its own name then.
+
+### if the power goes meanwhile
+
+Start the board again. To hold the button for the setup of Wi-Fi comes to the same: the chip starts again in
+the middle of it, and goes on once the setup is over. The file is on the card before the operation can be sent, and the operation is in
+the store before that too. So the next start asks the directory about the DID that was begun, and finishes
+that one. If the file is not on the card any more by then, the store still has what was in it, and the
+board writes it again before it sends anything or ends. If the account was just done and the screen had
+no time to say so, the next start only says to take the keys off the card.
+
+Leave `hostname` and `new_account` as they were until the account is made. One that was begun has both in
+it. If the directory has it already the board finishes it, whatever handle the settings ask for by then. If
+not, it waits and says so. Put the old handle back: it can be changed at `/account/settings` afterwards. Or
+begin anew: if the log says that the directory does not have the DID, delete all that begins with
+`solar.db` from the card, and `account-keys.txt`.
+
+**What was tried.** `trials.py first` has cut off or killed the emulator at 79 moments in the making of 60
+accounts, 10 of them when the DID was public and had no account yet. After that each had one DID in the
+directory, its keys in the store and in the file, a password that let somebody in, and settings without the
+line (run). A run before that had left an empty `solarpds.txt.new` beside one of them, which the board
+deletes now. The same trial has a relay read a first post, and has an account back with `solarpds recover`
+and nothing but the file. It has names that lead elsewhere, a handle that is somebody's, and a directory that
+loses its answer or refuses. It changes the handle and deletes the file before the operation is sent, and
+puts a card into the board that has only a folder `taken`, only a log or only the keys of an earlier store.
+A phone gives the network and the server's name to a card that has neither, and then the button is held
+three times while the account is made: before it is begun, as it is sent, and as the board asks whether the
+directory has it.
+
+`trials.py tunnel` has an account made through [a tunnel](#a-tunnel-of-its-own) (run): a card with nothing
+but settings, one name for the server, the tunnel and the handle, and a far end that comes only later.
+
+A clock that is ahead has been tried on a computer only. There the power was also cut at each question to the
+directory and at each step, with a directory that answers, refuses, is late or loses what it is sent (x86-64).
+
+### which card gets an account
+
+A DID cannot be taken back, so the board makes no second one unless somebody asks for it.
+
+- It makes an account only in a store that has none and never had one. Otherwise the log says that there is
+  one already, and which.
+- It makes a store only on a card that shows no trace of an earlier one: nothing whose name begins with
+  `solar.db`, no folder `taken`, which is where `card.py take` leaves a store, and no `account-keys.txt`
+  with something in it. Otherwise the screen says `no store on the card, but` and what was found.
+  To have the board make another account on such a card, delete all of those. Keep what is in them
+  somewhere else first: it has the keys of the account that was there.
+- Once the account is made the board takes the line `new_account` out of `solarpds.txt`. In its place is
+  a comment with the handle and the DID, and the rest of the file stays as it was. So the card's own
+  file asks for nothing on a new card. `card.py put` and `take` take the line out as well.
+
+A copy of the first `solarpds.txt` on your computer still has the line. On an empty card that is somebody
+asking for a new account, and the board makes one. If the handle leads to the old account by then, it
+says that it is somebody's already. But with the server's own name for a handle nobody answers for it while
+the board is empty, and the board would take it. So delete that line there too.
+
 ## what else is known
 
 | finding | how |
@@ -977,7 +1133,7 @@ places at most.
 | The server's socket tests pass with stacks of 40 KB and overflow at 36 KB | x86-64 |
 | A database page of 512 bytes instead of 4,096 cuts what one post writes to the log from about 169 KB to 35 KB | x86-64 |
 | A post takes 60 to 160 ms of the processor. The chip has no hardware for secp256k1, which most accounts sign with | estimated |
-| Random numbers are only as good as they should be while the radio is on, so keys are to be made after Wi-Fi has started | read |
+| Random numbers are only as good as they should be while the radio is on, so keys are to be made after Wi-Fi has started. ESP-IDF turns it off for moments when nothing is on its way, and the firmware has that stop while it makes an account. Whether that makes a difference nobody has measured | read |
 | On revision 1.0 of the chip the outside RAM is not encrypted, even with flash encryption on. ESP-IDF warns of it at every start | run |
 
 ## who can see what
@@ -993,6 +1149,8 @@ included. So can anyone who can listen on the network between the two. How to se
 in [trying-it.md](trying-it.md), with the board's address where that has `127.0.0.1:583`.
 
 Whoever takes the card out has the accounts' signing keys. Nothing on it is encrypted.
+After a board has made [its first account](#a-first-account) the recovery key and the password are on it as
+well, until `account-keys.txt` is deleted there.
 The names and passwords of the Wi-Fi networks are on it as well, in `solarpds.txt`, and the tunnel's key. A card that
 `take` has emptied still has the store in the folder `taken` until the next `put`. A `put` that
 stops half way clears away what it had copied, unless the card or the computer is gone by then: a
@@ -1196,6 +1354,8 @@ Not seen on a board yet: the LED, the button, the current that it draws, `turned
 - How long a start takes that goes where the board was at last, without a look.
 - Whether the card and the display bear each other on the same wires when both are busy, and whether the button wakes the
   chip from its sleep.
+- Whether it makes an account there: with the real directory, with its own random numbers, and with its
+  public name asked from inside a home network.
 - Whether the chip keeps time between two answers of the time server. If it does not, sign-in codes
   are refused and posts are dated wrongly. `on_a_board.py time` says how far it is off.
 

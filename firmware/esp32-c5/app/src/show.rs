@@ -78,6 +78,9 @@ pub struct Said {
     pub step: &'static str,
     /// The server's name, once it serves.
     pub serves: Option<String>,
+    /// What there is to say of the account that the board makes by itself, in place of what the
+    /// store says. See `first.rs`.
+    pub first: Option<Look>,
 }
 
 /// What has happened since the last time.
@@ -276,6 +279,9 @@ impl Show {
                 self.asks = false;
                 self.is = words(Mood::Trouble, why);
             }
+            Said {
+                first: Some(look), ..
+            } => self.is = look.clone(),
             _ if self.asks && self.next <= now && !board.has_room() => {
                 // The server needs what there is, and what is new can wait.
                 self.next = now + LATER;
@@ -306,10 +312,11 @@ impl Show {
             Said { .. } => {}
         }
         // What it does while it starts is no reason to light the screen again.
-        // Nor is why there is no tunnel, which can be another reason each time it is tried.
+        // Nor is why there is no tunnel, which can be another reason each time it is tried. What it
+        // says while it makes an account is one, as it is what somebody waits for.
         let is_told = is_shut && said.trouble.is_none();
-        let is_new = before.0 == Mood::Trouble && before.1 != self.is.words && !is_told;
-        if before.0 != self.is.mood || is_new {
+        let says = before.1 != self.is.words && !is_told;
+        if before.0 != self.is.mood || says && (before.0 == Mood::Trouble || said.first.is_some()) {
             self.lit_until = now + LIT;
         }
         if self.posted.as_ref().is_some_and(|(_, until)| *until <= now) {
@@ -318,7 +325,8 @@ impl Show {
         }
         self.show(now, board);
 
-        let looks = self.asks && said.serves.is_some() && said.trouble.is_none();
+        let looks =
+            self.asks && said.serves.is_some() && said.trouble.is_none() && said.first.is_none();
         let lit = matches!(self.shown, Shown::This(_));
         [
             holds,
@@ -1280,6 +1288,56 @@ mod tests {
         write(&mut scene, "again");
         assert_eq!(
             scene.write(ALICE, "app.bsky.feed.post"),
+            "led, Posted alice.test posted!"
+        );
+    }
+
+    /// An account that the board makes by itself: each step of it lights the screen, and what it
+    /// ends with stays until the next start.
+    #[test]
+    fn what_is_said_of_the_first_account_is_shown_in_place_of_the_store() {
+        let mut scene = Scene::new("first", Screen::Short, true, true);
+        scene.serve();
+        scene.pass(100);
+        let look = |mood, name: &str, words: &str| {
+            Some(Look {
+                mood,
+                name: name.into(),
+                words: words.into(),
+                battery: None,
+            })
+        };
+        scene.said.first = look(Mood::Waking, "new.test", "checking names");
+        assert_eq!(
+            scene.turn(News::default()),
+            "Waking new.test checking names"
+        );
+        scene.said.trouble = Some("pds.test does not lead here yet".into());
+        assert_eq!(
+            scene.turn(News::default()),
+            "Trouble pds.test does not lead here yet"
+        );
+        assert_eq!(scene.pass(100), "20 s: dark");
+        // Tried again, it is the same, and that lights nothing.
+        assert_eq!(scene.turn(News::default()), "");
+        scene.said.trouble = None;
+        scene.said.first = look(Mood::Waking, "new.test", "making keys");
+        assert_eq!(scene.turn(News::default()), "Waking new.test making keys");
+        scene.pass(15);
+        scene.said.first = look(Mood::Waking, "new.test", "publishing");
+        assert_eq!(scene.turn(News::default()), "Waking new.test publishing");
+        scene.pass(15);
+        scene.said.first = look(Mood::Posted, "", "account made");
+        assert_eq!(scene.turn(News::default()), "Posted account made");
+        // The store has something new by then, which is not looked at.
+        assert_eq!(scene.write(ALICE, "app.bsky.feed.post"), "");
+        assert_eq!(scene.pass(1000), "20 s: dark");
+        assert_eq!(scene.wakes, None);
+        assert_eq!(scene.turn(BUTTON), "Posted account made");
+        // Without it the store says how it is again, and what was posted meanwhile.
+        scene.said.first = None;
+        assert_eq!(
+            scene.turn(News::default()),
             "led, Posted alice.test posted!"
         );
     }

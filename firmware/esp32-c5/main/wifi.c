@@ -177,6 +177,7 @@ void solarpds_wifi_no_use(void)
 
 void solarpds_wifi_awake(bool yes)
 {
+    // The second is ESP-IDF's default.
     esp_wifi_set_ps(yes ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
 }
 

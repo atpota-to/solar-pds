@@ -1,6 +1,6 @@
-//! Changes the networks in `solarpds.txt`, and the server's name if that is asked for, and nothing
-//! else that is there. It is given and gives back the whole text, so that a computer can try it:
-//! `on_a_computer.rs`.
+//! Changes the networks in `solarpds.txt`, and the server's name if that is asked for, or takes a
+//! setting out, and nothing else that is there. It is given and gives back the whole text, so that a
+//! computer can try it: `on_a_computer.rs`. Whoever changes that file on the chip does it here.
 
 use crate::settings::{MARK, Settings, setting};
 use crate::which::{self, MOST, Network};
@@ -122,6 +122,33 @@ pub fn with(
     Ok(out)
 }
 
+/// The text of the file without the setting `name`. Where it was there is a comment that says `note`,
+/// which is one line. All else stays as it is: other settings, comments, empty lines, and how the
+/// lines end. If nothing there says `name`, this is the same text.
+pub fn with_note(text: &str, name: &str, note: &str) -> Result<String, String> {
+    if note.contains(char::is_control) {
+        return Err("the note is not one line".into());
+    }
+    let before = Settings::parse(text)?;
+    let (mark, rest) = text.split_at(text.len() - text.trim_start_matches(MARK).len());
+    let mut out = mark.to_owned();
+    let mut is_noted = false;
+    for line in rest.split_inclusive('\n') {
+        if setting(line)?.is_none_or(|(one, _)| one != name) {
+            out.push_str(line);
+        } else if !is_noted {
+            is_noted = true;
+            let ends = &line[line.trim_end_matches(['\r', '\n']).len()..];
+            out.push_str(&format!("# {note}{ends}"));
+        }
+    }
+    // Whatever was there, this is what the board will read.
+    if Settings::parse(&out)? != before.without(|one| one == name) {
+        return Err("the file would not say what it is to say".into());
+    }
+    Ok(out)
+}
+
 /// Puts a text in the place of a file, so that there is all of the old one or all of the new one
 /// whenever the power goes. What is left of a try is called `.new`.
 pub fn put(path: &str, text: &str) -> io::Result<()> {
@@ -131,6 +158,18 @@ pub fn put(path: &str, text: &str) -> io::Result<()> {
     file.sync_all()?;
     drop(file);
     std::fs::rename(&new, path)
+}
+
+/// Takes away the new file that a stop has left beside this one, if it did: whoever wrote it had not
+/// said that it is done, and it has the same passwords. If this one is not there, nothing is touched.
+pub fn tidy(path: &str) -> io::Result<()> {
+    if !std::fs::exists(path)? {
+        return Ok(());
+    }
+    match std::fs::remove_file(format!("{path}.new")) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -208,6 +247,72 @@ mod tests {
         assert!(with(Some("ssid Home\n"), &one, None).is_err());
     }
 
+    const ASKS: &str = "# my board\n\nssid = Home\npassword=a = b # c\n  new_account =  \
+                        alice.example.com \n# relays\nrelays = relay.example.com\n";
+
+    #[test]
+    fn a_setting_becomes_a_note_and_all_else_stays() {
+        let of = |text: &str| with_note(text, "new_account", "it is made").unwrap();
+        assert_eq!(
+            of(ASKS),
+            ASKS.replace("  new_account =  alice.example.com \n", "# it is made\n")
+        );
+        // Nothing is left to do after that.
+        assert_eq!(of(&of(ASKS)), of(ASKS));
+        for same in [
+            "",
+            "ssid = Home",
+            "# new_account = a.example.com\n",
+            "\u{feff}\n",
+        ] {
+            assert_eq!(of(same), same);
+        }
+        // With a mark at the start, other ends of lines, none at the last, twice, and empty.
+        assert_eq!(
+            of("\u{feff}new_account = a.example.com\r\nled = off\r\nnew_account="),
+            "\u{feff}# it is made\r\nled = off\r\n"
+        );
+        assert_eq!(of("led = off\nnew_account = x"), "led = off\n# it is made");
+        // A name that only begins like it is another.
+        assert_eq!(of("new_accounts = 2\n"), "new_accounts = 2\n");
+        assert!(with_note(ASKS, "new_account", "two\nlines").is_err());
+        assert!(with_note("no setting\n", "new_account", "x").is_err());
+    }
+
+    /// The setup with a phone and the board that has made an account change the same file, and the one
+    /// comes before the other or after it.
+    #[test]
+    fn neither_change_undoes_the_other() {
+        let all = [
+            network("Home", "a = b # c"),
+            network("Phone", "phone secret"),
+        ];
+        let set_up = |text: &str| with(Some(text), &all, Some("pds.example.com")).unwrap();
+        let noted = |text: &str| with_note(text, "new_account", "it is made").unwrap();
+        for text in [
+            ASKS,
+            "new_account = alice.example.com",
+            "\u{feff}# mine\r\nnew_account = a.example.com\r\n\r\nhostname =\r\n",
+        ] {
+            let both = noted(&set_up(text));
+            assert_eq!(both, set_up(&noted(text)));
+            assert!(both.contains("# it is made") && !both.contains("new_account"));
+            // What nobody has changed is there, in the same order.
+            let is_left = |line: &&str| !line.contains('=') || line.starts_with("relays");
+            let left: Vec<_> = text.lines().filter(is_left).collect();
+            let still: Vec<_> = (both.lines().filter(is_left))
+                .filter(|line| !line.contains("it is made"))
+                .collect();
+            assert_eq!(still, left);
+        }
+        // Somebody asks for an account with nothing else, and the phone says the rest.
+        assert_eq!(
+            set_up("new_account = alice.example.com"),
+            "new_account = alice.example.com\nssid = Home\npassword = a = b # c\nssid2 = Phone\n\
+             password2 = phone secret\nhostname = pds.example.com\n"
+        );
+    }
+
     #[test]
     fn nothing_else_gets_in() {
         for (name, password) in [
@@ -270,6 +375,15 @@ mod tests {
         put(path, "ssid = A\n").unwrap();
         assert_eq!(std::fs::read_to_string(path).unwrap(), "ssid = A\n");
         assert!(!new.exists());
+        // Or it is taken away at the next start, but not if it may be all that there is.
+        std::fs::write(&new, "ssid = B").unwrap();
+        tidy(path).unwrap();
+        assert!(!new.exists());
+        tidy(path).unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "ssid = A\n");
+        std::fs::rename(path, &new).unwrap();
+        tidy(path).unwrap();
+        assert!(new.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
