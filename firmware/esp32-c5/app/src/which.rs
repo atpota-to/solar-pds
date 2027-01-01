@@ -28,6 +28,11 @@ const SAME: Duration = Duration::from_secs(30);
 /// it is not, the radio would go on looking for it for twelve.
 const SHORTLY: Duration = Duration::from_secs(5);
 
+/// A network that was lost so often in so long is taken for one that comes and goes. For as long it
+/// is tried after the others, and so is one of which somebody said that it is of no use.
+const OFTEN: usize = 3;
+const WHILE: Duration = Duration::from_secs(600);
+
 /// How long nothing is tried after none could be joined.
 const BETWEEN: Duration = Duration::from_secs(10);
 
@@ -61,6 +66,48 @@ pub struct Seen {
     pub signal: i8,
 }
 
+/// Where the board is, as it is written down for the next start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Last {
+    /// What the network is called.
+    pub name: String,
+    /// At which of its access points the board is.
+    pub place: Place,
+    /// How strong that was when it was written down, in dBm.
+    pub signal: i8,
+}
+
+impl Last {
+    /// As a line of text.
+    pub fn text(&self) -> String {
+        let bssid: String = (self.place.bssid.iter())
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let (channel, signal, name) = (self.place.channel, self.signal, &self.name);
+        format!("{bssid} {channel} {signal} {name}\n")
+    }
+
+    /// From that, if it is all there.
+    pub fn read(text: &str) -> Option<Last> {
+        let mut parts = text.strip_suffix('\n')?.splitn(4, ' ');
+        let address = parts.next()?;
+        let mut bssid = [0; 6];
+        if address.len() != 2 * bssid.len() {
+            return None;
+        }
+        for (n, byte) in bssid.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(address.get(2 * n..2 * n + 2)?, 16).ok()?;
+        }
+        let channel = parts.next()?.parse().ok().filter(|channel| *channel > 0)?;
+        let signal = parts.next()?.parse().ok()?;
+        Some(Last {
+            name: parts.next()?.to_owned(),
+            place: Place { bssid, channel },
+            signal,
+        })
+    }
+}
+
 /// Why a network could not be joined.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum No {
@@ -88,17 +135,30 @@ impl std::fmt::Display for No {
     }
 }
 
+/// How it ended with a network that the board was in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// It was lost.
+    Lost,
+    /// The board is still in it, and somebody says that it is of no use: whom they ask for does not
+    /// answer there.
+    NoUse,
+}
+
 /// What this needs of a chip.
 pub trait Radio {
     /// How long it has run.
     fn now(&self) -> Duration;
-    /// Looks at what there is. What cannot be looked at is as if nothing were there.
+    /// Looks at what there is. What cannot be looked at is as if nothing were there. If it is in a
+    /// network, it leaves that first.
     fn look(&mut self) -> Vec<Seen>;
     /// Tries once to join a network, for this long at most, and says at which access point it did.
-    /// If none is given, whichever is the strongest.
+    /// If none is given, whichever is the strongest. If it is in one, it leaves that first.
     fn join(&mut self, network: &Network, at: Option<Place>, most: Duration) -> Result<Place, No>;
-    /// Waits until the network that it is in, this one, is lost.
-    fn until_lost(&mut self, network: &Network);
+    /// Where the board was before this start, if it was in this network.
+    fn was_at(&mut self, network: &Network) -> Option<Place>;
+    /// Waits until the network that it is in, this one, is lost, or is said to be of no use.
+    fn until(&mut self, network: &Network) -> End;
     /// Waits.
     fn pause(&mut self, time: Duration);
     /// Says that this network is tried.
@@ -175,10 +235,56 @@ fn some_hide(seen: &[Seen]) -> bool {
 struct Past {
     /// How many networks were asked for by name that were not seen.
     asked_for: usize,
+    /// Which networks were lost in the last while, and when.
+    losses: Vec<(usize, Duration)>,
+    /// Until when each network is tried after the others.
+    last: [Duration; MOST],
 }
 
-/// Joins the first that it can, and says which that is. If there is none for a while, why not.
+impl Past {
+    /// Whether this network is tried after the others.
+    fn is_last(&self, which: usize, now: Duration) -> bool {
+        self.last.get(which).is_some_and(|until| now < *until)
+    }
+
+    /// Whether the others are to be looked at now, in place of this network, with which it ended
+    /// like this. That is only so once in a while, or the board would go from one to the other and
+    /// back for as long as none is any good.
+    fn doubts(&mut self, known: &[Network], which: usize, end: End, now: Duration) -> bool {
+        if end == End::Lost {
+            self.losses.retain(|(_, at)| now < *at + WHILE);
+            self.losses.push((which, now));
+            if self.losses.iter().filter(|(one, _)| *one == which).count() < OFTEN {
+                return false;
+            }
+        }
+        if self.is_last(which, now) {
+            return false;
+        }
+        // It can be there twice, with another password.
+        let name = known.get(which).map(|one| &one.name);
+        for (one, last) in known.iter().zip(&mut self.last) {
+            if Some(&one.name) == name {
+                *last = now + WHILE;
+            }
+        }
+        true
+    }
+}
+
+/// Joins the first that it can, and says which that is. If there is none for a while, why not. If
+/// the board was in the first of the settings at last, it goes back to where it was without a look
+/// at all there is, which takes longer than all else of a start.
 pub fn join(known: &[Network], radio: &mut impl Radio) -> Result<(usize, Place), No> {
+    if let Some(first) = known.first()
+        && let Some(place) = radio.was_at(first)
+    {
+        radio.tries(first);
+        match radio.join(first, Some(place), SHORTLY) {
+            Ok(place) => return Ok((0, place)),
+            Err(why) => radio.not(first, why),
+        }
+    }
     let until = radio.now() + START;
     let mut past = Past::default();
     loop {
@@ -190,15 +296,60 @@ pub fn join(known: &[Network], radio: &mut impl Radio) -> Result<(usize, Place),
     }
 }
 
-/// Stays in a network from now on: whenever it is lost that one is tried first, and then all.
+/// Stays in a network from now on: whenever it is lost that one is tried first, and then all. If it
+/// comes and goes, or is of no use, one of the others that are there is taken, if it can be joined.
 pub fn stay(known: &[Network], radio: &mut impl Radio, mut is_in: (usize, Place)) -> ! {
     let mut past = Past::default();
     loop {
-        if let Some(network) = known.get(is_in.0) {
-            radio.until_lost(network);
+        let end = match known.get(is_in.0) {
+            Some(network) => radio.until(network),
+            None => End::Lost,
+        };
+        let mut is_out = end == End::Lost;
+        if past.doubts(known, is_in.0, end, radio.now()) {
+            match another(known, radio, &past, is_in.0) {
+                Ok(other) => {
+                    is_in = other;
+                    continue;
+                }
+                Err(was_left) => is_out |= was_left,
+            }
         }
-        is_in = again(known, radio, &mut past, is_in);
+        if is_out {
+            is_in = again(known, radio, &mut past, is_in);
+        }
     }
+}
+
+/// Joins another network than this one, of those that are there and are not tried last themselves.
+/// If it cannot, it says whether it looked, for which it had to leave this one.
+fn another(
+    known: &[Network],
+    radio: &mut impl Radio,
+    past: &Past,
+    than: usize,
+) -> Result<(usize, Place), bool> {
+    let (now, name) = (radio.now(), known.get(than).map(|one| &one.name));
+    let others = || {
+        (known.iter().enumerate())
+            .filter(|(which, one)| Some(&one.name) != name && !past.is_last(*which, now))
+    };
+    if others().next().is_none() {
+        return Err(false);
+    }
+    let seen = radio.look();
+    for (which, network) in others() {
+        let places = places(network, &seen);
+        if places.is_empty() {
+            continue;
+        }
+        radio.tries(network);
+        match one(network, radio, &places, EACH) {
+            Ok(place) => return Ok((which, place)),
+            Err(why) => radio.not(network, why),
+        }
+    }
+    Err(true)
 }
 
 /// Joins a network again after this one was lost.
@@ -237,7 +388,8 @@ fn again(
     }
 }
 
-/// Looks at what there is, and tries each network once that is there, in the order of the settings.
+/// Looks at what there is, and tries each network once that is there, in the order of the settings,
+/// but for those that are tried last.
 /// Then, if there is one that does not say its name, one of those that were not seen, each time the
 /// next: to look for one takes as long as to look at all there is twice. If none can be joined, it
 /// says why of the last that was there, and how many such there are.
@@ -249,8 +401,10 @@ fn round(
     let most = if known.len() == 1 { START } else { EACH };
     let seen = radio.look();
     let all = known.iter().map(|network| places(network, &seen));
-    let (there, mut unseen): (Vec<_>, Vec<_>) =
+    let (mut there, mut unseen): (Vec<_>, Vec<_>) =
         (all.enumerate()).partition(|(_, places)| !places.is_empty());
+    let now = radio.now();
+    there.sort_by_key(|(which, _)| past.is_last(*which, now));
     if !some_hide(&seen) {
         unseen.clear();
     }
@@ -456,6 +610,12 @@ mod tests {
         said: Vec<String>,
         looks: u32,
         joined: Option<(String, u64)>,
+        /// Which networks are of no use. Somebody says so every minute while the board is in one.
+        useless: Vec<&'static str>,
+        /// Where the board was before this start.
+        last: Option<(&'static str, u8)>,
+        /// What was joined, and when.
+        was_in: Vec<(String, u64)>,
     }
 
     impl Air {
@@ -490,6 +650,7 @@ mod tests {
 
         fn look(&mut self) -> Vec<Seen> {
             self.looks += 1;
+            self.joined = None;
             assert!(self.now.as_secs() < 20_000, "it goes on for ever");
             self.now += Duration::from_secs(5);
             let there = (0..self.there.len()).filter(|which| self.is_there(*which));
@@ -508,7 +669,8 @@ mod tests {
             at: Option<Place>,
             most: Duration,
         ) -> Result<Place, No> {
-            assert!(!most.is_zero() && self.joined.is_none());
+            assert!(!most.is_zero());
+            self.joined = None;
             let of_it = (0..self.there.len())
                 .filter(|which| self.there[*which].name == network.name && self.is_there(*which));
             let which = match at {
@@ -554,15 +716,29 @@ mod tests {
                 return Err(No::Silent);
             }
             self.joined = Some((network.name.clone(), one.until));
+            self.was_in.push((network.name.clone(), self.now.as_secs()));
             Ok(place(which as u8))
         }
 
-        fn until_lost(&mut self, network: &Network) {
-            let (name, until) = self.joined.take().unwrap();
+        fn was_at(&mut self, network: &Network) -> Option<Place> {
+            let (_, at) = self.last.filter(|(name, _)| *name == network.name)?;
+            Some(place(at))
+        }
+
+        fn until(&mut self, network: &Network) -> End {
+            let (name, until) = self.joined.clone().unwrap();
             assert_eq!(name, network.name);
+            let says = self.now.as_secs() + 60;
+            if self.useless.contains(&name.as_str()) && says < until {
+                assert!(says < 10_000, "the end");
+                self.now = Duration::from_secs(says);
+                return End::NoUse;
+            }
+            self.joined = None;
             // A test ends where nothing more happens.
             assert!(until < u64::MAX, "the end");
             self.now = self.now.max(Duration::from_secs(until));
+            End::Lost
         }
 
         fn pause(&mut self, time: Duration) {
@@ -763,5 +939,154 @@ mod tests {
         assert_eq!(said.last().unwrap(), "join home right at 1");
         assert!((5_000..5_030).contains(&air.now.as_secs()), "{:?}", air.now);
         assert_eq!(air.count("not phone: Late"), 1);
+    }
+
+    /// One that comes and goes is not stayed with for ever if another one is there.
+    #[test]
+    fn one_that_comes_and_goes() {
+        let known = [network("home", "right"), network("phone", "other")];
+        let on_and_off = |seconds: u64, times: u64| {
+            (0..times)
+                .map(move |n| ap("home", "right", -50).from(n * seconds * 2, (n * 2 + 1) * seconds))
+        };
+        let mut there: Vec<Ap> = on_and_off(20, 500).collect();
+        there.truncate(200);
+        there.push(ap("phone", "other", -60));
+        let mut air = Air::of(&there);
+        let said = stays(&known, &mut air);
+        assert_eq!(said.last().unwrap(), "join phone other at 200");
+        assert!(air.now.as_secs() < 200, "{:?}", air.now);
+
+        // If there is no other, it is joined each time.
+        there.pop();
+        there.push(ap("home", "right", -50).from(200 * 40, EVER));
+        let mut air = Air::of(&there);
+        let said = stays(&known, &mut air);
+        let joined = said.iter().filter(|said| said.starts_with("join home"));
+        assert!(joined.count() >= 200);
+
+        // Twice in ten minutes is nothing: a router that starts again does that.
+        let twice = [
+            ap("home", "right", -50).from(0, 100),
+            ap("home", "right", -50).from(110, 200),
+            ap("home", "right", -50).from(210, EVER),
+            ap("phone", "other", -60),
+        ];
+        let said = stays(&known, &mut Air::of(&twice));
+        assert!(!said.contains(&"tries phone".into()), "{said:?}");
+    }
+
+    /// A network with nothing behind it is left for another one that is there, and if all are like
+    /// that the board does not go from one to the other each time that somebody says so.
+    #[test]
+    fn one_that_is_of_no_use() {
+        let known = [
+            network("home", "right"),
+            network("home", "old"),
+            network("phone", "other"),
+            network("work", "third"),
+        ];
+        let there = |names: &[usize]| -> Vec<Ap> {
+            let all = [
+                ap("home", "right", -50),
+                ap("phone", "other", -50),
+                ap("work", "third", -50),
+            ];
+            names.iter().map(|n| all[*n].clone()).collect()
+        };
+        let names = |air: &Air| -> Vec<String> {
+            air.was_in.iter().map(|(name, _)| name.clone()).collect()
+        };
+        let mut air = Air::of(&there(&[0, 1, 2]));
+        air.useless = vec!["home", "phone"];
+        stays(&known, &mut air);
+        assert_eq!(names(&air), ["home", "phone", "work"]);
+        // It was of no use a minute ago, so it is not the first to be tried once the other is lost.
+        let mut air = Air::of(&there(&[0, 1, 2]));
+        air.there[1].until = 150;
+        air.useless = vec!["home"];
+        stays(&known, &mut air);
+        assert_eq!(names(&air), ["home", "phone", "work"]);
+
+        // There is no other: it is back after a look, and that is not each time that it is said.
+        let mut air = Air::of(&there(&[0]));
+        air.useless = vec!["home"];
+        stays(&known, &mut air);
+        assert!(names(&air).iter().all(|name| name == "home"));
+        assert!((10..20).contains(&air.looks), "{}", air.looks);
+        assert_eq!(names(&air).len(), air.looks as usize);
+        // If it is the only one that is known, nobody looks, and it is not left.
+        air.now = Duration::ZERO;
+        (air.looks, air.was_in) = (0, Vec::new());
+        stays(&known[..2], &mut air);
+        assert_eq!((names(&air).len(), air.looks), (1, 1));
+
+        // The other one does not let it in: back again.
+        let mut air = Air::of(&[ap("home", "right", -50), ap("phone", "changed", -50)]);
+        air.useless = vec!["home"];
+        stays(&known, &mut air);
+        assert!(names(&air).iter().all(|name| name == "home"));
+        assert!((10..20).contains(&air.was_in.len()), "{:?}", air.was_in);
+
+        // None is of any use: each is tried once, and after that it is one change in some minutes.
+        let mut air = Air::of(&there(&[0, 1, 2]));
+        air.useless = vec!["home", "phone", "work"];
+        stays(&known, &mut air);
+        assert_eq!(names(&air)[..4], ["home", "phone", "work", "home"]);
+        assert!(air.was_in.len() < 60, "{:?}", air.was_in);
+        for three in air.was_in.windows(4).skip(1) {
+            assert!(three[3].1 - three[0].1 >= 600, "{three:?}");
+        }
+    }
+
+    /// A start goes to where the board was at last without a look, if that is the first network.
+    #[test]
+    fn where_it_was_at_last() {
+        let known = home_and(&["phone"]);
+        let both = [ap("home", "right", -50), ap("phone", "other", -40)];
+        let mut air = Air::of(&both);
+        air.last = Some(("home", 0));
+        assert_eq!(join(&known, &mut air), Ok((0, place(0))));
+        assert_eq!((air.now.as_secs(), air.looks), (1, 0));
+        // It was in the second: the first can be there again.
+        let mut air = Air::of(&both);
+        air.last = Some(("phone", 1));
+        assert_eq!(join(&known, &mut air), Ok((0, place(0))));
+        // It is gone, or its password was changed: that costs five seconds.
+        for gone in [
+            ap("home", "right", -50).from(1000, EVER),
+            ap("home", "new", -50),
+        ] {
+            let mut air = Air::of(&[gone, ap("home", "right", -60)]);
+            air.last = Some(("home", 0));
+            assert_eq!(join(&known, &mut air), Ok((0, place(1))));
+            assert!(air.now.as_secs() < 25, "{:?}", air.now);
+        }
+    }
+
+    #[test]
+    fn what_is_written_of_where_it_is() {
+        let last = Last {
+            name: "My = home 2".into(),
+            place: Place {
+                bssid: [0, 0x1f, 2, 3, 4, 0xff],
+                channel: 149,
+            },
+            signal: -61,
+        };
+        let text = last.text();
+        assert_eq!(text, "001f020304ff 149 -61 My = home 2\n");
+        assert_eq!(Last::read(&text), Some(last));
+        for cut in 0..20 {
+            assert_eq!(Last::read(&text[..cut]), None, "{cut}");
+        }
+        for odd in [
+            "",
+            "001f020304ff 0 -61 a\n",
+            "001f0203\u{e9}f 1 -61 a\n",
+            "\0\0\0\0",
+        ] {
+            assert_eq!(Last::read(odd), None, "{odd:?}");
+        }
     }
 }

@@ -83,7 +83,8 @@ struct solarpds_seen {
 
 // Starts the radio, which is in no network then. Before all others that are about it.
 int solarpds_wifi_start(void);
-// Looks at what there is, for so many at most, the strongest first. Returns how many.
+// Leaves the network that it is in, if any, and looks at what there is, for so many at most, the
+// strongest first. Returns how many.
 int solarpds_wifi_look(struct solarpds_seen *out, int most);
 // Tries once to join a network, and waits for an address: 0 if it has one by then. If `at` has a
 // channel, at this access point, and else at the strongest. Then `at` says which that is. Below
@@ -91,9 +92,12 @@ int solarpds_wifi_look(struct solarpds_seen *out, int most);
 // `ESP_ERR_NOT_FOUND` if it was let in and got no address.
 int solarpds_wifi_join(const char *ssid, const char *password, struct solarpds_seen *at,
                        uint32_t wait_ms);
-// Waits until the network is lost, for so many ms at most or for ever with `UINT32_MAX`. Whether it
-// is. It also returns when the board has got another address.
-bool solarpds_wifi_lost(uint32_t wait_ms);
+// Waits until the network is lost, for so many ms at most or for ever with `UINT32_MAX`. 1 if it
+// is, 2 if somebody says that it is of no use, and else 0: the time is over, or the board has got
+// another address.
+int solarpds_wifi_wait(uint32_t wait_ms);
+// Says that. It counts for the network that the board is in, and is forgotten if it joins another.
+void solarpds_wifi_no_use(void);
 void solarpds_wifi_leave(void);
 // The board's address. Whether it has one.
 bool solarpds_wifi_address(uint8_t ip[4]);

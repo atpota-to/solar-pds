@@ -107,7 +107,8 @@ unsafe extern "C" {
         at: *mut AccessPoint,
         wait_ms: u32,
     ) -> c_int;
-    fn solarpds_wifi_lost(wait_ms: u32) -> bool;
+    fn solarpds_wifi_wait(wait_ms: u32) -> c_int;
+    fn solarpds_wifi_no_use();
     fn solarpds_wifi_leave();
     fn solarpds_wifi_address(ip: *mut [u8; 4]) -> bool;
     fn solarpds_wifi_open(ssid: *const c_char, password: *const c_char) -> c_int;
@@ -348,14 +349,34 @@ pub fn wifi_join(
     }
 }
 
-/// Waits until the network is lost, for this long at most if that is given. `false` if it is not:
-/// then the time is over, or the board has another address.
-pub fn wifi_lost(most: Option<Duration>) -> bool {
+/// What [`wifi_wait`] has seen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Wifi {
+    /// The network is lost.
+    Lost,
+    /// [`wifi_no_use`] was called.
+    NoUse,
+    /// The time is over, or the board has another address.
+    Else,
+}
+
+/// Waits until the network is lost or said to be of no use, for this long at most if that is given.
+pub fn wifi_wait(most: Option<Duration>) -> Wifi {
     let ms = most.map_or(u32::MAX, |most| {
         u32::try_from(most.as_millis()).map_or(u32::MAX - 1, |ms| ms.min(u32::MAX - 1))
     });
     // SAFETY: it takes a number.
-    unsafe { solarpds_wifi_lost(ms) }
+    match unsafe { solarpds_wifi_wait(ms) } {
+        1 => Wifi::Lost,
+        2 => Wifi::NoUse,
+        _ => Wifi::Else,
+    }
+}
+
+/// Says that the network that the board is in is of no use. It has to have been in one.
+pub fn wifi_no_use() {
+    // SAFETY: it takes nothing.
+    unsafe { solarpds_wifi_no_use() }
 }
 
 /// Leaves the network.

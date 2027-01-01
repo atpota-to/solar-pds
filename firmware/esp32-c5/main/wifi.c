@@ -18,6 +18,7 @@
 #define HAS_ADDRESS BIT1
 #define NEW_ADDRESS BIT2 // since somebody asked
 #define LOST BIT3        // or not let in
+#define NO_USE BIT4      // as somebody says
 
 // How long it may take to leave a network.
 #define LEAVING pdMS_TO_TICKS(3000)
@@ -84,6 +85,11 @@ int solarpds_wifi_look(struct solarpds_seen *out, int most)
         .scan_time = { .active = { .max = 120 }, .passive = 120 },
         .max_scan_ap_num = most,
     };
+    // It can look from inside a network, and go back to that one's channel in between. In the
+    // emulator it heard nothing of that network any more after that, and did not notice.
+    if (xEventGroupGetBits(state) & LET_IN) {
+        solarpds_wifi_leave();
+    }
     esp_err_t error = esp_wifi_scan_start(&all, true);
     if (error != ESP_OK) {
         ESP_LOGW(TAG, "looking: %s", esp_err_to_name(error));
@@ -131,7 +137,10 @@ int solarpds_wifi_join(const char *ssid, const char *password, struct solarpds_s
     memcpy(config.sta.password, password, strlen(password));
     memcpy(config.sta.bssid, at->bssid, sizeof config.sta.bssid);
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &config), TAG, "config");
-    xEventGroupClearBits(state, LET_IN | HAS_ADDRESS | NEW_ADDRESS | LOST);
+    if (xEventGroupGetBits(state) & LET_IN) {
+        solarpds_wifi_leave();
+    }
+    xEventGroupClearBits(state, LET_IN | HAS_ADDRESS | NEW_ADDRESS | LOST | NO_USE);
     ESP_RETURN_ON_ERROR(esp_wifi_connect(), TAG, "connect");
 
     EventBits_t bits = xEventGroupWaitBits(state, HAS_ADDRESS | LOST, pdFALSE, pdFALSE,
@@ -148,15 +157,22 @@ int solarpds_wifi_join(const char *ssid, const char *password, struct solarpds_s
     ESP_RETURN_ON_ERROR(esp_wifi_sta_get_ap_info(&is_in), TAG, "which it is");
     memcpy(at->bssid, is_in.bssid, sizeof at->bssid);
     at->channel = is_in.primary;
+    at->signal = is_in.rssi;
     return ESP_OK;
 }
 
-bool solarpds_wifi_lost(uint32_t wait_ms)
+int solarpds_wifi_wait(uint32_t wait_ms)
 {
     TickType_t most = wait_ms == UINT32_MAX ? portMAX_DELAY : pdMS_TO_TICKS(wait_ms);
-    EventBits_t bits = xEventGroupWaitBits(state, LOST | NEW_ADDRESS, pdFALSE, pdFALSE, most);
-    xEventGroupClearBits(state, NEW_ADDRESS);
-    return bits & LOST;
+    EventBits_t bits =
+        xEventGroupWaitBits(state, LOST | NEW_ADDRESS | NO_USE, pdFALSE, pdFALSE, most);
+    xEventGroupClearBits(state, NEW_ADDRESS | NO_USE);
+    return bits & LOST ? 1 : bits & NO_USE ? 2 : 0;
+}
+
+void solarpds_wifi_no_use(void)
+{
+    xEventGroupSetBits(state, NO_USE);
 }
 
 bool solarpds_wifi_address(uint8_t ip[4])
