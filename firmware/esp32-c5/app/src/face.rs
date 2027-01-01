@@ -682,6 +682,15 @@ mod tests {
             "the directory does not answer",
             "the directory refuses the account",
             "account made: its password is on the card",
+            "account made: take the keys off the card",
+            "no account yet: take the old keys off the card",
+            "no account yet: the clock is ahead",
+            "no account: it was begun for alice.example.com",
+            "no account: one was begun on a computer",
+            "no store on the card, but taken",
+            "no store on the card, but solar.db-wal",
+            "no store on the card, but account-keys.txt",
+            "the setting is written new_account",
         ] {
             assert_eq!(lines(words, 72).0, HIGH_ONLY, "{words}");
         }

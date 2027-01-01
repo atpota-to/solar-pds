@@ -78,3 +78,9 @@ int solarpds_wifi_join(const char *ssid, const char *password, uint32_t wait_ms,
     memcpy(ip, &address.addr, 4);
     return 0;
 }
+
+void solarpds_wifi_awake(bool awake)
+{
+    // The second is ESP-IDF's default.
+    esp_wifi_set_ps(awake ? WIFI_PS_NONE : WIFI_PS_MIN_MODEM);
+}

@@ -63,6 +63,7 @@ unsafe extern "C" {
         wait_ms: u32,
         ip: *mut [u8; 4],
     ) -> c_int;
+    fn solarpds_wifi_awake(awake: bool);
     fn solarpds_heap(on_chip: *mut Heap, outside: *mut Heap);
     fn solarpds_stack_left() -> u32;
     fn solarpds_set_clock(unix_seconds: i64) -> c_int;
@@ -225,6 +226,12 @@ pub fn save_power(sleep: bool) -> Result<(), String> {
         0 => Ok(()),
         error => Err(format!("saving power: ESP-IDF's error {error:#x}")),
     }
+}
+
+/// Keeps the radio on, or has it sleep again between what comes and goes: see `solarpds.h`.
+pub fn wifi_awake(awake: bool) {
+    // SAFETY: it takes a `bool` and keeps nothing.
+    unsafe { solarpds_wifi_awake(awake) }
 }
 
 /// How many bytes of this thread's stack have never been used.

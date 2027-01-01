@@ -74,6 +74,9 @@ void solarpds_card_unread(uint32_t sector);
 
 // Joins the network and waits for an address, which goes in `ip`. 0 if it has one.
 int solarpds_wifi_join(const char *ssid, const char *password, uint32_t wait_ms, uint8_t ip[4]);
+// Whether the radio stays on between what comes and goes. Espressif promises true random numbers
+// only while it is on, and turns it off for most of the time.
+void solarpds_wifi_awake(bool awake);
 void solarpds_heap(struct solarpds_heap *on_chip, struct solarpds_heap *outside);
 // How much of this thread's stack has never been used.
 uint32_t solarpds_stack_left(void);
