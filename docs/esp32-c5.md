@@ -5,10 +5,10 @@
 
 > **Status, 1 January 2027.** One board runs this, a T-Dongle-C5 with a made-up account on a
 > home network. It takes posts there, half of them within 0.4 seconds ([what a board has
-> shown](#what-a-board-has-shown)). It has not been cut off yet, its current has not been
-> measured, and nobody has reached it over the internet. All else is from Espressif's
-> emulator, which says whether the code is right and nothing about power, real speed or
-> what a real card does. There it serves an account: it learns the time, answers over
+> shown](#what-a-board-has-shown)). The plug was pulled five times while it wrote, and no
+> post that it had answered was lost. Its current has not been measured, and nobody has
+> reached it over the internet. All else is from Espressif's emulator, which says whether
+> the code is right and nothing about power, real speed or what a real card does. There it serves an account: it learns the time, answers over
 > Wi-Fi, takes posts and images, lets an app sign in with OAuth, asks other servers over
 > TLS, and is asked by a relay. The store comes to the same CIDs and commits as on x86-64,
 > and has come through every stop in the middle of a write that was tried. What to do with
@@ -408,7 +408,7 @@ reason.
 
 The T-Dongle has a colour display of 160 by 80 pixels, a coloured LED and a button. The XIAO has no
 display, and this part of the firmware does nothing there. A real display has shown `no card`,
-`waking` and `awake`.
+`waking`, `awake` and `posted!`.
 
 On the left of the picture is a sun with a face. On the right are the handle, how the server is,
 and how full the battery is:
@@ -450,6 +450,8 @@ were read, such as `no card`, is always shown the first way.
 
 `screen = on` leaves it lit, and `screen = off` has it do nothing. After a post the LED glows a dim
 yellow for the same 20 seconds, whatever `screen` says; `led = off` keeps it out.
+LilyGO's photographs have what looks like the LED on the back, between the button and the edge. So with
+the screen up it is underneath, and easily missed.
 
 While it is dark the display sleeps, and nothing on the board wakes for it: its thread waits for the
 button, or for the server to say that something may be new, which it also says when a reader of the
@@ -717,7 +719,7 @@ sudo apt install git gcc cmake ninja-build python3-venv dosfstools mtools
 
 `rustup` comes from [rustup.rs](https://rustup.rs). The four lines that put the finished firmware on
 the board can be run on a Mac or on Windows. Steps 5 and 7 need Python 3.9 and the folder `try` that
-step 3 makes. Step 5 has been run on a Mac, and step 7 on Linux only.
+step 3 makes, and have been run on a Mac.
 
 The bar: under 60 mA, most writes under 2 seconds, and no damaged store after twenty cuts.
 
@@ -841,8 +843,10 @@ currents, what step 5 and step 7 say, the make of the card, and what `fsck.fat` 
 A T-Dongle-C5 whose chip is of revision 1.2 was given the firmware on 31 December 2026, with
 [Espressif's flasher for a browser](https://espressif.github.io/esptool-js/) at address 0. What the
 flasher read back had the MD5 of the file. A photograph of it without a card has the worried sun and
-`no card`, in the right colours and in the right place, with the light on. So the chip starts, its
-outside RAM is there, and the display's pins and its light are as LilyGO's files say.
+`no card`, in the right place and with the light on. The sun is yellow and the words are white. The
+background is blue in the photograph, which was taken in the dark, and black to the eye, as it is
+drawn. So the chip starts, its outside RAM is there, and the display's pins and its light are as
+LilyGO's files say.
 
 With a card in it, with the settings and a store with a made-up account, whoever has the board saw
 the sun wink with `waking` beside the account's handle, and later `awake`. The firmware shows that
@@ -864,15 +868,23 @@ The times are the computer's, so the network is in them. Posts keep to the bar o
 image of 1 MB does not. The board's clock was 0.3 seconds behind the computer's, and still was 32
 seconds later. That is one run with one card, whose make is not known here.
 
-Not seen on a board yet: the LED, the button, a cut, the current that it draws, `turned = yes`, an
-app that signs in, and anything over the internet.
+`on_a_board.py cuts` then had the plug pulled five times while it posted one after another, after 74,
+16, 13, 114 and 14 posts. Each time the board came back by itself, and every post that had been
+answered was there: 289 at the end. That is a quarter of the cuts that the bar asks for, and the
+card's file system was not looked at with `fsck.fat` afterwards. Meanwhile the screen showed `posted!`.
+
+Whoever has the board saw no light beside the screen's. They were not told then to look at the back, so
+that says nothing of the LED's pins yet.
+
+Not seen on a board yet: the LED, the button, the current that it draws, `turned = yes`, a cut while
+`redraw=yes` has the display busy, an app that signs in, and anything over the internet.
 
 ## what only a board can tell
 
 - The current it draws, asleep and awake, with the card and the outside RAM in use. The
   emulator does not model the chip's sleep.
 - How long a write takes on other cards, and what of it is the card, the signature and the network.
-- What a power cut does to a real card.
+- What a power cut does to a real card, over more than five cuts and on other cards.
 - Whether Wi-Fi, the card and the outside RAM get in each other's way, and whether the card
   bears the chip's sleep.
 - Whether the LED's pins are right.
