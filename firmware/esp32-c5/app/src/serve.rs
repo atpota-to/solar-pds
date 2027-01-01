@@ -488,10 +488,17 @@ impl NewAccount {
                 if FIRST.lock().is_ok_and(|said| !said.is_empty()) {
                     screen::no_first();
                 }
-                self.is(match is_there {
-                    true => format!("{file} is on the card: whoever has it has an account; "),
-                    false => String::new(),
-                });
+                if is_there {
+                    // It may have been cut off just as it was done, and then this is all it says.
+                    self.is(format!(
+                        "{file} is on the card: whoever has it has an account; "
+                    ));
+                    screen::first(Mood::Trouble, "", &format!("move {file} off the card"));
+                    std::thread::sleep(Duration::from_secs(20));
+                    screen::no_first();
+                } else {
+                    self.is(String::new());
+                }
             }
         }
     }
@@ -546,9 +553,13 @@ impl Outside for TheInternet<'_> {
         if there.is_some() && (there == before || there == inside()?) {
             return Ok(());
         }
-        Err(match there {
-            Some(_) => format!("https://{hostname} leads to another server of this kind"),
-            None => format!(
+        Err(match (there, status) {
+            (Some(_), _) => format!("https://{hostname} leads to another server of this kind"),
+            (None, 200) => format!(
+                "https://{hostname} answers, but not as this board does. It leads to something \
+                 else, or what stands in front of the board takes away headers that apps need"
+            ),
+            (None, _) => format!(
                 "https://{hostname} leads to something else than this board, which answers {status}"
             ),
         })

@@ -57,7 +57,8 @@ Needs `run.py setup` and `run.py build` first, and builds what it compares with 
             that can be: a public name that leads elsewhere, a handle that is somebody's, and a
             directory that is down, slow or late, that refuses, or whose answer is lost. And then
             cut off and killed at any moment, up to three times for each card. The next start has to
-            finish it, with one DID in the directory, its keys in the store and in the file.
+            finish it, with one DID in the directory, its keys in the store and in the file. Leaves
+            what the screen showed of it as `build/trials/first-stranger-*.png`.
     face    the T-Dongle's screen, LED and button, with `display.py` in their place. What comes to
             the display has to be what the drawing gives on this computer, pixel for pixel, and
             when it is lit and dark has to be as the settings say. Then the writer is killed and
@@ -1614,9 +1615,15 @@ class Newcomer:
         return wrong
 
 
-def has_gone_well(board, newcomer, patience=60):
+# What a later start says while the file is still on the card.
+IT_IS_THERE = "account-keys.txt is on the card"
+
+
+def has_gone_well(board, newcomer, made="^the account is made: "):
     """What is wrong with how a board made its account, by what it says."""
-    done = board.until("\nthe account is made: ", patience)
+    until = time.monotonic() + 90
+    while not (done := re.search(made, board.said(), re.M)) and time.monotonic() < until:
+        time.sleep(0.1)
     said, (words, text) = board.said(), newcomer.file()
     wrong = fell(said) + re.findall("^DONE: .*", said, re.M)
     if not done:
@@ -1628,6 +1635,8 @@ def has_gone_well(board, newcomer, patience=60):
 
 def first_as_it_should_go():
     """Nothing is in the way. Then somebody signs in, posts, and a relay reads it."""
+    the_world()
+    from world import cbor, check, from_base64url, key_of
     new = Newcomer("alice", 18110)
     del new.settings["try_again"]
     new.leads_to(new.port)
@@ -1657,13 +1666,26 @@ def first_as_it_should_go():
     _, text = new.file()
     for handle in (new.handle, "bob.example.com"):
         with new.start(new_account=handle) as board:
-            if not board.until("account-keys.txt is on the card", 60):
+            if not board.until(IT_IS_THERE, 60):
                 wrong.append("nothing is said of the file at a later start")
             posts.append(new.signs_in())
         if new.file()[1] != text:
             wrong.append("the file was written again")
         wrong += new.wrong(posts)
     print(text)
+    # The card is gone, and somebody has the account back with nothing but the file.
+    said, _ = new.file()
+    store = os.path.join(WORK, "first-had-back.db")
+    command("recover", store, said["DID"], "--hostname", new.hostname, "--key",
+            os.path.join(new.folder, "account-keys.txt"), "--empty-repo", "--yes", "--plc",
+            new.world.directory)
+    log = new.dids()[said["DID"]]
+    keys = [one["operation"]["rotationKeys"] for one in log]
+    if len(log) != 2 or said["DID"] not in command("accounts", store):
+        wrong.append(f"`recover` has not had it back: {log}")
+    # The world takes what it is given, so this is for it to say.
+    signed = cbor({name: value for name, value in log[-1]["operation"].items() if name != "sig"})
+    check(key_of(keys[0][0]), signed, from_base64url(log[-1]["operation"]["sig"]))
     return wrong
 
 
@@ -1674,9 +1696,10 @@ def first_with_all_in_the_way():
     os.mkdir(folder)
     store = os.path.join(folder, "solar.db")
     Account(store)
+    new.command += ["--cosim-tcp", "127.0.0.1:18211"]
     with Served([solarpds(), "serve", store, "--hostname", new.hostname, "--listen",
                  "127.0.0.1:0"], "listening on ", folder + ".log") as stranger, \
-            new.start() as board:
+            display.Display(18211) as screen, new.start() as board:
         def says(words):
             if not board.until(words, 60):
                 wrong.append(f"it does not say: {words}")
@@ -1699,6 +1722,22 @@ def first_with_all_in_the_way():
             wrong.append("it does not say why the directory refuses")
         mood[new.plc] = "slow"
         wrong += has_gone_well(board, new)
+        shown = [("waking", new.handle, "checking names"),
+                 ("trouble", "", f"{new.hostname} does not lead here yet"),
+                 ("trouble", "", f"{new.handle} is somebody's already"),
+                 ("trouble", "", "the directory does not answer"),
+                 ("waking", new.handle, "publishing"),
+                 ("trouble", "", "the directory refuses the account"),
+                 ("posted", "", "account made: its password is on the card")]
+        screen.until(drawn(*shown[-1]))
+        seen = [picture for _, picture in screen.seen]
+        for number, look in enumerate(shown):
+            if drawn(*look) not in seen:
+                wrong.append(f"after the last one it does not show {look}")
+                break
+            seen = seen[seen.index(drawn(*look)):]
+            display.png(f"{folder}-{number}.png", seen[0])
+        wrong += screen.wrong
         posts = [new.signs_in()]
         print("first: with all in the way:", *lows(board.said()))
         for line in re.findall("^there is no account yet: .*", board.said(), re.M):
@@ -1726,7 +1765,8 @@ def first_cut_off(number, port):
     chance, new, wrong = random.Random(f"first-{number}"), Newcomer(
         f"cut-{number}", port, same=number % 2 == 0), []
     new.leads_to(port)
-    cuts, between, is_made, finds = 0, 0, False, "account-keys.txt is on the card"
+    made = f"^the account is made|^{IT_IS_THERE}"
+    cuts, between, was_public = 0, 0, False
     for _ in range(chance.randint(1, 3)):
         how = chance.choice(("from_start", "from_serving", "from_serving", "killed"))
         new.world.moods[new.plc] = chance.choice(("", "", "slow", "loses", "late"))
@@ -1734,7 +1774,7 @@ def first_cut_off(number, port):
         # An empty store is some 3,400 sectors, and an account 300.
         cut = {} if how == "killed" else {
             f"cut_{how}": chance.randint(1, 3500 if how == "from_start" else 330), "noise": noise}
-        ends = f"^CUT: |^the account is made|{finds}" if cut else "^the new account|^going on with"
+        ends = f"^CUT: |{made}" if cut else f"^the new account|^going on with|{made}"
         with new.start("memory at the start", **cut) as board:
             until = time.monotonic() + 90
             while not re.search(ends, board.said(), re.M):
@@ -1747,21 +1787,20 @@ def first_cut_off(number, port):
             said = board.said()
         new.last = said if cut and noise else ""
         wrong += fell(said) + re.findall("^DONE: .*", said, re.M)
-        is_made = bool(re.search(f"^the account is made|{finds}", said, re.M))
-        cuts += not is_made
+        between += was_public and "\ngoing on with " in said
         dids, (file, _) = new.dids(), new.file()
-        between += bool(dids) and not is_made
+        was_public = bool(dids)
         # Whatever is public has its keys on the card by then.
         if dids and file.get("DID") not in dids or len(dids) > 1:
             wrong.append(f"the file is about {file.get('DID')}, and public are {list(dids)}")
-        if wrong or is_made:
+        if wrong or re.search(made, said, re.M):
             break
+        cuts += 1
     del new.world.moods[new.plc]
     with new.start() as board:
-        if is_made:
-            board.until(finds, 90)
-        else:
-            wrong += has_gone_well(board, new, 90)
+        # It may have been done by then, and not have come to say so.
+        wrong += has_gone_well(board, new, made)
+        between += was_public and "\ngoing on with " in board.said()
         try:
             posts = [new.signs_in()]
         except (OSError, IndexError, KeyError, ValueError) as error:
