@@ -13,6 +13,9 @@
   "preview_urls": false,
   "durable_objects": { "bindings": [{ "name": "BOARD", "class_name": "Board" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Board"] }],
+  // When this version was made. By that the object tells which of two keys is the
+  // newer one while a change of the key spreads.
+  "version_metadata": { "binding": "VERSION" },
   // No log is kept of who asked for what.
   "observability": { "enabled": false }
 }

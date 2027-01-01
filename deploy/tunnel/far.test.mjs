@@ -56,11 +56,27 @@ assert.deepEqual(Object.keys(networkInterfaces()), ['lo'], 'this is not a networ
 
 const DATE = /"compatibility_date": "(.*)"/.exec(readFileSync(here('wrangler.jsonc'), 'utf8'))[1]
 const FLAGS = /"compatibility_flags": \[(.*)\]/.exec(readFileSync(here('wrangler.jsonc'), 'utf8'))[1]
+const NEWS = '/xrpc/com.atproto.sync.subscribeRepos'
 const KEY = 'a-key-for-tests-0123456789-abcdefghij', OTHER = 'another-key-for-tests-9876543210-zyx'
 const OPEN = 2, DATA = 3, END = 4, RESET = 5, CREDIT = 6
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 /** A test, which fails if something that it waits for never comes. */
-const test = (name, run) => tried(name, { timeout: 30_000 }, run)
+const test = (name, run) => tried(name, { timeout: 30_000 }, (t) => {
+  // All of its programs and connections are ended, also if one of these finds fault with something.
+  const ends = []
+  t.after(() => {
+    let fault = null
+    for (const end of ends) {
+      try {
+        end()
+      } catch (error) {
+        fault ??= error
+      }
+    }
+    if (fault) throw fault
+  })
+  return run({ signal: t.signal, diagnostic: (words) => t.diagnostic(words), after: (end) => ends.push(end) })
+})
 const sum = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const folder = mkdtempSync(join(tmpdir(), 'far-'))
 const running = new Set()
@@ -82,41 +98,48 @@ async function until(so, what, ms = 5_000) {
 
 /**
  * far.js in workerd. `changes` are constants of it with other values, for
- * tests that would take minutes. The same object is behind three doors: with
- * the key, with another key, and with none.
+ * tests that would take minutes, and `source` is what else is different in it.
+ *
+ * The same object is behind several doors. While a changed key spreads at
+ * Cloudflare some places still run an older version of the Worker and others
+ * the newest. Here `key` is the one that the object itself was started as,
+ * `old` and `bare` are older, and `other` and after it `none` are newer.
  */
-async function far(t, changes = {}) {
+async function far(t, changes = {}, source = []) {
   let code = readFileSync(here('far.js'), 'utf8')
   const put = (from, to) => {
     assert.equal(code.split(from).length, 2, `far.js has no single ${from}`)
-    code = code.replace(from, to)
+    code = code.replace(from, () => to)
   }
   for (const [name, value] of Object.entries(changes)) {
     if (name === 'next') put('next: 1,', `next: ${value},`)
     else put(new RegExp(`(?<=\\b${name} = )[^,;\\n/]+(?=,|\\n| //)`), String(value))
   }
   put('super(ctx, env)\n', "super(ctx, env)\n    console.log('an object was made')\n")
-  const name = `far-${port}`, ports = { key: port++, other: port++, none: port++ }
+  for (const [from, to] of source) put(from, to)
+  const doors = { key: [KEY, 2], old: [OTHER, 1], bare: ['', 1], other: [OTHER, 3], none: [' short ', 4] }
+  const name = `far-${port}`, ports = Object.fromEntries(Object.keys(doors).map((door) => [door, port++]))
   writeFileSync(join(folder, `${name}.js`), code)
-  const worker = (key, spaces) => `(
+  const worker = (door, [key, made]) => `(
     modules = [(name = "far.js", esModule = embed "${name}.js")],
     compatibilityDate = "${DATE}", compatibilityFlags = [${FLAGS}],
     globalOutbound = "nothing",
     bindings = [${key ? `(name = "TUNNEL_KEY", text = "${key}"),` : ''}
-      (name = "BOARD", durableObjectNamespace = (className = "Board", serviceName = "key"))], ${spaces})`
-  const spaces = `durableObjectNamespaces = [(className = "Board", uniqueKey = "board", enableSql = true)],
-    durableObjectStorage = (inMemory = void)`
+      (name = "VERSION", json = "{\\"timestamp\\":\\"2027-01-0${made}T00:00:00Z\\"}"),
+      (name = "BOARD", durableObjectNamespace = (className = "Board", serviceName = "key"))],
+    ${door === 'key' ? `durableObjectNamespaces = [(className = "Board", uniqueKey = "board", enableSql = true)],
+    durableObjectStorage = (inMemory = void)` : ''})`
   writeFileSync(join(folder, `${name}.capnp`), `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
-  services = [(name = "nothing", network = (allow = [])), (name = "key", worker = ${worker(KEY, spaces)}),
-    (name = "other", worker = ${worker(OTHER, '')}), (name = "none", worker = ${worker(' short ', '')})],
+  services = [(name = "nothing", network = (allow = [])),
+    ${Object.entries(doors).map(([door, has]) => `(name = "${door}", worker = ${worker(door, has)})`).join(',\n    ')}],
   sockets = [${Object.entries(ports).map(([service, at]) => `(name = "${service}", address = "127.0.0.1:${at}",
     http = (forwardedProtoHeader = "x-proto"), service = "${service}")`).join(', ')}]);\n`)
   const program = spawn(workerd(), ['serve', join(folder, `${name}.capnp`)], { env: {}, stdio: ['ignore', 'pipe', 'pipe'] })
   running.add(program)
   const one = { ports, program, log: '', expected: /^$/ }
   // What workerd writes when an answer is broken off on purpose.
-  one.cuts = () => { one.expected = /Uncaught exception: .*(the answer was cut off|a chunk without its end|the board |closed)|^details: / }
+  one.cuts = () => { one.expected = /Uncaught exception: .*(the answer was cut off|a chunk without its end|the board |closed|not taken)|^details: / }
   for (const from of [program.stdout, program.stderr]) from.on('data', (some) => { one.log += some })
   one.made = () => one.log.split('an object was made').length - 1
   const open = (at) => new Promise((done) => {
@@ -359,6 +382,13 @@ function board(t, far, to, { key = KEY, door = 'key', streams = 6, readers = 5, 
   return one
 }
 
+/**
+ * The time that the thread with far.js in it had on a processor, in milliseconds. That is more than
+ * what Cloudflare counts, since the same thread reads and writes the connections here. It leaves out
+ * the threads that clear the memory meanwhile.
+ */
+const spent = ({ program: { pid } }) => Number(readFileSync(`/proc/${pid}/task/${pid}/schedstat`, 'utf8').split(' ')[0]) / 1e6
+
 let clients = 0
 /** Asks the far end as a client would, by way of Cloudflare's front. `cut` says that the answer was not whole. */
 function ask(far, path = '/', { method = 'GET', headers = {}, body, door = 'key', from = `10.0.${clients++ % 250}.1`, each } = {}) {
@@ -384,7 +414,7 @@ function ask(far, path = '/', { method = 'GET', headers = {}, body, door = 'key'
 }
 
 /** Follows the server's events by WebSocket, and keeps every byte that comes. */
-async function reader(far, { from = `10.1.${clients++ % 250}.1`, path = '/news' } = {}) {
+async function reader(far, { from = `10.1.${clients++ % 250}.1`, path = NEWS } = {}) {
   const one = dial(far.ports.key, path, { 'cf-connecting-ip': from }, (kind, payload) => one.messages.push([kind, payload]))
   one.messages = []
   one.over = null
@@ -401,6 +431,12 @@ function event(payload, kind = 2) {
   if (head.length === 4) head.writeUInt16BE(body.length, 2)
   if (head.length === 10) head.writeBigUInt64BE(BigInt(body.length), 2)
   return Buffer.concat([head, body])
+}
+/** Gives each connection this much room in the kernel, in the network that this runs in and in no other. */
+function buffers(t, size) {
+  const files = ['/proc/sys/net/ipv4/tcp_rmem', '/proc/sys/net/ipv4/tcp_wmem'], were = files.map((file) => readFileSync(file, 'utf8'))
+  for (const file of files) writeFileSync(file, `4096 ${size} ${size}`)
+  t.after(() => files.forEach((file, n) => writeFileSync(file, were[n])))
 }
 /** Waits until a socket takes more, or is gone. */
 const drained = (socket) => new Promise((go) => {
@@ -519,6 +555,17 @@ test('an answer without a head, without an end or in no HTTP is a 502', async (t
   assert.equal(one.all.size, 0)
 })
 
+test('an answer that is longer than it says is passed on no further than that', async (t) => {
+  const end = await far(t), body = randomBytes(100_000)
+  await board(t, end, await server(t, ({ path, socket }) => {
+    socket.end(Buffer.concat([Buffer.from(`HTTP/1.1 200 OK\r\ncontent-length: ${path.slice(1)}\r\n\r\n`), body]))
+  })).opened
+  for (const size of [5, 90_000]) {
+    const got = await ask(end, `/${size}`)
+    assert.deepEqual([got.status, got.cut, got.body.length, sum(got.body)], [200, false, size, sum(body.subarray(0, size))])
+  }
+})
+
 test('HEAD, and answers that never have a body', async (t) => {
   const end = await far(t)
   const one = await board(t, end, await server(t, ({ path, method, socket }) => {
@@ -551,12 +598,13 @@ test('bodies arrive whole at the server, with a length, in chunks, and refused h
         body: (request) => { inPieces(request, body, 50_000).then(() => request.end()) } })
       assert.deepEqual([got.status, got.body.toString()], [200, `${size} ${sum(body)}`], `${size}, ${chunked}`)
       const { headers } = behind.asked.at(-1)
-      assert.deepEqual([headers['content-length'], headers['transfer-encoding']], chunked ? [undefined, 'chunked'] : [String(size), undefined])
+      assert.deepEqual([headers['content-length'], headers['transfer-encoding']], chunked && size > 32_768 ? [undefined, 'chunked'] : [String(size), undefined])
     }
   }
-  const bare = ask(end, '/', { method: 'POST' })
-  assert.equal((await bare).body.toString(), `0 ${sum('')}`)
-  assert.equal(behind.asked.at(-1).headers['content-length'], '0')
+  for (const headers of [{}, { 'transfer-encoding': 'chunked' }]) {
+    assert.equal((await ask(end, '/', { method: 'POST', headers })).body.toString(), `0 ${sum('')}`)
+    assert.equal(behind.asked.at(-1).headers['content-length'], '0')
+  }
   // The answer comes long before the body is over, and is not lost for that.
   const early = await ask(end, '/refused', { method: 'POST', headers: { 'content-length': 50_000_000 },
     body: (request) => inPieces(request, Buffer.alloc(5_000_000), 50_000) })
@@ -603,6 +651,31 @@ test('http is sent to https, and a name of the board is for a board only', async
   assert.deepEqual([none.status, none.headers['retry-after'], none.json.error], [503, '30', 'ServiceUnavailable'])
 })
 
+test('a web app gets to read why it cannot be served', async (t) => {
+  const end = await far(t), behind = await server(t, (request) => answered(request, '', 'access-control-max-age: 86400\r\n'))
+  const headers = { origin: 'https://app.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization,dpop' }
+  for (const door of ['key', 'none']) {
+    const first = await ask(end, '/', { door, method: 'OPTIONS', headers })
+    assert.deepEqual([first.status, first.headers['access-control-allow-origin'], first.headers['access-control-allow-headers'],
+      first.headers['access-control-max-age']], [204, '*', 'authorization,dpop', undefined])
+    assert.match(first.headers['access-control-allow-methods'], /POST/)
+    const then = await ask(end, '/', { door, method: 'POST', body: '{}' })
+    assert.deepEqual([then.status, then.headers['access-control-allow-origin'], then.headers['access-control-expose-headers']], [503, '*', 'retry-after'])
+  }
+  assert.equal((await ask(end, '/', { method: 'OPTIONS' })).status, 503, 'nobody asks that for a page')
+})
+
+test('if the object cannot run, that is said, and not that the server went away', async (t) => {
+  const end = await far(t, {}, [['  async fetch(request) {\n', "  async fetch(request) {\n    throw new Error('used up')\n"]])
+  end.expected = /used up|^details: |^stack: /
+  for (const method of ['GET', 'POST']) {
+    const got = await ask(end, '/', { method })
+    assert.deepEqual([got.status, got.headers['retry-after'], got.json.error], [503, '60', 'ServiceUnavailable'])
+    assert.match(got.json.message, /free requests of the day/)
+  }
+  await assert.rejects(board(t, end, null).opened, /503/)
+})
+
 // ---------------------------------------------------------------------------
 // The board's side: the key, which board it is, and the rules of the frames.
 
@@ -614,18 +687,35 @@ test('only the key opens the tunnel, and a changed key shuts out whoever had the
   for (const key of ['', KEY.slice(1), `${KEY}x`, OTHER]) assert.deepEqual(await knock({ ...upgrade, authorization: `Bearer ${key}` }), [403, 'WrongKey'])
   assert.deepEqual(await knock({ authorization: `Bearer ${KEY}` }), [426, 'NoUpgrade'])
   assert.deepEqual(await knock({ ...upgrade, authorization: `Bearer ${KEY}` }, '/.tunnel/2'), [404, 'NotFound'])
+  assert.equal(end.made(), 0, 'nobody of these got as far as the object')
   assert.deepEqual(await knock({ ...upgrade, authorization: 'Bearer short' }, '/.tunnel/1', 'none'), [503, 'NoKey'])
   assert.deepEqual(await knock({}, '/', 'none'), [503, 'NoKey'])
-  assert.equal(end.made(), 0, 'nobody of these got as far as the object')
+})
 
-  const behind = await server(t, (request) => answered(request))
-  const old = await board(t, end, behind).opened
+test('the newest key counts, whoever still has the old one, and none at all ends everything', async (t) => {
+  const end = await far(t)
+  const behind = await server(t, (request) => (request.path === NEWS ? request.socket.write(WELCOME) : answered(request)))
+  const through = (door) => ask(end, '/', { door }).then(({ status, json }) => [status, json?.error]).catch(() => [200])
+  const first = await board(t, end, behind).opened, follows = await reader(end)
+  // Places that have not heard of the change yet do no harm to the board.
+  assert.deepEqual(await through('old'), [503, 'ServiceUnavailable'])
+  assert.deepEqual(await through('bare'), [503, 'NoKey'])
+  await assert.rejects(board(t, end, behind, { key: OTHER, door: 'old' }).opened, /403/)
   assert.equal((await ask(end)).status, 200)
-  assert.equal((await ask(end, '/', { door: 'other' })).status, 503, 'the board with the old key is not asked')
-  assert.deepEqual(await old.closed, [4003, 'another key'])
-  await board(t, end, behind, { key: OTHER, door: 'other' }).opened
+  assert.deepEqual([first.all.size, follows.over], [1, null])
+  // The first request by way of a newer one throws out the board with the old key, and its readers.
+  assert.deepEqual(await through('other'), [503, 'ServiceUnavailable'])
+  assert.deepEqual(await first.closed, [4003, 'another key'])
+  await until(() => follows.over, 'the reader is closed')
+  const second = await board(t, end, behind, { key: OTHER, door: 'other' }).opened
+  await assert.rejects(board(t, end, behind).opened, /403/)
+  assert.deepEqual(await through('key'), [503, 'ServiceUnavailable'])
   assert.equal((await ask(end, '/', { door: 'other' })).status, 200)
-  assert.equal(behind.asked.length, 2)
+  // And so does one that finds no key at all.
+  assert.deepEqual(await through('none'), [503, 'NoKey'])
+  assert.deepEqual(await second.closed, [4003, 'another key'])
+  await assert.rejects(board(t, end, behind, { key: OTHER, door: 'other' }).opened, /503/)
+  assert.equal(behind.asked.length, 3)
 })
 
 test('the newest board has the name, and a polite one waits', async (t) => {
@@ -648,6 +738,13 @@ test('the newest board has the name, and a polite one waits', async (t) => {
   assert.equal((await ask(end)).status, 502)
   assert.deepEqual(await silent.closed, [1001, 'silent'])
   await board(t, end, quick, { headers: polite }).opened
+  assert.equal((await ask(end)).status, 200)
+})
+
+test('a board that only pings is not taken for gone', async (t) => {
+  const end = await far(t, { ALIVE: 1_200 }), behind = await server(t, (request) => answered(request))
+  await board(t, end, behind).opened
+  await wait(2_000)
   assert.equal((await ask(end)).status, 200)
 })
 
@@ -821,8 +918,210 @@ test('who waits in vain is told so and takes nobody else\'s place', async (t) =>
   await until(() => one.all.size === 0, 'the places are free')
 })
 
+test('who gets the next place', async (t) => {
+  const end = await far(t, { STALL: 300, SAVED: 1, PATIENCE: 4_000, AGAIN: 20 }), held = []
+  const behind = await server(t, (request) => (request.path.startsWith('/hold') ? held.push(request) : request.path.startsWith('/up') || answered(request)))
+  const one = await board(t, end, behind).opened
+  const hold = (from) => ask(end, '/hold', { from })
+  const stalls = (from) => ask(end, '/up', { from, method: 'POST', headers: { 'content-length': 40_000 }, body: (request) => request.write('x') })
+  const free = () => answered(held.shift())
+  const now = (path) => until(() => behind.asked.at(-1).path === path, `${path} is asked`)
+  const A = '203.0.113.1', B = '203.0.113.2', C = '203.0.113.3'
+
+  // Of two that are slow, the one that is later loses its place. It is known as slow from then on.
+  const late = stalls(A)
+  await until(() => one.all.size === 1, 'the first is there')
+  await wait(200)
+  const later = stalls(B)
+  for (const from of [C, C, C]) hold(from)
+  hold('203.0.113.4')
+  await until(() => one.all.size === 6, 'all places are taken')
+  assert.equal((await ask(end)).status, 200)
+  assert.equal((await late).status, 502)
+  assert.equal(later.request.destroyed, false)
+  hold('203.0.113.4')
+  await until(() => one.all.size === 6 || held.length === 5, 'all places are taken again')
+  await until(() => held.length === 5, 'all places are taken again')
+
+  // B is late as well by now, but not so late that A, who was slow, may have its place.
+  const began = Date.now(), slow = ask(end, '/slow', { from: A })
+  assert.equal((await later).status, 502)
+  assert.equal((await slow).status, 200)
+  const waited = Date.now() - began
+  hold('203.0.113.5')
+  await until(() => held.length === 6, 'all places are taken by clients that are not late')
+
+  // Who was slow goes last, though it came first. Before that, who holds least goes first.
+  const order = []
+  const queue = async (path, from) => {
+    order.push(ask(end, path, { from }))
+    await wait(30)
+  }
+  await queue('/was-slow', A)
+  await queue('/with-two', C)
+  await queue('/with-none', '203.0.113.6')
+  free() // one of C's, which has two then
+  await now('/was-slow')
+  const paths = behind.asked.map(({ path }) => path)
+  assert.deepEqual(paths.slice(-3), ['/with-none', '/with-two', '/was-slow'])
+  assert.ok((await Promise.all(order)).every(({ status }) => status === 200))
+  assert.ok(waited > 400, `who was slow waited ${waited} ms for the place of a slow one`)
+  while (held.length) free()
+})
+
+test('one address cannot fill the queue', async (t) => {
+  const end = await far(t, { PATIENCE: 1_500 }), held = []
+  const behind = await server(t, (request) => (request.path === '/hold' ? held.push(request) : answered(request)))
+  await board(t, end, behind).opened
+  const holds = Array.from({ length: 6 }, () => ask(end, '/hold'))
+  await until(() => held.length === 6, 'all places are taken')
+  const many = Array.from({ length: 40 }, () => ask(end, '/', { from: '203.0.113.9' }))
+  const quick = (await Promise.all(many)).filter(({ status, after }) => status === 503 && after < 1_000)
+  assert.equal(quick.length, 8, '32 of one address may wait')
+  while (held.length) answered(held.shift())
+  await Promise.all(holds)
+})
+
+test('a client that leaves gives its place back, before the answer and in the middle of it', async (t) => {
+  const end = await far(t)
+  const behind = await server(t, ({ path, socket }) => path === '/half' && socket.write('HTTP/1.1 200 OK\r\ncontent-length: 100000\r\n\r\nabc'))
+  const one = await board(t, end, behind).opened
+  for (const path of ['/never', '/half']) {
+    const before = behind.asked.length, gone = ask(end, path, { each: () => gone.request.socket.resetAndDestroy() })
+    await until(() => behind.asked.length > before, 'it has a place')
+    if (path === '/never') gone.request.socket.resetAndDestroy()
+    await gone
+    await until(() => one.all.size === 0, `${path}: its place is free`)
+  }
+})
+
+test('a body that drips takes no place from anybody, whether its length is known or not', async (t) => {
+  const end = await far(t, { STALL: 400, SLOW: 1_500 }), behind = await server(t, (request) => request.path === '/up' || answered(request))
+  const one = await board(t, end, behind).opened
+  const drips = (headers) => Array.from({ length: 6 }, () => ask(end, '/up', { method: 'POST', headers, body: (request) => {
+    const drop = setInterval(() => request.write('x'), 100) // each pause is far shorter than STALL
+    request.on('close', () => clearInterval(drop)).on('error', () => clearInterval(drop))
+  } }))
+  const known = drips({ 'content-length': 40_000 })
+  await until(() => one.all.size === 6, 'all places are taken')
+  await wait(500)
+  const honest = await Promise.all(Array.from({ length: 6 }, () => ask(end)))
+  assert.ok(honest.every(({ status, after }) => status === 200 && after < 1_000), honest.map(({ status, after }) => `${status} ${after}`).join())
+  for (const { request } of known) request.destroy()
+  await until(() => one.all.size === 0, 'the places are free')
+  const asked = behind.asked.length, unknown = await Promise.all(drips({}))
+  assert.deepEqual([...new Set(unknown.map(({ status }) => status)), behind.asked.length], [408, asked])
+})
+
+test('an upload that goes on keeps its place, however long it takes', async (t) => {
+  buffers(t, 65_536) // since a board has no megabytes of it in hand either
+  const end = await far(t, { STALL: 300, SILENT: 1_500 }), size = 3_000_000, from = '203.0.113.9'
+  const behind = await server(t, (request) => {
+    if (request.path !== '/up') return answered(request)
+    // A server that is slow to take it: it stops after each bit, and the far end has to wait for room.
+    let got = request.rest.length, due = 100_000
+    request.more = (some) => {
+      got += some.length
+      if (got >= due) {
+        due += 100_000
+        request.socket.pause()
+        setTimeout(() => request.socket.resume(), 100)
+      }
+      if (got === size) answered(request, String(got))
+    }
+  })
+  await board(t, end, behind).opened
+  // One phone sends something large and asks for small things meanwhile, more at once than it has places.
+  let done = false
+  const up = ask(end, '/up', { from, method: 'POST', headers: { 'content-length': size }, body: Buffer.alloc(size) }).finally(() => { done = true })
+  while (!done) {
+    for (const { status } of await Promise.all(Array.from({ length: 6 }, () => ask(end, '/', { from })))) assert.equal(status, 200)
+    await wait(20)
+  }
+  const sent = await up
+  assert.deepEqual([sent.status, sent.body.toString()], [200, String(size)])
+  assert.ok(sent.after > 2_500, `it took ${sent.after} ms, which is too short to show anything`)
+})
+
+test('a download that goes on keeps its place, with pauses as a buffer makes them', async (t) => {
+  const end = await far(t, { STALL: 300, PATIENCE: 600, AGAIN: 20 }), body = Buffer.alloc(12_000_000)
+  const one = await board(t, end, await server(t, (request) => answered(request, request.path === '/long' ? body : 'ok'))).opened
+  // Six take a megabyte at a time and then nothing for a while. Others ask in vain.
+  const reads = Array.from({ length: 6 }, () => {
+    let got = 0, due = 1_000_000
+    const one = ask(end, '/long', { each: (some) => {
+      got += some.length
+      if (got < due) return
+      due += 1_000_000
+      one.request.answer.pause()
+      setTimeout(() => one.request.answer.resume(), 400)
+    } })
+    return one
+  })
+  await until(() => one.all.size === 6, 'all places are taken')
+  await wait(500)
+  const vain = await Promise.all(Array.from({ length: 3 }, () => ask(end)))
+  assert.deepEqual(vain.map(({ status }) => status), [503, 503, 503], 'there were too few to need a place')
+  assert.deepEqual((await Promise.all(reads)).map(({ status, cut }) => [status, cut]), Array(6).fill([200, false]))
+})
+
+test('an answer that begins before the upload is over is not taken for a slow one', async (t) => {
+  const end = await far(t, { STALL: 300, SAVED: 1 }), held = []
+  const behind = await server(t, async (request) => {
+    if (request.path === '/hold') return held.push(request)
+    if (request.path !== '/early') return answered(request)
+    request.socket.write('HTTP/1.1 200 OK\r\ncontent-length: 400000\r\n\r\n')
+    for (let n = 0; n < 40; n++) {
+      request.socket.write(Buffer.alloc(10_000))
+      await wait(30)
+    }
+  })
+  await board(t, end, behind).opened
+  const early = ask(end, '/early', { method: 'POST', headers: { 'content-length': 10_000_000 }, body: async (request) => {
+    request.on('error', () => {})
+    for (let n = 0; n < 40; n++) {
+      request.write(Buffer.alloc(10_000))
+      await wait(30)
+    }
+  } })
+  const holds = Array.from({ length: 5 }, () => ask(end, '/hold'))
+  await until(() => held.length === 5, 'all places are taken')
+  const next = ask(end), got = await early
+  assert.deepEqual([got.status, got.cut, got.body.length], [200, false, 400_000])
+  assert.equal((await next).status, 200)
+  early.request.destroy()
+  while (held.length) answered(held.shift())
+  await Promise.all(holds)
+})
+
+test('answers whose place was given back do not pile up', async (t) => {
+  buffers(t, 8_192) // so that what a client does not read stays in the object
+  const reads = async (changes, hold) => {
+    const end = await far(t, { TICK: 200, ...changes })
+    end.cuts()
+    const one = await board(t, end, await server(t, (request) => answered(request, Buffer.alloc(100_000)))).opened, all = []
+    for (let n = 0; n < 12; n++) {
+      // A client that takes nothing at all, and then everything. workerd itself keeps some 60 KB for it.
+      const socket = net.connect({ port: end.ports.key, host: '127.0.0.1', highWaterMark: 1 }).pause().on('error', () => {})
+      socket.write(`GET / HTTP/1.1\r\nhost: pds.example.com\r\nx-proto: https\r\ncf-connecting-ip: 10.2.0.${n}\r\nconnection: close\r\n\r\n`)
+      all.push(socket)
+      await until(() => one.counts[END] === n + 1, 'its place is free')
+    }
+    await wait(hold)
+    const sizes = await Promise.all(all.map((socket) => new Promise((done) => {
+      let got = 0
+      socket.on('data', (some) => { got += some.length }).on('close', () => done(got)).resume()
+    })))
+    return sizes.filter((got) => got > 100_000).length
+  }
+  const whole = await reads({ LEFT: 300_000 }, 100)
+  assert.ok(whole >= 3 && whole <= 9, `${whole} of 12 were kept`)
+  assert.equal(await reads({ GONE: 700, SAVED: 1 }, 1_500), 0, 'who takes nothing is not waited for')
+  assert.equal(await reads({}, 1_500), 12, 'and nobody is cut without need')
+})
+
 test('a slow client costs a place only until somebody needs it', async (t) => {
-  const end = await far(t, { STALL: 300, SILENT: 1_500, SLOW: 600 }), held = []
+  const end = await far(t, { STALL: 300, SAVED: 300, SILENT: 1_500, SLOW: 600 }), held = []
   const behind = await server(t, ({ path, socket }) => {
     if (path === '/hold') return held.push(socket)
     if (path === '/long') {
@@ -844,7 +1143,7 @@ test('a slow client costs a place only until somebody needs it', async (t) => {
     return request
   })
   await until(() => one.all.size === 6, 'all places are taken')
-  await wait(600)
+  await wait(900)
   const honest = await Promise.all(Array.from({ length: 5 }, () => ask(end)))
   assert.deepEqual(honest.map(({ status }) => status), [200, 200, 200, 200, 200])
   for (const { request } of stuck) request.answer?.resume()
@@ -897,15 +1196,71 @@ test('a reader gets every message whole and in order, however the frames were cu
   await until(() => one.all.size === 0, 'its place is free')
 })
 
+test('only who follows the events has a place for readers', async (t) => {
+  const end = await far(t, { STALL: 300, SAVED: 1, SILENT: 900 })
+  const behind = await server(t, async (request) => {
+    if (request.method !== 'GET') return answered(request, `${request.method} ${await whole(request)}`)
+    if (request.path === '/big') return answered(request, Buffer.alloc(20_000_000))
+    if (request.path === NEWS) request.socket.write(WELCOME) // and any other is never answered
+  })
+  const one = await board(t, end, behind).opened
+  const headers = { connection: 'upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==' }
+  for (const method of ['POST', 'PUT', 'OPTIONS', 'DELETE']) {
+    for (const path of ['/', NEWS]) {
+      const got = await ask(end, path, { method, headers: { ...headers, 'content-length': 5 }, body: 'abcde' })
+      assert.deepEqual([got.status, got.body.toString()], [200, `${method} abcde`])
+    }
+  }
+  const big = Array.from({ length: 5 }, () => {
+    const each = ask(end, '/big', { from: '203.0.113.9', headers })
+    each.request.on('response', (response) => response.pause())
+    return each
+  })
+  await until(() => one.all.size === 4, 'one address has its four places')
+  const first = await reader(end)
+  assert.ok(first.head.startsWith('HTTP/1.1 101'), first.head)
+  assert.deepEqual(one.frames.filter(({ type }) => type === OPEN).map(({ flag }) => flag), [...Array(12).fill(0), 1])
+  for (const { request } of big) request.destroy()
+  // A place is not for keeps before the server has said 101.
+  first.socket.destroy()
+  await until(() => one.all.size === 0, 'the places are free')
+  for (let n = 0; n < 5; n++) reader(end, { path: `${NEWS}?silent` })
+  await until(() => one.all.size === 5, 'all places for readers are taken')
+  assert.ok((await reader(end)).head.startsWith('HTTP/1.1 101'))
+})
+
+test('if all places for readers are taken, the one that was there longest makes room', async (t) => {
+  const end = await far(t, { STAY: 1_000, AGAIN: 20 }), behind = await server(t, ({ socket }) => socket.write(WELCOME))
+  const one = await board(t, end, behind).opened, all = []
+  for (let n = 0; n < 5; n++) {
+    all.push(await reader(end))
+    await wait(50)
+  }
+  const began = Date.now(), next = await reader(end)
+  assert.ok(next.head.startsWith('HTTP/1.1 101'), next.head)
+  assert.ok(Date.now() - began > 500, 'nobody goes before their time')
+  await until(() => all[0].over, 'the first is closed')
+  assert.deepEqual(all.map(({ over }) => over), [[1001, 'come back with your cursor'], null, null, null, null])
+  assert.equal(one.all.size, 5)
+})
+
+test('an event that is larger than any can be is not waited for', async (t) => {
+  const end = await far(t), head = Buffer.from([0x82, 127, 0, 0, 0, 0, 0, 0x80, 0, 1]) // 8 MB and a byte
+  const one = await board(t, end, await server(t, ({ socket }) => socket.write(Buffer.concat([Buffer.from(WELCOME), head])))).opened
+  const got = await reader(end)
+  await until(() => got.over, 'it is closed')
+  assert.equal(one.frames.find(({ type }) => type === RESET)?.flag, 3)
+})
+
 test('a reader that is refused gets the answer, and one that leaves or loses the board is ended', async (t) => {
   const end = await far(t), sockets = []
   const behind = await server(t, (request) => {
-    if (request.path === '/refused') return request.socket.end('HTTP/1.1 400 Bad Request\r\ncontent-length: 2\r\n\r\nno')
+    if (request.path.endsWith('refused')) return request.socket.end('HTTP/1.1 400 Bad Request\r\ncontent-length: 2\r\n\r\nno')
     request.socket.write(WELCOME)
     sockets.push(request.socket)
   })
   const one = await board(t, end, behind).opened
-  assert.ok((await reader(end, { path: '/refused' })).head.startsWith('HTTP/1.1 400'))
+  assert.ok((await reader(end, { path: `${NEWS}?refused` })).head.startsWith('HTTP/1.1 400'))
   const leaves = await reader(end), stays = await reader(end), cut = await reader(end), odd = await reader(end)
   assert.equal(one.all.size, 4)
   leaves.socket.destroy()
@@ -926,19 +1281,16 @@ test('a reader only listens, and one that does not read is given no more than it
   end.expected = /readers that do not read|aborted|abort/i
   let most = 0
   const behind = await server(t, async ({ path, socket }) => {
-    if (path !== '/news' && path !== '/much') return answered({ socket })
+    if (!path.startsWith(NEWS)) return answered({ socket })
     socket.write(WELCOME)
     let given = 0
-    while (path === '/much' && !socket.destroyed && given < 20_000_000) {
+    while (path.endsWith('much') && !socket.destroyed && given < 20_000_000) {
       given += 50_000
       if (!socket.write(event(Buffer.alloc(50_000)))) await drained(socket)
     }
     most = Math.max(most, given)
   })
   const one = await board(t, end, behind).opened, talks = await reader(end)
-  for (let n = 0; n < 20; n++) talks.send('hello')
-  await wait(200)
-  assert.equal(talks.over, null, 'twenty are borne')
   talks.send('hello')
   await until(() => talks.over, 'it is closed')
   assert.deepEqual(talks.over, [1008, 'a reader only listens'])
@@ -949,7 +1301,7 @@ test('a reader only listens, and one that does not read is given no more than it
   // Each is given a million bytes, and takes none of them.
   const mute = []
   for (let n = 0; n < 4; n++) {
-    const each = await reader(end, { path: '/much' })
+    const each = await reader(end, { path: `${NEWS}?much` })
     each.socket.pause()
     mute.push(each)
     await until(() => one.all.size === 0, 'it was given its share', 10_000)
@@ -968,61 +1320,153 @@ test('a reader only listens, and one that does not read is given no more than it
   assert.equal(end.made(), 2)
 })
 
-test('the object sleeps, and its readers and its board do not notice', async (t) => {
-  const end = await far(t), sockets = []
-  const behind = await server(t, (request) => {
-    if (request.path !== '/news') return answered(request)
-    request.socket.write(WELCOME)
-    sockets.push(request.socket)
-  })
-  // (workerd does not sleep while pings come. Cloudflare's documentation says that there they are answered without waking it.)
-  const one = await board(t, end, behind, { headers: { quiet: '1' } }).opened, got = await reader(end), other = await reader(end)
-  sockets[0].write(event('before'))
-  await until(() => got.messages.length === 1, 'it has the first')
-  assert.equal((await ask(end)).status, 200)
+test('the object sleeps, and wakes as what it was, or as what the key says by then', async (t) => {
+  // workerd lets an object sleep after ten seconds, so all of these sleep side by side. (It does not
+  // while pings come. Cloudflare's documentation says that there they are answered without waking it.)
+  // `env` is what the object finds when it wakes: after a change of the key it may be newer code.
+  const scene = async (env, source = []) => {
+    const end = await far(t, {}, [['super(ctx, env)\n', `super(ctx, env = globalThis.slept ? { ...env, ${env} } : env)\n    globalThis.slept = true\n`], ...source]), sockets = []
+    const behind = await server(t, (request) => {
+      if (request.path !== NEWS) return answered(request)
+      request.socket.write(WELCOME)
+      sockets.push(request.socket)
+    })
+    const one = await board(t, end, behind, { headers: { quiet: '1' } }).opened, got = await reader(end), other = await reader(end)
+    sockets[0].write(event('before'))
+    await until(() => got.messages.length === 1, 'it has the first')
+    assert.equal((await ask(end)).status, 200)
+    return { end, one, got, other, sockets, words: () => got.messages.map(([, words]) => words.toString()) }
+  }
+  const same = await scene(''), taken = await scene("TUNNEL_KEY: '', VERSION: { timestamp: '2027-01-05' }")
+  const changed = await scene(`TUNNEL_KEY: '${OTHER}', VERSION: { timestamp: '2027-01-05' }`)
+  const older = await scene(`TUNNEL_KEY: '${OTHER}', VERSION: { timestamp: '2027-01-01' }`)
+  // Cloudflare may also end an object in the middle of a message, which workerd does only if nothing keeps it awake.
+  const middle = await scene('', [[' || stream.part)', ')'], ['    if (is.mid) this.tick()\n    else this.rest()', '    this.rest()']])
+  middle.sockets[0].write(event('half').subarray(0, 4))
   await wait(11_000)
-  assert.equal(end.made(), 1)
-  sockets[0].write(Buffer.concat([event('after'), event('and more').subarray(0, 4)]))
-  await until(() => got.messages.length === 2, 'it has the next')
-  assert.equal(end.made(), 2, 'the object slept')
-  sockets[0].write(event('and more').subarray(4))
-  await until(() => got.messages.length === 3, 'it has the last')
-  assert.deepEqual(got.messages.map(([, words]) => words.toString()), ['before', 'after', 'and more'])
-  assert.equal((await ask(end)).status, 200)
-  assert.deepEqual(one.frames.filter(({ type }) => type === OPEN).map(({ id }) => id), [1, 2, 3, 4], 'the ids go on')
-  one.ws.close()
-  await until(() => got.over && other.over, 'both are told that the board is gone')
+  for (const { end } of [same, taken, changed, older, middle]) assert.equal(end.made(), 1)
+
+  const before = spent(same.end)
+  same.sockets[0].write(Buffer.concat([event('after'), event('and more').subarray(0, 4)]))
+  await until(() => same.got.messages.length === 2, 'it has the next')
+  assert.equal(same.end.made(), 2, 'the object slept')
+  const cost = spent(same.end) - before
+  t.diagnostic(`the message that woke it: ${cost.toFixed(2)} ms`)
+  assert.ok(cost < 10, `${cost} ms`)
+  same.sockets[0].write(event('and more').subarray(4))
+  await until(() => same.got.messages.length === 3, 'it has the last')
+  assert.deepEqual(same.words(), ['before', 'after', 'and more'])
+  assert.equal((await ask(same.end)).status, 200)
+  assert.deepEqual(same.one.frames.filter(({ type }) => type === OPEN).map(({ id }) => id), [1, 2, 3, 4], 'the ids go on')
+  same.one.ws.close()
+  await until(() => same.got.over && same.other.over, 'both are told that the board is gone')
+
+  // With the key gone or changed, not even the event that woke it gets out.
+  for (const { one, got, other, sockets, words } of [taken, changed]) {
+    sockets[0].write(event('from a stranger'))
+    assert.deepEqual(await one.closed, [4003, 'another key'])
+    await until(() => got.over && other.over, 'the readers are closed')
+    assert.deepEqual(words(), ['before'])
+  }
+  // But an older version that wakes does not throw out a board that came by way of the newer one.
+  older.sockets[0].write(event('after'))
+  await until(() => older.got.messages.length === 2, 'it has the next')
+  assert.equal(older.end.made(), 2)
+  assert.equal((await ask(older.end)).status, 200)
+
+  middle.sockets[0].write(event('half').subarray(4))
+  await until(() => middle.got.over, 'the reader is closed, since the first half is gone')
+  assert.equal(middle.end.made(), 2)
+  assert.deepEqual([middle.words(), middle.other.over], [['before'], null])
 })
 
 // ---------------------------------------------------------------------------
 // What it costs. Cloudflare may stop an object that computes for more than 10 ms
 // after one message, and a Worker that does so for one request.
 
-test('no message costs near to ten milliseconds', async (t) => {
-  const end = await far(t), big = Buffer.alloc(20_000_000, 7), events = Buffer.concat(Array.from({ length: 2_000 }, () => event(Buffer.alloc(5_000))))
+test('no single message costs near to ten milliseconds', async (t) => {
+  const end = await far(t), held = [], sockets = []
+  end.cuts()
   const behind = await server(t, async (request) => {
-    if (request.path === '/news') return request.socket.write(Buffer.concat([Buffer.from(WELCOME), events.subarray(0, events.length / 2)]))
-    if (request.method === 'POST') answered(request, String((await whole(request)).length))
-    else answered(request, request.path === '/big' ? big : 'ok')
+    if (request.path === '/hold') return held.push(request)
+    if (request.path !== NEWS) return answered(request, request.method === 'POST' ? String((await whole(request)).length) : 'ok')
+    request.socket.write(WELCOME)
+    sockets.push(request.socket)
   })
-  const one = await board(t, end, behind).opened
-  const spent = () => readFileSync(`/proc/${end.program.pid}/stat`, 'utf8').split(') ')[1].split(' ').slice(11, 13).reduce((all, ticks) => all + Number(ticks) * 10, 0)
-  const cost = async (name, count, what, limit) => {
-    const before = spent()
-    await what()
-    const each = (spent() - before) / count
-    t.diagnostic(`${name}: ${each.toFixed(3)} ms`)
-    assert.ok(each < limit, `${name}: ${each} ms`)
+  const one = await board(t, end, behind, { headers: { quiet: '1' } }).opened
+  const settled = async () => {
+    for (let was = -1, now = spent(end); was !== now; now = spent(end)) {
+      was = now
+      await wait(4)
+    }
+    return spent(end)
   }
-  const small = async (count) => { for (let n = 0; n < count; n++) assert.equal((await ask(end)).status, 200) }
-  await small(200) // so that what is measured is warm
-  await cost('a small request', 400, () => small(400), 5)
-  await cost('a frame of 8 KiB of an answer', big.length / 8_192, async () => assert.equal((await ask(end, '/big', { each: () => {} })).cut, false), 1)
-  await cost('8 KiB of an upload', big.length / 8_192, async () => assert.equal((await ask(end, '/up', { method: 'POST', headers: { 'content-length': big.length },
-    body: big })).body.toString(), String(big.length)), 1)
-  await cost('a message of 5,000 bytes for a reader', 1_000, async () => {
-    const got = await reader(end)
-    await until(() => got.messages.length === 1_000, 'all messages', 20_000)
-  }, 1)
-  assert.ok(one.counts[DATA] > 2_000)
+  /** Does one thing at a time, and waits after each until workerd rests. The dearest of them counts. */
+  const cost = async (name, count, what, first = () => {}) => {
+    const all = []
+    for (let n = 0; n < count; n++) {
+      await first(n)
+      const before = await settled()
+      await what(n)
+      all.push(await settled() - before)
+    }
+    all.sort((a, b) => a - b)
+    t.diagnostic(`${name}: ${all[count >> 1].toFixed(2)} ms, at most ${all.at(-1).toFixed(2)} ms`)
+    return all.at(-1)
+  }
+  const dear = {}
+  const small = async () => assert.equal((await ask(end)).status, 200)
+  for (let n = 0; n < 200; n++) await small() // so that what is measured is warm
+  dear.small = await cost('a small request, all of its messages', 60, small)
+  dear.post = await cost('a post of 30,000 bytes, all of its messages', 30, async () => {
+    assert.equal((await ask(end, '/', { method: 'POST', body: Buffer.alloc(30_000) })).status, 200)
+  })
+
+  let follows = null
+  const got = await reader(end), other = await reader(end)
+  const tells = async (n, size) => {
+    const due = got.messages.length + 1
+    sockets[0].write(event(Buffer.alloc(size, n)))
+    await until(() => got.messages.length === due, 'the event is there')
+  }
+  dear.event = await cost('an event of 5,000 bytes', 60, (n) => tells(n, 5_000))
+
+  // One frame for a stream whose client waits for it, with and without a full queue.
+  const long = ask(end, '/hold', { from: '203.0.113.1', each: (some) => { came += some.length } })
+  let came = 0
+  await until(() => held.length === 1, 'it is asked')
+  held[0].socket.write('HTTP/1.1 200 OK\r\ncontent-length: 100000000\r\n\r\n')
+  const piece = async () => {
+    const due = came + 8_192
+    held[0].socket.write(Buffer.alloc(8_192))
+    await until(() => came >= due, 'the piece is there')
+  }
+  dear.piece = await cost('8 KiB of an answer', 60, piece)
+  const holds = Array.from({ length: 5 }, (_, n) => ask(end, '/hold', { from: `203.0.113.${n + 2}` }))
+  await until(() => held.length === 6, 'all places are taken')
+  const queue = Array.from({ length: 128 }, (_, n) => ask(end, '/', { from: `198.51.100.${n}` }))
+  await wait(300)
+  dear.crowd = await cost('8 KiB of an answer while 128 wait, and a look at all of them', 20, piece)
+  long.request.destroy()
+  while (held.length) answered(held.pop())
+  await Promise.all([...holds, ...queue])
+
+  // The last frame of a large event has all of it passed on at once. A commit has 2 MB at most.
+  const large = event(Buffer.alloc(2_000_000)), last = large.length - 8_192
+  dear.large = await cost('the last 8 KiB of an event of 2 MB', 6, async () => {
+    const due = follows.messages.length + 1
+    sockets.at(-1).write(large.subarray(last))
+    await until(() => follows.messages.length === due, 'the event is there')
+  }, async (n) => {
+    if (n % 3 === 0) follows = await reader(end) // one is given 8 MB and no more
+    const due = one.counts[DATA] + last / 8_192
+    sockets.at(-1).write(large.subarray(0, last))
+    await until(() => one.counts[DATA] >= due, 'all but the last is there')
+  })
+
+  dear.words = await cost('what a reader says, of 60,000 bytes', 1, async () => {
+    other.socket.write(masked(Buffer.alloc(60_000)))
+    await until(() => other.over, 'it is closed')
+  })
+  for (const [name, most] of Object.entries(dear)) assert.ok(most < 10, `${name}: ${most} ms`)
 })
