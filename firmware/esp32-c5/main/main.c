@@ -78,8 +78,11 @@ void app_main(void)
 
 void solarpds_restart(void)
 {
-    printf("starting again in ten seconds\n");
-    vTaskDelay(pdMS_TO_TICKS(10000));
+    // After a start of this kind the screen is dark again and again, and what is wrong is only on it
+    // until the next. Otherwise it is read for the first time, and gets all its time.
+    int seconds = started_for == ANEW || started_for == ANEW_AND_SHUT ? 10 : 20;
+    printf("starting again in %d seconds\n", seconds);
+    vTaskDelay(pdMS_TO_TICKS(1000 * seconds));
     // Somebody who holds the button may be asking for the setup. The thread that has the button then
     // starts the chip for that, and has half a second for it once it is let go.
     for (int up = 0; up < 2; up++) {
@@ -96,6 +99,10 @@ void solarpds_restart(void)
 void solarpds_restart_for(enum solarpds_start what)
 {
     solarpds_files_end();
+    // The chip may look at the button as it starts, and if that is down wait for another program.
+    while (solarpds_button_is_down()) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
     next = ADDED + what;
     esp_restart();
 }

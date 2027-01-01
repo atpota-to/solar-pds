@@ -82,6 +82,15 @@ fn thread(stack: usize, act: impl FnOnce() + Send + 'static) {
 
 /// Starts it all, as the settings say. Without settings, as it is without them.
 pub fn start(settings: Option<&Settings>) {
+    begin(settings, true);
+}
+
+/// Starts it without a card, and so without settings, and without a setup that could change them.
+pub fn start_without_card() {
+    begin(None, false);
+}
+
+fn begin(settings: Option<&Settings>, has_setup: bool) {
     let get = |name| settings.and_then(|settings| settings.get(name));
     let screen = match get("screen") {
         None | Some("short") => Screen::Short,
@@ -118,6 +127,8 @@ pub fn start(settings: Option<&Settings>) {
         // but what is wrong is.
         let lit = !matches!(board::started_for(), Start::Anew | Start::AnewAndShut);
         let mut show = Show::new(screen, led, lit, format!("{CARD}/solar.db"));
+        show.waits = board::started_for() == Start::AfterSetup;
+        show.has_setup = has_setup;
         if let Some(quiet) = quiet {
             show.quiet = Duration::from_secs(quiet);
         }

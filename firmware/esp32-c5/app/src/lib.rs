@@ -26,7 +26,7 @@ const CARD: &str = "/card";
 /// whoever listens: then there is only the screen to do.
 fn main(wrong: Option<&str>) {
     if let Some(wrong) = wrong {
-        screen::start(None);
+        screen::start_without_card();
         screen::trouble(wrong);
         board::restart();
         return;

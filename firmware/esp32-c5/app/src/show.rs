@@ -55,8 +55,13 @@ pub enum Net {
     /// The one of this name is tried.
     Joining(String),
     /// The board is in this one, and has this address there. That is also what is said for the
-    /// first while after it was lost.
-    Joined { name: String, address: String },
+    /// first while after it was lost. `refused` is another one that is there and did not let the
+    /// board in, if any is.
+    Joined {
+        name: String,
+        address: String,
+        refused: Option<String>,
+    },
 }
 
 /// What the rest of the program has said of how it is.
@@ -117,6 +122,11 @@ pub struct Show {
     is: Look,
     shown: Shown,
     lit_until: Duration,
+    /// Whether somebody has just set up the networks: then the screen is lit until the board is in
+    /// one, or has said why it is in none.
+    pub waits: bool,
+    /// Whether there can be a setup. There is none without a card.
+    pub has_setup: bool,
     /// Until when the board's address is shown, if it is.
     address: Option<Duration>,
     /// Since when the button is held, if it is.
@@ -151,6 +161,8 @@ impl Show {
             is: words(Mood::Waking, "starting"),
             shown: Shown::Unknown,
             lit_until: if lit { LIT } else { Duration::ZERO },
+            waits: false,
+            has_setup: true,
             address: None,
             held: None,
             hint: None,
@@ -182,6 +194,15 @@ impl Show {
             let is_lit = matches!(self.shown, Shown::This(_));
             self.address = (is_lit && self.address.is_none()).then_some(self.lit_until);
             self.held = Some(now);
+        }
+        let other_refused = match &said.net {
+            Net::Joined { refused, .. } => Some(refused.is_some()),
+            _ => said.trouble.as_ref().map(|_| false),
+        };
+        if let Some(other_refused) = other_refused.filter(|_| self.waits) {
+            (self.waits, self.lit_until) = (false, now + LIT);
+            // That one was typed a minute ago, and is shown with the address.
+            self.address = other_refused.then_some(self.lit_until);
         }
         let holds = self.hold(now, board);
         if said.serves != self.said.serves {
@@ -263,7 +284,7 @@ impl Show {
             holds,
             self.posted.as_ref().map(|(_, until)| *until),
             self.address.filter(|_| lit),
-            (lit && self.screen == Screen::Short).then_some(self.lit_until),
+            (lit && self.screen == Screen::Short && !self.waits).then_some(self.lit_until),
             self.again.filter(|_| lit || self.is.mood == Mood::Trouble),
             (lit && self.is.mood == Mood::Awake && !self.naps(now))
                 .then_some(self.busy + self.quiet),
@@ -278,7 +299,7 @@ impl Show {
     /// Looks for how long the button is held, and says when to look again. It counts once it is let
     /// go, and only if the screen has said so by then: the chip must not start while it is down.
     fn hold(&mut self, now: Duration, board: &impl Board) -> Option<Duration> {
-        let since = self.held?;
+        let since = self.held.filter(|_| self.has_setup)?;
         if !board.is_held() {
             self.wants_setup = self.hint == Some(LET_GO) && self.screen != Screen::Off;
             self.held = None;
@@ -307,12 +328,23 @@ impl Show {
         let look = match &self.posted {
             _ if let Some(hint) = self.hint => words(Mood::Waking, hint),
             _ if self.address.is_some()
-                && let Net::Joined { name, address } = &self.said.net =>
+                && let Net::Joined {
+                    name,
+                    address,
+                    refused,
+                } = &self.said.net =>
             {
+                let (above, below) = match refused {
+                    None => (address.clone(), name.clone()),
+                    Some(other) => (
+                        format!("{address} {name}"),
+                        format!("wrong password for {other}?"),
+                    ),
+                };
                 Look {
                     mood: self.is.mood,
-                    name: address.clone(),
-                    words: name.clone(),
+                    name: above,
+                    words: below,
                     battery: None,
                 }
             }
@@ -330,7 +362,7 @@ impl Show {
             _ => self.is.clone(),
         };
         let lit = match self.screen {
-            Screen::Short => now < self.lit_until,
+            Screen::Short => self.waits || now < self.lit_until,
             Screen::On => true,
             Screen::Off => false,
         };
@@ -765,6 +797,7 @@ mod tests {
         let home = Net::Joined {
             name: "home".into(),
             address: "192.168.1.23".into(),
+            refused: None,
         };
         scene.said.net = home.clone();
         scene.said.step = "asking the time";
@@ -795,6 +828,7 @@ mod tests {
         scene.said.net = Net::Joined {
             name: "home".into(),
             address: "192.168.1.23".into(),
+            refused: None,
         };
         scene.serve();
         scene.pass(100);
@@ -824,11 +858,65 @@ mod tests {
         scene.said.net = Net::Joined {
             name: "home".into(),
             address: "10.0.0.7".into(),
+            refused: None,
         };
         scene.serve();
         scene.pass(10);
         assert_eq!(scene.turn(BUTTON), "Awake 10.0.0.7 home");
         assert_eq!(scene.pass(100), "20 s: Awake alice.test awake");
+    }
+
+    /// Whoever has just typed a password looks at the screen to see whether it was right.
+    #[test]
+    fn after_the_setup_it_is_lit_until_there_is_an_answer() {
+        let begin = |name: &str| {
+            let mut scene = Scene::new(name, Screen::Short, true, true);
+            scene.show.waits = true;
+            scene.said.net = Net::Joining("home".into());
+            assert_eq!(scene.turn(News::default()), "Waking home joining Wi-Fi");
+            assert_eq!(scene.pass(40), "");
+            scene.said.net = Net::Joining("phone".into());
+            assert_eq!(scene.turn(News::default()), "Waking phone joining Wi-Fi");
+            scene
+        };
+        let mut scene = begin("after-wrong");
+        scene.said.trouble = Some("no Wi-Fi: wrong password?".into());
+        let told = scene.turn(News::default());
+        assert_eq!(told, "Trouble no Wi-Fi: wrong password?");
+        assert_eq!(scene.pass(100), "20 s: dark");
+
+        let joined = |refused: Option<&str>| Net::Joined {
+            name: "phone".into(),
+            address: "10.0.0.7".into(),
+            refused: refused.map(str::to_owned),
+        };
+        let mut scene = begin("after-right");
+        (scene.said.net, scene.said.step) = (joined(None), "asking the time");
+        assert_eq!(scene.turn(News::default()), "Waking asking the time");
+        assert_eq!(scene.pass(100), "20 s: dark");
+        // It is in the second network, and the first did not take the password.
+        let mut scene = begin("after-other");
+        (scene.said.net, scene.said.step) = (joined(Some("home")), "asking the time");
+        let refused = "Waking 10.0.0.7 phone wrong password for home?";
+        assert_eq!(scene.turn(News::default()), refused);
+        assert_eq!(scene.pass(100), "20 s: dark");
+        // That can be seen later as well, where the address is.
+        scene.turn(BUTTON);
+        assert_eq!(scene.turn(BUTTON), refused);
+    }
+
+    /// Without a card the setup would not open.
+    #[test]
+    fn without_a_card_no_setup_is_offered() {
+        let mut scene = Scene::new("no-card", Screen::Short, true, true);
+        scene.show.has_setup = false;
+        scene.said.trouble = Some("no card".into());
+        scene.board.is_held = true;
+        assert_eq!(scene.turn(BUTTON), "Trouble no card");
+        assert_eq!(scene.pass(10), "");
+        scene.board.is_held = false;
+        assert_eq!(scene.turn(News::default()), "");
+        assert!(!scene.show.wants_setup);
     }
 
     #[test]

@@ -448,17 +448,7 @@ fn fit(text: &str, high: i32) -> (Size, Vec<String>) {
 /// is longer is broken anywhere if `anywhere`, and else there is no way.
 fn broken(text: &str, wide: usize, anywhere: bool) -> Option<Vec<String>> {
     let mut lines: Vec<String> = Vec::new();
-    // What the font does not have is drawn as one sign, and counts as one.
-    let text: String = text
-        .chars()
-        .map(|sign| {
-            if (' '..='~').contains(&sign) {
-                sign
-            } else {
-                UNKNOWN
-            }
-        })
-        .collect();
+    let text: String = text.chars().filter_map(plainer).collect();
     for word in text.split_whitespace() {
         let mut starts = true;
         let mut rest = word;
@@ -482,8 +472,28 @@ fn broken(text: &str, wide: usize, anywhere: bool) -> Option<Vec<String>> {
     Some(lines)
 }
 
-/// What stands for a sign that is not in the font.
+/// What stands for a sign that is not in the font, and is like none that is.
 const UNKNOWN: char = '?';
+
+/// The letters of Latin-1, from U+00C0 on, without what is above, below and through them.
+const LATIN: &[u8; 64] = b"AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+
+/// A sign as the font has it: names of networks have letters with marks, and the quotes that a
+/// phone makes round. A mark that comes after its letter is left out.
+fn plainer(sign: char) -> Option<char> {
+    Some(match sign {
+        ' '..='~' => sign,
+        '\u{2018}' | '\u{2019}' => '\'',
+        '\u{201c}' | '\u{201d}' => '"',
+        '\u{300}'..='\u{36f}' => return None,
+        '\u{c0}'..='\u{ff}' => {
+            let at = u32::from(sign) - 0xc0;
+            let letter = usize::try_from(at).ok().and_then(|at| LATIN.get(at));
+            letter.map_or(UNKNOWN, |letter| char::from(*letter))
+        }
+        _ => UNKNOWN,
+    })
+}
 
 /// How a sign is drawn: its rows from the top, and in each of them five bits from the left.
 fn drawn(sign: char) -> [u8; 8] {
@@ -719,6 +729,15 @@ mod tests {
         assert_eq!(lines("the clock is not known", 72).0, LARGE);
         assert_eq!(lines("winding down", 2 * HIGH).0, HIGH_ONLY);
         assert_eq!(lines("", 50), (LARGE, String::new()));
+        // Names of networks have more signs than the font.
+        for (name, is) in [
+            ("K\u{fc}che", "Kuche"),
+            ("Ku\u{308}che", "Kuche"),
+            ("Anna\u{2019}s \u{c0}\u{df}\u{e0}\u{ff}", "Anna's|Asay"),
+            ("\u{201c}\u{d7}\u{f7}\u{201d} \u{2600}", "\"x/\" ?"),
+        ] {
+            assert_eq!(lines(name, 50).1, is);
+        }
     }
 
     #[test]

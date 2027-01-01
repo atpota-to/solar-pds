@@ -56,6 +56,7 @@ pub fn join(settings: &Settings) -> Result<(), String> {
         last: std::fs::read_to_string(format!("{CARD}/{LAST}"))
             .ok()
             .and_then(|text| Last::read(&text)),
+        refused: None,
     };
     board::wifi_start()?;
     let joined = which::join(&known, &mut chip).map_err(|why| {
@@ -98,6 +99,8 @@ struct Chip {
     nothing_until: Duration,
     /// Where the board is or was, as the card has it.
     last: Option<Last>,
+    /// The last network that refused the password, until it takes one.
+    refused: Option<String>,
 }
 
 impl Chip {
@@ -162,7 +165,9 @@ impl Radio for Chip {
             (place.bssid, place.channel) = (at.bssid, at.channel);
         }
         board::wifi_join(&network.name, &network.password, &mut place, most).map_err(why)?;
-        says_joined(network);
+        // It can be known twice, with another password.
+        self.refused.take_if(|name| *name == network.name);
+        says_joined(network, self.refused.as_ref());
         let (signal, place) = (
             place.signal,
             Place {
@@ -208,7 +213,7 @@ impl Radio for Chip {
             let is = board::address();
             if is.is_some() && is != address {
                 address = is;
-                says_joined(network);
+                says_joined(network, self.refused.as_ref());
             }
         }
     }
@@ -224,11 +229,14 @@ impl Radio for Chip {
 
     fn not(&mut self, network: &Network, why: No) {
         println!("wifi: {:?}: {why}", network.name);
+        if why == No::Refused {
+            self.refused = Some(network.name.clone());
+        }
     }
 }
 
-/// Says in which network the board is, and where.
-fn says_joined(network: &Network) {
+/// Says in which network the board is, and where, and which other one refused the password.
+fn says_joined(network: &Network, refused: Option<&String>) {
     let Some(address) = board::address() else {
         return;
     };
@@ -237,6 +245,7 @@ fn says_joined(network: &Network) {
     screen::network(Net::Joined {
         name: network.name.clone(),
         address: address.to_string(),
+        refused: refused.cloned(),
     });
 }
 
