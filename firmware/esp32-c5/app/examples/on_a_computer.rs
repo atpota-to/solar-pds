@@ -18,6 +18,9 @@ mod show;
 mod sqlite;
 #[path = "../src/trial.rs"]
 mod trial;
+#[cfg(test)]
+#[path = "../src/which.rs"]
+mod which;
 
 use std::io::Write;
 

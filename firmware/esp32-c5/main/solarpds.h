@@ -70,8 +70,30 @@ void solarpds_card_refuse(uint32_t seconds);
 // For a test: the card cannot read this sector until it is written again.
 void solarpds_card_unread(uint32_t sector);
 
-// Joins the network and waits for an address, which goes in `ip`. 0 if it has one.
-int solarpds_wifi_join(const char *ssid, const char *password, uint32_t wait_ms, uint8_t ip[4]);
+// An access point that was seen.
+struct solarpds_seen {
+    uint8_t name[33]; // with a zero after it. None if it does not say its name
+    uint8_t bssid[6];
+    uint8_t channel;
+    int8_t signal; // in dBm
+};
+
+// Starts the radio, which is in no network then. Before all others that are about it.
+int solarpds_wifi_start(void);
+// Looks at what there is, for so many at most, the strongest first. Returns how many.
+int solarpds_wifi_look(struct solarpds_seen *out, int most);
+// Tries once to join a network, and waits for an address: 0 if it has one by then. If `at` has a
+// channel, at this access point, and else at the strongest. Then `at` says which that is. Below
+// 256 what it returns is one of ESP-IDF's reasons for being cut off, and else one of its errors:
+// `ESP_ERR_NOT_FOUND` if it was let in and got no address.
+int solarpds_wifi_join(const char *ssid, const char *password, struct solarpds_seen *at,
+                       uint32_t wait_ms);
+// Waits until the network is lost, for so many ms at most or for ever with `UINT32_MAX`. Whether it
+// is. It also returns when the board has got another address.
+bool solarpds_wifi_lost(uint32_t wait_ms);
+void solarpds_wifi_leave(void);
+// The board's address. Whether it has one.
+bool solarpds_wifi_address(uint8_t ip[4]);
 void solarpds_heap(struct solarpds_heap *on_chip, struct solarpds_heap *outside);
 // How much of this thread's stack has never been used.
 uint32_t solarpds_stack_left(void);

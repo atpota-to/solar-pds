@@ -1,4 +1,5 @@
-// Joins a Wi-Fi network, and joins it again whenever it is lost.
+// The radio: what networks there are, joining one, and whether that is lost. Which one is joined,
+// and what is done when it is lost, is for Rust to say: `app/src/which.rs`.
 
 #include <string.h>
 
@@ -12,29 +13,44 @@
 
 #include "solarpds.h"
 
-#define HAS_ADDRESS BIT0
+#define LET_IN BIT0      // by an access point
+#define HAS_ADDRESS BIT1
+#define NEW_ADDRESS BIT2 // since somebody asked
+#define LOST BIT3        // or not let in
+
+// How long it may take to leave a network.
+#define LEAVING pdMS_TO_TICKS(3000)
 
 static const char *TAG = "wifi";
 static EventGroupHandle_t state;
 static esp_ip4_addr_t address;
+static uint8_t reason; // why it was last lost
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        xEventGroupSetBits(state, LET_IN);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        const wifi_event_sta_disconnected_t *event = data;
-        ESP_LOGW(TAG, "not connected (reason %d), trying again", event->reason);
-        xEventGroupClearBits(state, HAS_ADDRESS);
-        esp_wifi_connect();
+        reason = ((const wifi_event_sta_disconnected_t *)data)->reason;
+        ESP_LOGW(TAG, "not connected (reason %d)", reason);
+        xEventGroupClearBits(state, LET_IN | HAS_ADDRESS);
+        xEventGroupSetBits(state, LOST);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         address = ((const ip_event_got_ip_t *)data)->ip_info.ip;
-        xEventGroupSetBits(state, HAS_ADDRESS);
+        xEventGroupSetBits(state, HAS_ADDRESS | NEW_ADDRESS);
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP
+               && (xEventGroupGetBits(state) & HAS_ADDRESS)) {
+        // It is still let in, and the address ran out: whoever gives them is gone.
+        ESP_LOGW(TAG, "no address any more");
+        esp_wifi_disconnect();
     }
 }
 
-static esp_err_t start(const char *ssid, const char *password)
+int solarpds_wifi_start(void)
 {
+    if (state) {
+        return ESP_OK;
+    }
     state = xEventGroupCreate();
     ESP_RETURN_ON_FALSE(state, ESP_ERR_NO_MEM, TAG, "no memory");
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "netif");
@@ -48,33 +64,96 @@ static esp_err_t start(const char *ssid, const char *password)
     ESP_RETURN_ON_ERROR(
         esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL), TAG, "events");
     ESP_RETURN_ON_ERROR(
-        esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL), TAG, "events");
+        esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, on_event, NULL), TAG, "events");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "mode");
+    return esp_wifi_start();
+}
 
-    wifi_config_t config = { .sta = { .threshold.authmode = WIFI_AUTH_WPA2_PSK } };
+int solarpds_wifi_look(struct solarpds_seen *out, int most)
+{
+    const wifi_scan_config_t all = {
+        .show_hidden = true,
+        // On most channels of 5 GHz it only listens, for this long. An access point says ten times
+        // a second that it is there. One that is missed is joined as one that was not seen: then
+        // ESP-IDF looks by itself, and listens three times as long.
+        .scan_time = { .active = { .max = 120 }, .passive = 120 },
+        .max_scan_ap_num = most,
+    };
+    esp_err_t error = esp_wifi_scan_start(&all, true);
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG, "looking: %s", esp_err_to_name(error));
+        return 0;
+    }
+    int count = 0;
+    wifi_ap_record_t one; // the strongest first
+    while (count < most && esp_wifi_scan_get_ap_record(&one) == ESP_OK) {
+        struct solarpds_seen *seen = &out[count++];
+        memcpy(seen->name, one.ssid, sizeof seen->name);
+        memcpy(seen->bssid, one.bssid, sizeof seen->bssid);
+        seen->channel = one.primary;
+        seen->signal = one.rssi;
+    }
+    esp_wifi_clear_ap_list();
+    return count;
+}
+
+void solarpds_wifi_leave(void)
+{
+    xEventGroupClearBits(state, LOST);
+    if (esp_wifi_disconnect() == ESP_OK) {
+        xEventGroupWaitBits(state, LOST, pdFALSE, pdFALSE, LEAVING);
+    }
+}
+
+int solarpds_wifi_join(const char *ssid, const char *password, struct solarpds_seen *at,
+                       uint32_t wait_ms)
+{
+    wifi_config_t config = { .sta = {
+        // If it is not said which, all there are of this name are looked at for the strongest.
+        .scan_method = at->channel ? WIFI_FAST_SCAN : WIFI_ALL_CHANNEL_SCAN,
+        .sort_method = WIFI_CONNECT_AP_BY_SIGNAL,
+        .threshold.authmode = WIFI_AUTH_WPA2_PSK,
+        .bssid_set = at->channel != 0,
+        .channel = at->channel,
+    } };
     // The longest of either fills its field and has no zero after it.
     ESP_RETURN_ON_FALSE(strlen(ssid) <= sizeof config.sta.ssid
                             && strlen(password) <= sizeof config.sta.password,
                         ESP_ERR_INVALID_ARG, TAG, "the name or password is too long");
     memcpy(config.sta.ssid, ssid, strlen(ssid));
     memcpy(config.sta.password, password, strlen(password));
-    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "mode");
+    memcpy(config.sta.bssid, at->bssid, sizeof config.sta.bssid);
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &config), TAG, "config");
-    return esp_wifi_start();
+    xEventGroupClearBits(state, LET_IN | HAS_ADDRESS | NEW_ADDRESS | LOST);
+    ESP_RETURN_ON_ERROR(esp_wifi_connect(), TAG, "connect");
+
+    EventBits_t bits = xEventGroupWaitBits(state, HAS_ADDRESS | LOST, pdFALSE, pdFALSE,
+                                           pdMS_TO_TICKS(wait_ms));
+    if (bits & LOST) {
+        return reason;
+    }
+    if (!(bits & HAS_ADDRESS)) {
+        solarpds_wifi_leave();
+        return bits & LET_IN ? ESP_ERR_NOT_FOUND : ESP_ERR_TIMEOUT;
+    }
+    xEventGroupClearBits(state, NEW_ADDRESS);
+    wifi_ap_record_t is_in;
+    ESP_RETURN_ON_ERROR(esp_wifi_sta_get_ap_info(&is_in), TAG, "which it is");
+    memcpy(at->bssid, is_in.bssid, sizeof at->bssid);
+    at->channel = is_in.primary;
+    return ESP_OK;
 }
 
-int solarpds_wifi_join(const char *ssid, const char *password, uint32_t wait_ms, uint8_t ip[4])
+bool solarpds_wifi_lost(uint32_t wait_ms)
 {
-    if (!state) {
-        esp_err_t error = start(ssid, password);
-        if (error != ESP_OK) {
-            return error;
-        }
-    }
-    EventBits_t bits =
-        xEventGroupWaitBits(state, HAS_ADDRESS, pdFALSE, pdTRUE, pdMS_TO_TICKS(wait_ms));
-    if (!(bits & HAS_ADDRESS)) {
-        return ESP_ERR_TIMEOUT;
-    }
+    TickType_t most = wait_ms == UINT32_MAX ? portMAX_DELAY : pdMS_TO_TICKS(wait_ms);
+    EventBits_t bits = xEventGroupWaitBits(state, LOST | NEW_ADDRESS, pdFALSE, pdFALSE, most);
+    xEventGroupClearBits(state, NEW_ADDRESS);
+    return bits & LOST;
+}
+
+bool solarpds_wifi_address(uint8_t ip[4])
+{
     memcpy(ip, &address.addr, 4);
-    return 0;
+    return state && (xEventGroupGetBits(state) & HAS_ADDRESS);
 }

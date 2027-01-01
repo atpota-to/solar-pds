@@ -10,9 +10,10 @@ mod settings;
 mod show;
 mod sqlite;
 mod trial;
+mod which;
+mod wifi;
 
 use settings::Settings;
-use std::time::Duration;
 
 /// Where the card's files are.
 const CARD: &str = "/card";
@@ -129,12 +130,7 @@ fn look(settings: &Settings) -> Result<(), String> {
         return Err(format!("the threads came to {sum}"));
     }
     println!("threads: 8 at once, with stacks of 256 KiB");
-    let ip = board::join_wifi(
-        settings.need("ssid")?,
-        settings.need("password")?,
-        Duration::from_secs(30),
-    )?;
-    println!("wifi: connected, address {ip}");
+    wifi::join(settings)?;
     // What the crates read of the system: `main/system.c`.
     for (path, begins) in [
         ("/etc/resolv.conf", "nameserver "),

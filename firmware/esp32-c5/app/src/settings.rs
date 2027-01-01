@@ -10,6 +10,8 @@ impl Settings {
     /// Reads the file.
     pub fn read(path: &str) -> Result<Settings, String> {
         let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+        // Some editors begin a file with a mark that says that it is UTF-8.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         let mut settings = BTreeMap::new();
         for line in text.lines().map(str::trim) {
             if line.is_empty() || line.starts_with('#') {
