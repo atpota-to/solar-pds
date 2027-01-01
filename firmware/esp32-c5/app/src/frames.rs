@@ -102,7 +102,11 @@ impl Messages {
             BINARY => Message::Binary(&self.message),
             PING => Message::Ping(&self.aside),
             PONG => Message::Pong,
-            _ => Message::Close(self.aside.first_chunk().map(|code| u16::from_be_bytes(*code))),
+            _ => Message::Close(
+                self.aside
+                    .first_chunk()
+                    .map(|code| u16::from_be_bytes(*code)),
+            ),
         }))
     }
 
@@ -432,9 +436,8 @@ impl<To> Streams<To> {
     fn turn(&self) -> Option<usize> {
         let can = |(_, stream): &(usize, &Stream<To>)| stream.has_news && stream.has_room();
         // The next one after the last, by their numbers, and so around.
-        let after = |(_, stream): &(usize, &Stream<To>)| {
-            stream.id.wrapping_sub(self.last).wrapping_sub(1)
-        };
+        let after =
+            |(_, stream): &(usize, &Stream<To>)| stream.id.wrapping_sub(self.last).wrapping_sub(1);
         let all = self.all.iter().enumerate();
         all.filter(can).min_by_key(after).map(|(at, _)| at)
     }
@@ -580,7 +583,8 @@ mod tests {
         }
 
         fn take(&mut self, kind: u8, flag: u8, id: u16, rest: &[u8]) -> Taken {
-            self.0.take(&frame(kind, flag, id, rest), || Some(Vec::new()))
+            self.0
+                .take(&frame(kind, flag, id, rest), || Some(Vec::new()))
         }
 
         /// The server takes all that is there.
@@ -854,7 +858,11 @@ mod tests {
         let mut asked = 0;
         let sends = scene.0.send(&mut Vec::new(), |_, _| {
             asked += 1;
-            if asked < 3 { Came::Nothing } else { Came::Some(1) }
+            if asked < 3 {
+                Came::Nothing
+            } else {
+                Came::Some(1)
+            }
         });
         assert!(sends && asked == 3);
         assert_eq!(scene.0.iter_mut().filter(|one| one.has_news).count(), 4);

@@ -126,7 +126,11 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     // With a tunnel all that is asked comes from this board itself. Whoever else is in the network
     // could say that they come from any address, which the server believes of who is near.
     let is_hidden = far.is_some() && settings.get("home") != Some("yes");
-    let near = if is_hidden { "127.0.0.1:80" } else { "0.0.0.0:80" };
+    let near = if is_hidden {
+        "127.0.0.1:80"
+    } else {
+        "0.0.0.0:80"
+    };
     let listener = TcpListener::bind(near).map_err(said("port 80"))?;
     report("with the store open");
     if settings.get("watch").is_some() {
@@ -214,7 +218,10 @@ impl Ground for Here {
         let time = millis / 1000;
         // By less it is not worth a jump.
         if time.abs_diff(now() / 1_000_000) > 1 && board::time_said(time) {
-            println!("the time: {}, from the tunnel", solarpds_repo::datetime(now()));
+            println!(
+                "the time: {}, from the tunnel",
+                solarpds_repo::datetime(now())
+            );
         }
     }
 
@@ -228,7 +235,10 @@ impl Ground for Here {
         // It can be that only the far end is away.
         let time = board::ask_time(&self.time_server, Duration::from_secs(10));
         if time.is_ok_and(|time| time == Time::Silent) {
-            println!("the tunnel: nobody has answered in this network for {} s", since.as_secs());
+            println!(
+                "the tunnel: nobody has answered in this network for {} s",
+                since.as_secs()
+            );
             wifi::no_use(network);
         }
     }
@@ -373,7 +383,8 @@ fn learn_time(settings: &Settings, far: Option<&Far>) -> Result<(), String> {
             match tunnel::time_at(name) {
                 Ok(time) if board::time_said(time) => {
                     let time = solarpds_repo::datetime(now());
-                    return Ok(println!("the time: {time}, from {name}, until a time server answers"));
+                    println!("the time: {time}, from {name}, until a time server answers");
+                    return Ok(());
                 }
                 Ok(time) => {
                     println!("the time: {name} says {time}, which cannot be");
@@ -672,7 +683,9 @@ fn watch() -> Result<(), String> {
             if now != most {
                 most = now;
                 let (files, sockets, connections) = most;
-                println!("open: {files} files, {sockets} sockets, {connections} connections at most");
+                println!(
+                    "open: {files} files, {sockets} sockets, {connections} connections at most"
+                );
             }
             std::thread::sleep(Duration::from_millis(250));
         }

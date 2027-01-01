@@ -36,13 +36,15 @@ Each finding below is marked with how it is known:
 firmware/esp32-c5/run.py            # sets up, builds and boots
 firmware/esp32-c5/trials.py         # the card's file system, the store on it, what kills do to
                                     # both, the server, a wrong clock, a damaged store, card.py,
-                                    # more than one Wi-Fi network, and the setup with a phone
+                                    # more than one Wi-Fi network, the setup with a phone, and
+                                    # a tunnel of its own
 firmware/esp32-c5/card.py           # moves a store to a card and back
 firmware/esp32-c5/on_a_board.py     # tries a real board
 ```
 
-`run.py setup` gets ESP-IDF, its compiler and the emulator in the versions of
-[`versions.toml`](../firmware/esp32-c5/versions.toml), about 4 GB, and checks their hashes.
+`run.py setup` gets ESP-IDF, its compiler, the emulator and `workerd`, in which the far end of a tunnel
+runs, in the versions of [`versions.toml`](../firmware/esp32-c5/versions.toml), over 4 GB, and checks
+their hashes.
 It also has cargo get the crates, and is the only step that uses the internet: after it, a build
 in a network with nothing in it went through (run). If it is cut off, run it again. The emulator
 is started in a network of its own with nothing else in it, so what the firmware sends can reach
@@ -51,7 +53,7 @@ nobody.
 The folder is a workspace of its own. Nothing in the root workspace depends on it, and the
 usual build and tests do not see it. CI does not build it.
 
-`trials.py live` builds a second firmware, in `build/tests-only`, which also trusts the
+`trials.py` builds a second firmware for `live`, `clock` and `tunnel`, in `build/tests-only`, which also trusts the
 certificate authority of the repository's tests. Its key is in the repository for all to
 use, so that one must never go on a board. `build/firmware.bin` does not have it.
 
@@ -423,7 +425,7 @@ and how full the battery is:
 | yawns | `winding down` |
 | eyes closed, `z z` | `asleep` |
 | grins, with sparks | `posted!`, with the handle of whoever has posted |
-| worried | what is wrong: `no card`, `the card cannot be read`, what is wrong with the settings, `no Wi-Fi`, `no Wi-Fi is set: hold the button`, `the clock is not known`, `no store on the card`, `the store cannot be read`, or `no writes:` and why |
+| worried | what is wrong: `no card`, `the card cannot be read`, what is wrong with the settings, `no Wi-Fi`, `no Wi-Fi is set: hold the button`, `the clock is not known`, `no store on the card`, `the store cannot be read`, `no writes:` and why, or what is wrong with [the tunnel](#a-tunnel-of-its-own) |
 
 Each network that it tries is named, with `joining Wi-Fi` under it. If one is there and does not let
 the board in, and no other does, the worried sun says `no Wi-Fi: wrong password?`. `no Wi-Fi` also
@@ -455,7 +457,8 @@ records wakes it. Signing in does not, and neither does the button, or nobody wh
   board in: that is for [writing the firmware](#trying-it-on-a-board).
 
 **The board's address** is there when the button is pressed while the screen is lit, with the name
-of the network that it is in. So in the dark press twice, and with `screen = on` once. Another
+of the network that it is in. With [a tunnel](#a-tunnel-of-its-own) the public name comes before it, and
+whether it leads to the board. So in the dark press twice, and with `screen = on` once. Another
 press goes back, and so do 20 seconds. If another network is there that did not take its password,
 it says that as well: `wrong password for Home?`.
 
@@ -584,7 +587,7 @@ writes `solarpds.txt`. `take` brings the store back for the next command, and `c
 while it stays on the card. All of that has been done in turn with the emulator, on Linux (run):
 written on the chip, copied, taken home, written at home, given a new password, put back with
 settings that `set` wrote, and written on the chip again.
-[`test_card.py`](../firmware/esp32-c5/test_card.py) has 29 tests of what can go wrong on the way (run).
+[`test_card.py`](../firmware/esp32-c5/test_card.py) has 31 tests of what can go wrong on the way (run).
 No real card has been mounted for any of it.
 
 **Before you unplug the board to take the card out**, see that nobody is writing, and that the log or
@@ -660,6 +663,7 @@ this has been tried with a card.
 | `ssid`, `password` | the Wi-Fi network, with WPA2 or WPA3 |
 | `ssid2`, `password2` to `ssid5`, `password5` | [more of them](#more-than-one-network), for when those before are not there |
 | `hostname` | the server's public name, without `https://` |
+| `tunnel_key`, `tunnel`, `home` | [a tunnel of its own](#a-tunnel-of-its-own) for that name; none if there is no `tunnel_key` |
 | `relays` | relays that are asked to read it, with spaces between; nobody is asked if it is not there |
 | `services` | other services that apps may be passed on to, as `did#service=https://…` |
 | `time_server` | `pool.ntp.org` if it is not there |
@@ -750,10 +754,10 @@ lost in that time, the one that came and went is tried after the others.
 
 Apart from that a network that works is never left for one with a lower number: to have the board go
 back to that, unplug it and plug it in. If Wi-Fi is there and the internet behind it is not, the board
-stays. At a start that means that it does not serve: it waits for the time server, whichever
-other networks there are. `wifi::no_use` in [`wifi.rs`](../firmware/esp32-c5/app/src/wifi.rs) is there
-for a part of the program that finds out that a network is of no use: the board then does the same as with
-one that comes and goes. Nothing calls it yet but a trial.
+does the same as with one that comes and goes, in two cases: at a start, if no time server has answered
+for three minutes, since it does not serve before it has the time; and while it serves, if it has
+[a tunnel](#a-tunnel-of-its-own) and neither the far end nor the time server has answered for so long.
+Without a tunnel it stays where it is once it serves.
 
 **Who can draw the board away.** Whoever knows the password of any network on the list can open one with
 that name and password near the board, and disturb the one that it is in. After some 40
@@ -775,7 +779,8 @@ hourly question that failed, then less and less often, up to every two and a hal
 
 **What a second network is good for.** The server is found under its public name, and whatever
 holds that name passes requests on to the board's address: see [who can see
-what](#who-can-see-what). If that machine is on the first network, or has the board's old address,
+what](#who-can-see-what). With [a tunnel of its own](#a-tunnel-of-its-own) the board is found from any
+network that leads out. Without one it is another matter. If that machine is on the first network, or has the board's old address,
 it does not reach the board on another. Then the board is awake and nobody gets to it. So more
 networks help if each of them leads to that machine, such as two access points of one home, or if
 it moves with the board, such as a small router that goes along.
@@ -878,6 +883,84 @@ programs read this code from one and a half pixels of the camera for each of the
 a pixel for each square took three. Glare, and what a phone makes of a code with so little light around
 it, are not in that.
 
+### a tunnel of its own
+
+A board at home cannot be reached from outside. The usual way round that is another machine at home,
+always on, that holds the public name and passes requests on. With a tunnel the board needs none: it
+dials out to a small program of yours at Cloudflare and keeps the connection, and what is asked at the
+public name comes back through it. No port of the router has to be open, and it does not matter which
+network the board is in or what address it has there.
+
+[The folder deploy/tunnel](../deploy/tunnel/README.md) has the program and how to put it at Cloudflare,
+which comes first. Nothing of this has been tried at Cloudflare itself, or with a real board.
+
+**Who can read it.** Cloudflare can read and change everything that goes through the tunnel, passwords
+at sign-in included, since HTTPS ends there. So can whoever gets into your account there, and whoever
+can change the copy of the program that Cloudflare builds from. Whoever has the key can put a board of
+their own in the place of yours and be sent what was meant for it. The accounts' signing keys do not
+go through it. They are on the card, with `tunnel_key` beside them, and whoever takes the card has both.
+
+**On the card** it takes one line beside `hostname`, and a second if the public name is still in use
+elsewhere:
+
+```
+hostname = pds.example.com
+tunnel_key = the 40 letters and digits that Cloudflare has as TUNNEL_KEY
+tunnel = tunnel.example.com
+```
+
+- `tunnel_key` turns the tunnel on. It has 32 signs or more, and `card.py set CARD tunnel_key` asks for it
+  without showing it. If it is shorter, the board says so and serves the home network only.
+- `tunnel` is the name that the board dials. Without it that is `hostname`.
+- `home = yes` has the board answer in its own network as well, at its address, over plain HTTP. Without
+  that line a board with a tunnel answers nobody there. The reason: the server counts requests by the
+  address that they come from, and the tunnel tells it in a line of the request. Whoever is in the same
+  network could write any address in that line.
+
+Without `tunnel_key` none of it is started, and the board does what it did before.
+
+**What the screen says.** With a tunnel, the button goes from the face to the public name, and from
+there to the board's address. The name has one line under it:
+
+| under the public name, or beside the worried sun | what it means |
+| --- | --- |
+| `connected` | the far end has let the board in |
+| `dialling` | it is being tried for the first time, or again |
+| `the tunnel was cut` | there was a connection, and it is being made again |
+| `the tunnel does not answer`, `no way to the tunnel`, `the tunnel's name is not found` | no internet, or no such name yet. A name that was looked up before it existed can stay missing for a while |
+| `the tunnel's key is refused`, `the tunnel's key was changed` | `tunnel_key` is another one than `TUNNEL_KEY` at Cloudflare |
+| `the tunnel has no key at Cloudflare` | `TUNNEL_KEY` is missing there, or shorter than 32 signs |
+| `another board has the name. If you have only one, change the key` | a second board with the same key. The newer one keeps the name, and this one asks once a minute whether it is free |
+| `there is no tunnel at that name` | something else answers there, or another version of the far end |
+| `too many requests came today` | Cloudflare's free 100,000 of a day are used up, until midnight UTC |
+| `the tunnel refuses`, `the tunnel is out of step` | the far end answered with something else. The log has what |
+| `the tunnel's name cannot be one`, `no tunnel: its key is too short` | a mistake in `solarpds.txt` |
+
+Where you have to do something, the worried sun says it at once. Anything that can pass by itself has
+to last for a minute first. When the name can be reached again the screen shows it, with `connected`.
+
+**When the connection is lost.** The board asks every 25 seconds whether the far end is there, and
+gives up after 60 without any answer. It tries again after 1, 2, 4 and up to 60 seconds, each time half as
+long to half as long again, so that not all boards come back at once. Whatever was under way is over:
+the client sees a broken connection or an error, never an answer that ends early and looks whole. The
+board sends no request to the server a second time, so a post that got no answer may have been written.
+Look before you post it again. Readers of the firehose come back with their place and miss nothing.
+
+In another network the board dials again at once. If nobody at all has answered for three minutes, neither
+the far end nor the time server, it takes the network for one that leads nowhere and looks for
+[another that it knows](#more-than-one-network). A far end that refuses, or is away while the time server
+answers, is no reason for that. A network that wants a login page first does not work, since the board
+cannot fill one in.
+
+**The time.** If no time server answers, which some networks see to, the board asks the far end's name
+over plain HTTP and takes the time from the answer, and once the tunnel is open it takes it from there,
+over TLS. A time server that answers later has the last word. The first of these answers is no more
+of a proof than a time server's: it only has to be near enough for the certificate to be checked.
+
+**How much at once.** Six requests and five readers go through at a time. What is more than that waits at
+the far end for up to 10 seconds and is then told to come back. One address gets four of these
+places at most.
+
 ## what else is known
 
 | finding | how |
@@ -887,7 +970,7 @@ it, are not in that.
 | `TcpStream::try_clone` fails with "not implemented" | trial |
 | `shutdown` from another thread ends a blocked read, with the error `NotConnected` | trial; run |
 | Sending to a Unix socket stops the firmware with a failed assertion if the network has not been started | run |
-| The network stack allows 10 sockets unless told otherwise, 16 connections counting those that are ending, and 6 that wait to be picked up. The firmware has 30, 40 and 16 | read; run |
+| The network stack allows 10 sockets unless told otherwise, 16 connections counting those that are ending, and 6 that wait to be picked up. The firmware has 38, 64 and 16 | read; run |
 | It looks up four names at once, and a fifth fails. The server lets strangers have eight looked up, so the firmware has room for 16 | read |
 | lwIP takes any packet for the answer of a time server unless it is built to look, as the firmware is | read; run |
 | Checking an app password is one SHA-256, since the password is 80 random bits, so it needs no large memory | read |
@@ -899,14 +982,18 @@ it, are not in that.
 
 ## who can see what
 
-HTTPS stays outside the chip for now. Something that is always on holds the public name on
+HTTPS for the public name stays outside the chip. With [a tunnel of its own](#a-tunnel-of-its-own) it ends
+at Cloudflare, which can read everything that goes through, passwords and session tokens included, and so
+can whoever gets into the account there. From Cloudflare to the board it goes over TLS.
+
+Without one, something that is always on holds the public name on
 port 443 and passes requests on to the board, over plain HTTP on the local network. Whoever
 runs that machine can read everything that goes through it, passwords and session tokens
 included. So can anyone who can listen on the network between the two. How to set one up is
 in [trying-it.md](trying-it.md), with the board's address where that has `127.0.0.1:583`.
 
 Whoever takes the card out has the accounts' signing keys. Nothing on it is encrypted.
-The names and passwords of the Wi-Fi networks are on it as well, in `solarpds.txt`. A card that
+The names and passwords of the Wi-Fi networks are on it as well, in `solarpds.txt`, and the tunnel's key. A card that
 `take` has emptied still has the store in the folder `taken` until the next `put`. A `put` that
 stops half way clears away what it had copied, unless the card or the computer is gone by then: a
 file `solar.db.new` on a card has the keys as well. What is deleted from a card can often be read

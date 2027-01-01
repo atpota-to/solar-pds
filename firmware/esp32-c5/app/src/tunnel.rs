@@ -444,7 +444,8 @@ fn open(
 
 fn connect(far: &Far) -> Result<TcpStream, Over> {
     let found = (&*far.name, far.port).to_socket_addrs();
-    let found = found.map_err(|error| Over::Lost("the tunnel's name is not found", error.to_string()));
+    let found =
+        found.map_err(|error| Over::Lost("the tunnel's name is not found", error.to_string()));
     let mut last = Over::Lost("the tunnel's name is not found", String::new());
     // A few: each that leads nowhere takes its time.
     for address in found?.take(4) {
@@ -640,12 +641,14 @@ impl Session {
             if out.is_empty() {
                 out = std::mem::take(&mut self.out);
                 out.clear();
-                let sends = self.streams.send(&mut out, |from, place| match from.read(place) {
-                    Ok(0) => Came::End,
-                    Ok(count) => Came::Some(count),
-                    Err(error) if is_early(&error) => Came::Nothing,
-                    Err(_) => Came::Cut,
-                });
+                let sends = self
+                    .streams
+                    .send(&mut out, |from, place| match from.read(place) {
+                        Ok(0) => Came::End,
+                        Ok(count) => Came::Some(count),
+                        Err(error) if is_early(&error) => Came::Nothing,
+                        Err(_) => Came::Cut,
+                    });
                 if sends {
                     self.moved = Some(Instant::now());
                 }
@@ -727,11 +730,16 @@ pub fn time_at(name: &str) -> Result<u64, String> {
     let answer = solarpds_fetch::request("HEAD", &format!("http://{name}/"), &[], &[], &limits)
         .map_err(|error| error.to_string())?;
     let goes_on = answer.header("location").is_some_and(|to| {
-        let to = to.strip_prefix("https://").and_then(|to| to.strip_prefix(name));
+        let to = to
+            .strip_prefix("https://")
+            .and_then(|to| to.strip_prefix(name));
         to.is_some_and(|rest| rest.starts_with('/'))
     });
     if !matches!(answer.status, 301 | 308) || !goes_on {
-        return Err(format!("its answer, {}, is not the far end's", answer.status));
+        return Err(format!(
+            "its answer, {}, is not the far end's",
+            answer.status
+        ));
     }
     let date = answer.header("date").and_then(seconds);
     date.ok_or_else(|| "its answer has no date".to_owned())
@@ -790,7 +798,8 @@ mod tests {
 
     #[test]
     fn an_answer_is_read() {
-        let head = "HTTP/1.1 101 x\r\nX-Tunnel-Window: 65536 \r\nno header\r\nx-tunnel-time:-1\r\n\r\n";
+        let head =
+            "HTTP/1.1 101 x\r\nX-Tunnel-Window: 65536 \r\nno header\r\nx-tunnel-time:-1\r\n\r\n";
         assert_eq!(number(head, "x-tunnel-window"), Some(65_536));
         assert_eq!(number(head, "x-tunnel-time"), None);
         assert_eq!(header(head, "http/1.1 101 x"), None);
@@ -799,7 +808,10 @@ mod tests {
         assert!(matches!(refused("403", key), Over::Refused(_)));
         // Somebody else on the way can say that too, and that can pass.
         assert!(matches!(refused("403", "<html>"), Over::Odd(_)));
-        assert!(matches!(refused("503", "{\"error\":\"NoKey\"}"), Over::Refused(_)));
+        assert!(matches!(
+            refused("503", "{\"error\":\"NoKey\"}"),
+            Over::Refused(_)
+        ));
         assert!(matches!(refused("503", ""), Over::Odd(_)));
         assert_eq!(refused("409", ""), Over::Taken);
         let noise = refused("200", "a\u{1b}[2J").to_string();
@@ -836,7 +848,13 @@ mod tests {
             waits.after(over, None, middle);
             assert!(waits.yields);
         }
-        assert_eq!(waits.way(), Way::Shut { why: TAKEN, lasts: true });
+        assert_eq!(
+            waits.way(),
+            Way::Shut {
+                why: TAKEN,
+                lasts: true
+            }
+        );
         waits.after(&cut, Some(second), middle);
         assert!(!waits.yields);
         let Way::Shut { lasts: false, .. } = waits.way() else {

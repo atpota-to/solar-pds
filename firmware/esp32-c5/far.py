@@ -6,8 +6,12 @@ What workerd does is not all that Cloudflare does: see `docs/esp32-c5.md`.
 """
 
 import atexit
+import base64
 import collections
+import contextlib
+import hashlib
 import os
+import re
 import select
 import shutil
 import socket
@@ -97,13 +101,13 @@ def name_asked(some):
 
 class Link:
     """What is at port 443 of the one address that all names have here. By the name that is asked for,
-    a connection goes on to the far end or to the small internet of `world.py`. What goes wrong on
-    the way can be had for those that boards make."""
+    a connection goes on to a far end, or else to the small internet of `world.py`. What goes wrong on
+    the way can be had for those that boards make, to a name that begins as `TUNNEL`."""
 
-    def __init__(self, far, world=None):
-        self.far, self.world = far, world
+    def __init__(self, ports, world=None):
+        self.ports, self.world = ports, world  # by name, and for all others
         self.boards = []      # connections of boards that are open
-        self.silent = False   # nothing comes through, and nobody is told
+        self.silent = set()   # names to which nothing comes through, and nobody is told
         self.rate = None      # bytes in a second, each way
         self.delay = 0        # how long all of it is on its way, in seconds
         self.passed = 0       # bytes that went through, both ways
@@ -126,15 +130,16 @@ class Link:
                     return client.close()
                 first += more
             name = name_asked(first)
-            is_board = name == TUNNEL
+            is_board = name.startswith("tunnel")
             self.back += name == BACK
             if is_board and self.refuses:
                 return client.close()
-            port = self.far if name in (TUNNEL, PUBLIC, BACK) or not self.world else self.world
+            port = self.ports.get(name, self.world)
             there = socket.create_connection(("127.0.0.1", port), timeout=10)
         except (OSError, IndexError):
             return client.close()
         pair = Pair(self if is_board else None, client, there, first)
+        pair.name = name
         if is_board:
             self.boards.append(pair)
         try:
@@ -153,7 +158,7 @@ class Pair:
     """Two connections that are one for who is at their ends."""
 
     def __init__(self, link, client, there, first):
-        self.link, self.ends = link, None
+        self.link, self.name, self.ends = link, "", None
         self.sides = (client, there)
         for side in self.sides:
             side.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -168,7 +173,7 @@ class Pair:
             if self.ends:
                 return self.end()
             now = time.monotonic()
-            silent = link is not None and link.silent
+            silent = link is not None and self.name in link.silent
             rate = link.rate if link else None
             allowance = [min(one + (now - last) * rate, rate / 5 + 1) if rate else 0
                          for one in allowance]
@@ -216,6 +221,77 @@ class Pair:
             side.close()
 
 
+class Other:
+    """Another board with the same key, as far as the far end can see: it has the name until it goes."""
+
+    def __init__(self, name):
+        there = socket.create_connection((ADDRESS, 443), timeout=30)
+        self.socket = client().wrap_socket(there, server_hostname=name)
+        self.socket.sendall(
+            f"GET /.tunnel/1 HTTP/1.1\r\nHost: {name}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+            "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+            f"Authorization: Bearer {KEY}\r\nx-tunnel-streams: 6\r\nx-tunnel-readers: 5\r\n"
+            "x-tunnel-window: 16384\r\n\r\n".encode())
+        said = self.socket.recv(4096)
+        if b" 101 " not in said[:20]:
+            raise ValueError(f"another board was not let in: {said[:200]}")
+        self.stays = True
+        threading.Thread(target=self.stay, daemon=True).start()
+
+    def stay(self):
+        while self.stays:
+            self.socket.sendall(b"\x81\x84\0\0\0\0ping")
+            time.sleep(1)
+
+    def go(self):
+        self.stays = False
+        time.sleep(1.5)
+        self.socket.close()
+
+
+class Odd:
+    """A far end that lets a board in and then says these to it, one in each connection."""
+
+    def __init__(self, port, says):
+        self.says, self.heard = list(says), []
+        settings = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        import world
+        settings.load_cert_chain(world.server_pem(os.path.join(run.BUILD, "odd.pem")))
+        server = socket.create_server(("127.0.0.1", port))
+        threading.Thread(target=self.serve, args=(server, settings), daemon=True).start()
+
+    def serve(self, server, settings):
+        while self.says:
+            there = server.accept()[0]
+            with contextlib.suppress(OSError), settings.wrap_socket(there, server_side=True) as board:
+                board.settimeout(20)
+                head = b""
+                while b"\r\n\r\n" not in head:
+                    head += board.recv(4096)
+                nonce = re.search(rb"(?i)sec-websocket-key: (\S+)", head)[1]
+                accept = base64.b64encode(hashlib.sha1(
+                    nonce + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()).decode()
+                board.sendall(
+                    "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+                    f"Sec-WebSocket-Accept: {accept}\r\nx-tunnel-window: 65536\r\n\r\n".encode()
+                    + self.says.pop(0))
+                # What the board says last is why it closes.
+                said = b""
+                with contextlib.suppress(OSError):
+                    while some := board.recv(4096):
+                        said += some
+                mask, code = said[-6:-2], said[-2:]
+                self.heard.append(int.from_bytes(bytes(a ^ b for a, b in zip(mask, code)))
+                                  if said[-8:-6] == b"\x88\x82" else None)
+
+
+def message(kind, flag, stream, rest=b""):
+    """A message of the far end's, as it goes over the connection."""
+    body = bytes([kind, flag]) + stream.to_bytes(2) + rest
+    size = bytes([len(body)]) if len(body) < 126 else b"\x7e" + len(body).to_bytes(2)
+    return b"\x82" + size + body
+
+
 def client():
     """The settings of a client that knows the authority of the repository's tests."""
     settings = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -224,7 +300,7 @@ def client():
     return settings
 
 
-def on_to_tls(at=ADDRESS, knows=lambda: True):
+def on_to_tls(link):
     """Answers at port 80 as the far end does at Cloudflare, which adds the time of day: whoever asks
     there is sent on to the same name with TLS. That is where a board gets a first idea of the time if
     nobody else tells it. It is not workerd that answers, since it does not add the time."""
@@ -239,13 +315,14 @@ def on_to_tls(at=ADDRESS, knows=lambda: True):
                 head += some
             lines = head.decode("latin1").split("\r\n")
             name = next(line[5:].strip() for line in lines if line.lower().startswith("host:"))
+            if name in link.silent:
+                return time.sleep(60)
             date = time.strftime("%a, %d %b %Y %H:%M:%S GMT", time.gmtime())
-            said = f"HTTP/1.1 308 Permanent Redirect\r\nDate: {date}\r\n" if knows() \
-                else "HTTP/1.1 200 OK\r\nDate: Thu, 01 Jan 2032 00:00:00 GMT\r\n"
-            asks.sendall(f"{said}Location: https://{name}/\r\nContent-Length: 0\r\n\r\n".encode())
+            asks.sendall(f"HTTP/1.1 308 Permanent Redirect\r\nDate: {date}\r\n"
+                         f"Location: https://{name}/\r\nContent-Length: 0\r\n\r\n".encode())
 
     def serve(server):
         while True:
             threading.Thread(target=one, args=(server.accept()[0],), daemon=True).start()
 
-    threading.Thread(target=serve, args=(socket.create_server((at, 80)),), daemon=True).start()
+    threading.Thread(target=serve, args=(socket.create_server((ADDRESS, 80)),), daemon=True).start()

@@ -69,6 +69,13 @@ Needs `run.py setup` and `run.py build` first, and builds what it compares with 
             settings is written over and over, cut off after the first sector, the second and so on:
             the old one or the new one has to be there. Questions about names do not get to the
             board here, so that part is only tested on this computer.
+    tunnel  the server behind a tunnel of its own, with the program of `deploy/tunnel` at the other
+            end, in the program that Cloudflare runs it with. What the screen says while that is
+            away, has another key, or another board has the name; that nobody answers, and the
+            network is said to be of no use, and that it is not if somebody refuses; what breaks the
+            rules. Then one board writes, reads and has readers, many at once and some who are slow.
+            The way is slow, silent, and cut in a sixth of the rounds: what was answered has to be
+            there, once, and no reader may have missed anything. With 50 cuts that takes an hour.
     card    `card.py` by itself, with folders in place of cards: `test_card.py`.
     serve   the server over Wi-Fi, with writes closed. It and the Linux server get the same
             store and the same requests, and every answer has to be the same. Then many ask
@@ -1364,10 +1371,11 @@ def the_world(**where):
                  f"rpc:app.bsky.feed.getTimeline?aud={APPVIEW}#bsky_appview", **where)
 
 
-def in_the_world(card, port):
+def in_the_world(card, port, *more):
     """The command for a firmware that has the small internet around it, and trusts it."""
     with run.for_tests():
-        return run.emulator(card, net=f"user,dns=127.0.0.1,hostfwd=tcp:127.0.0.1:{port}-:80")
+        return run.emulator(card, *more,
+                            net=f"user,dns=127.0.0.1,hostfwd=tcp:127.0.0.1:{port}-:80")
 
 
 def live():
@@ -1929,8 +1937,9 @@ class Scene:
     """The firmware on a card, with a display, an LED and a button for it. `wrong` is what was not
     as it should be."""
 
-    def __init__(self, name, port, settings, begun, card=None, battery=(), more=()):
+    def __init__(self, name, port, settings, begun, card=None, battery=(), more=(), outside=False):
         self.name, self.port, self.wrong, self.account = name, port, [], None
+        self.outside = outside  # whether it has the small internet around it
         self.card = card or os.path.join(WORK, f"face-{name}.img")
         if not card:
             run.make_card(self.card, {})
@@ -1942,9 +1951,10 @@ class Scene:
                 command("power", os.path.join(folder, "solar.db"), "--battery", *battery)
             put_on(self.card, folder)
         if settings is not None:
-            run.tell(self.card, {"job": "serve", "hostname": HOSTNAME, "ssid": run.SSID,
-                                 "password": run.PASSWORD, "time": int(time.time()),
-                                 "watch": "yes", **settings})
+            settings = {"job": "serve", "hostname": HOSTNAME, "ssid": run.SSID,
+                        "password": run.PASSWORD, "watch": "yes",
+                        **({} if outside else {"time": int(time.time())}), **settings}
+            run.tell(self.card, settings)
         self.begun, self.more = begun, more
         self.round = (settings or {}).get("turned") == "yes"
         # What may be seen without being waited for: the steps of the start.
@@ -1959,8 +1969,9 @@ class Scene:
 
     def __enter__(self):
         self.screen = display.Display(self.port + 100)
-        chip = run.emulator(self.card, "--cosim-tcp", f"127.0.0.1:{self.port + 100}", *self.more,
-                            net=f"user,hostfwd=tcp:127.0.0.1:{self.port}-:80")
+        more = ["--cosim-tcp", f"127.0.0.1:{self.port + 100}", *self.more]
+        chip = in_the_world(self.card, self.port, *more) if self.outside else run.emulator(
+            self.card, *more, net=f"user,hostfwd=tcp:127.0.0.1:{self.port}-:80")
         if not os.path.exists(self.card):
             at = chip.index("--sd")
             del chip[at:at + 2]
@@ -2670,23 +2681,22 @@ PUBLIC = far.PUBLIC
 
 
 class FromOutside(Connection):
-    """A connection of somebody at this address to the server's public name, and so through the
+    """A connection of somebody at this address to a server's public name, and so through its
     tunnel."""
-    host = PUBLIC
 
-    def __init__(self, who="198.51.100.5", patience=100):
+    def __init__(self, who="198.51.100.5", patience=100, host=PUBLIC):
         there = socket.create_connection((far.ADDRESS, 443), timeout=patience)
-        self.socket = far.client().wrap_socket(there, server_hostname=PUBLIC)
+        self.socket, self.host = far.client().wrap_socket(there, server_hostname=host), host
         self.file, self.who = self.socket.makefile("rb"), who
 
     def ask(self, path, *lines, **more):
         return super().ask(path, f"CF-Connecting-IP: {self.who}", *lines, **more)
 
 
-def asked_once(path="/xrpc/_health", *lines, **more):
+def asked_once(path="/xrpc/_health", *lines, host=PUBLIC, **more):
     """The status and the body of one answer on a connection of its own, or none if it breaks off."""
     try:
-        with contextlib.closing(FromOutside()) as connection:
+        with contextlib.closing(FromOutside(host=host)) as connection:
             return connection.ask(path, *lines, **more)[::2]
     except (OSError, ValueError, IndexError) as error:
         return 0, repr(error).encode()
@@ -2782,9 +2792,225 @@ class Taker:
 def tunnel(rounds):
     """The server behind its own tunnel: `far.py` has the other end of it."""
     world = the_world(at=("127.0.0.1", 8443))
+    ports = {far.TUNNEL: 8787, far.PUBLIC: 8787, far.BACK: 8787}
+    for number in (2, 3):
+        ports |= {f"tunnel{number}.example.com": 8786 + number, f"pds{number}.example.com": 8786 + number}
+    ports |= {"tunnel4.example.com": 8789, "tunnel5.example.com": 8789, "tunnel6.example.com": 8790,
+              "tunnel7.example.com": 8791, "tunnel9.example.com": 8792, "pds9.example.com": 8792}
+    link = far.Link(ports, 8443)
+    far.on_to_tls(link)
+    os.mkdir(os.path.join(WORK, "face"))
+    jobs = [lambda: what_the_screen_says(link), lambda: leads_nowhere(link, True),
+            lambda: leads_nowhere(link, False), is_only_refused, lambda: is_only_away(link),
+            against_the_rules, with_a_short_key, in_a_network_again]
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        wrong = [what for one in [pool.submit(job) for job in jobs] for what in one.result()]
+    print("\n".join(wrong) or "tunnel: each board said and did what it was to", flush=True)
+    return served_from_afar(rounds, world, link) and not wrong
+
+
+SILENT = "1.2.3.5"  # an address that nobody has, for a time server
+
+
+def behind(number, port, name, *begun, **settings):
+    """A board with a tunnel to the far end of this number, a display and a button. No time server
+    answers it unless the settings say so, and there is another network that it knows."""
+    return Scene(f"tunnel-{name}", port, {
+        "hostname": f"pds{number}.example.com", "tunnel": f"tunnel{number}.example.com",
+        "tunnel_key": far.KEY, "time_server": SILENT, "ssid2": "another",
+        "password2": "the secret of another", **settings}, *(begun or ["writes are open"]), outside=True)
+
+
+def while_the_name_is_there(name, *words):
+    """What the name's page can show for a moment: how the tunnel is is newer there than the face."""
+    return {drawn(mood, name, what) for mood in ("waking", "awake", "trouble") for what in words}
+
+
+def what_the_screen_says(link):
+    """The far end goes, comes back with another key and with the right one, and another board has the
+    name for a while. This one serves its own network as well."""
+    there, name = far.FarEnd(os.path.join(WORK, "far2"), 8788), "pds2.example.com"
+    cut, key = "the tunnel was cut", "the tunnel's key is refused"
+    other = "another board has the name. If you have only one, change the key"
+    with behind(2, 18131, "screen", home="yes") as scene:
+        scene.looks.add(drawn("trouble", "", "the clock is not known"))
+        scene.looks |= while_the_name_is_there(name, "dialling", cut, "connected", other)
+        if "from tunnel2.example.com, until a time server answers" not in scene.board.said():
+            scene.wrong.append("it did not ask the far end for the time")
+        scene.shows("at first", "awake", name, "connected")
+        if (found := Connection(scene.port).ask("/xrpc/_health")[0]) != 200:
+            scene.wrong.append(f"in its own network it answers {found}")
+        scene.shows("later", patience=40)
+        there.stop()
+        scene.shows("a minute after the far end went", "trouble", "", cut, patience=120)
+        scene.shows("after that", patience=40)
+        there.start("another-key-of-a-tunnel-that-is-a-test")
+        if not scene.board.until(key, 100):
+            scene.wrong.append("it was not refused for its key")
+        scene.screen.press()
+        scene.shows("with another key", "trouble", "", key)
+        there.stop()
+        there.start()
+        scene.shows("with the right one again", "awake", name, "connected", patience=120)
+        twin = far.Other("tunnel2.example.com")
+        scene.shows("with another board", "trouble", "", other)
+        if not scene.board.until("the tunnel: " + other, 1) or asked_once(host=name)[0] == 200:
+            scene.wrong.append("the other board has not got the name")
+        time.sleep(95)  # by then this one has asked for it again, and was told to wait
+        if scene.board.said().count("the tunnel: " + other) < 2 or not twin.stays:
+            scene.wrong.append("it took the name back")
+        twin.go()
+        scene.shows("once that is gone", "awake", name, "connected", patience=120)
+        if asked_once(host=name)[0] != 200:
+            scene.wrong.append("it is connected, and does not answer")
+        said = scene.board.said()
+        if "of no use" in said:
+            scene.wrong.append("it blamed the network for that")
+    there.stop()
+    return [f"screen: {what}" for what in scene.wrong]
+
+
+def leads_nowhere(link, at_once):
+    """The Wi-Fi is there, and behind it is nothing: from the start, or later. The board looks for
+    another network, comes back, and serves once there is a way out."""
+    number = 3 if at_once else 6
+    tunnel_, name = f"tunnel{number}.example.com", f"pds{number}.example.com"
+    link.ports[name] = link.ports[tunnel_]
+    there, said_so = far.FarEnd(os.path.join(WORK, f"far{number}"), link.ports[tunnel_]), "is said to be of no use"
+    if at_once:
+        link.silent.add(tunnel_)
+    with behind(number, 18131 + number, "nowhere" if at_once else "nowhere-later",
+                "wifi: connected" if at_once else "writes are open") as scene:
+        scene.looks |= {drawn("trouble", "", what) for what in (
+            "the clock is not known", "the tunnel does not answer", "the tunnel was cut")}
+        scene.looks |= while_the_name_is_there(name, "connected")
+        if not at_once:
+            scene.shows("at first", "awake", name, "connected")
+            link.silent.add(tunnel_)
+        begun = time.monotonic()
+        if not scene.board.until(said_so, 420):
+            scene.wrong.append("the network was not said to be of no use")
+        took = time.monotonic() - begun
+        if took < 170:
+            scene.wrong.append(f"it was said after {took:.0f} s")
+        until = time.monotonic() + 60
+        while len(re.findall("^wifi: connected", scene.board.said(), re.M)) < 2:
+            if time.monotonic() > until:
+                scene.wrong.append("it did not come back")
+                break
+            time.sleep(0.2)
+        link.silent.discard(tunnel_)
+        begun = time.monotonic()
+        while asked_once(host=name)[0] != 200:
+            if time.monotonic() > begun + 150:
+                scene.wrong.append("it did not answer when there was a way out")
+                break
+            time.sleep(0.5)
+        print(f"tunnel: nowhere {'at once' if at_once else 'later'}: that was said after {took:.0f} s, and "
+              f"it answered {time.monotonic() - begun:.0f} s after there was a way out", flush=True)
+    there.stop()
+    return [f"nowhere, {at_once}: {what}" for what in scene.wrong]
+
+
+def not_of_no_use(scene, words, *more):
+    """Keeps to this for five minutes, in which the network is not to be blamed."""
+    with scene:
+        scene.looks |= {drawn("trouble", "", what) for what in ("the clock is not known", words, *more)}
+        time.sleep(300)
+        said = scene.board.said()
+        if words not in said or "of no use" in said or "nobody has answered" in said:
+            scene.wrong.append("; ".join(re.findall("^(?:wifi|the tunnel): .*", said, re.M)))
+    return [f"{scene.name}: {what}" for what in scene.wrong]
+
+
+def is_only_refused():
+    there = far.FarEnd(os.path.join(WORK, "far4"), 8789)
+    wrong = not_of_no_use(behind(4, 18135, "refused", tunnel_key="a-key-that-the-far-end-does-not-know"),
+                          "the tunnel's key is refused")
+    there.stop()
+    return wrong
+
+
+def is_only_away(link):
+    link.silent.add("tunnel5.example.com")
+    return not_of_no_use(behind(5, 18136, "away", time_server="time.example.com"),
+                         "the tunnel does not answer")
+
+
+def against_the_rules():
+    """A far end that says what it may not, or that the key is another."""
+    head = b"GET /xrpc/_health HTTP/1.1\r\nHost: a.test\r\n\r\n"
+    says = {
+        "another key": (b"\x88\x02\x0f\xa3", 1000),
+        "a message of nothing": (b"\x82\x00", 1002),
+        "one that is too long": (b"\x82\x7e\x40\x05" + bytes(16_389), 1002),
+        "one that is longer than all memory": (b"\x82\x7f" + b"\xff" * 8, 1002),
+        "a kind that there is not": (far.message(9, 0, 1), 1002),
+        "packed": (b"\xc2\x04" + far.message(2, 0, 1)[2:], 1002),
+        "masked": (b"\x82\x84\0\0\0\0" + bytes([6, 0, 0, 1]), 1002),
+        # Against the rules of one stream only, and after it all goes on.
+        "a stream twice, and far too much credit": (
+            far.message(2, 0, 1, head) * 2 + far.message(2, 0, 2, head)
+            + far.message(6, 0, 2, b"\x7f\xff\xff\xff") * 2 + b"\x88\x02\x03\xe8", 1000),
+    }
+    odd = far.Odd(8791, [said for said, _ in says.values()])
+    with behind(7, 18137, "rules") as scene:
+        scene.looks |= {drawn("trouble", "", what) for what in (
+            "the clock is not known", "the tunnel is out of step", "the tunnel's key was changed",
+            "the tunnel was cut")}
+        scene.looks |= while_the_name_is_there(
+            "pds7.example.com", "connected", "dialling", "the tunnel is out of step",
+            "the tunnel's key was changed", "the tunnel was cut")
+        until = time.monotonic() + 300
+        while len(odd.heard) < len(says) and time.monotonic() < until:
+            time.sleep(0.2)
+        for (what, (_, wanted)), heard in itertools.zip_longest(says.items(), odd.heard):
+            if heard != wanted:
+                scene.wrong.append(f"{what}: it closed with {heard}, and not with {wanted}")
+        if "the tunnel's key was changed" not in scene.board.said():
+            scene.wrong.append("it did not say that the key was changed")
+        if scene.board.process.poll() is not None or "DONE: " in scene.board.said():
+            scene.wrong.append("it did not go on")
+    return [f"rules: {what}" for what in scene.wrong]
+
+
+def in_a_network_again():
+    """Wi-Fi is lost for a while. To the board that is another network, and it dials at once."""
+    there, name = far.FarEnd(os.path.join(WORK, "far9"), 8792), "pds9.example.com"
+    with behind(9, 18139, "again", time_server="time.example.com", lose_after=40,
+                lose_for=15) as scene:
+        scene.looks.add(drawn("trouble", "", "no Wi-Fi"))
+        scene.looks |= while_the_name_is_there(name, "connected", "dialling", "the tunnel was cut")
+        scene.shows("at first", "awake", name, "connected")
+        again = '^wifi: connected.*(?s:.*)^wifi: connected'
+        until = time.monotonic() + 120
+        while not re.search(again, scene.board.said(), re.M) and time.monotonic() < until:
+            time.sleep(0.05)
+        begun = time.monotonic()
+        while asked_once(host=name)[0] != 200 and time.monotonic() < begun + 60:
+            time.sleep(0.2)
+        took = time.monotonic() - begun
+        if took > 20 or "of no use" in scene.board.said():
+            scene.wrong.append(f"it answered only after {took:.0f} s")
+        print(f"tunnel: in a network again, it answered within {took:.1f} s", flush=True)
+    there.stop()
+    return [f"again: {what}" for what in scene.wrong]
+
+
+def with_a_short_key():
+    """It serves its own network, and says why no other."""
+    with behind(8, 18138, "short", tunnel_key=far.KEY[:31], time_server="time.example.com") as scene:
+        scene.shows("with a short key", "trouble", "", "no tunnel: its key is too short")
+        if (found := Connection(scene.port).ask("/xrpc/_health")[0]) != 200:
+            scene.wrong.append(f"in its own network it answers {found}")
+        if "dialling" in scene.board.said():
+            scene.wrong.append("it dialled all the same")
+    return [f"short key: {what}" for what in scene.wrong]
+
+
+def served_from_afar(rounds, world, link):
+    """One board for a long time, with much to do and a way out that is slow, silent and cut."""
     there = far.FarEnd(os.path.join(WORK, "far"), 8787)
-    link = far.Link(8787, 8443)
-    far.on_to_tls()
     folder, card, port = os.path.join(WORK, "tunnel"), os.path.join(WORK, "tunnel.img"), 18130
     a_store(folder)
     store = os.path.join(folder, "solar.db")
@@ -2906,16 +3132,16 @@ def tunnel(rounds):
         time.sleep(60)
         link.rate = None
         answers(time.monotonic())
-        link.silent = True
+        link.silent.add(far.TUNNEL)
         time.sleep(5)
-        link.silent = False
+        link.silent.clear()
         print(f"tunnel: it answers {answers(time.monotonic()):.1f} s after a silence of 5 s")
         if joined() != sessions:
             wrong.append("a slow link or a short silence ended the tunnel")
         for seconds in (70, 200):
-            link.silent = True
+            link.silent.add(far.TUNNEL)
             time.sleep(seconds)
-            link.silent = False
+            link.silent.clear()
             print(f"tunnel: it answers {answers(time.monotonic()):.1f} s after one of {seconds} s",
                   flush=True)
         taker = Taker(f"/xrpc/com.atproto.sync.getRepo?did={IMPORTED}")

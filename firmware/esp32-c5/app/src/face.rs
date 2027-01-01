@@ -756,7 +756,10 @@ mod tests {
         for words in crate::tunnel::WORDS {
             let (size, lines) = fit(words, BOTTOM - TOP);
             assert_eq!(lines.concat().replace(' ', ""), words.replace(' ', ""));
-            assert!(words.len() > 40 || size == HIGH_ONLY || size == LARGE, "{words}");
+            assert!(
+                words.len() > 40 || size == HIGH_ONLY || size == LARGE,
+                "{words}"
+            );
         }
     }
 

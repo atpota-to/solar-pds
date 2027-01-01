@@ -37,6 +37,7 @@ mod show;
 mod sqlite;
 #[path = "../src/trial.rs"]
 mod trial;
+#[allow(dead_code, reason = "the time and a short key are for the firmware")]
 #[path = "../src/tunnel.rs"]
 mod tunnel;
 #[cfg(test)]
