@@ -15,6 +15,13 @@ mod files;
 #[path = "../src/first.rs"]
 mod first;
 #[cfg(test)]
+#[path = "../src/rewrite.rs"]
+mod rewrite;
+#[cfg(test)]
+#[allow(dead_code, reason = "only the firmware reads the file")]
+#[path = "../src/settings.rs"]
+mod settings;
+#[cfg(test)]
 #[path = "../src/show.rs"]
 mod show;
 #[path = "../src/sqlite.rs"]

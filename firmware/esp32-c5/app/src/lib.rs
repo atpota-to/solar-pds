@@ -5,6 +5,7 @@ mod board;
 mod face;
 mod files;
 mod first;
+mod rewrite;
 mod screen;
 mod serve;
 mod settings;
