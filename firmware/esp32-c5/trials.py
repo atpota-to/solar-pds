@@ -340,6 +340,23 @@ def finished(card):
                 sector(place, old)
 
 
+def by_hand(card, *commands):
+    """Does something to a card as whoever has it in a computer: `commands` are of mtools. A change that
+    is whole in the journal is done before that, and is then not there any more."""
+    with open(card, "r+b") as file:
+        def sector(number):
+            file.seek(512 * number)
+            return file.read(512)
+
+        for place, change in journal_of(sector):
+            file.seek(512 * place)
+            file.write(change)
+        file.seek(512 * 16)
+        file.write(bytes(512))
+    for name, *words in commands:
+        run.run([name, "-i", card, *words])
+
+
 def tell(card, settings, cut=""):
     """`run.tell`, on a card that may have been cut off while its folder was being written.
 
@@ -1527,13 +1544,15 @@ class Newcomer:
     The handle is the server's own name if it is to have the `same` for both."""
 
     LINES = ("handle", "DID", "server", "password", "recovery key")
+    # What the board puts in the place of the line that asked for the account.
+    NOTE = "# The board has made the account {}, {}, and took out the line that asked for it."
 
-    def __init__(self, name, port, same=False):
-        self.port, self.world, self.last = port, the_world(), ""
+    def __init__(self, name, port, same=False, domain="example.com"):
+        self.port, self.world, self.last, self.told = port, the_world(), "", None
         self.folder = os.path.join(WORK, f"first-{name}")
         self.card = self.folder + ".img"
         self.hostname = f"pds-{name}.example.com"
-        self.handle = self.hostname if same else f"{name}.example.com"
+        self.handle = self.hostname if same else f"{name}.{domain}"
         self.plc = f"plc-{name}.example.com"
         self.settings = {
             "ssid": run.SSID, "password": run.PASSWORD, "hostname": self.hostname,
@@ -1548,9 +1567,30 @@ class Newcomer:
         self.world.fronts[self.hostname] = port
 
     def start(self, begun="SERVING: ", **more):
-        tell(self.card, {**self.settings, **more}, self.last)
+        """Starts the board, with other settings for this time if `more` are given: none of that name
+        if it is `None`. What asks for an account is only there if the board has left it there."""
+        if self.told and "new_account" not in more and not self.still_asks():
+            more["new_account"] = None
+        self.told = {name: value for name, value in {**self.settings, **more}.items()
+                     if value is not None}
+        tell(self.card, self.told, self.last)
         self.last = ""
         return Served(self.command, begun, self.folder + ".log")
+
+    def still_asks(self):
+        """Whether the line is in the settings. They have to be all of the old ones or all of the new
+        ones, wherever the power went."""
+        with finished(self.card):
+            text = (text_of(self.card, "solarpds.txt") or b"").decode().rstrip("\n")
+        lines = [f"{name} = {value}" for name, value in self.told.items()]
+        line = f"new_account = {self.told.get('new_account')}"
+        if text == "\n".join(lines):
+            return line in lines
+        did = next(iter(self.dids()), "no DID")
+        note = self.NOTE.format(self.handle, did)
+        if text != "\n".join(note if one == line else one for one in lines):
+            raise ValueError(f"the settings are neither the old nor the new ones: {text}")
+        return False
 
     def dids(self):
         """What the directory has of this server: the operations of each DID."""
@@ -1577,8 +1617,9 @@ class Newcomer:
                           app.ask(connection, origin, path, method, body, kind))
         return session.create(text="written with the password in the file")
 
-    def wrong(self, posts):
-        """What is wrong with an account that should be there now, with these posts."""
+    def wrong(self, posts, asks=False):
+        """What is wrong with an account that should be there now, with these posts, and whether the
+        settings ask for one all the same."""
         said, text = self.file()
         if set(said) != set(self.LINES):
             return [f"the file has only {sorted(said)}"]
@@ -1601,6 +1642,13 @@ class Newcomer:
             marks = store.execute("SELECT name FROM secret WHERE name GLOB 'first-*'").fetchall()
         if accounts != [(said["DID"],)] or marks:
             wrong.append(f"the store has {accounts} and {marks}")
+        if self.still_asks() != asks:
+            wrong.append(f"the settings are not as they were left: {self.told}")
+        with finished(self.card):
+            names = run.run(["mdir", "-b", "-i", self.card, "::"], stdout=subprocess.PIPE,
+                            text=True).stdout
+        if re.search(r"\.new\b|new-store", names):
+            wrong.append(f"something is left of a file that was being written: {names}")
         # Whoever has the file can give it to `solarpds` as it is.
         keys = []
         for name, text in (("account-keys.txt", text), ("own.key", own.hex() + "\n")):
@@ -1662,16 +1710,19 @@ def first_as_it_should_go():
               "after that:", *lows(board.said()))
         said = board.said()
     wrong += fell(said) + re.findall("^DONE: .*", said, re.M) + new.wrong(posts)
-    # The line stays in the settings, and then somebody writes another name there.
+    # The board has taken the line out. Then somebody writes one again, with another name.
     _, text = new.file()
-    for handle in (new.handle, "bob.example.com"):
+    for handle in (None, "bob.example.com"):
         with new.start(new_account=handle) as board:
             if not board.until(IT_IS_THERE, 60):
                 wrong.append("nothing is said of the file at a later start")
             posts.append(new.signs_in())
+            why = f"`new_account` makes no account: the store has an account already, {new.handle}"
+            if (why in board.said()) != bool(handle):
+                wrong.append("it does not say why it makes none")
         if new.file()[1] != text:
             wrong.append("the file was written again")
-        wrong += new.wrong(posts)
+        wrong += new.wrong(posts, asks=bool(handle))
     print(text)
     # The card is gone, and somebody has the account back with nothing but the file.
     said, _ = new.file()
@@ -1689,14 +1740,62 @@ def first_as_it_should_go():
     return wrong
 
 
+def first_with_an_old_card():
+    """What is left of a store on a card, and the settings of the first day: no second DID comes of it.
+    And what was begun is not sent for another handle, or without its file on the card."""
+    new, wrong = Newcomer("dave", 18113), []
+    new.leads_to(new.port)
+    new.world.moods[new.plc] = "refuses"
+    with new.start() as board:
+        if not board.until("not today", 90):
+            wrong.append("it was not refused: " + board.said()[-1000:])
+    begun, text = new.file()
+    by_hand(new.card, ["mdel", "::account-keys.txt"])
+    del new.world.moods[new.plc]
+    with new.start(new_account="bob.example.com") as board:
+        if not board.until(f"{begun['DID']} was begun for {new.handle}, and", 60) or new.dids():
+            wrong.append("another handle did not stop it")
+    with new.start() as board:
+        wrong += has_gone_well(board, new)
+        if "account-keys.txt is not on the card as it was, and is written again" not in board.said():
+            wrong.append("it does not say that the file was not there")
+        posts = [new.signs_in()]
+    if new.file()[1] != text:
+        wrong.append("the file is not the one that was there before")
+    wrong += new.wrong(posts)
+    dids = list(new.dids())
+
+    def refuses(found):
+        with new.start(f"there is no store on the card, but `{found}` is there",
+                       new_account=new.handle) as board:
+            time.sleep(1)
+            wrong.extend(fell(board.said()))
+        if list(new.dids()) != dids or text_of(new.card, "solar.db") is not None:
+            wrong.append(f"something was made beside {found}")
+
+    # As `card.py take` leaves it, and then without the store, but with its log.
+    names = run.run(["mdir", "-b", "-i", new.card, "::"], stdout=subprocess.PIPE, text=True).stdout
+    by_hand(new.card, ["mmd", "::taken"], ["mmove", "::solar.db", "::taken"],
+            *(["mdel", name] for name in names.split()
+              if re.search("solar.db.|account-keys", name) and not name.endswith("/")))
+    refuses("taken")
+    old = new.folder + ".old"
+    by_hand(new.card, ["mcopy", "::taken/solar.db", old], ["mdeltree", "::taken"],
+            ["mcopy", old, "::solar.db-wal"])
+    refuses("solar.db-wal")
+    return wrong
+
+
 def first_with_all_in_the_way():
-    new, wrong = Newcomer("carol", 18111), []
+    # Nobody has given this name an address, as is so with most that are only handles.
+    new, wrong = Newcomer("carol", 18111, domain="example.net"), []
     record, mood = f"_atproto.{new.handle}", new.world.moods
     folder = os.path.join(WORK, "first-stranger")
     os.mkdir(folder)
     store = os.path.join(folder, "solar.db")
     Account(store)
     new.command += ["--cosim-tcp", "127.0.0.1:18211"]
+    mood[new.hostname] = "slow"  # so that there is time to see the first picture
     with Served([solarpds(), "serve", store, "--hostname", new.hostname, "--listen",
                  "127.0.0.1:0"], "listening on ", folder + ".log") as stranger, \
             display.Display(18211) as screen, new.start() as board:
@@ -1707,10 +1806,13 @@ def first_with_all_in_the_way():
                 wrong.append(f"something was made before: {words}")
 
         says(f"https://{new.hostname} leads to something else than this board, which answers 404")
+        mood[new.hostname] = "down"
+        says("the router does not let the board reach its own public address")
+        del mood[new.hostname]
         new.leads_to(int(re.search(r"listening on \S+:(\d+)", stranger.said())[1]))
         says(f"https://{new.hostname} leads to another server of this kind")
         new.leads_to(1)
-        says("which answers 502")
+        says("answers 502. It may not reach the board")
         new.world.texts[record] = "did=did:plc:somebodysomebodysomebody"
         new.leads_to(new.port)
         says(f"{new.handle} leads to did:plc:somebodysomebodysomebody")
@@ -1742,6 +1844,8 @@ def first_with_all_in_the_way():
         print("first: with all in the way:", *lows(board.said()))
         for line in re.findall("^there is no account yet: .*", board.said(), re.M):
             print("   ", line)
+        if "cannot be found out" in board.said():
+            wrong.append("a name without an address is not known to be nobody's")
     return wrong + new.wrong(posts)
 
 
@@ -1762,18 +1866,18 @@ def first_cut_off(number, port):
     """A board that is cut off or killed up to three times while it makes its store and its account.
     Returns how often that was, how often the DID was public by then and had no account yet, and
     what is wrong."""
-    chance, new, wrong = random.Random(f"first-{number}"), Newcomer(
+    chance, new, wrong = random.Random(f"first, again, {number}"), Newcomer(
         f"cut-{number}", port, same=number % 2 == 0), []
     new.leads_to(port)
-    made = f"^the account is made|^{IT_IS_THERE}"
+    made = f"^the account is made: |{IT_IS_THERE}"
     cuts, between, was_public = 0, 0, False
     for _ in range(chance.randint(1, 3)):
         how = chance.choice(("from_start", "from_serving", "from_serving", "killed"))
         new.world.moods[new.plc] = chance.choice(("", "", "slow", "loses", "late"))
         noise = chance.choice(list(NOISE))
-        # An empty store is some 3,400 sectors, and an account 300.
+        # An empty store is some 3,400 sectors, and an account and the settings some 400.
         cut = {} if how == "killed" else {
-            f"cut_{how}": chance.randint(1, 3500 if how == "from_start" else 330), "noise": noise}
+            f"cut_{how}": chance.randint(1, 3500 if how == "from_start" else 450), "noise": noise}
         ends = f"^CUT: |{made}" if cut else f"^the new account|^going on with|{made}"
         with new.start("memory at the start", **cut) as board:
             until = time.monotonic() + 90
@@ -1826,7 +1930,7 @@ def first(rounds):
 
     sure = [first_as_it_should_go, first_with_all_in_the_way,
             lambda: first_with_a_directory_that("loses", 18112)
-            + first_with_a_directory_that("late", 18112)]
+            + first_with_a_directory_that("late", 18112) + first_with_an_old_card()]
     the_world()
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         wrong = [one for some in pool.map(tried, sure) for one in some]
