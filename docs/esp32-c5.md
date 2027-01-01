@@ -3,10 +3,11 @@
 
 # the ESP32-C5: Solar PDS without Linux
 
-> **Status, 31 December 2026.** One board has started this and come as far as `awake`, a
-> T-Dongle-C5 with a made-up account ([what a board has shown](#what-a-board-has-shown)).
-> Nothing has been measured there, and no request to it has been seen yet. All else is from
-> Espressif's emulator, which says whether the code is right and nothing about power, real speed or
+> **Status, 1 January 2027.** One board runs this, a T-Dongle-C5 with a made-up account on a
+> home network. It takes posts there, half of them within 0.4 seconds ([what a board has
+> shown](#what-a-board-has-shown)). It has not been cut off yet, its current has not been
+> measured, and nobody has reached it over the internet. All else is from Espressif's
+> emulator, which says whether the code is right and nothing about power, real speed or
 > what a real card does. There it serves an account: it learns the time, answers over
 > Wi-Fi, takes posts and images, lets an app sign in with OAuth, asks other servers over
 > TLS, and is asked by a relay. The store comes to the same CIDs and commits as on x86-64,
@@ -716,7 +717,7 @@ sudo apt install git gcc cmake ninja-build python3-venv dosfstools mtools
 
 `rustup` comes from [rustup.rs](https://rustup.rs). The four lines that put the finished firmware on
 the board can be run on a Mac or on Windows. Steps 5 and 7 need Python 3.9 and the folder `try` that
-step 3 makes, and have been tried on Linux only.
+step 3 makes. Step 5 has been run on a Mac, and step 7 on Linux only.
 
 The bar: under 60 mA, most writes under 2 seconds, and no damaged store after twenty cuts.
 
@@ -849,14 +850,28 @@ only once it has joined the Wi-Fi network, been told the time, read the store on
 looked through it, and written there that writes are open. So the card's pins are right, and it bears
 the display on the same wires at least that far. How long the start took was not measured.
 
-Not seen on a board yet: a request that it answers, a post, the LED, the button, a cut, the current
-that it draws, and `turned = yes`.
+`on_a_board.py time` was then run from a Mac on the same network, with `screen = on` and
+`power` not set:
+
+| what was asked for | how many | half within | nine in ten within | the slowest |
+| --- | --- | --- | --- | --- |
+| a post | 50 | 0.37 s | 0.58 s | 1.46 s |
+| a post with an image of 50 KB | 5 | 0.82 s | 0.99 s | 0.99 s |
+| a post with an image of 1 MB | 1 | 4.96 s | | 4.96 s |
+| an export of the repo | 1 | 0.24 s | | 0.24 s |
+
+The times are the computer's, so the network is in them. Posts keep to the bar of 2 seconds, and an
+image of 1 MB does not. The board's clock was 0.3 seconds behind the computer's, and still was 32
+seconds later. That is one run with one card, whose make is not known here.
+
+Not seen on a board yet: the LED, the button, a cut, the current that it draws, `turned = yes`, an
+app that signs in, and anything over the internet.
 
 ## what only a board can tell
 
 - The current it draws, asleep and awake, with the card and the outside RAM in use. The
   emulator does not model the chip's sleep.
-- How long a write takes on a real card, and how long a signature takes.
+- How long a write takes on other cards, and what of it is the card, the signature and the network.
 - What a power cut does to a real card.
 - Whether Wi-Fi, the card and the outside RAM get in each other's way, and whether the card
   bears the chip's sleep.
