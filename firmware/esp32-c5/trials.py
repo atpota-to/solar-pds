@@ -3045,7 +3045,8 @@ def setup():
         expect(scene, f"the file is {text}", text.startswith(
             f"job = serve\nhostname = {HOSTNAME}\nssid = another\npassword = the secret of another\n"
             f"ssid2 = K\u00fcche & <b>\npassword2 = a = b # c\nssid3 = {run.SSID}\n"
-            f"password3 = {run.PASSWORD}\ntime = ") and len(re.findall("^ssid", text, re.M)) == 3
+            f"password3 = {run.PASSWORD}\nwatch = yes\ntime = ")
+            and len(re.findall("^ssid", text, re.M)) == 3
             and text.rstrip("\n").endswith(f"\nsetup_address = {SETUP_AT}"))
         # It starts again for the setup and after it, and no more.
         starts = [what for what in scene.wrong if what.startswith("rst:0xc (SW_CPU)")]
@@ -3251,11 +3252,13 @@ class Reader:
     def take(self, kind, body):
         if kind == 8:
             raise EOFError
-        # The number of an event is in its second part, under `seq`.
-        at = body.find(b"cseq")
-        if kind != 2 or at < 0:
+        # The number of an event is in its second part, under `seq`. The name of a post comes before it
+        # and may have the same letters in it, but what follows them there is no number.
+        found = re.search(rb"cseq([\x00-\x1b])", body)
+        if kind != 2 or not found:
             return
-        number = int.from_bytes(body[at + 5:at + 13]) if body[at + 4] == 0x1b else body[at + 4]
+        size, at = found[1][0] - 0x18, found.end()
+        number = int.from_bytes(body[at:at + (1 << size)]) if size >= 0 else found[1][0]
         if number <= self.at:
             self.wrong.append(f"event {number} came after {self.at}")
         self.at = number
@@ -3328,7 +3331,7 @@ def tunnel(rounds):
               "tunnel7.example.com": 8791, "tunnel9.example.com": 8792, "pds9.example.com": 8792}
     link = far.Link(ports, 8443)
     far.on_to_tls(link)
-    os.mkdir(os.path.join(WORK, "face"))
+    os.makedirs(os.path.join(WORK, "face"), exist_ok=True)
     jobs = [lambda: what_the_screen_says(link), lambda: leads_nowhere(link, True),
             lambda: leads_nowhere(link, False), is_only_refused, lambda: is_only_away(link),
             against_the_rules, with_a_short_key, in_a_network_again,
@@ -3409,7 +3412,7 @@ def leads_nowhere(link, at_once):
     there, said_so = far.FarEnd(os.path.join(WORK, f"far{number}"), link.ports[tunnel_]), "is said to be of no use"
     if at_once:
         link.silent.add(tunnel_)
-    with behind(number, 18131 + number, "nowhere" if at_once else "nowhere-later",
+    with behind(number, 18134 if at_once else 18140, "nowhere" if at_once else "nowhere-later",
                 "wifi: connected" if at_once else "writes are open") as scene:
         scene.looks |= {drawn("trouble", "", what) for what in (
             "the clock is not known", "the tunnel does not answer", "the tunnel was cut")}
@@ -3542,7 +3545,7 @@ def makes_its_account(world, link):
     """A card with nothing but settings, and one name for the server, the tunnel and the handle. The far
     end is not there yet. Once it is the board makes the account, and sees for that through its own
     tunnel that the name leads to it."""
-    new = Newcomer("mia", 18139, same=True, world=world)
+    new = Newcomer("mia", 18141, same=True, world=world)
     del new.settings["try_again"]
     link.ports[new.hostname] = 8793
     there = far.FarEnd(os.path.join(WORK, "far10"), 8793)
@@ -3763,6 +3766,17 @@ def card_use(said):
         r"card gave (\d+) sectors in \d+ reads, took (\d+) in", MEMORY.findall(said)[-1]).groups()]
 
 
+def alone(trial):
+    """Runs a trial in a process and a network of its own, and returns whether it went well. What
+    one has started there keeps its ports until its process ends, and `tunnel` has another small
+    internet than the others."""
+    sys.stdout.flush()
+    if child := os.fork():
+        return os.waitpid(child, 0)[1] == 0
+    run.shut_in()
+    sys.exit(0 if trial() else 1)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -3789,9 +3803,9 @@ def main():
         board = run.built_for()
         with run.for_tests():
             run.build(board, run.an_authority_more())
-    run.shut_in()
-    if not all([known[trial]() for trial in trials]):
-        sys.exit("not all went well")
+    bad = [trial for trial in trials if not alone(known[trial])]
+    if bad:
+        sys.exit(f"not all went well: {', '.join(bad)}")
 
 
 if __name__ == "__main__":
