@@ -1,7 +1,8 @@
 """The rest of the internet, as `trials.py live` has it for the firmware: a server of names, one
 of the time, and behind one address and TLS a PLC directory, an AppView, a relay and an app
-that people sign in to with OAuth. All of it is this process, in a network that has nothing
-else in it (`run.shut_in`), so none of what is asked here goes anywhere.
+that people sign in to with OAuth. It is also what stands in front of a server with TLS, as a
+tunnel or a proxy does. All of it is this process, in a network that has nothing else in it
+(`run.shut_in`), so none of what is asked here goes anywhere.
 
 It is written from the specifications and shares no code with the server, apart from the
 certificate of `crates/fetch/tests/tls`, whose authority only the firmware built for tests
@@ -11,6 +12,7 @@ trusts.
 import base64
 import fcntl
 import hashlib
+import http.client
 import http.server
 import json
 import os
@@ -124,19 +126,41 @@ def cbor(value):
     return head(5, len(value)) + b"".join(cbor(key) + cbor(value[key]) for key in keys)
 
 
+def pass_on(port, asked, body):
+    """Has a server on this computer answer a request, as a proxy in front of it does. Returns the
+    status, the headers and the body."""
+    own = ("connection", "content-length", "transfer-encoding", "keep-alive")
+    there = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    try:
+        headers = {name: value for name, value in asked.headers.items() if name.lower() not in own}
+        there.request(asked.command, asked.path, body or None, headers)
+        answer = there.getresponse()
+        said = answer.read()
+        return answer.status, {name: value for name, value in answer.getheaders()
+                               if name.lower() not in own}, said
+    except (OSError, http.client.HTTPException):
+        return 502, {"content-type": "text/plain"}, b"nobody is there"
+    finally:
+        there.close()
+
+
 class World:
     """All of it, and what it was asked."""
 
     def __init__(self, scope):
         self.operations = {}  # by DID, as the directory gives them at `/log/audit`
+        self.hidden = {}      # how often it is still to say that a DID is not there
         self.asked = []       # the host and the path of each request that came over TLS
         self.crawls = []      # the host names that the relay was asked to read
         self.wrong = []       # what an answer should have been refused for
         self.app = App(f"https://app.{DOMAIN}/client.json", scope)
         self.lock = threading.Lock()
+        self.texts = {}       # the TXT record of each name that has one
+        self.fronts = {}      # by host name, the port here that what comes for it is passed on to
+        self.moods = {}       # what is the matter with a directory, by its host name: see `plc`
         add_address()
         self.clock = Clock()
-        in_background(names, {})
+        in_background(names, self.texts)
         # The program on this computer trusts only the real authorities, so it is given the
         # directory without TLS.
         self.directory = "http://127.0.0.1:2582"
@@ -171,11 +195,24 @@ class World:
                 host = self.headers["host"].split(":")[0] if tls else f"plc.{DOMAIN}"
                 if tls:
                     world.asked.append((host, self.path.split("?")[0]))
-                with world.lock:
-                    status, said = world.respond(host, self.command, self.path, self.headers, body)
+                more = {"content-type": "application/json"}
+                mood = world.moods.get(host)
+                if host in world.fronts:
+                    status, more, said = pass_on(world.fronts[host], self, body)
+                elif mood == "down":
+                    status = None
+                else:
+                    time.sleep(4 if mood == "slow" else 0)
+                    with world.lock:
+                        status, said = world.respond(host, self.command, self.path, self.headers,
+                                                     body)
+                if status is None or mood == "loses" and self.command == "POST":
+                    self.close_connection = True  # with no answer
+                    return
                 said = said if isinstance(said, bytes) else json.dumps(said).encode()
                 self.send_response(status)
-                self.send_header("content-type", "application/json")
+                for name, value in more.items():
+                    self.send_header(name, value)
                 self.send_header("content-length", str(len(said)))
                 self.end_headers()
                 self.wfile.write(said)
@@ -195,8 +232,8 @@ class World:
 
     def respond(self, host, method, path, headers, body):
         what = path.split("?")[0]
-        if host == f"plc.{DOMAIN}":
-            return self.plc(method, what, body)
+        if host.startswith("plc"):
+            return self.plc(method, what, body, self.moods.get(host))
         if host == f"app.{DOMAIN}" and path == "/client.json":
             return 200, self.app.document()
         if host == f"relay.{DOMAIN}" and what == "/xrpc/com.atproto.sync.requestCrawl":
@@ -206,16 +243,31 @@ class World:
             return self.appview(what.removeprefix("/xrpc/"), headers)
         return 404, {"error": "NotFound"}
 
-    def plc(self, method, path, body):
+    def plc(self, method, path, body, mood=None):
+        """The directory. All its names have the same DIDs, and each can have a mood of its own:
+        "down", "slow", "refuses" what is sent, "loses" its answer to that, or "late", which is not
+        to show what it took the first three times."""
         _, did, *rest = path.split("/")
         if method == "POST":
             operation = json.loads(body)
-            made = b"\x01\x71\x12\x20" + hashlib.sha256(cbor(operation)).digest()
+            whole = hashlib.sha256(cbor(operation)).digest()
+            made = b"\x01\x71\x12\x20" + whole
+            if mood == "refuses":
+                return 400, {"message": "not today"}
+            if operation["prev"] is None:
+                wrong = self.wrong_with_first(did, operation, whole)
+                if wrong:
+                    return 400, {"message": wrong}
+            if mood == "late":
+                self.hidden[did] = 3
             self.operations.setdefault(did, []).append({
                 "did": did, "operation": operation, "nullified": False,
                 "cid": "b" + base64.b32encode(made).decode().lower().rstrip("="),
                 "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())})
             return 200, {}
+        if self.hidden.get(did):
+            self.hidden[did] -= 1
+            return 404, {"message": f"DID not registered: {did}"}
         if did not in self.operations:
             return 404, {"message": f"DID not registered: {did}"}
         if rest == ["log"]:
@@ -231,6 +283,22 @@ class World:
                 for name, key in last["verificationMethods"].items()],
             "service": [{"id": f"#{name}", "type": one["type"], "serviceEndpoint": one["endpoint"]}
                         for name, one in last["services"].items()]}
+
+    def wrong_with_first(self, did, operation, whole):
+        """Why this cannot be the first operation of a DID, if it cannot. What a server should
+        never have sent is also noted."""
+        signed = cbor({name: value for name, value in operation.items() if name != "sig"})
+        try:
+            named = base64.b32encode(whole).decode().lower()[:24]
+            if did != f"did:plc:{named}":
+                raise ValueError("it is for another DID")
+            # The last one is the server's own.
+            check(key_of(operation["rotationKeys"][-1]), signed, from_base64url(operation["sig"]))
+        except Exception as error:  # whatever is wrong with it
+            self.wrong.append(f"the first operation of {did}: {error!r}")
+            return "it is not right"
+        # Of one that is sent again the real directory says the same.
+        return "it is there already" if did in self.operations else None
 
     def appview(self, method, headers):
         """Answers for an account whose token is signed with the key that the directory has."""

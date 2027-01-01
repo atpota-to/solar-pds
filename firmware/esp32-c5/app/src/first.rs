@@ -141,11 +141,12 @@ pub struct First<'a> {
     pub unknown: Cell<u32>,
 }
 
-/// A handle as it is written everywhere, or that it is none.
-pub fn handle(text: &str) -> Result<String, String> {
+/// A handle or a server's name as it is written everywhere, or that the setting `what` has none.
+/// The DID will say it, so nothing may be in front of it or behind.
+pub fn name(what: &str, text: &str) -> Result<String, String> {
     Handle::new(text)
-        .map(|handle| handle.as_str().to_ascii_lowercase())
-        .map_err(|_| format!("`new_account` is not a handle like alice.example.com: {text:?}"))
+        .map(|name| name.as_str().to_ascii_lowercase())
+        .map_err(|_| format!("`{what}` is not a name like alice.example.com: {text:?}"))
 }
 
 /// Makes an empty store at `path`, where there is none. It gets its name once all of it is there, so
@@ -352,8 +353,10 @@ impl First<'_> {
 
     /// Makes the keys, and keeps them on the card and in the store.
     fn begin(&self) -> Result<Going, Wait> {
-        let handle =
-            handle(self.handle).map_err(|why| Wait::new("new_account is no handle", why))?;
+        let bad =
+            |what: &'static str| move |why: String| Wait::new(format!("{what} is no name"), why);
+        let handle = name("new_account", self.handle).map_err(bad("new_account"))?;
+        let hostname = name("hostname", self.hostname).map_err(bad("hostname"))?;
         let marks = Marks::of(self.store).map_err(Wait::card("the store"))?;
         if !self.has_place(&marks)? {
             return Err(Wait::new(
@@ -365,14 +368,14 @@ impl First<'_> {
         self.leads_here()?;
         self.is_nobodys(&handle)?;
         loop {
-            if let Some(begun) = self.begin_with(&handle)? {
+            if let Some(begun) = self.begin_with(&handle, &hostname)? {
                 return Ok(begun);
             }
         }
     }
 
     /// The same with the store's key for DIDs as it is now: nothing if there is a newer one.
-    fn begin_with(&self, handle: &str) -> Result<Option<Going>, Wait> {
+    fn begin_with(&self, handle: &str, hostname: &str) -> Result<Option<Going>, Wait> {
         let (store, unkept) = (self.store, Wait::card::<Error>("the store"));
         let (_, recovery) = new_key(Curve::K256)?;
         let (_, signing) = new_key(Curve::K256)?;
@@ -383,7 +386,7 @@ impl First<'_> {
             vec![own.to_did_key(), servers.to_did_key()],
             &signing.public(),
             handle,
-            &format!("https://{}", self.hostname),
+            &format!("https://{hostname}"),
         )
         .with_method("atproto_kem", &kem_key.public());
         let unsigned = || {
@@ -413,7 +416,7 @@ impl First<'_> {
         let text = words(&Keys {
             handle,
             did: &did,
-            hostname: self.hostname,
+            hostname,
             directory: self.directory,
             password: &password_of(&secret),
             recovery: &recovery.to_multibase(),
@@ -423,7 +426,7 @@ impl First<'_> {
         let begun = Begun {
             did,
             handle: handle.to_owned(),
-            hostname: self.hostname.to_owned(),
+            hostname: hostname.to_owned(),
             directory: self.directory.to_owned(),
             operation,
             signing,
@@ -951,7 +954,8 @@ mod tests {
     #[test]
     fn an_account_is_made_once() {
         let card = Card::new("once");
-        let made = card.start().unwrap();
+        let made = card.start_as("Alice.Example.com", "PDS.example.com", 1);
+        let made = made.unwrap().unwrap();
         let did = card.says("DID");
         let handle = ALICE.to_owned();
         assert_eq!(made, Done::Made { did, handle });
@@ -1001,7 +1005,15 @@ mod tests {
             assert_eq!(card.world.sent.get(), 0, "{what}");
         };
         let bad = card.start_as("alice", HOSTNAME, 1).unwrap();
-        assert_eq!(short(bad), "new_account is no handle");
+        assert_eq!(short(bad), "new_account is no name");
+        for hostname in [
+            "https://pds.example.com",
+            "pds.example.com/",
+            "pds.example.com:443",
+        ] {
+            let bad = card.start_as(ALICE, hostname, 1).unwrap();
+            assert_eq!(short(bad), "hostname is no name");
+        }
         *card.world.here.borrow_mut() = Err("another server answers there".into());
         let wait = card.start().unwrap_err();
         assert_eq!(wait.short, "pds.example.com does not lead here yet");
@@ -1149,6 +1161,28 @@ mod tests {
         *card.world.here.borrow_mut() = Ok(());
         card.start().unwrap();
         card.is_right("with the old name");
+    }
+
+    #[test]
+    fn what_is_public_is_finished_wherever_the_name_leads() {
+        let card = Card::new("public");
+        card.world.directory.set(Directory::IsLate);
+        // The power goes while it waits for the directory to show what it took.
+        for later in 1.. {
+            let asked = card.world.asked.get();
+            card.world.cut.set(Some(asked + later));
+            card.start_as(ALICE, HOSTNAME, 1);
+            if !card.world.has.borrow().is_empty() {
+                break;
+            }
+        }
+        (card.world.cut.set(None), card.world.hidden.set(0));
+        assert_eq!(card.store().begun_accounts().unwrap().len(), 1);
+        *card.world.here.borrow_mut() = Err("nobody is there".into());
+        let sent = card.world.sent.get();
+        card.start().unwrap();
+        assert_eq!(card.world.sent.get(), sent);
+        card.is_right("with the name gone");
     }
 
     #[test]

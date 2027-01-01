@@ -78,7 +78,8 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
             screen::trouble("no store on the card");
             return Err("there is no store on the card: `card.py put` puts one there".into());
         };
-        first::handle(handle).inspect_err(|_| screen::trouble("new_account is no handle"))?;
+        first::name("new_account", handle)
+            .inspect_err(|_| screen::trouble("new_account is no name"))?;
         println!("there is no store on the card, and an empty one is made for {handle}");
         first::make_store(&path)?;
     }
@@ -462,6 +463,9 @@ impl NewAccount {
             }
         };
         NOBODY_YET.store(false, Ordering::Relaxed);
+        if done != Done::Nothing {
+            report("with the account made");
+        }
         let file = first::FILE;
         let is_there = std::fs::exists(format!("{CARD}/{file}")).unwrap_or(false);
         match done {

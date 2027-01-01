@@ -675,6 +675,19 @@ mod tests {
         assert!(cut.ends_with(".."), "{cut}");
         assert_eq!(lines("the clock is not known", 72).0, LARGE);
         assert_eq!(lines("winding down", 2 * HIGH).0, HIGH_ONLY);
+        // What is said while a board makes its account.
+        for words in [
+            "pds.example.com does not lead here yet",
+            "alice.example.com is somebody's already",
+            "the directory does not answer",
+            "the directory refuses the account",
+            "account made: its password is on the card",
+        ] {
+            assert_eq!(lines(words, 72).0, HIGH_ONLY, "{words}");
+        }
+        for words in ["checking names", "making keys", "publishing"] {
+            assert_ne!(lines(words, 2 * HIGH).0, SMALL, "{words}");
+        }
         assert_eq!(lines("", 50), (LARGE, String::new()));
     }
 

@@ -86,6 +86,7 @@ fn run() -> Result<(), String> {
                 board::refuse(seconds);
             }
             unread(&settings)?;
+            cut(&settings, "cut_from_start")?;
             serve::for_ever(&settings)
         }
         job => Err(format!("there is no job `{job}`")),

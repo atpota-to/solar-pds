@@ -3,7 +3,7 @@
 
     firmware/esp32-c5/trials.py [files] [same] [rename] [kill] [cut] [noise] [fail]
                                 [serve] [posts] [live] [clock] [damaged] [refused] [full] [pulled]
-                                [face] [card] [--rounds N] [--power SETTING]
+                                [first] [face] [card] [--rounds N] [--power SETTING]
 
 Needs `run.py setup` and `run.py build` first, and builds what it compares with itself.
 
@@ -51,6 +51,13 @@ Needs `run.py setup` and `run.py build` first, and builds what it compares with 
             gives up some of the room that the store keeps for that, and a post is taken.
     pulled  what `on_a_board.py` does with a real board, with the emulator killed in place of
             the plug that somebody pulls.
+    first   a card with nothing on it but settings, and `new_account` among them: the board makes the
+            account itself, with the small internet around it. Once as it should go, up to a post
+            that the relay reads and a start with the line still there. Once with all in the way
+            that can be: a public name that leads elsewhere, a handle that is somebody's, and a
+            directory that is down, slow or late, that refuses, or whose answer is lost. And then
+            cut off and killed at any moment, up to three times for each card. The next start has to
+            finish it, with one DID in the directory, its keys in the store and in the file.
     face    the T-Dongle's screen, LED and button, with `display.py` in their place. What comes to
             the display has to be what the drawing gives on this computer, pixel for pixel, and
             when it is lit and dark has to be as the settings say. Then the writer is killed and
@@ -88,6 +95,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 import zlib
 
@@ -746,13 +754,14 @@ WRITTEN = "did:plc:trialtrialtrialtrialtria"
 class Connection:
     """One connection to a server on this computer, for one request after another."""
 
-    def __init__(self, port):
+    def __init__(self, port, hostname=None):
         self.socket = socket.create_connection(("127.0.0.1", port), timeout=60)
         self.file = self.socket.makefile("rb")
+        self.hostname = hostname or HOSTNAME
 
     def ask(self, path, *lines, method="GET", body=b"", kind=None):
         """Sends a request, and returns the answer's status, its headers and its body."""
-        head = [f"{method} {path} HTTP/1.1", f"Host: {HOSTNAME}", *lines]
+        head = [f"{method} {path} HTTP/1.1", f"Host: {self.hostname}", *lines]
         if body:
             head += [f"Content-Type: {kind or 'application/json'}", f"Content-Length: {len(body)}"]
         self.socket.sendall("\r\n".join([*head, "", ""]).encode() + body)
@@ -1337,9 +1346,12 @@ def the_world():
                  f"rpc:app.bsky.feed.getTimeline?aud={APPVIEW}#bsky_appview")
 
 
+ONE_AT_A_TIME = threading.Lock()
+
+
 def in_the_world(card, port):
     """The command for a firmware that has the small internet around it, and trusts it."""
-    with run.for_tests():
+    with ONE_AT_A_TIME, run.for_tests():
         return run.emulator(card, net=f"user,dns=127.0.0.1,hostfwd=tcp:127.0.0.1:{port}-:80")
 
 
@@ -1507,6 +1519,297 @@ def live():
     print("\n".join(wrong) or f"live: all {len(made)} records and {len(blobs)} blobs are in the "
           "store on the card, and it and the card's file system are whole")
     return not wrong and home_and_back(card, settings, firmware, port, account, made, blobs, world)
+
+
+class Newcomer:
+    """A card with nothing on it but its settings, for a board that is to make its account itself.
+    The handle is the server's own name if it is to have the `same` for both."""
+
+    LINES = ("handle", "DID", "server", "password", "recovery key")
+
+    def __init__(self, name, port, same=False):
+        self.port, self.world, self.last = port, the_world(), ""
+        self.folder = os.path.join(WORK, f"first-{name}")
+        self.card = self.folder + ".img"
+        self.hostname = f"pds-{name}.example.com"
+        self.handle = self.hostname if same else f"{name}.example.com"
+        self.plc = f"plc-{name}.example.com"
+        self.settings = {
+            "ssid": run.SSID, "password": run.PASSWORD, "hostname": self.hostname,
+            "relays": "relay.example.com", "new_account": self.handle,
+            # Those are for the trial.
+            "time_server": "time.example.com", "plc": f"https://{self.plc}", "watch": "yes",
+            "try_again": 3}
+        run.make_card(self.card, {})
+        self.command = in_the_world(self.card, port)
+
+    def leads_to(self, port):
+        self.world.fronts[self.hostname] = port
+
+    def start(self, begun="SERVING: ", **more):
+        tell(self.card, {**self.settings, **more}, self.last)
+        self.last = ""
+        return Served(self.command, begun, self.folder + ".log")
+
+    def dids(self):
+        """What the directory has of this server: the operations of each DID."""
+        return {did: log for did, log in list(self.world.operations.items())
+                if log[0]["operation"]["services"]["atproto_pds"]["endpoint"]
+                == f"https://{self.hostname}"}
+
+    def file(self):
+        """What the file on the card says, by the names of its lines, and all of it."""
+        with finished(self.card):
+            text = (text_of(self.card, "account-keys.txt") or b"").decode()
+        said = [line.split(": ", 1) for line in text.splitlines()]
+        return {one[0]: one[1] for one in said if len(one) == 2 and one[0] in self.LINES}, text
+
+    def signs_in(self):
+        """Signs in to an app with the password in the file, and posts."""
+        from world import App
+        app, (said, _) = App(self.world.app.id, self.world.app.scope), self.file()
+        account = argparse.Namespace(handle=said["handle"], did=said["DID"],
+                                     password=said["password"])
+        browser, origin = Connection(self.port, self.hostname), f"https://{self.hostname}"
+        let_in(app, browser, origin, account)
+        session = Session(browser, account, lambda connection, path, method, body, kind:
+                          app.ask(connection, origin, path, method, body, kind))
+        return session.create(text="written with the password in the file")
+
+    def wrong(self, posts):
+        """What is wrong with an account that should be there now, with these posts."""
+        said, text = self.file()
+        if set(said) != set(self.LINES):
+            return [f"the file has only {sorted(said)}"]
+        dids, wrong = self.dids(), []
+        if list(dids) != [said["DID"]] or len(dids[said["DID"]]) != 1:
+            return [f"the file has {said['DID']}, and the directory {dids}"]
+        first = dids[said["DID"]][0]["operation"]
+        if (f"name: _atproto.{self.handle}\nvalue: did={said['DID']}\n" in text) \
+                == (self.handle == self.hostname):
+            wrong.append("the file is wrong about what is still to do")
+        if first["alsoKnownAs"] != [f"at://{said['handle']}"] or said["handle"] != self.handle:
+            wrong.append(f"the handle: {first['alsoKnownAs']}, {said['handle']}, {self.handle}")
+        account = argparse.Namespace(did=said["DID"], key=first["verificationMethods"]["atproto"])
+        with finished(self.card):
+            wrong += check_card(self.card, stopped=True)
+            wrong += check_store(self.card, self.folder, account, posts, [])
+        with contextlib.closing(sqlite3.connect(os.path.join(self.folder, "solar.db"))) as store:
+            accounts = store.execute("SELECT did FROM account").fetchall()
+            (own,), = store.execute("SELECT value FROM secret WHERE name = 'plc-rotation'")
+            marks = store.execute("SELECT name FROM secret WHERE name GLOB 'first-*'").fetchall()
+        if accounts != [(said["DID"],)] or marks:
+            wrong.append(f"the store has {accounts} and {marks}")
+        # Whoever has the file can give it to `solarpds` as it is.
+        keys = []
+        for name, text in (("account-keys.txt", text), ("own.key", own.hex() + "\n")):
+            path = os.path.join(self.folder, name)
+            with open(path, "w") as file:
+                file.write(text)
+            os.chmod(path, 0o600)
+            keys += re.findall("did:key:\\S+", command("plc", "key", path))
+        if keys != first["rotationKeys"]:
+            wrong.append(f"the file's key and the store's are {keys}, and the DID's "
+                         f"{first['rotationKeys']}")
+        return wrong
+
+
+def has_gone_well(board, newcomer, patience=60):
+    """What is wrong with how a board made its account, by what it says."""
+    done = board.until("\nthe account is made: ", patience)
+    said, (words, text) = board.said(), newcomer.file()
+    wrong = fell(said) + re.findall("^DONE: .*", said, re.M)
+    if not done:
+        wrong.append("it was not made: " + "\n".join(said.splitlines()[-12:]))
+    if any(words.get(name, "?") in said for name in ("password", "recovery key")):
+        wrong.append("a secret is in the log")
+    return wrong
+
+
+def first_as_it_should_go():
+    """Nothing is in the way. Then somebody signs in, posts, and a relay reads it."""
+    new = Newcomer("alice", 18110)
+    del new.settings["try_again"]
+    new.leads_to(new.port)
+    begun = time.monotonic()
+    with new.start() as board:
+        serving = time.monotonic()
+        wrong = has_gone_well(board, new)
+        made = time.monotonic()
+        posts = [new.signs_in()]
+        # It is asked once a minute has gone by since it was not to be yet.
+        while new.hostname not in new.world.crawls and time.monotonic() < made + 90:
+            time.sleep(0.5)
+        asked = time.monotonic()
+        if new.world.crawls.count(new.hostname) != 1:
+            wrong.append(f"the relay was asked to read {new.world.crawls}")
+        reader, heard = Connection(new.port, new.hostname), b""
+        reader.subscribe(0)
+        while posts[0][0].rsplit("/", 1)[1].encode() not in heard:
+            heard = reader.frame()[1]
+        time.sleep(11)  # it says how it is every ten seconds
+        print(f"first: it served after {serving - begun:.0f} s, the account was there "
+              f"{made - serving:.0f} s later, and a relay was asked to read it {asked - made:.0f} s "
+              "after that:", *lows(board.said()))
+        said = board.said()
+    wrong += fell(said) + re.findall("^DONE: .*", said, re.M) + new.wrong(posts)
+    # The line stays in the settings, and then somebody writes another name there.
+    _, text = new.file()
+    for handle in (new.handle, "bob.example.com"):
+        with new.start(new_account=handle) as board:
+            if not board.until("account-keys.txt is on the card", 60):
+                wrong.append("nothing is said of the file at a later start")
+            posts.append(new.signs_in())
+        if new.file()[1] != text:
+            wrong.append("the file was written again")
+        wrong += new.wrong(posts)
+    print(text)
+    return wrong
+
+
+def first_with_all_in_the_way():
+    new, wrong = Newcomer("carol", 18111), []
+    record, mood = f"_atproto.{new.handle}", new.world.moods
+    folder = os.path.join(WORK, "first-stranger")
+    os.mkdir(folder)
+    store = os.path.join(folder, "solar.db")
+    Account(store)
+    with Served([solarpds(), "serve", store, "--hostname", new.hostname, "--listen",
+                 "127.0.0.1:0"], "listening on ", folder + ".log") as stranger, \
+            new.start() as board:
+        def says(words):
+            if not board.until(words, 60):
+                wrong.append(f"it does not say: {words}")
+            if new.dids() or new.file()[1]:
+                wrong.append(f"something was made before: {words}")
+
+        says(f"https://{new.hostname} leads to something else than this board, which answers 404")
+        new.leads_to(int(re.search(r"listening on \S+:(\d+)", stranger.said())[1]))
+        says(f"https://{new.hostname} leads to another server of this kind")
+        new.leads_to(1)
+        says("which answers 502")
+        new.world.texts[record] = "did=did:plc:somebodysomebodysomebody"
+        new.leads_to(new.port)
+        says(f"{new.handle} leads to did:plc:somebodysomebodysomebody")
+        mood[new.plc] = "down"
+        del new.world.texts[record]
+        says("there is no account yet: " + "asking the PLC directory")
+        mood[new.plc] = "refuses"
+        if not board.until("not today", 60):
+            wrong.append("it does not say why the directory refuses")
+        mood[new.plc] = "slow"
+        wrong += has_gone_well(board, new)
+        posts = [new.signs_in()]
+        print("first: with all in the way:", *lows(board.said()))
+        for line in re.findall("^there is no account yet: .*", board.said(), re.M):
+            print("   ", line)
+    return wrong + new.wrong(posts)
+
+
+def first_with_a_directory_that(mood, port):
+    new = Newcomer(mood, port, same=True)
+    new.leads_to(port)
+    new.world.moods[new.plc] = mood
+    with new.start() as board:
+        wrong = has_gone_well(board, new)
+        posts = [new.signs_in()] if not wrong else []
+        led = Connection(port, new.hostname).ask("/.well-known/atproto-did")[2].decode()
+        if led not in new.dids():
+            wrong.append(f"the handle leads to {led!r}")
+    return [f"{mood}: {one}" for one in wrong + new.wrong(posts)]
+
+
+def first_cut_off(number, port):
+    """A board that is cut off or killed up to three times while it makes its store and its account.
+    Returns how often that was, how often the DID was public by then and had no account yet, and
+    what is wrong."""
+    chance, new, wrong = random.Random(f"first-{number}"), Newcomer(
+        f"cut-{number}", port, same=number % 2 == 0), []
+    new.leads_to(port)
+    cuts, between, is_made, finds = 0, 0, False, "account-keys.txt is on the card"
+    for _ in range(chance.randint(1, 3)):
+        how = chance.choice(("from_start", "from_serving", "from_serving", "killed"))
+        new.world.moods[new.plc] = chance.choice(("", "", "slow", "loses", "late"))
+        noise = chance.choice(list(NOISE))
+        # An empty store is some 3,400 sectors, and an account 300.
+        cut = {} if how == "killed" else {
+            f"cut_{how}": chance.randint(1, 3500 if how == "from_start" else 330), "noise": noise}
+        ends = f"^CUT: |^the account is made|{finds}" if cut else "^the new account|^going on with"
+        with new.start("memory at the start", **cut) as board:
+            until = time.monotonic() + 90
+            while not re.search(ends, board.said(), re.M):
+                if time.monotonic() > until or board.process.poll() is not None:
+                    wrong.append("it came to nothing: " + board.said()[-1000:])
+                    break
+                time.sleep(0.05)
+            if not cut:
+                time.sleep(chance.uniform(0, 6))
+            said = board.said()
+        new.last = said if cut and noise else ""
+        wrong += fell(said) + re.findall("^DONE: .*", said, re.M)
+        is_made = bool(re.search(f"^the account is made|{finds}", said, re.M))
+        cuts += not is_made
+        dids, (file, _) = new.dids(), new.file()
+        between += bool(dids) and not is_made
+        # Whatever is public has its keys on the card by then.
+        if dids and file.get("DID") not in dids or len(dids) > 1:
+            wrong.append(f"the file is about {file.get('DID')}, and public are {list(dids)}")
+        if wrong or is_made:
+            break
+    del new.world.moods[new.plc]
+    with new.start() as board:
+        if is_made:
+            board.until(finds, 90)
+        else:
+            wrong += has_gone_well(board, new, 90)
+        try:
+            posts = [new.signs_in()]
+        except (OSError, IndexError, KeyError, ValueError) as error:
+            posts = []
+            wrong.append(f"nobody can sign in: {error!r}")
+        MENDED.extend(re.findall("^the store: sector .*", board.said(), re.M))
+    wrong += new.wrong(posts)
+    if wrong:
+        os.rename(new.card, new.card + ".wrong")
+    else:
+        os.remove(new.card)
+    return cuts, between, wrong
+
+
+def first(rounds):
+    begun = time.monotonic()
+
+    def tried(trial):
+        try:
+            return trial()
+        except Exception as error:  # whatever it is, the others are to be heard too
+            return ["".join(traceback.format_exception(error)[-3:])]
+
+    sure = [first_as_it_should_go, first_with_all_in_the_way,
+            lambda: first_with_a_directory_that("loses", 18112)
+            + first_with_a_directory_that("late", 18112)]
+    the_world()
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        wrong = [one for some in pool.map(tried, sure) for one in some]
+    print("\n".join(wrong) or "first: the account was made once each time, with its keys in the "
+          "file and in the store, and somebody signed in with the password in the file and posted",
+          f"({time.monotonic() - begun:.0f} s)")
+
+    def lane(number):
+        return [first_cut_off(one, 18110 + number) for one in range(number, rounds, 3)]
+
+    begun = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        results = [one for some in pool.map(lane, range(3)) for one in some]
+    bad = [wrong for _, _, wrong in results if wrong]
+    print(f"first: {len(results)} cards, cut off or killed {sum(cuts for cuts, _, _ in results)} "
+          f"times while the board made its account, {sum(some for _, some, _ in results)} of them "
+          "with the DID public and no account yet: something was wrong with "
+          f"{len(bad)} ({time.monotonic() - begun:.0f} s)")
+    say_mended()
+    for one in bad:
+        print("   ", "; ".join(one)[:1500])
+    return not wrong and not bad
 
 
 def code_at(key, step):
@@ -2130,13 +2433,13 @@ def main():
         "fail": lambda: fail(given.rounds), "posts": lambda: posts(given.rounds // 2),
         "live": live, "clock": clock, "damaged": damaged, "refused": refused, "full": full,
         "pulled": pulled, "face": lambda: face(given.rounds),
-        "serve": lambda: serve(given.power)}
+        "first": lambda: first(given.rounds // 4), "serve": lambda: serve(given.power)}
     trials = given.trials or list(known)
     for trial in trials:
         if trial not in known:
             parser.error(f"there is no trial `{trial}`")
     prepare()
-    if {"live", "clock"} & set(trials):
+    if {"live", "clock", "first"} & set(trials):
         board = run.built_for()
         with run.for_tests():
             run.build(board, run.an_authority_more())
