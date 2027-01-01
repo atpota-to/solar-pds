@@ -199,9 +199,9 @@ pub fn name(what: &str, text: &str) -> Result<String, String> {
         .map_err(|_| format!("`{what}` is not a name like alice.example.com: {text:?}"))
 }
 
-/// What says that the card has had a store before, if anything does: what `card.py take` or a `put`
-/// that was cut short has left, what was beside a store that somebody deleted, or the keys of an
-/// account. Somebody may still have that store or that account.
+/// What says that the card has a store or had one before, if anything does: the store, what `card.py
+/// take` or a `put` that was cut short has left, what was beside a store that somebody deleted, or the
+/// keys of an account. Somebody may still have that store or that account.
 fn trace(card: &str) -> std::io::Result<Option<String>> {
     for one in fs::read_dir(card)? {
         let one = one?;
@@ -211,8 +211,8 @@ fn trace(card: &str) -> std::io::Result<Option<String>> {
         let has_something = || Ok::<_, std::io::Error>(one.metadata()?.len() > 0);
         if low == TAKEN
             || low.starts_with(STORE) && low != STORE
-            // Whoever has not written anything there yet has no keys in it.
-            || low == FILE && has_something()?
+            // Whoever has not written anything there yet has no store and no keys in it.
+            || (low == STORE || low == FILE) && has_something()?
         {
             return Ok(Some(name));
         }
@@ -900,7 +900,10 @@ impl First<'_> {
         // Before the marks go, by which the next start knows that this is still to do.
         self.note_in_settings(&handle, &account)
             .map_err(Wait::made(SETTINGS))?;
-        remove(&format!("{}.new", self.file())).map_err(Wait::made(FILE))?;
+        // What a cut can leave of either. The one has the same keys, and the other the Wi-Fi's password.
+        for name in [FILE, SETTINGS] {
+            remove(&format!("{}/{name}.new", self.card)).map_err(Wait::made(name))?;
+        }
         self.outside.at(Step::Noted, &handle);
         marks.clear().map_err(Wait::made("the store"))?;
         if !handle.eq_ignore_ascii_case(self.hostname) {
@@ -994,13 +997,13 @@ fn words(keys: &Keys<'_>) -> String {
 Your board wrote this file. Whoever has it can use your account, and can
 take it away from you.
 
-1. Leave the card in the board until the screen says: account made. If the
-   screen is dark, press the button. Without a screen, open this address in a
-   browser. It answers with your handle once the account is there:
+1. First be sure that the screen has said: account made. If it has not, put
+   the card back in the board and wait for that. If the screen is dark, press
+   the button. Without a screen, open this address in a browser. It answers
+   with your handle once the account is public:
    {directory}/{did}
-2. Unplug the board and put the card in a computer. COPY this file to the
-   computer, to a place that only you can open. Keep a second copy somewhere
-   else, on a stick or on paper.
+2. COPY this file to your computer, to a place that only you can open. Keep a
+   second copy somewhere else, on a stick or on paper.
 3. DELETE this file from the card, and EMPTY THE TRASH while the card is still
    in the computer. Until then the file is still on the card.
 4. Put the card back, and plug the board in. It does not need this file.
@@ -1830,6 +1833,8 @@ mod tests {
         let text = fs::read_to_string(card.path(SETTINGS)).unwrap();
         assert!(!text.contains(ASKS), "{text}");
         assert!(is_under_way(&card.path("solar.db")));
+        // The new file had its name already, and the old name of it was not gone yet.
+        fs::write(card.path(&format!("{SETTINGS}.new")), "").unwrap();
         card.world.cut.set(None);
         card.start().unwrap();
         card.is_right("finished without the line");
@@ -1999,6 +2004,17 @@ mod tests {
         card.world.has.borrow_mut().insert(did, state);
         assert_eq!(short(card.start()), "no account: the directory has another");
         assert!(card.store().accounts_page(None, 1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn no_store_is_made_over_one_that_is_there() {
+        let card = Card::new("there");
+        card.start().unwrap();
+        for left in [FILE, "solar.db-wal", "solar.db-shm", "solar.db.spare"] {
+            fs::remove_file(card.path(left)).ok();
+        }
+        assert_eq!(make_store(&card.folder), Ok(Some("solar.db".to_owned())));
+        assert_eq!(card.store().accounts_page(None, 2).unwrap().len(), 1);
     }
 
     #[test]

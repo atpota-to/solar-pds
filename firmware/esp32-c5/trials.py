@@ -358,7 +358,8 @@ def by_hand(card, *commands):
 
 
 def tell(card, settings, cut=""):
-    """`run.tell`, on a card that may have been cut off while its folder was being written.
+    """`run.tell`, on a card that may have been cut off while its folder was being written. Returns
+    what the settings are then.
 
     `cut` is what the firmware said as it was cut off in the middle of a sector. Then the card may
     be unable to read that, until it is written again, and in half of the cases it is. The
@@ -378,6 +379,7 @@ def tell(card, settings, cut=""):
             settings = {**settings, "unread": where[1]}
     with finished(card):
         run.tell(card, settings)
+    return settings
 
 
 def check_card(card, stopped=False):
@@ -1571,9 +1573,9 @@ class Newcomer:
         if it is `None`. What asks for an account is only there if the board has left it there."""
         if self.told and "new_account" not in more and not self.still_asks():
             more["new_account"] = None
-        self.told = {name: value for name, value in {**self.settings, **more}.items()
-                     if value is not None}
-        tell(self.card, self.told, self.last)
+        self.told = tell(self.card, {
+            name: value for name, value in {**self.settings, **more}.items() if value is not None},
+            self.last)
         self.last = ""
         return Served(self.command, begun, self.folder + ".log")
 
@@ -1783,6 +1785,11 @@ def first_with_an_old_card():
     by_hand(new.card, ["mcopy", "::taken/solar.db", old], ["mdeltree", "::taken"],
             ["mcopy", old, "::solar.db-wal"])
     refuses("solar.db-wal")
+    # Nothing is left but the keys.
+    with open(old, "w") as file:
+        file.write(text)
+    by_hand(new.card, ["mdel", "::solar.db-wal"], ["mcopy", old, "::account-keys.txt"])
+    refuses("account-keys.txt")
     return wrong
 
 

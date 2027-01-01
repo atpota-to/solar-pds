@@ -79,9 +79,9 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
             "`{other}` in the settings asks for nothing: what asks for an account is `{ASKS}`"
         );
     }
-    let is_there = std::fs::exists(&path).map_err(said("the store"))?;
     // One that is empty is none: what a cut can leave as one is made, if the card has no journal.
-    let is_there = is_there && (wanted.is_none() || std::fs::metadata(&path).is_ok_and(has_any));
+    let is_there = std::fs::exists(&path).map_err(said("the store"))?
+        && (wanted.is_none() || std::fs::metadata(&path).map_err(said("the store"))?.len() > 0);
     match wanted {
         _ if is_there => {}
         Some(handle) => make_store(handle)?,
@@ -182,10 +182,6 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     Err(solarpds_server::serve(listener, app, limits()).to_string())
 }
 
-fn has_any(about: std::fs::Metadata) -> bool {
-    about.len() > 0
-}
-
 /// Makes an empty store for the account of this name, if the card never had one.
 fn make_store(handle: &str) -> Result<(), String> {
     first::name(ASKS, handle).inspect_err(|_| screen::trouble("new_account is no name"))?;
@@ -197,9 +193,9 @@ fn make_store(handle: &str) -> Result<(), String> {
     Err(format!(
         "there is no store on the card, but `{found}` is there, so it had one. None is made, since \
          an account in it would be another one than the account that there was. `card.py put` puts a \
-         store back. If that account is not to come back, `{ASKS}` makes another once the card has \
-         nothing that begins with `solar.db`, no folder `taken` and no `{}`. Keep what is in them: \
-         whoever has it can take that account back",
+         store back, and docs/moving.md says under `my board died` how `{0}` brings an account back. \
+         For another account the card may have nothing that begins with `solar.db`, no folder `taken` \
+         and no `{0}`. Keep what is in them: whoever has it can take the old account back",
         first::FILE
     ))
 }
