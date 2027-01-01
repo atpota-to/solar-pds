@@ -1,14 +1,23 @@
 //! The server on the chip. What a person or a supervisor does on Linux before it may write
 //! (`solarpds wake`) is done here at each start: the network, the time, a look at the store.
 
+use crate::face::Mood;
+use crate::first::{self, Done, First, Outside, Step};
 use crate::settings::Settings;
 use crate::{CARD, board, board::Who, report, screen};
 use rusqlite::{Connection, OpenFlags};
-use solarpds_server::identity::{Place, Settling, at_its_host, everybody, is_asked};
+use solarpds_drisl::Value;
+use solarpds_repo::plc::State;
+use solarpds_server::identity::{
+    Internet, Names, Place, Settling, at_its_host, everybody, is_asked,
+};
+use solarpds_server::plc_directory::{self, SubmitError};
 use solarpds_server::{App, Config, Crawl, Failed, Limits};
 use solarpds_store::{Error, PowerState, Store};
+use std::cell::Cell;
 use std::net::TcpListener;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How much memory SQLite may keep pages in, in KiB. It has 2 MiB on Linux.
@@ -63,9 +72,15 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
 
     screen::step("opening the store");
     let path = format!("{CARD}/solar.db");
+    let wanted = settings.get("new_account");
     if !std::fs::exists(&path).map_err(said("the store"))? {
-        screen::trouble("no store on the card");
-        return Err("there is no store on the card: `card.py put` puts one there".into());
+        let Some(handle) = wanted else {
+            screen::trouble("no store on the card");
+            return Err("there is no store on the card: `card.py put` puts one there".into());
+        };
+        first::handle(handle).inspect_err(|_| screen::trouble("new_account is no handle"))?;
+        println!("there is no store on the card, and an empty one is made for {handle}");
+        first::make_store(&path)?;
     }
     // Until the log is empty nobody else may write to it, whatever it is that they write.
     board::log_for(Who::OnlyMe);
@@ -103,6 +118,11 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
         board::log_for(Who::Everybody);
     }
 
+    let nobody = store
+        .accounts_page(None, 1)
+        .map_err(said("the store"))?
+        .is_empty();
+    NOBODY_YET.store(wanted.is_some() && nobody, Ordering::Relaxed);
     let mut app = App::new(
         store,
         Config {
@@ -121,7 +141,15 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
     let relays: Vec<String> = settings.list("relays").map(str::to_owned).collect();
     if !relays.is_empty() {
         let named = hostname.to_owned();
-        let request = move |relay: &str| request_crawl(relay, &named);
+        // A relay that came now would find nothing, or not find this server. Once the account is
+        // there the server sees something new, and asks a minute after the last time.
+        let request = move |relay: &str| match NOBODY_YET.load(Ordering::Relaxed) {
+            true => Err(Failed {
+                why: format!("{relay}: there is no account to read yet"),
+                answered: false,
+            }),
+            false => request_crawl(relay, &named),
+        };
         app.set_crawl(Crawl::new(hostname, relays, Box::new(request)));
     }
     let listener = TcpListener::bind("0.0.0.0:80").map_err(said("port 80"))?;
@@ -145,6 +173,12 @@ pub fn for_ever(settings: &Settings) -> Result<(), String> {
 /// What was last said of writes.
 static WRITES: Mutex<String> = Mutex::new(String::new());
 
+/// What was last said of the account that the board makes by itself, if it is to.
+static FIRST: Mutex<String> = Mutex::new(String::new());
+
+/// Whether there is no account yet, and one is to be made.
+static NOBODY_YET: AtomicBool = AtomicBool::new(false);
+
 /// Says how it is with writes. If that is not as it should be, `trouble` is what the screen says.
 fn writes_are(what: &str, trouble: Option<&str>) {
     println!("{what}");
@@ -165,8 +199,9 @@ fn say_each_minute(who: String) -> Result<(), String> {
             std::thread::sleep(Duration::from_secs(60));
             let card = board::card_use();
             println!(
-                "{who}; {}; the card has {} MB, at {} kHz; it is {}",
+                "{who}; {}; {}the card has {} MB, at {} kHz; it is {}",
                 WRITES.lock().map(|said| said.clone()).unwrap_or_default(),
+                FIRST.lock().map(|said| said.clone()).unwrap_or_default(),
                 card.megabytes,
                 card.khz,
                 solarpds_repo::datetime(now())
@@ -299,6 +334,18 @@ fn open_writes_beside(settings: &Settings, closed: bool) -> Result<(), String> {
         settings.number("cut_from_serving")?,
         settings.get("noise").map(str::to_owned),
     );
+    // For a test: after how many seconds that is tried again.
+    let again = settings.number("try_again")?;
+    let new = settings.get("new_account").map(|handle| NewAccount {
+        again: again.map(|seconds| Duration::from_secs(seconds.into())),
+        handle: handle.to_owned(),
+        hostname: settings.get("hostname").unwrap_or_default().to_owned(),
+        directory: settings
+            .get("plc")
+            .unwrap_or(plc_directory::DEFAULT)
+            .trim_end_matches('/')
+            .to_owned(),
+    });
     let path = format!("{CARD}/solar.db");
     let until_open = move || {
         if !closed {
@@ -363,12 +410,183 @@ fn open_writes_beside(settings: &Settings, closed: bool) -> Result<(), String> {
         if let (Some(sectors), noise) = cut {
             board::cut_after(sectors, noise.as_deref());
         }
+        if let Some(new) = new {
+            new.make(&path);
+        }
     };
     std::thread::Builder::new()
         .stack_size(limits().stack)
         .spawn(until_open)
         .map(|_| ())
         .map_err(said("a thread to open writes"))
+}
+
+/// The account that the settings ask for with `new_account`: see `first.rs`.
+struct NewAccount {
+    again: Option<Duration>,
+    handle: String,
+    hostname: String,
+    directory: String,
+}
+
+impl NewAccount {
+    /// Makes it, if the store never had one, and does not end before that is done. What stands in
+    /// its way is said, and it is tried again until it is out of the way.
+    fn make(&self, path: &str) {
+        let store = loop {
+            match Store::open_existing(path.as_ref()).and_then(|mut store| {
+                store.set_cache_kib(CACHE_KIB)?;
+                Ok(store)
+            }) {
+                Ok(store) => break store,
+                Err(error) => self.waits("no account yet: the store", &error.to_string()),
+            }
+            std::thread::sleep(self.again.unwrap_or(Duration::from_secs(60)));
+        };
+        let first = First {
+            card: CARD,
+            store: &store,
+            handle: &self.handle,
+            hostname: &self.hostname,
+            directory: &self.directory,
+            outside: &TheInternet(self, Cell::new(false)),
+            unknown: Cell::new(0),
+        };
+        let done = loop {
+            match first.turn() {
+                Ok(done) => break done,
+                Err(wait) => {
+                    self.waits(&wait.short, &wait.why);
+                    std::thread::sleep(self.again.unwrap_or(wait.again));
+                }
+            }
+        };
+        NOBODY_YET.store(false, Ordering::Relaxed);
+        let file = first::FILE;
+        let is_there = std::fs::exists(format!("{CARD}/{file}")).unwrap_or(false);
+        match done {
+            Done::Made { did, handle } if is_there => {
+                // Nobody can know the password before the card was out, and that ends this start.
+                let words = "account made: its password is on the card";
+                screen::first(Mood::Posted, "", words);
+                self.is(format!(
+                    "the account is made: {handle}, {did}. Its password is in {file} on the card; "
+                ));
+            }
+            Done::Made { did, handle } => {
+                screen::first(Mood::Posted, "", "account made");
+                self.is(format!("the account is made: {handle}, {did}; "));
+                std::thread::sleep(Duration::from_secs(20));
+                screen::no_first();
+            }
+            Done::Nothing => {
+                // Only what was said here is taken back.
+                if FIRST.lock().is_ok_and(|said| !said.is_empty()) {
+                    screen::no_first();
+                }
+                self.is(match is_there {
+                    true => format!("{file} is on the card: whoever has it has an account; "),
+                    false => String::new(),
+                });
+            }
+        }
+    }
+
+    /// Says why it is not made yet, once for each reason.
+    fn waits(&self, short: &str, why: &str) {
+        screen::trouble(short);
+        self.is(format!("there is no account yet: {why}; "));
+    }
+
+    fn is(&self, what: String) {
+        if let Ok(mut said) = FIRST.lock()
+            && *said != what
+        {
+            if !what.is_empty() {
+                println!("{}", what.trim_end_matches("; "));
+            }
+            *said = what;
+        }
+    }
+}
+
+/// The world as the board sees it, and whether the account's names were looked at before.
+struct TheInternet<'a>(&'a NewAccount, Cell<bool>);
+
+impl Outside for TheInternet<'_> {
+    /// Each start of a server has another series of numbers that it gives to apps, one for each
+    /// minute, and tells the newest to whoever asks as an app does. So the server behind the
+    /// public name is this one if it says the same as the one in here.
+    fn leads_here(&self) -> Result<(), String> {
+        let hostname = &self.0.hostname;
+        let number = |base: &str| {
+            let limits = solarpds_fetch::Limits {
+                deadline: Some(Instant::now() + Duration::from_secs(20)),
+                max_answer: 64 * 1024,
+                ..Default::default()
+            };
+            let url = format!("{base}/xrpc/_health");
+            solarpds_fetch::request("GET", &url, &[("dpop", "?")], &[], &limits)
+                .map_err(|error| format!("{base} cannot be asked: {error}"))
+                .map(|answer| {
+                    (
+                        answer.header("dpop-nonce").map(str::to_owned),
+                        answer.status,
+                    )
+                })
+        };
+        let inside = || Ok::<_, String>(number("http://127.0.0.1")?.0);
+        let before = inside()?;
+        let (there, status) = number(&format!("https://{hostname}"))?;
+        // The minute may have gone by meanwhile.
+        if there.is_some() && (there == before || there == inside()?) {
+            return Ok(());
+        }
+        Err(match there {
+            Some(_) => format!("https://{hostname} leads to another server of this kind"),
+            None => format!(
+                "https://{hostname} leads to something else than this board, which answers {status}"
+            ),
+        })
+    }
+
+    fn names(&self) -> &dyn Names {
+        &Internet
+    }
+
+    fn find(&self, did: &str) -> Result<Option<State>, String> {
+        plc_directory::find(&self.0.directory, did)
+    }
+
+    fn submit(&self, did: &str, operation: &Value) -> Result<(), SubmitError> {
+        let until = Instant::now() + Duration::from_secs(60);
+        plc_directory::submit_by(&self.0.directory, did, operation, Some(until))
+    }
+
+    fn pause(&self, time: Duration) {
+        std::thread::sleep(time);
+    }
+
+    fn now(&self) -> u64 {
+        now()
+    }
+
+    fn at(&self, step: Step) {
+        let words = match step {
+            // What was in the way last time stays on the screen until it is known to be gone.
+            Step::Names if self.1.replace(true) => return,
+            Step::Names => "checking names",
+            Step::Keys => "making keys",
+            Step::Publishing => "publishing",
+            Step::Written | Step::Begun | Step::Kept => return,
+        };
+        println!("the new account: {words}");
+        screen::first(Mood::Waking, &self.0.handle, words);
+    }
+
+    fn say(&self, line: &str) {
+        println!("{line}");
+    }
 }
 
 /// Opens writes, if the clock and the store are as they should be, and nobody here is known to

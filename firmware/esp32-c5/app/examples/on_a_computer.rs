@@ -12,6 +12,9 @@ mod face;
 #[path = "../src/files.rs"]
 mod files;
 #[cfg(test)]
+#[path = "../src/first.rs"]
+mod first;
+#[cfg(test)]
 #[path = "../src/show.rs"]
 mod show;
 #[path = "../src/sqlite.rs"]
