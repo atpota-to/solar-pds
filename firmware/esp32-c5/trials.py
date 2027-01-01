@@ -56,6 +56,10 @@ Needs `run.py setup` and `run.py build` first, and builds what it compares with 
             when it is lit and dark has to be as the settings say. Then the writer is killed and
             cut off as above, in a tenth of the rounds, while the display gets one picture after
             the other on the same wires. Leaves what was seen as PNGs in `build/trials/face`.
+    wifi    several networks in the settings, of which the emulator has one: the right one last, its
+            name twice with two passwords, and none. Then it is lost for a while in which somebody
+            posts and the firehose is read: what was answered before and after has to be there. And
+            the button has to show the address.
     card    `card.py` by itself, with folders in place of cards: `test_card.py`.
     serve   the server over Wi-Fi, with writes closed. It and the Linux server get the same
             store and the same requests, and every answer has to be the same. Then many ask
@@ -1923,6 +1927,9 @@ class Scene:
         # What may be seen without being waited for: the steps of the start.
         self.looks = {drawn("waking", "", step) for step in
                       ("starting", "looking for Wi-Fi", "asking the time", "opening the store")}
+        # And which networks it tries: names without a dot, as no handle is.
+        names = [str((settings or {}).get(name) or "") for name in ("ssid", "ssid2", "ssid5")]
+        self.looks |= {drawn("waking", one, "joining Wi-Fi") for one in (run.SSID, *names) if one}
         if self.account:
             self.looks |= {drawn(state, "alice.example.com", state, *battery)
                            for state in ("waking", "awake")}
@@ -2109,6 +2116,119 @@ def face(rounds):
     return not wrong and all(fine)
 
 
+def networks():
+    """What the board does with more than one network in its settings. It is in none but the one that
+    the emulator has, whose name can be there twice."""
+    os.mkdir(os.path.join(WORK, "face"))
+    handle, secrets = "alice.example.com", ("not the password", "the secret of another")
+    right, wrong_one = {"ssid": run.SSID, "password": run.PASSWORD}, secrets[0]
+
+    def since_the_radio(said, words):
+        """The chip's seconds from when the radio was there to the last line of ESP-IDF with this."""
+        began, at = (re.findall(rf"^I \((\d+)\) .*{of}", said, re.M)[-1:] for of in
+                     ("wifi:mode : sta", re.escape(words)))
+        return (int(at[0]) - int(began[0])) / 1000 if began and at else None
+
+    def joins(name, port, settings, tried):
+        with Scene(name, port, settings, "SERVING: ") as scene:
+            said = scene.board.said()
+            scene.shows("once it serves", "awake", handle, "awake")
+            order = re.findall(r'^wifi: joining "(.*)"$', said, re.M)
+            if order != tried:
+                scene.wrong.append(f"it tried {order}")
+            print(f"wifi: {name}: it has an address {since_the_radio(said, 'sta ip: ')} s after the "
+                  "radio began, by its own clock")
+            print("\n".join("    " + line for line in re.findall("^wifi: .*", said, re.M)))
+            if any(secret in said for secret in (run.PASSWORD, *secrets)):
+                scene.wrong.append("a password is in the log")
+        return [f"{name}: {what}" for what in scene.wrong]
+
+    def none_right():
+        settings = {"password": wrong_one, "ssid2": "another", "password2": secrets[1]}
+        with Scene("none", 18120, settings, "DONE: ", battery=None) as scene:
+            scene.shows("when there is none", "trouble", "", "no Wi-Fi: wrong password?", patience=90)
+            until = time.monotonic() + 120
+            while scene.screen.starts < 2 and time.monotonic() < until:
+                time.sleep(0.1)
+            if scene.screen.starts < 2:
+                scene.wrong.append("it did not start again")
+            said = scene.board.said()
+            print("wifi: none:", *re.findall("^DONE: .*", said, re.M))
+            if any(secret in said for secret in (wrong_one, *secrets)):
+                scene.wrong.append("a password is in the log")
+        return [f"none: {what}" for what in scene.wrong]
+
+    def lost(name, port, seconds, is_told):
+        """The network goes away for so long, soon after it was joined."""
+        settings = {"screen": "on", "lose_after": 40, "lose_for": seconds,
+                    "ssid2": "another", "password2": secrets[1]}
+        made, count = [], 0
+        with Scene(name, port, settings, "writes are open") as scene:
+            session, reader = Session(Connection(port), scene.account), Connection(port)
+            session.sign_in()
+            reader.subscribe(0)
+            scene.shows("before", "awake", handle, "awake")
+            # A press shows the address, and another one the face again.
+            scene.screen.press()
+            scene.shows("after the button", "awake", "192.168.4.2", run.SSID)
+            scene.screen.press()
+            scene.shows("after another press", "awake", handle, "awake")
+            scene.looks.add(drawn("posted", handle, "posted!"))
+            session.connection.socket.settimeout(10)
+            try:
+                while "is lost" not in scene.board.said():
+                    count += 1
+                    made.append(session.create(text=f"post {count}"))
+                    time.sleep(0.5)
+                # One more on the connection that there was: it may be answered or not.
+                made.append(session.create(text="on the old connection"))
+                print(f"wifi: {name}: the old connection still answers")
+            except (OSError, IndexError, ValueError) as error:
+                print(f"wifi: {name}: after {len(made)} posts the connection ended with {error!r}")
+            began = time.monotonic()
+            if is_told:
+                scene.shows("while it is lost", "trouble", "", "no Wi-Fi", patience=120)
+            while len(re.findall("^wifi: connected", scene.board.said(), re.M)) < 2:
+                if time.monotonic() > began + 300 or scene.board.process.poll() is not None:
+                    scene.wrong.append("it did not join again")
+                    return scene.wrong
+                time.sleep(0.1)
+            after = Session(Connection(port), scene.account)
+            after.sign_in()
+            for more in range(5):
+                made.append(after.create(text=f"post {more} after that"))
+            scene.shows("after that", "posted", handle, "posted!")
+            scene.shows("later", "awake", handle, "awake")
+            if not is_told and drawn("trouble", "", "no Wi-Fi") in [one for _, one in scene.screen.seen]:
+                scene.wrong.append("it was said for a short loss")
+            # As many connections as before it was lost: none of those that ended keeps its place.
+            many = [Connection(port) for _ in range(11)]
+            answers = [one.ask("/xrpc/_health")[0] for one in many]
+            if answers != [200] * 11:
+                scene.wrong.append(f"eleven more connections after that: {answers}")
+            said = scene.board.said()
+            print("\n".join("    " + line for line in re.findall("^wifi: .*", said, re.M)))
+            print(f"wifi: {name}:", *lows(said))
+        folder = os.path.join(WORK, f"wifi-{name}-read")
+        os.mkdir(folder)
+        with finished(scene.card):
+            scene.wrong += check_store(scene.card, folder, scene.account, made, [])
+        return [f"{name}: {what}" for what in scene.wrong]
+
+    jobs = [
+        lambda: joins("one", 18121, right, [run.SSID]),
+        lambda: joins("last", 18122, {"ssid": "another", "password": secrets[1],
+                                      "ssid5": run.SSID, "password5": run.PASSWORD}, [run.SSID]),
+        lambda: joins("twice", 18123, {"password": wrong_one, "ssid2": run.SSID,
+                                       "password2": run.PASSWORD}, [run.SSID] * 2),
+        none_right,
+        lambda: lost("short", 18124, 10, False), lambda: lost("long", 18125, 60, True)]
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        wrong = [what for one in [pool.submit(job) for job in jobs] for what in one.result()]
+    print("\n".join(wrong) or "wifi: each time it was in the network that it was to be in")
+    return not wrong
+
+
 def card_use(said):
     """How many sectors the card gave and took, by the last line that says so."""
     return [int(number) for number in re.search(
@@ -2130,6 +2250,7 @@ def main():
         "fail": lambda: fail(given.rounds), "posts": lambda: posts(given.rounds // 2),
         "live": live, "clock": clock, "damaged": damaged, "refused": refused, "full": full,
         "pulled": pulled, "face": lambda: face(given.rounds),
+        "wifi": networks,
         "serve": lambda: serve(given.power)}
     trials = given.trials or list(known)
     for trial in trials:
